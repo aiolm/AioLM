@@ -12,7 +12,12 @@ const RUNTIME_TASK_ID = "runtime-operation";
 
 type RuntimeTaskOwner = { id: string; cancel: () => Promise<void> };
 
-function beginRuntimeTask(label: string, phase: string, installs = false): RuntimeTaskOwner | null {
+function beginRuntimeTask(
+  label: string,
+  phase: string,
+  installs = false,
+  runtimeRef?: { backend: string; build: string },
+): RuntimeTaskOwner | null {
   if (getTaskSnapshot().some(task => task.id === RUNTIME_TASK_ID && (task.state === 'running' || task.state === 'cancelling'))) return null;
   // Each acquisition has its own cancel token: a late response cannot finish
   // a newer operation registered under the same shared task ID.
@@ -24,6 +29,11 @@ function beginRuntimeTask(label: string, phase: string, installs = false): Runti
     label,
     phase,
     interruptible: true,
+    // An install that stops mid-transfer keeps its bytes (the backend's
+    // pending entry survives cancel), so the download center names this
+    // control Pause and offers 재개 from the paused section, like a model.
+    pausable: installs,
+    ...(runtimeRef ? { runtimeRef } : {}),
     cancel,
     notifyOnComplete: installs ? "download" : undefined,
   });
@@ -65,7 +75,7 @@ export async function runInstall(
   const backendLabel = backendDisplayName(deps.locale, backend);
   const buildLabel = formatRuntimeVersion(info.build);
   const taskLabel = buildLabel ? `llama.cpp · ${backendLabel} · ${buildLabel}` : `llama.cpp · ${backendLabel}`;
-  const owner = beginRuntimeTask(taskLabel, "preparing", true);
+  const owner = beginRuntimeTask(taskLabel, "preparing", true, { backend, build: info.build });
   if (!owner) { deps.flashT(translate(deps.locale, "ui.runtimeOperationInProgress")); return; }
   deps.setFailure(null);
   setRows((previous) => previous.map((item) => item.backend === backend ? { ...item, busy: true } : item));
@@ -251,7 +261,7 @@ export async function runInstallPullRequest(state: PrInstallState, deps: CommonD
   }
   const prNumber = preview.pull_request ?? source.replace(/^#/, "");
   const prLabel = translate(deps.locale, "ui.runtimePrBuild", { pr: prNumber });
-  const owner = beginRuntimeTask(`llama.cpp · ${prLabel} · ${backendLabel}`, "resolving", true);
+  const owner = beginRuntimeTask(`llama.cpp · ${prLabel} · ${backendLabel}`, "resolving", true, { backend, build: `pr${prNumber}` });
   if (!owner) {
     state.setPrPreview(null);
     deps.flashT(translate(deps.locale, "ui.runtimeOperationInProgress"));

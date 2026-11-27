@@ -11,7 +11,18 @@ const FeedbackContext = createContext<{
   count: number;
   attention: number;
   attentionSignatures: readonly string[];
+  registerClear: (id: string, clear: () => void) => () => void;
+  clearNotices: () => void;
+  dismissibleNotices: number;
 } | null>(null);
+
+/**
+ * Lets a notice that owns a dismiss action (typically a FeedbackBanner with
+ * onDismiss) hand that action to the "clear all" button in the activity
+ * center. Only notices portaled into the drawer register; inline banners stay
+ * under their panel's own control.
+ */
+export const NoticeClearContext = createContext<((id: string, clear: () => void) => () => void) | null>(null);
 
 function extractNoticeText(node: ReactNode, depth = 0): string {
   if (depth > 4 || node == null || typeof node === "boolean") return "";
@@ -35,6 +46,23 @@ function extractNoticeText(node: ReactNode, depth = 0): string {
 export function PanelFeedbackProvider({ children }: { children: ReactNode }) {
   const [target, setTarget] = useState<HTMLDivElement | null>(null);
   const [counts, setCounts] = useState<Record<string, NoticeCount>>({});
+  const clearRegistry = useRef(new Map<string, () => void>());
+  const [dismissibleNotices, setDismissibleNotices] = useState(0);
+  const registerClear = useCallback((id: string, clear: () => void) => {
+    clearRegistry.current.set(id, clear);
+    setDismissibleNotices(clearRegistry.current.size);
+    return () => {
+      // A re-register that swapped this entry's handler must survive our cleanup.
+      if (clearRegistry.current.get(id) !== clear) return;
+      clearRegistry.current.delete(id);
+      setDismissibleNotices(clearRegistry.current.size);
+    };
+  }, []);
+  const clearNotices = useCallback(() => {
+    // Each handler hides its own notice; unmounting deregisters it. Snapshot
+    // first so a handler that clears the registry cannot skip its siblings.
+    for (const clear of [...clearRegistry.current.values()]) clear();
+  }, []);
   const register = useCallback((id: string, count: number, attention: number, signature = "") => {
     setCounts(current => {
       if ((current[id]?.count ?? 0) === count && (current[id]?.attention ?? 0) === attention && (current[id]?.signature ?? "") === signature) return current;
@@ -53,8 +81,8 @@ export function PanelFeedbackProvider({ children }: { children: ReactNode }) {
     [counts],
   );
   const value = useMemo(
-    () => ({ target, setTarget, register, count, attention, attentionSignatures }),
-    [target, register, count, attention, attentionSignatures],
+    () => ({ target, setTarget, register, count, attention, attentionSignatures, registerClear, clearNotices, dismissibleNotices }),
+    [target, register, count, attention, attentionSignatures, registerClear, clearNotices, dismissibleNotices],
   );
   return <FeedbackContext.Provider value={value}>{children}</FeedbackContext.Provider>;
 }
@@ -65,6 +93,8 @@ export function usePanelFeedbackSummary() {
     count: context?.count ?? 0,
     attention: context?.attention ?? 0,
     attentionSignatures: context?.attentionSignatures ?? [],
+    dismissibleNotices: context?.dismissibleNotices ?? 0,
+    clearNotices: context?.clearNotices ?? (() => undefined),
   };
 }
 
@@ -131,5 +161,7 @@ export default function PanelFeedback({ children }: { children: ReactNode }) {
   if (!active || !count) return null;
   // Isolated panels (including tests) still expose their actionable notices inline.
   if (!context) return <div className="app-feedback-layer" aria-live="polite">{children}</div>;
-  return context.target ? createPortal(children, context.target) : null;
+  return context.target
+    ? createPortal(<NoticeClearContext.Provider value={context.registerClear}>{children}</NoticeClearContext.Provider>, context.target)
+    : null;
 }

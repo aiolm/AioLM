@@ -277,12 +277,41 @@ pub(super) async fn download_request_to_file_with_interval(
         ));
     }
     let total = response.content_length().unwrap_or(0);
-    let output = tokio::fs::File::create(path)
-        .await
-        .map_err(|error| AppError::from_io(&error))?;
+    stream_response_to_file(progress, phase, response, path, 0, total, cancel, interval).await?;
+    Ok(())
+}
+
+/// Stream one response body into `path`, starting at byte `start`.
+///
+/// The single place the runtime download loop lives, shared by fresh and
+/// resumed transfers. `start` is the number of bytes already on disk: a
+/// resumed transfer appends to the existing file and reports progress
+/// cumulatively, so the UI sees one continuous file instead of a restart,
+/// and `total` is the finished size the body is completing (the pre-existing
+/// bytes plus this body for a Range reply). Cancelling or a stream error
+/// leaves the bytes written so far in place - they are resumable state, not
+/// garbage - and the next attempt re-requests from the flushed length. The
+/// buffered tail may be dropped (at most one buffer), which is harmless.
+#[allow(clippy::too_many_arguments)]
+async fn stream_response_to_file(
+    progress: ProgressSink<'_>,
+    phase: &str,
+    response: reqwest::Response,
+    path: &Path,
+    start: u64,
+    total: u64,
+    cancel: &Arc<AtomicBool>,
+    interval: Duration,
+) -> Result<u64, AppError> {
+    let output = if start > 0 {
+        tokio::fs::OpenOptions::new().append(true).open(path).await
+    } else {
+        tokio::fs::File::create(path).await
+    }
+    .map_err(|error| AppError::from_io(&error))?;
     let mut output = tokio::io::BufWriter::with_capacity(DOWNLOAD_BUFFER_BYTES, output);
-    let mut received = 0_u64;
-    let mut reported = 0_u64;
+    let mut received = start;
+    let mut reported = start;
     let mut reported_at = tokio::time::Instant::now();
     let mut stream = response;
     loop {
@@ -329,7 +358,7 @@ pub(super) async fn download_request_to_file_with_interval(
         }
         write_download_chunk(&mut output, &chunk).await?;
         let now = tokio::time::Instant::now();
-        if received != reported && (reported == 0 || now >= reported_at + interval) {
+        if received != reported && (reported == start || now >= reported_at + interval) {
             progress(phase, received as f64, total as f64);
             reported = received;
             reported_at = now;
@@ -345,7 +374,188 @@ pub(super) async fn download_request_to_file_with_interval(
     if received != reported {
         progress(phase, received as f64, total as f64);
     }
-    Ok(())
+    Ok(received)
+}
+
+/// Fetch one archive to a deterministic partial path, continuing the bytes
+/// an earlier attempt left there, and return the completed file's size.
+///
+/// A partial file's name re-identifies the transfer (see `pending`), so
+/// cancelling - or quitting the app - mid-download leaves bytes the next
+/// install of the same runtime finds and resumes with an HTTP Range request.
+/// The reply decides what becomes of them: a 206 whose `Content-Range`
+/// begins exactly at the flushed length is appended to; a full 200 (the
+/// range was ignored) restarts the transfer at zero on the spot, and so does
+/// a 206 whose range header is missing, malformed, or starts elsewhere -
+/// appending bytes from any other position could only produce a corrupt
+/// archive, and its digest check would fail for a reason the server caused.
+/// A 416 means the remote file is no longer than the leftover, which it
+/// cannot legitimately complete, so the partial is dropped and refetched.
+/// Cancellation and stream errors never delete the partial: retention is the
+/// install's decision after hashing, and `note_total` records the whole-file
+/// size as soon as response headers reveal it so an interrupted transfer
+/// still lists a meaningful total.
+pub(super) async fn download_to_file_resumable(
+    progress: ProgressSink<'_>,
+    phase: &str,
+    url: &str,
+    partial_path: &Path,
+    cancel: &Arc<AtomicBool>,
+    note_total: impl Fn(u64) + Send + Sync,
+) -> Result<u64, AppError> {
+    if cancel.load(Ordering::Acquire) {
+        return Err(AppError::cancelled("runtime install cancelled"));
+    }
+    validate_download_url(url)?;
+    download_resumable_request_to_file(
+        progress,
+        phase,
+        &mut || download_http().get(url),
+        partial_path,
+        cancel,
+        validate_download_url,
+        Some(&note_total),
+    )
+    .await
+}
+
+/// The resume driver behind `download_to_file_resumable`, testable against a
+/// local server: the request is rebuilt per attempt (a restart after a 416
+/// or an unusable range must send a fresh plain GET), and the response-URL
+/// validator is injected like the non-resumable helpers.
+pub(super) async fn download_resumable_request_to_file(
+    progress: ProgressSink<'_>,
+    phase: &str,
+    make_request: &mut (dyn FnMut() -> reqwest::RequestBuilder + Send),
+    partial_path: &Path,
+    cancel: &Arc<AtomicBool>,
+    validate_response_url: impl Fn(&str) -> Result<(), AppError>,
+    // Send + Sync: install paths run inside Tauri command futures.
+    note_total: Option<&(dyn Fn(u64) + Send + Sync)>,
+) -> Result<u64, AppError> {
+    // One restart is allowed: if a plain request cannot produce the file
+    // either, that is an error to report, not a loop to run.
+    let mut restarted = false;
+    loop {
+        if cancel.load(Ordering::Acquire) {
+            return Err(AppError::cancelled("runtime install cancelled"));
+        }
+        // Bytes an earlier attempt already flushed are continued, not refetched.
+        let offset = tokio::fs::symlink_metadata(partial_path)
+            .await
+            .ok()
+            .filter(|metadata| metadata.is_file())
+            .map_or(0, |metadata| metadata.len());
+        let mut request = make_request();
+        if offset > 0 {
+            request = request.header(reqwest::header::RANGE, format!("bytes={offset}-"));
+        }
+        let response = tokio::select! {
+            biased;
+            _ = crate::cancellation::wait_cancelled(cancel) => {
+                return Err(AppError::cancelled("runtime install cancelled"));
+            }
+            response = request.send() => response
+                .map_err(|error| download_error(&error, format!("runtime download failed: {error}")))?,
+        };
+        validate_response_url(response.url().as_str())?;
+        let status = response.status();
+        // Where this reply's body belongs in the file, and the whole-file
+        // size its headers declare once known.
+        let (start, declared_total) = match status {
+            reqwest::StatusCode::PARTIAL_CONTENT if offset > 0 => {
+                match parse_content_range(
+                    response.headers().get(reqwest::header::CONTENT_RANGE),
+                ) {
+                    Some((range_start, total)) if range_start == offset => (offset, total),
+                    // A partial reply that does not continue exactly the
+                    // bytes on disk - wrong start, or a missing or malformed
+                    // header - cannot be appended to; refetch whole.
+                    _ if !restarted => {
+                        restarted = true;
+                        remove_partial(partial_path).await?;
+                        continue;
+                    }
+                    _ => {
+                        return Err(AppError::validation(format!(
+                            "runtime download could not continue from byte {offset}: HTTP {status}"
+                        )));
+                    }
+                }
+            }
+            reqwest::StatusCode::RANGE_NOT_SATISFIABLE if offset > 0 && !restarted => {
+                restarted = true;
+                remove_partial(partial_path).await?;
+                continue;
+            }
+            // A full reply: the server ignored the range, or none was sent.
+            reqwest::StatusCode::OK => (0, response.content_length()),
+            _ if status.is_success() => {
+                return Err(AppError::validation(format!(
+                    "runtime download could not continue from byte {offset}: HTTP {status}"
+                )));
+            }
+            _ => {
+                return Err(AppError::new(
+                    if status == reqwest::StatusCode::NOT_FOUND {
+                        crate::error::ErrorKind::NotFound
+                    } else {
+                        crate::error::ErrorKind::Unavailable
+                    },
+                    format!("runtime download returned HTTP {status}"),
+                ));
+            }
+        };
+        let body_length = response.content_length();
+        if body_length.is_some_and(|size| start.saturating_add(size) > MAX_ARCHIVE_BYTES) {
+            return Err(AppError::validation(
+                "runtime archive exceeds the configured size limit",
+            ));
+        }
+        let total =
+            declared_total.unwrap_or_else(|| start.saturating_add(body_length.unwrap_or(0)));
+        if total > 0 {
+            if let Some(note_total) = note_total {
+                note_total(total);
+            }
+        }
+        return stream_response_to_file(
+            progress,
+            phase,
+            response,
+            partial_path,
+            start,
+            total,
+            cancel,
+            DOWNLOAD_PROGRESS_INTERVAL,
+        )
+        .await;
+    }
+}
+
+/// Parse a `Content-Range: bytes <start>-<end>/<total>` header: the byte
+/// the reply starts at, and the whole-file size unless it is unknown (`*`).
+/// `None` when the header is missing or malformed, which the resume driver
+/// treats as "this reply cannot be appended to".
+fn parse_content_range(
+    range: Option<&reqwest::header::HeaderValue>,
+) -> Option<(u64, Option<u64>)> {
+    let (span, size) = range?
+        .to_str()
+        .ok()?
+        .trim()
+        .strip_prefix("bytes ")?
+        .split_once('/')?;
+    let (start, _end) = span.split_once('-')?;
+    Some((start.parse().ok()?, size.parse::<u64>().ok()))
+}
+
+async fn remove_partial(path: &Path) -> Result<(), AppError> {
+    match tokio::fs::remove_file(path).await {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(AppError::from_io(&error)),
+    }
 }
 
 pub(super) async fn write_download_chunk<W: tokio::io::AsyncWrite + Unpin>(

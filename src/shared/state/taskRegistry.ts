@@ -30,6 +30,12 @@ export interface AppTask {
   downloadKind?: "gguf" | "snapshot" | "update" | "runtime" | "app-update";
   includeCompanions?: boolean;
   modelsDir?: string;
+  /**
+   * Engine install this task owns (backend + resolved build). Lets the
+   * download center hide a paused engine entry while its resume is running,
+   * the way `repoId`/`filePath` match a model download to its pending record.
+   */
+  runtimeRef?: { backend: string; build: string };
   action?: { label: string; onClick: () => void };
   /**
    * Which completion alert a successful finish may raise. Model downloads and

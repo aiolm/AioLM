@@ -1,6 +1,7 @@
-import { Children, type ReactNode } from "react";
+import { Children, useContext, useEffect, useId, type ReactNode } from "react";
 import { useI18n } from "../i18n/i18n";
 import { normalizeDisplayText } from "../lib/displayPaths";
+import { NoticeClearContext } from "./PanelFeedback";
 import DiagnosticDetails, { isLongDiagnostic, summarizeDiagnostic } from "./DiagnosticDetails";
 import DismissButton from "./DismissButton";
 
@@ -66,6 +67,14 @@ export default function FeedbackBanner({
   "aria-label"?: string;
 }) {
   const { t } = useI18n();
+  // A banner living in the activity drawer hands its dismiss action to the
+  // drawer's "clear all"; inline banners see a null registry and stay put.
+  const registerClear = useContext(NoticeClearContext);
+  const clearId = useId();
+  useEffect(() => {
+    if (!registerClear || !onDismiss) return;
+    return registerClear(clearId, onDismiss);
+  }, [registerClear, clearId, onDismiss]);
   // Long pure-text engine diagnostics collapse behind a toggle so a usage /
   // template dump cannot dominate the workspace. Mixed JSX (links, actions)
   // keeps the existing inline rendering untouched.

@@ -10,6 +10,7 @@ import {
   refreshPendingDownloads,
   resetPendingDownloadsStoreForTests,
 } from '../state/pendingDownloadsStore';
+import { resetRuntimePendingStoreForTests } from '../state/runtimePendingStore';
 import {
   finishTask,
   getTaskSnapshot,
@@ -29,20 +30,28 @@ vi.mock('../api', async (importOriginal) => {
     hfDownloadModel: vi.fn(),
     hfDownloadSnapshot: vi.fn(),
     hfCancelDownload: vi.fn(async () => undefined),
+    rtPendingDownloads: vi.fn(async () => []),
+    rtDiscardPendingDownload: vi.fn(async () => undefined),
+    rtInstall: vi.fn(async () => ({ backend: 'cuda', build: 'b10638', dir: '/synthetic/cuda', size_mb: 1 })),
+    rtInstallPr: vi.fn(async () => ({ backend: 'vulkan', build: 'pr7', dir: '/synthetic/vulkan', size_mb: 1 })),
+    rtCancel: vi.fn(async () => undefined),
   };
 });
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(api.hfPendingDownloads).mockResolvedValue([]);
+  vi.mocked(api.rtPendingDownloads).mockResolvedValue([]);
   localStorage.clear();
   resetPendingDownloadsStoreForTests();
+  resetRuntimePendingStoreForTests();
   for (const task of getTaskSnapshot()) removeTask(task.id);
 });
 
 afterEach(() => {
   cleanup();
   resetPendingDownloadsStoreForTests();
+  resetRuntimePendingStoreForTests();
   for (const task of getTaskSnapshot()) removeTask(task.id);
 });
 
@@ -603,5 +612,219 @@ describe('DownloadsCenter', () => {
     expect(within(popover).getByTestId('download-center-active-row')).not.toHaveTextContent('0001-of-0004');
     expect(within(popover).getByTestId('download-center-paused-row')).toHaveTextContent('4bit/model.safetensors');
     expect(within(popover).getByTestId('download-center-paused-row')).not.toHaveTextContent('00001-of-00004');
+  });
+
+  it('clears failed and finished rows without touching active or paused transfers', async () => {
+    const cancelActive = vi.fn(async () => undefined);
+    const pausedEntry: api.PendingDownload = {
+      id: 'pending-keep',
+      repo_id: 'owner/keep',
+      file_path: 'keep.gguf',
+      revision: 'e'.repeat(40),
+      snapshot: false,
+      models_dir: 'models',
+      include_companions: false,
+      label: 'keep.gguf',
+      total: 1000,
+      received: 100,
+      updated_at: 10,
+      files: [{ path: 'models/keep.gguf', size: 1000 }],
+    };
+    vi.mocked(api.hfPendingDownloads).mockResolvedValue([pausedEntry]);
+
+    registerTask({
+      id: 'model-download:active',
+      kind: 'model-download',
+      repoId: 'owner/active',
+      filePath: 'active.gguf',
+      label: 'active.gguf',
+      phase: 'downloading',
+      received: 100,
+      total: 500,
+      interruptible: true,
+      pausable: true,
+      cancel: cancelActive,
+    });
+    registerTask({
+      id: 'model-download:failed',
+      kind: 'model-download',
+      repoId: 'owner/failed',
+      filePath: 'failed.gguf',
+      label: 'failed.gguf',
+      interruptible: true,
+    });
+    finishTask('model-download:failed', 'failed', 'Network lost');
+    registerTask({
+      id: 'model-download:done',
+      kind: 'model-download',
+      repoId: 'owner/done',
+      filePath: 'done.gguf',
+      label: 'done.gguf',
+      interruptible: true,
+    });
+    finishTask('model-download:done', 'completed');
+    recordCompletedDownload({ id: 'record-1', repoId: 'owner/ready', label: 'ready.gguf', path: 'models/ready.gguf', kind: 'gguf' });
+
+    render(
+      <I18nProvider initialLocale="en">
+        <DownloadsCenter />
+      </I18nProvider>,
+    );
+    // The pre-registered failure auto-opens the popover, so only toggle it when closed.
+    await screen.findByTestId('downloads-center-trigger');
+    if (!screen.queryByTestId('downloads-center-popover')) {
+      fireEvent.click(screen.getByTestId('downloads-center-trigger'));
+    }
+    const popover = await screen.findByTestId('downloads-center-popover');
+    expect(within(popover).getByTestId('download-center-failed-row')).toBeInTheDocument();
+    expect(within(popover).getAllByTestId('download-center-completed-row')).toHaveLength(2);
+
+    fireEvent.click(within(popover).getByTestId('downloads-center-clear'));
+
+    await waitFor(() => {
+      expect(within(popover).queryByTestId('download-center-failed-row')).not.toBeInTheDocument();
+      expect(within(popover).queryAllByTestId('download-center-completed-row')).toHaveLength(0);
+    });
+    expect(within(popover).getByTestId('download-center-active-row')).toBeInTheDocument();
+    expect(within(popover).getByTestId('download-center-paused-row')).toBeInTheDocument();
+    // The wipe is a list-only clear: nothing pauses, cancels, or discards partial files.
+    expect(cancelActive).not.toHaveBeenCalled();
+    expect(api.hfCancelDownload).not.toHaveBeenCalled();
+    expect(api.hfDiscardDownload).not.toHaveBeenCalled();
+    expect(getTaskSnapshot().map((task) => task.id)).toEqual(['model-download:active']);
+  });
+
+  it('hides clear-all while only live transfers and paused partials remain', async () => {
+    const pausedEntry: api.PendingDownload = {
+      id: 'pending-only',
+      repo_id: 'owner/paused',
+      file_path: 'paused.gguf',
+      revision: 'f'.repeat(40),
+      snapshot: false,
+      models_dir: 'models',
+      include_companions: false,
+      label: 'paused.gguf',
+      total: 1000,
+      received: 100,
+      updated_at: 10,
+      files: [{ path: 'models/paused.gguf', size: 1000 }],
+    };
+    vi.mocked(api.hfPendingDownloads).mockResolvedValue([pausedEntry]);
+    registerTask({
+      id: 'model-download:live',
+      kind: 'model-download',
+      repoId: 'owner/live',
+      filePath: 'live.gguf',
+      label: 'live.gguf',
+      phase: 'downloading',
+      received: 100,
+      total: 500,
+      interruptible: true,
+      pausable: true,
+      cancel: vi.fn(async () => undefined),
+    });
+
+    render(
+      <I18nProvider initialLocale="ko">
+        <DownloadsCenter />
+      </I18nProvider>,
+    );
+    fireEvent.click(await screen.findByTestId('downloads-center-trigger'));
+    const popover = await screen.findByTestId('downloads-center-popover');
+    expect(within(popover).getByTestId('download-center-active-row')).toBeInTheDocument();
+    expect(within(popover).queryByTestId('downloads-center-clear')).not.toBeInTheDocument();
+  });
+
+  const cudaInterrupted: api.PendingRuntimeDownload = {
+    id: 'rt-cuda',
+    kind: 'release',
+    backend: 'cuda',
+    build: 'b10638',
+    source: null,
+    commit: null,
+    file_name: 'llama-b10638-bin-win-cuda-x64.zip',
+    total: 1000,
+    received: 400,
+    updated_at: 10,
+    files: [{ name: 'llama-b10638-bin-win-cuda-x64.zip', total: 1000 }],
+  };
+
+  it('lists an interrupted engine download and resumes the recorded build', async () => {
+    savePreferences({ ...defaultPreferences(), advanced: { confirmDestructiveActions: false } });
+    vi.mocked(api.rtPendingDownloads).mockResolvedValueOnce([cudaInterrupted]);
+
+    render(
+      <I18nProvider initialLocale="en">
+        <DownloadsCenter />
+      </I18nProvider>,
+    );
+    const trigger = await screen.findByTestId('downloads-center-trigger');
+    expect(trigger).toHaveAccessibleName('Downloads: 1 paused');
+
+    fireEvent.click(trigger);
+    const popover = await screen.findByTestId('downloads-center-popover');
+    const row = within(popover).getByTestId('download-center-paused-row');
+    expect(row).toHaveAttribute('data-runtime-pending-id', 'rt-cuda');
+    expect(row).toHaveTextContent('llama.cpp · CUDA (NVIDIA) · b10638');
+    expect(row).toHaveTextContent('llama-b10638-bin-win-cuda-x64.zip · 400 B / 1000 B');
+
+    fireEvent.click(within(row).getByRole('button', { name: /^Resume: llama\.cpp/ }));
+    await waitFor(() => expect(api.rtInstall).toHaveBeenCalledWith('cuda', 'b10638'));
+    await waitFor(() =>
+      expect(getTaskSnapshot().find((task) => task.id === 'runtime-operation')?.state).toBe('completed'),
+    );
+    // The backend cleared the entry; the paused row follows the refreshed list.
+    await waitFor(() =>
+      expect(within(popover).queryByTestId('download-center-paused-row')).not.toBeInTheDocument(),
+    );
+  });
+
+  it('resumes a PR artifact install and hides the paused row while its task runs', async () => {
+    const prInterrupted: api.PendingRuntimeDownload = {
+      id: 'rt-pr',
+      kind: 'pr',
+      backend: 'vulkan',
+      build: 'pr27342',
+      source: '#27342',
+      commit: 'c'.repeat(40),
+      file_name: 'llama-pr27342-bin-win-vulkan-x64.zip',
+      total: 0,
+      received: 512,
+      updated_at: 1,
+      files: [{ name: 'llama-pr27342-bin-win-vulkan-x64.zip', total: null }],
+    };
+    let finishPrInstall!: (value: api.InstalledRuntime) => void;
+    vi.mocked(api.rtPendingDownloads).mockResolvedValue([prInterrupted]);
+    vi.mocked(api.rtInstallPr).mockImplementation(
+      () => new Promise<api.InstalledRuntime>((resolve) => { finishPrInstall = resolve; }),
+    );
+
+    render(
+      <I18nProvider initialLocale="en">
+        <DownloadsCenter />
+      </I18nProvider>,
+    );
+    fireEvent.click(await screen.findByTestId('downloads-center-trigger'));
+    const popover = await screen.findByTestId('downloads-center-popover');
+    const row = within(popover).getByTestId('download-center-paused-row');
+    // No response headers were ever seen for this one, so only staged bytes are claimed.
+    expect(row).toHaveTextContent('512 B');
+    expect(row).not.toHaveTextContent('512 B /');
+
+    fireEvent.click(within(row).getByRole('button', { name: /^Resume: llama\.cpp/ }));
+    await waitFor(() => expect(api.rtInstallPr).toHaveBeenCalledWith('vulkan', '#27342', 'c'.repeat(40)));
+    // While the shared runtime task runs, the entry is an active row, not a paused one.
+    await waitFor(() =>
+      expect(within(popover).queryByTestId('download-center-paused-row')).not.toBeInTheDocument(),
+    );
+    expect(within(popover).getByTestId('download-center-active-row')).toHaveTextContent('llama.cpp');
+    const activeTask = getTaskSnapshot().find((task) => task.id === 'runtime-operation');
+    expect(activeTask).toMatchObject({
+      downloadKind: 'runtime',
+      pausable: true,
+      runtimeRef: { backend: 'vulkan', build: 'pr27342' },
+    });
+
+    await act(async () => finishPrInstall({ backend: 'vulkan', build: 'pr27342', dir: '/synthetic', size_mb: 1 }));
   });
 });

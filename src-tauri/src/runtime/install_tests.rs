@@ -67,6 +67,74 @@ fn staged_preflight_allows_more_time_than_an_interactive_probe() {
     assert!(STAGED_PREFLIGHT_TIMEOUT >= Duration::from_secs(180));
 }
 
+#[tokio::test]
+async fn a_complete_partial_archive_skips_the_network_entirely() {
+    let root = test_directory("digest-skip");
+    fs::create_dir_all(&root).expect("create partial root");
+    let path = pending::partial_path(&root, "cpu", "b123", "llama-b123-bin-win-cpu-x64.zip");
+    fs::write(&path, b"a fully fetched archive").expect("write partial");
+    let digest = sha256_file(&path).expect("hash partial");
+    // A bound port that must never be connected to: if the leftover hashes
+    // to the published digest, the fetch short-circuits before any request
+    // is even built. This also covers an archive left complete when the
+    // user cancelled during extraction.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind unused port");
+    let url = format!("http://{}/llama-b123-bin-win-cpu-x64.zip", listener.local_addr().unwrap());
+    let plan = ArchivePlan {
+        name: "llama-b123-bin-win-cpu-x64.zip".to_string(),
+        url,
+        digest,
+    };
+    fetch_verified_archive(
+        &|_, _, _| {},
+        "downloading",
+        &plan,
+        &path,
+        &Arc::new(AtomicBool::new(false)),
+        |_| {},
+    )
+    .await
+    .expect("a verified leftover needs no transfer");
+    assert!(
+        tokio::time::timeout(Duration::from_millis(250), listener.accept())
+            .await
+            .is_err(),
+        "the cached digest must short-circuit before the network"
+    );
+    assert!(path.exists(), "the reused archive is consumed by extraction later");
+    let _ = fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn a_stale_partial_archive_still_fetches() {
+    let root = test_directory("digest-stale");
+    fs::create_dir_all(&root).expect("create partial root");
+    let path = pending::partial_path(&root, "cpu", "b123", "llama-b123.zip");
+    fs::write(&path, b"truncated archive").expect("write partial");
+    // The URL only fails validation once the digest check has decided the
+    // leftover is not the archive, so this error proves the stale partial
+    // did not short-circuit the transfer; the resumable download itself
+    // has its own coverage in the download tests.
+    let error = fetch_verified_archive(
+        &|_, _, _| {},
+        "downloading",
+        &ArchivePlan {
+            name: "llama-b123.zip".to_string(),
+            url: "http://127.0.0.1/llama-b123.zip".to_string(),
+            digest: "0".repeat(64),
+        },
+        &path,
+        &Arc::new(AtomicBool::new(false)),
+        |_| {},
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.kind, crate::error::ErrorKind::Validation);
+    let _ = fs::remove_dir_all(root);
+}
+
 #[test]
 fn cuda_architectures_prefer_the_gpus_this_pc_actually_has() {
     // One RTX 4090: compile 89 once, not five generations, and keep PTX so

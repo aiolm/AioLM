@@ -242,3 +242,302 @@ async fn runtime_download_throttles_progress_events_and_reports_final_bytes() {
     );
     let _ = fs::remove_dir_all(root);
 }
+
+/// Read one HTTP request's headers, returning them as text.
+async fn request_headers(socket: &mut tokio::net::TcpStream) -> String {
+    use tokio::io::AsyncReadExt;
+    let mut request = Vec::new();
+    let mut byte = [0_u8; 1];
+    while !request.ends_with(b"\r\n\r\n") {
+        let read = socket.read(&mut byte).await.expect("request byte");
+        assert_ne!(read, 0, "HTTP request headers ended before their terminator");
+        request.push(byte[0]);
+    }
+    String::from_utf8(request).expect("ASCII request headers")
+}
+
+fn localhost_only(url: &str) -> Result<(), AppError> {
+    assert_eq!(
+        reqwest::Url::parse(url).unwrap().host_str(),
+        Some("127.0.0.1"),
+        "redirects must stay on the test server"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn resumed_runtime_download_appends_and_reports_cumulative_bytes() {
+    use tokio::io::AsyncWriteExt;
+    use tokio::net::TcpListener;
+
+    let root = test_directory("resumed-download");
+    fs::create_dir_all(&root).unwrap();
+    let path = root.join(".cpu-b123-llama-b123-bin-win-cpu-x64.zip");
+    fs::write(&path, b"abc").unwrap();
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let url = format!("http://{}/llama-b123-bin-win-cpu-x64.zip", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let request = request_headers(&mut socket).await;
+        assert!(request.to_ascii_lowercase().contains("range: bytes=3-"), "{request}");
+        socket
+            .write_all(
+                b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 3-9/10\r\nContent-Length: 7\r\nConnection: close\r\n\r\ndefghij",
+            )
+            .await
+            .unwrap();
+    });
+    let cancel = Arc::new(AtomicBool::new(false));
+    let updates = Mutex::new(Vec::new());
+    let totals = Mutex::new(Vec::new());
+    let size = download_resumable_request_to_file(
+        &|phase, received, total| {
+            updates
+                .lock()
+                .unwrap()
+                .push((phase.to_owned(), received, total))
+        },
+        "downloading",
+        &mut || download_http().get(&url),
+        &path,
+        &cancel,
+        localhost_only,
+        Some(&|total| totals.lock().unwrap().push(total)),
+    )
+    .await
+    .unwrap();
+    server.await.unwrap();
+    assert_eq!(size, 10);
+    assert_eq!(fs::read(&path).unwrap(), b"abcdefghij");
+    // Response headers reveal the whole-file size the moment they arrive,
+    // so an interrupted transfer can still list a meaningful total later.
+    assert_eq!(*totals.lock().unwrap(), vec![10]);
+    // Progress counts the pre-existing bytes too and ends complete, so the
+    // UI sees one continuous file rather than a restart at three bytes.
+    assert_eq!(
+        updates.lock().unwrap().last().cloned(),
+        Some(("downloading".to_owned(), 10.0, 10.0))
+    );
+    let _ = fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn a_range_reply_that_skips_the_flushed_bytes_restarts_the_file_from_zero() {
+    use tokio::io::AsyncWriteExt;
+    use tokio::net::TcpListener;
+
+    let root = test_directory("resumed-wrong-start");
+    fs::create_dir_all(&root).unwrap();
+    let path = root.join(".cpu-b123-llama-b123-bin-win-cpu-x64.zip");
+    fs::write(&path, b"abc").unwrap();
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let url = format!("http://{}/llama-b123-bin-win-cpu-x64.zip", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        // First attempt: a 206 whose range does not continue at byte 3 -
+        // appending those bytes could only produce a corrupt archive.
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let request = request_headers(&mut socket).await;
+        assert!(request.to_ascii_lowercase().contains("range: bytes=3-"), "{request}");
+        socket
+            .write_all(
+                b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-9/10\r\nContent-Length: 10\r\nConnection: close\r\n\r\nAAAAAAAAAA",
+            )
+            .await
+            .unwrap();
+        // Second attempt: the restart is a plain GET with no range at all.
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let request = request_headers(&mut socket).await;
+        assert!(!request.to_ascii_lowercase().contains("range:"), "{request}");
+        socket
+            .write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n0123456789",
+            )
+            .await
+            .unwrap();
+    });
+    let cancel = Arc::new(AtomicBool::new(false));
+    let size = download_resumable_request_to_file(
+        &|_, _, _| {},
+        "downloading",
+        &mut || download_http().get(&url),
+        &path,
+        &cancel,
+        localhost_only,
+        None,
+    )
+    .await
+    .unwrap();
+    server.await.unwrap();
+    assert_eq!(size, 10);
+    assert_eq!(fs::read(&path).unwrap(), b"0123456789");
+    let _ = fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn a_full_reply_to_a_range_request_truncates_and_restarts_at_zero() {
+    use tokio::io::AsyncWriteExt;
+    use tokio::net::TcpListener;
+
+    let root = test_directory("resumed-ignored-range");
+    fs::create_dir_all(&root).unwrap();
+    let path = root.join(".cpu-b123-llama-b123-bin-win-cpu-x64.zip");
+    fs::write(&path, b"abc").unwrap();
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let url = format!("http://{}/llama-b123-bin-win-cpu-x64.zip", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        // The server ignores the range: its body starts at byte 0, so the
+        // leftover is overwritten by the same response, not appended to.
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let request = request_headers(&mut socket).await;
+        assert!(request.to_ascii_lowercase().contains("range: bytes=3-"), "{request}");
+        socket
+            .write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n0123456789",
+            )
+            .await
+            .unwrap();
+    });
+    let cancel = Arc::new(AtomicBool::new(false));
+    let updates = Mutex::new(Vec::new());
+    let size = download_resumable_request_to_file(
+        &|phase, received, total| {
+            updates
+                .lock()
+                .unwrap()
+                .push((phase.to_owned(), received, total))
+        },
+        "downloading",
+        &mut || download_http().get(&url),
+        &path,
+        &cancel,
+        localhost_only,
+        None,
+    )
+    .await
+    .unwrap();
+    server.await.unwrap();
+    assert_eq!(size, 10);
+    assert_eq!(fs::read(&path).unwrap(), b"0123456789");
+    assert_eq!(
+        updates.lock().unwrap().last().cloned(),
+        Some(("downloading".to_owned(), 10.0, 10.0))
+    );
+    let _ = fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn a_range_past_the_end_of_the_remote_file_discards_the_partial_and_refetches() {
+    use tokio::io::AsyncWriteExt;
+    use tokio::net::TcpListener;
+
+    let root = test_directory("resumed-range-416");
+    fs::create_dir_all(&root).unwrap();
+    let path = root.join(".cpu-b123-llama-b123-bin-win-cpu-x64.zip");
+    // Longer than the remote file: these bytes can never complete it.
+    fs::write(&path, b"abc").unwrap();
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let url = format!("http://{}/llama-b123-bin-win-cpu-x64.zip", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let request = request_headers(&mut socket).await;
+        assert!(request.to_ascii_lowercase().contains("range: bytes=3-"), "{request}");
+        socket
+            .write_all(b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .await
+            .unwrap();
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let request = request_headers(&mut socket).await;
+        assert!(!request.to_ascii_lowercase().contains("range:"), "{request}");
+        socket
+            .write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nxyz",
+            )
+            .await
+            .unwrap();
+    });
+    let cancel = Arc::new(AtomicBool::new(false));
+    let size = download_resumable_request_to_file(
+        &|_, _, _| {},
+        "downloading",
+        &mut || download_http().get(&url),
+        &path,
+        &cancel,
+        localhost_only,
+        None,
+    )
+    .await
+    .unwrap();
+    server.await.unwrap();
+    assert_eq!(size, 3);
+    assert_eq!(fs::read(&path).unwrap(), b"xyz");
+    let _ = fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn cancelling_a_resumed_runtime_download_keeps_the_bytes_on_disk() {
+    use tokio::io::AsyncWriteExt;
+    use tokio::net::TcpListener;
+
+    let root = test_directory("cancelled-resume");
+    fs::create_dir_all(&root).unwrap();
+    let path = root.join(".cpu-b123-llama-b123-bin-win-cpu-x64.zip");
+    fs::write(&path, b"abc").unwrap();
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let url = format!("http://{}/llama-b123-bin-win-cpu-x64.zip", listener.local_addr().unwrap());
+    let (stop_server, server_stopped) = tokio::sync::oneshot::channel::<()>();
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let _ = request_headers(&mut socket).await;
+        // One chunk, then silence: the rest of the archive never arrives.
+        socket
+            .write_all(
+                b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 3-102/103\r\nContent-Length: 100\r\n\r\nDEFG",
+            )
+            .await
+            .unwrap();
+        socket.flush().await.unwrap();
+        let _ = server_stopped.await;
+    });
+    let cancel = Arc::new(AtomicBool::new(false));
+    let (reached, mut progress_reached) = tokio::sync::watch::channel(false);
+    let progress = move |_: &str, _, _| {
+        reached.send_replace(true);
+    };
+    let mut make_request = || download_http().get(&url);
+    let (result, _) = timeout(Duration::from_secs(10), async {
+        tokio::join!(
+            download_resumable_request_to_file(
+                &progress,
+                "downloading",
+                &mut make_request,
+                &path,
+                &cancel,
+                localhost_only,
+                None,
+            ),
+            async {
+                timeout(Duration::from_secs(5), progress_reached.wait_for(|seen| *seen))
+                    .await
+                    .expect("streamed bytes must reach the progress callback")
+                    .unwrap();
+                cancel.store(true, Ordering::Release);
+            }
+        )
+    })
+    .await
+    .expect("cancellation must not wait for the stalled server");
+    assert_eq!(
+        result.unwrap_err(),
+        AppError::cancelled("runtime install cancelled")
+    );
+    stop_server.send(()).unwrap();
+    server.await.unwrap();
+    // The resumed transfer's bytes stay for the next attempt; cancelling
+    // never deletes what is on disk, whatever was still in the write buffer.
+    let bytes = fs::read(&path).unwrap();
+    assert!(
+        bytes.starts_with(b"abc"),
+        "cancelled bytes must stay for the next attempt: {bytes:?}"
+    );
+    let _ = fs::remove_dir_all(root);
+}

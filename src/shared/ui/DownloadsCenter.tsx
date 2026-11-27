@@ -18,8 +18,18 @@ import {
   resumePendingDownload,
   usePendingDownloadsStore,
 } from "../state/pendingDownloadsStore";
+import {
+  clearRuntimePendingError,
+  discardRuntimeDownload,
+  findActiveDownloadForRuntimePending,
+  refreshRuntimePendingDownloads,
+  resumeRuntimeDownload,
+  useRuntimePendingStore,
+} from "../state/runtimePendingStore";
 import { dismissTask, useDownloadCenterTasks, type AppTask } from "../state/taskRegistry";
-import type { PendingDownload } from "../api/types";
+import type { PendingDownload, PendingRuntimeDownload } from "../api/types";
+import { backendDisplayName } from "../runtime/runtimeBackends";
+import { formatRuntimeVersion } from "../runtime/runtimeUtils";
 import { activityCenterCopy } from "./activityCenterCopy";
 import ConfirmDialog from "./ConfirmDialog";
 import DiagnosticDetails, { isLongDiagnostic, summarizeDiagnostic } from "./DiagnosticDetails";
@@ -49,16 +59,23 @@ export default function DownloadsCenter({
   const copy = activityCenterCopy(locale);
   const downloads = useDownloadCenterTasks();
   const pendingStore = usePendingDownloadsStore();
+  const runtimePending = useRuntimePendingStore();
   const [open, setOpen] = useState(false);
-  const [pendingDiscard, setPendingDiscard] = useState<PendingDownload | null>(null);
+  const [pendingDiscard, setPendingDiscard] = useState<
+    | { kind: "hf"; entry: PendingDownload }
+    | { kind: "runtime"; entry: PendingRuntimeDownload }
+    | null
+  >(null);
   const popoverId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLElement>(null);
   const previousActiveIds = useRef<Set<string>>(new Set());
+  const previousRuntimeActiveKey = useRef<string | null>(null);
   const seenFailures = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     void refreshPendingDownloads();
+    void refreshRuntimePendingDownloads();
   }, []);
 
   const active = useMemo(
@@ -91,6 +108,17 @@ export default function DownloadsCenter({
     if (ended) void refreshPendingDownloads({ force: true });
   }, [active]);
 
+  // Engine installs share one task id; when the active one ends — installed,
+  // cancelled (which now keeps the bytes), or failed — the pending engine list
+  // is re-read so a resumable archive shows up as a paused row at once.
+  useEffect(() => {
+    const activeRuntime = active.some((task) => task.downloadKind === "runtime");
+    if (previousRuntimeActiveKey.current && !activeRuntime) {
+      void refreshRuntimePendingDownloads();
+    }
+    previousRuntimeActiveKey.current = activeRuntime ? "active" : null;
+  }, [active]);
+
   const paused = useMemo(
     () =>
       pendingStore.entries.filter(
@@ -100,6 +128,26 @@ export default function DownloadsCenter({
       ),
     [pendingStore.entries, pendingStore.resumingIds, active],
   );
+
+  // Interrupted engine downloads live in their own store; a resume that is
+  // running (or about to register its task) hides its paused row, exactly as
+  // model transfers do.
+  const runtimePaused = useMemo(
+    () =>
+      runtimePending.entries.filter(
+        (entry) =>
+          !runtimePending.resumingIds.has(entry.id) &&
+          !findActiveDownloadForRuntimePending(entry, active),
+      ),
+    [runtimePending.entries, runtimePending.resumingIds, active],
+  );
+
+  const runtimeEntryName = (entry: PendingRuntimeDownload) => {
+    const backend = backendDisplayName(locale, entry.backend);
+    return entry.kind === "pr"
+      ? `llama.cpp · ${t("ui.runtimePrBuild", { pr: entry.build.replace(/^pr/, "") })} · ${backend}`
+      : `llama.cpp · ${backend} · ${formatRuntimeVersion(entry.build)}`;
+  };
 
   const visibleCompleted = useMemo(() => {
     const activeLabels = new Set(active.map((item) => item.label));
@@ -114,6 +162,7 @@ export default function DownloadsCenter({
   const totalItems =
     active.length +
     paused.length +
+    runtimePaused.length +
     failed.length +
     visibleCompleted.length +
     unmatchedCompletedTasks.length;
@@ -185,7 +234,9 @@ export default function DownloadsCenter({
         : copy.activeCount(active.length),
     );
   }
-  if (paused.length > 0) summaryParts.push(copy.pausedCount(paused.length));
+  if (paused.length + runtimePaused.length > 0) {
+    summaryParts.push(copy.pausedCount(paused.length + runtimePaused.length));
+  }
   if (failed.length > 0 || pendingStore.error) {
     summaryParts.push(`${failed.length || 1} ${copy.failedSection}`);
   }
@@ -198,18 +249,38 @@ export default function DownloadsCenter({
       ? failed.length
       : active.length > 0
         ? active.length
-        : paused.length > 0
-          ? paused.length
+        : paused.length + runtimePaused.length > 0
+          ? paused.length + runtimePaused.length
           : 0;
   const hasErrorBadge = failed.length > 0 || Boolean(pendingStore.error);
   const hasReadyDot = badgeCount === 0 && !hasErrorBadge && completedCount > 0;
 
   const requestDiscard = (entry: PendingDownload) => {
     if (shouldConfirmDestructive()) {
-      setPendingDiscard(entry);
+      setPendingDiscard({ kind: "hf", entry });
       return;
     }
     void discardPendingDownload(entry.id);
+  };
+
+  const requestRuntimeDiscard = (entry: PendingRuntimeDownload) => {
+    if (shouldConfirmDestructive()) {
+      setPendingDiscard({ kind: "runtime", entry });
+      return;
+    }
+    void discardRuntimeDownload(entry.id);
+  };
+
+  // Clear-all is the list history wipe: failed and finished rows leave the
+  // popover, but live transfers and paused partial files keep their own
+  // per-row controls so nothing downloaded or in flight is touched.
+  const clearableCount =
+    failed.length + unmatchedCompletedTasks.length + visibleCompleted.length + (pendingStore.error ? 1 : 0);
+  const clearAll = () => {
+    for (const task of failed) dismissTask(task.id);
+    for (const task of unmatchedCompletedTasks) dismissTask(task.id);
+    for (const record of pendingStore.completed) dismissCompletedDownload(record.id);
+    if (pendingStore.error) clearPendingDownloadsError();
   };
 
   return (
@@ -262,6 +333,16 @@ export default function DownloadsCenter({
         >
           <div className="aiolm-header-popover__head">
             <h2 className="aiolm-header-popover__title">{copy.downloadsTitle}</h2>
+            {clearableCount > 0 && (
+              <button
+                type="button"
+                className="app-button app-button--ghost app-button--sm"
+                data-testid="downloads-center-clear"
+                onClick={clearAll}
+              >
+                {copy.clearAll}
+              </button>
+            )}
             <button
               type="button"
               className="app-icon-button app-icon-button--sm"
@@ -280,8 +361,13 @@ export default function DownloadsCenter({
                 {pendingStore.error}
               </FeedbackBanner>
             )}
+            {runtimePending.error && (
+              <FeedbackBanner tone="error" onDismiss={clearRuntimePendingError}>
+                {runtimePending.error}
+              </FeedbackBanner>
+            )}
 
-            {totalItems === 0 && !pendingStore.refreshing && (
+            {totalItems === 0 && !pendingStore.refreshing && !runtimePending.refreshing && (
               <p className="aiolm-header-popover__empty">{copy.emptyDownloads}</p>
             )}
 
@@ -335,7 +421,7 @@ export default function DownloadsCenter({
               </div>
             )}
 
-            {paused.length > 0 && (
+            {paused.length + runtimePaused.length > 0 && (
               <div className="aiolm-center-group">
                 <h3 className="aiolm-center-group__title">{copy.pausedSection}</h3>
                 {paused.map((entry) => {
@@ -381,6 +467,65 @@ export default function DownloadsCenter({
                         </div>
                       </div>
                       {pct !== undefined && <ProgressBar label={name} value={pct} />}
+                    </div>
+                  );
+                })}
+                {runtimePaused.map((entry) => {
+                  const busy =
+                    runtimePending.discardingIds.has(entry.id) ||
+                    runtimePending.resumingIds.has(entry.id);
+                  const name = runtimeEntryName(entry);
+                  // The total only becomes known once response headers arrived
+                  // on some attempt; before that the honest line is how many
+                  // bytes are already staged.
+                  const bytes =
+                    entry.total > 0
+                      ? `${formatBytes(entry.received)} / ${formatBytes(entry.total)}`
+                      : formatBytes(entry.received);
+                  return (
+                    <div
+                      key={entry.id}
+                      className="aiolm-center-item"
+                      data-testid="download-center-paused-row"
+                      data-runtime-pending-id={entry.id}
+                    >
+                      <div className="aiolm-center-item__top">
+                        <div className="aiolm-center-item__identity">
+                          <span className="aiolm-center-item__name" title={name}>
+                            {name}
+                          </span>
+                          <span className="aiolm-center-item__meta">
+                            {normalizeDisplayText(entry.file_name)} · {bytes}
+                          </span>
+                        </div>
+                        <div className="aiolm-center-item__actions">
+                          <button
+                            type="button"
+                            className="app-button app-button--secondary app-button--sm"
+                            data-icon="download"
+                            disabled={busy}
+                            aria-label={`${t("ui.pendingResume")}: ${name}`}
+                            onClick={() => void resumeRuntimeDownload(entry, { label: name })}
+                          >
+                            {t("ui.pendingResume")}
+                          </button>
+                          <button
+                            type="button"
+                            className="app-button app-button--ghost app-button--sm"
+                            aria-label={`${t("ui.pendingDiscard")}: ${name}`}
+                            disabled={busy}
+                            onClick={() => requestRuntimeDiscard(entry)}
+                          >
+                            {t("ui.pendingDiscard")}
+                          </button>
+                        </div>
+                      </div>
+                      {entry.total > 0 && (
+                        <ProgressBar
+                          label={name}
+                          value={Math.min(100, Math.max(0, (entry.received / entry.total) * 100))}
+                        />
+                      )}
                     </div>
                   );
                 })}
@@ -484,7 +629,12 @@ export default function DownloadsCenter({
         open={pendingDiscard !== null}
         title={t("ui.pendingDiscardTitle")}
         description={t("ui.pendingDiscardBody", {
-          file: formatModelLabel(pendingDiscard?.label ?? ""),
+          file:
+            pendingDiscard?.kind === "hf"
+              ? formatModelLabel(pendingDiscard.entry.label ?? "")
+              : pendingDiscard
+                ? runtimeEntryName(pendingDiscard.entry)
+                : "",
         })}
         confirmLabel={t("ui.pendingDiscard")}
         cancelLabel={t("common.cancel")}
@@ -492,9 +642,10 @@ export default function DownloadsCenter({
         tone="danger"
         onCancel={() => setPendingDiscard(null)}
         onConfirm={() => {
-          const entry = pendingDiscard;
+          const choice = pendingDiscard;
           setPendingDiscard(null);
-          if (entry) void discardPendingDownload(entry.id);
+          if (choice?.kind === "hf") void discardPendingDownload(choice.entry.id);
+          else if (choice) void discardRuntimeDownload(choice.entry.id);
         }}
       />
     </div>

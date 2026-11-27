@@ -290,6 +290,39 @@ pub(crate) fn rt_cancel(state: State<'_, AppState>) {
     state.runtime_cancel.store(true, Ordering::Release);
 }
 
+/// Runtime archive downloads that stopped before their install finished
+/// (cancelled mid-transfer, or cut off by quitting the app), most recent
+/// first, with the partial bytes measured from disk. The next install of the
+/// same runtime resumes these transfers byte-level; nothing here pauses or
+/// restarts anything by itself.
+#[tauri::command]
+pub(crate) async fn rt_pending_downloads(
+) -> Result<Vec<runtime::PendingRuntimeDownload>, AppError> {
+    tokio::task::spawn_blocking(runtime::list_pending_downloads)
+        .await
+        .map_err(|error| {
+            AppError::internal(format!("pending runtime downloads task failed: {error}"))
+        })
+}
+
+/// Forget an interrupted runtime download and delete its partial archives.
+/// Refused while any runtime operation holds the busy guard, so removal can
+/// never race an install writing to the same deterministic paths, and an
+/// entry whose identifiers cannot be trusted is rejected without deleting
+/// anything: only paths re-derived from a valid entry are ever removed.
+#[tauri::command]
+pub(crate) async fn rt_discard_pending_download(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), AppError> {
+    let _runtime_busy = RuntimeBusyGuard::acquire(&state.runtime_busy)?;
+    tokio::task::spawn_blocking(move || runtime::discard_pending_download(&id))
+        .await
+        .map_err(|error| {
+            AppError::internal(format!("discard pending runtime download task failed: {error}"))
+        })?
+}
+
 #[tauri::command]
 pub(crate) async fn rt_uninstall(
     state: State<'_, AppState>,

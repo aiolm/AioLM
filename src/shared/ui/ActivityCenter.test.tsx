@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../i18n/i18n";
 import { finishTask, getTaskSnapshot, registerTask, removeTask } from "../state/taskRegistry";
 import ActivityCenter from "./ActivityCenter";
+import FeedbackBanner from "./FeedbackBanner";
 import PanelFeedback, { PanelFeedbackOutlet, PanelFeedbackProvider } from "./PanelFeedback";
 import TaskStrip from "./TaskStrip";
 
@@ -198,5 +199,43 @@ describe("ActivityCenter", () => {
     expect(trigger.querySelector("progress")).toBeNull();
     expect(trigger.querySelector(".header-download-ring")).toBeNull();
     view.unmount();
+  });
+
+  it("clears finished tasks and dismissible notices while running work stays", () => {
+    function Fixture() {
+      const [notice, setNotice] = useState(true);
+      return (
+        <I18nProvider initialLocale="en">
+          <PanelFeedbackProvider>
+            <ActivityCenter hasActivity={false} title="Tasks" attentionMessage="Attention needed" globalError={false}>
+              <PanelFeedback>
+                {notice && <FeedbackBanner tone="error" onDismiss={() => setNotice(false)}>Save failed</FeedbackBanner>}
+              </PanelFeedback>
+              <TaskStrip excludeKinds={["model-launch", "model-download"]} />
+              <PanelFeedbackOutlet />
+            </ActivityCenter>
+          </PanelFeedbackProvider>
+        </I18nProvider>
+      );
+    }
+    render(<Fixture />);
+    act(() => {
+      registerTask({ id: "bg-runtime", kind: "runtime", label: "Runtime check", interruptible: true });
+      finishTask("bg-runtime", "failed", "Runtime check failed");
+      registerTask({ id: "bg-running", kind: "runtime", label: "Still working", interruptible: true });
+    });
+
+    const popover = screen.getByTestId("activity-center-popover");
+    expect(popover).not.toHaveAttribute("hidden");
+    expect(within(popover).getByRole("alert")).toHaveTextContent("Save failed");
+    expect(within(popover).getByText("Runtime check")).toBeVisible();
+
+    fireEvent.click(within(popover).getByTestId("activity-center-clear"));
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(getTaskSnapshot().map((task) => task.id)).toEqual(["bg-running"]);
+    expect(within(popover).getByText("Still working")).toBeVisible();
+    // Running work is never clearable, so the button disappears with the finished items.
+    expect(within(popover).queryByTestId("activity-center-clear")).not.toBeInTheDocument();
   });
 });

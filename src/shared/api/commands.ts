@@ -7,6 +7,7 @@ import type {
   ApiServerStatus, AppConfig, DeviceReport, ResourceEstimate,
   DownloadedModel, DownloadProgress, HfModel, HfRepositoryInspection, InstalledRuntime,
   LatestInfo, McpServer, McpTool, McpToolPayload, ModelDownloadProgress, ModelMetadata, PendingDownload,
+  PendingRuntimeDownload,
   PullRequestPreview, RuntimeBundleInfo, RuntimeCapabilities, ServerStatus,
   SessionListResult, SessionStatus, SessionSummary,
   PerformanceBenchmarkRequest, PerformanceBenchmarkResult, PerformanceBenchmarkProgress, PerformanceBenchmarkAdmission,
@@ -219,6 +220,12 @@ export const rtExport = (backend: string, build: string) =>
   invoke<RuntimeBundleInfo>("rt_export", { backend, build });
 export const rtImport = () => invoke<InstalledRuntime>("rt_import");
 export const rtCancel = () => invoke<void>("rt_cancel");
+/** Engine downloads interrupted before finishing; most recent first. */
+export const rtPendingDownloads = () =>
+  invoke<PendingRuntimeDownload[]>("rt_pending_downloads");
+/** Removes one interrupted engine download's entry and its staged bytes. */
+export const rtDiscardPendingDownload = (id: string) =>
+  invoke<void>("rt_discard_pending_download", { id });
 export const rtUninstall = (backend: string, build: string) =>
   invoke<void>("rt_uninstall", { backend, build });
 export const rtProbe = (backend = "", build = "") => invoke<RuntimeCapabilities>("rt_probe", { backend, build });

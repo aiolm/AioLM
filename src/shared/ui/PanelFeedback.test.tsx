@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import PanelFeedback, { ActivePanelContext, PanelFeedbackActivity, PanelFeedbackIndicator, PanelFeedbackOutlet, PanelFeedbackProvider } from "./PanelFeedback";
+import PanelFeedback, { ActivePanelContext, PanelFeedbackActivity, PanelFeedbackIndicator, PanelFeedbackOutlet, PanelFeedbackProvider, usePanelFeedbackSummary } from "./PanelFeedback";
 import FeedbackBanner from "./FeedbackBanner";
 import { I18nProvider } from "../i18n/i18n";
 
@@ -104,5 +104,24 @@ describe("panel notices", () => {
     expect(container).toBeEmptyDOMElement();
     rerender(<PanelFeedback><div role="status">Saved</div></PanelFeedback>);
     expect(screen.getByRole("status")).toHaveTextContent("Saved");
+  });
+
+  it("registers only drawer banners with a dismiss action as clear-all targets", () => {
+    const clearDrawer = vi.fn();
+    const clearInline = vi.fn();
+    function ClearProbe() {
+      const { clearNotices, dismissibleNotices } = usePanelFeedbackSummary();
+      return <button type="button" onClick={clearNotices}>Clear {dismissibleNotices}</button>;
+    }
+    render(<I18nProvider initialLocale="en"><PanelFeedbackProvider>
+      <FeedbackBanner tone="info" onDismiss={clearInline}>Inline hint</FeedbackBanner>
+      <PanelFeedback><FeedbackBanner tone="error" onDismiss={clearDrawer}>Save failed</FeedbackBanner></PanelFeedback>
+      <PanelFeedbackOutlet />
+      <ClearProbe />
+    </PanelFeedbackProvider></I18nProvider>);
+    // Only the portaled banner with onDismiss joins the registry.
+    fireEvent.click(screen.getByRole("button", { name: "Clear 1" }));
+    expect(clearDrawer).toHaveBeenCalledOnce();
+    expect(clearInline).not.toHaveBeenCalled();
   });
 });

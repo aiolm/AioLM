@@ -15,6 +15,16 @@ pub async fn install(
     .await
 }
 
+/// One archive an install will fetch. The name is the validated asset
+/// basename, the digest the normalized SHA-256 its bytes must hash to.
+/// `pub(super)` so it rides the `use install::*` re-export in `runtime.rs`
+/// down into the mounted test modules, like the other helpers here.
+pub(super) struct ArchivePlan {
+    pub(super) name: String,
+    pub(super) url: String,
+    pub(super) digest: String,
+}
+
 pub async fn install_with(
     progress: ProgressSink<'_>,
     backend: &str,
@@ -38,6 +48,50 @@ pub async fn install_with(
     })?)?;
     validate_download_url(&info.url)?;
     let companions = companion_assets(build, &info.file_name).await?;
+    // Resolve and validate every archive - asset name, digest, host - before
+    // any byte moves, so the sidecar entry and the deterministic partial
+    // paths can only ever describe files this module can re-derive and
+    // safely remove, and a bad companion cannot waste the main archive.
+    let mut archives = vec![ArchivePlan {
+        name: info.file_name.clone(),
+        url: info.url.clone(),
+        digest: expected,
+    }];
+    for companion in &companions {
+        validate_asset_file_name(&companion.name)?;
+        let digest = normalize_digest(companion.digest.as_deref().ok_or_else(|| {
+            AppError::validation(format!(
+                "{} has no SHA-256 digest; refusing unverified install",
+                companion.name
+            ))
+        })?)?;
+        validate_download_url(&companion.browser_download_url)?;
+        archives.push(ArchivePlan {
+            name: companion.name.clone(),
+            url: companion.browser_download_url.clone(),
+            digest,
+        });
+    }
+    // The resume entry exists from the moment the plan is known: cancelling,
+    // failing, or quitting at any point after this leaves a listing that
+    // says which archives were interrupted and where their bytes are.
+    let entry = PendingRuntimeDownload::new(
+        "release",
+        backend,
+        build,
+        None,
+        None,
+        &info.file_name,
+        archives
+            .iter()
+            .map(|archive| PendingRuntimeFile {
+                name: archive.name.clone(),
+                total: None,
+            })
+            .collect(),
+    );
+    let pending_id = entry.id.clone();
+    pending::remember(entry);
 
     let root = runtimes_root();
     let download_root = crate::home::aiolm_home().join("downloads");
@@ -52,22 +106,32 @@ pub async fn install_with(
     .await
     .map_err(|error| format!("runtime directory task failed: {error}"))??;
     let nonce = short_nonce();
-    let archive_path = download_root.join(format!(".{nonce}-{}", info.file_name));
+    // Archive partials carry the transfer identity in their names rather
+    // than a per-attempt nonce, so the next install of this runtime finds
+    // and resumes the bytes an interrupted one left behind (see `pending`).
+    // The staging directory keeps its nonce: two installs never share one.
+    let archive_path = pending::partial_path(&download_root, backend, build, &info.file_name);
     let staging = root.join(format!(".{build}-{backend}.staging-{nonce}"));
     let mut cleanup = InstallCleanup::new(archive_path.clone(), staging.clone());
+    // Interrupted installs retain their archive bytes by default: the plan
+    // may run from `Drop` when the whole install future is dropped -
+    // quitting the app mid-download - and that is exactly when the next
+    // install wants to resume. A failure that invalidates the bytes clears
+    // this below before the plan is allowed to run.
+    cleanup.retain_archives = true;
 
     let result = async {
         progress("downloading", 0.0, 0.0);
-        download_to_file(progress, "downloading", &info.url, &archive_path, &cancel).await?;
-        let hash_path = archive_path.clone();
-        let actual = tokio::task::spawn_blocking(move || sha256_file(&hash_path))
-            .await
-            .map_err(|error| format!("runtime hash task failed: {error}"))??;
-        if actual != expected {
-            return Err(AppError::validation(format!(
-                "runtime archive digest mismatch: expected {expected}, got {actual}"
-            )));
-        }
+        let main = &archives[0];
+        fetch_verified_archive(
+            progress,
+            "downloading",
+            main,
+            &archive_path,
+            &cancel,
+            |total| pending::note_total(&pending_id, &main.name, total),
+        )
+        .await?;
         progress("verified", 1.0, 1.0);
 
         progress("extracting", 0.0, 0.0);
@@ -83,42 +147,30 @@ pub async fn install_with(
         })
         .await
         .map_err(|error| format!("runtime extraction task failed: {error}"))??;
+        // A consumed archive is deleted as soon as it has been extracted, so
+        // a later listing's `received` reflects only bytes that genuinely
+        // still await their transfer.
+        let _ = tokio::fs::remove_file(&archive_path).await;
 
         // Vendor sidecars (currently only the CUDA runtime) land in the same
         // staging directory so the preflight below sees a complete runtime.
-        for companion in companions {
+        for planned in archives.iter().skip(1) {
             if cancel.load(Ordering::Acquire) {
                 return Err(AppError::cancelled("runtime install cancelled"));
             }
-            validate_asset_file_name(&companion.name)?;
-            let expected = normalize_digest(companion.digest.as_deref().ok_or_else(|| {
-                AppError::validation(format!(
-                    "{} has no SHA-256 digest; refusing unverified install",
-                    companion.name
-                ))
-            })?)?;
-            validate_download_url(&companion.browser_download_url)?;
-            let companion_path = download_root.join(format!(".{nonce}-{}", companion.name));
+            let companion_path =
+                pending::partial_path(&download_root, backend, build, &planned.name);
             cleanup.track_archive(companion_path.clone());
             progress("downloading", 0.0, 0.0);
-            download_to_file(
+            fetch_verified_archive(
                 progress,
                 "downloading",
-                &companion.browser_download_url,
+                planned,
                 &companion_path,
                 &cancel,
+                |total| pending::note_total(&pending_id, &planned.name, total),
             )
             .await?;
-            let hash_path = companion_path.clone();
-            let actual = tokio::task::spawn_blocking(move || sha256_file(&hash_path))
-                .await
-                .map_err(|error| format!("runtime hash task failed: {error}"))??;
-            if actual != expected {
-                return Err(AppError::validation(format!(
-                    "{} digest mismatch: expected {expected}, got {actual}",
-                    companion.name
-                )));
-            }
             let extract_companion = companion_path.clone();
             let extract_staging = staging.clone();
             let extract_cancel = cancel.clone();
@@ -127,6 +179,7 @@ pub async fn install_with(
             })
             .await
             .map_err(|error| format!("runtime extraction task failed: {error}"))??;
+            let _ = tokio::fs::remove_file(&companion_path).await;
         }
 
         // Upstream Windows ROCm archives can omit redistributable BLAS DLLs
@@ -186,6 +239,23 @@ pub async fn install_with(
         Ok(installed)
     }
     .await;
+    // Decide what survives the attempt before the cleanup plan runs.
+    match &result {
+        // Success: every partial was removed as it was consumed, and the
+        // resume entry has served its purpose.
+        Ok(_) => pending::forget(&pending_id),
+        // Cancelled, or a failure the bytes can outlive: keep the partial
+        // archives and the sidecar entry so the next install resumes from
+        // them instead of refetching.
+        Err(error) if interrupted_archive_is_resumable(error) => {}
+        // The plan itself was wrong or the bytes cannot become this release
+        // (missing asset, digest or size mismatch): forget the resume state
+        // and let the plan delete the archives; they cannot be trusted.
+        Err(_) => {
+            pending::forget(&pending_id);
+            cleanup.retain_archives = false;
+        }
+    }
     cleanup.finish().await;
     result
 }
@@ -218,6 +288,7 @@ async fn install_pr_artifact_with(
     artifact: PullRequestArtifact,
     cancel: Arc<AtomicBool>,
 ) -> Result<InstalledRuntime, AppError> {
+    let build = format!("pr{}", source.pull_request);
     let root = runtimes_root();
     let download_root = crate::home::aiolm_home().join("downloads");
     let required_bytes = artifact.bytes.saturating_add(INSTALLED_RUNTIME_BYTES);
@@ -236,19 +307,43 @@ async fn install_pr_artifact_with(
     })
     .await
     .map_err(|error| format!("runtime directory task failed: {error}"))??;
-    let archive_path = download_root.join(format!(".{}-{}", short_nonce(), artifact.name));
-    let cleanup_path = archive_path.clone();
+    // The same resume treatment release archives get: a deterministic
+    // partial name the next attempt at this PR finds, retained on cancel or
+    // a transient failure and dropped on success or an integrity failure.
+    // The artifact's published digest is what makes leftover bytes
+    // trustworthy again, exactly as for a release archive.
+    let archive_path = pending::partial_path(&download_root, backend, &build, &artifact.name);
+    let entry = PendingRuntimeDownload::new(
+        "pr",
+        backend,
+        &build,
+        Some(&format!("#{}", source.pull_request)),
+        Some(&source.commit),
+        &artifact.name,
+        vec![PendingRuntimeFile {
+            name: artifact.name.clone(),
+            total: Some(artifact.bytes),
+        }],
+    );
+    let pending_id = entry.id.clone();
+    pending::remember(entry);
     let result = async {
         progress("resolving", 1.0, 1.0);
         progress("downloading", 0.0, artifact.bytes as f64);
-        download_to_file(
-            progress,
-            "downloading",
-            &artifact.url,
-            &archive_path,
-            &cancel,
-        )
-        .await?;
+        // A complete archive left by an interrupted import needs no network
+        // at all; `import_bundle_with_digest` below re-checks the digest and
+        // the embedded manifest, so the same hash answers "skip the fetch".
+        if !partial_matches_digest(&archive_path, &artifact.sha256).await {
+            download_to_file_resumable(
+                progress,
+                "downloading",
+                &artifact.url,
+                &archive_path,
+                &cancel,
+                |_| {},
+            )
+            .await?;
+        }
         import_bundle_with_digest(
             &archive_path,
             Some(&artifact.sha256),
@@ -260,8 +355,99 @@ async fn install_pr_artifact_with(
         .await
     }
     .await;
-    let _ = tokio::task::spawn_blocking(move || fs::remove_file(cleanup_path)).await;
+    // Cancel and transient failures leave the partial archive and the sidecar
+    // entry for the next attempt; success consumed the bytes into an installed
+    // runtime, and an integrity failure means they cannot become this
+    // artifact, so both drop the entry and its bytes.
+    if !result
+        .as_ref()
+        .err()
+        .is_some_and(interrupted_archive_is_resumable)
+    {
+        let _ = tokio::task::spawn_blocking({
+            let path = archive_path.clone();
+            move || fs::remove_file(&path)
+        })
+        .await;
+        pending::forget(&pending_id);
+    }
     result
+}
+
+/// Whether a leftover partial archive is already exactly the bytes this
+/// install needs. This covers a complete archive left behind when a cancel
+/// or an app quit interrupted extraction or import: hashing a few hundred MB
+/// is far cheaper than fetching the same bytes again, and the published
+/// digest is what makes the leftover trustworthy either way. Any read or
+/// hash failure simply means "download it"; the transfer or the digest check
+/// after it reports the real problem.
+async fn partial_matches_digest(path: &Path, expected: &str) -> bool {
+    if !tokio::fs::symlink_metadata(path)
+        .await
+        .is_ok_and(|metadata| metadata.is_file())
+    {
+        return false;
+    }
+    let hash_path = path.to_path_buf();
+    let expected = expected.to_owned();
+    tokio::task::spawn_blocking(move || sha256_file(&hash_path))
+        .await
+        .ok()
+        .and_then(|digest| digest.ok())
+        .is_some_and(|digest| digest == expected)
+}
+
+/// Fetch one release archive to its deterministic partial path, first
+/// reusing bytes an interrupted attempt already left there, and verify the
+/// completed file against its published digest.
+///
+/// Downloading and verification are one step because leftover bytes can
+/// only become trustworthy through that digest: the transfer resumes byte-
+/// wise with an HTTP range, and the whole file is hashed at the end exactly
+/// as a fresh one would be. On mismatch the caller's cleanup deletes the
+/// archive - bytes that failed the digest cannot be resumed into anything.
+pub(super) async fn fetch_verified_archive(
+    progress: ProgressSink<'_>,
+    phase: &str,
+    plan: &ArchivePlan,
+    path: &Path,
+    cancel: &Arc<AtomicBool>,
+    note_total: impl Fn(u64) + Send + Sync,
+) -> Result<(), AppError> {
+    if partial_matches_digest(path, &plan.digest).await {
+        return Ok(());
+    }
+    download_to_file_resumable(progress, phase, &plan.url, path, cancel, note_total).await?;
+    let hash_path = path.to_path_buf();
+    let expected = plan.digest.clone();
+    let actual = tokio::task::spawn_blocking(move || sha256_file(&hash_path))
+        .await
+        .map_err(|error| format!("runtime hash task failed: {error}"))??;
+    if actual != expected {
+        return Err(AppError::validation(format!(
+            "{} digest mismatch: expected {expected}, got {actual}",
+            plan.name
+        )));
+    }
+    Ok(())
+}
+
+/// Whether an interrupted install's archive bytes can be continued later.
+///
+/// Cancellation and transient transport/environment failures leave a partial
+/// archive exactly where a byte-level resume can pick it up, so both it and
+/// the sidecar entry survive. `Validation`/`NotFound` failures mean this
+/// archive - these bytes, or this plan - is wrong, so nothing is carried
+/// into the next attempt; `io` failures classify as
+/// `Internal` (`AppError::io_kind`) and stay with the resumable group.
+fn interrupted_archive_is_resumable(error: &AppError) -> bool {
+    matches!(
+        error.kind,
+        crate::error::ErrorKind::Cancelled
+            | crate::error::ErrorKind::Unavailable
+            | crate::error::ErrorKind::Timeout
+            | crate::error::ErrorKind::Internal
+    )
 }
 
 /// Refuse a build whose head no longer matches what the user was shown.

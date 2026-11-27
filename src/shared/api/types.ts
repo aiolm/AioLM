@@ -207,6 +207,32 @@ export interface PendingDownload {
   files: { path: string; size: number }[];
 }
 
+/**
+ * A runtime (engine) download that stopped before finishing and can be
+ * continued. Cancelling or quitting keeps the partial archive beside its
+ * bytes-known-so-far entry, and the next install resumes it with an HTTP
+ * Range request - the engine-archive twin of `PendingDownload`.
+ */
+export interface PendingRuntimeDownload {
+  id: string;
+  /** "release" installs the latest published build; "pr" installs a PR artifact. */
+  kind: "release" | "pr";
+  backend: string;
+  build: string;
+  /** PR source like "#123"; null for a release. */
+  source: string | null;
+  /** The head commit the user confirmed; null for a release. */
+  commit: string | null;
+  /** Main release asset basename, for display. */
+  file_name: string;
+  /** Sum of file totals once response headers revealed them; 0 before that. */
+  total: number;
+  /** Bytes already on disk, measured when the list was read. */
+  received: number;
+  updated_at: number;
+  files: { name: string; total: number | null }[];
+}
+
 export interface LocalModelInfo {
   id: string;
   object?: string;

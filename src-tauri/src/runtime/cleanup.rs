@@ -95,6 +95,12 @@ pub(super) struct InstallCleanup {
     pub(super) directories: Vec<PathBuf>,
     pub(super) staging: PathBuf,
     pub(super) committed: bool,
+    /// Keep the downloaded archives out of the removal plan even when the
+    /// install did not commit. A cancelled runtime install leaves resumable
+    /// partial bytes whose deterministic name re-identifies the transfer
+    /// (see `pending`), so its plan retains the archives while still
+    /// clearing staging and any tracked directories.
+    pub(super) retain_archives: bool,
     /// Set once the plan has been handed off, so `Drop` does not repeat it.
     pub(super) settled: bool,
 }
@@ -106,6 +112,7 @@ impl InstallCleanup {
             directories: Vec::new(),
             staging,
             committed: false,
+            retain_archives: false,
             settled: false,
         }
     }
@@ -130,7 +137,11 @@ impl InstallCleanup {
             directories.push(self.staging.clone());
         }
         CleanupPlan {
-            files: self.archives.clone(),
+            files: if self.retain_archives {
+                Vec::new()
+            } else {
+                self.archives.clone()
+            },
             directories,
         }
     }

@@ -10,6 +10,7 @@ export interface ActivityCenterCopy {
   failedSection: string;
   emptyDownloads: string;
   closePopover: string;
+  clearAll: string;
   configureAction: string;
   launchTitle: string;
   launchLoadingSingle: string;
@@ -32,6 +33,7 @@ const copy: Record<Locale, ActivityCenterCopy> = {
     failedSection: "Failed",
     emptyDownloads: "No active or paused downloads.",
     closePopover: "Close",
+    clearAll: "Clear all",
     configureAction: "Configure",
     launchTitle: "Model loading",
     launchLoadingSingle: "Loading",
@@ -52,6 +54,7 @@ const copy: Record<Locale, ActivityCenterCopy> = {
     failedSection: "실패",
     emptyDownloads: "진행 중이거나 일시중지된 다운로드가 없습니다.",
     closePopover: "닫기",
+    clearAll: "모두 지우기",
     configureAction: "설정",
     launchTitle: "모델 로딩",
     launchLoadingSingle: "로딩 중",
@@ -72,6 +75,7 @@ const copy: Record<Locale, ActivityCenterCopy> = {
     failedSection: "失敗",
     emptyDownloads: "進行中または一時停止中のダウンロードはありません。",
     closePopover: "閉じる",
+    clearAll: "すべて消去",
     configureAction: "設定",
     launchTitle: "モデル読み込み",
     launchLoadingSingle: "読み込み中",
@@ -92,6 +96,7 @@ const copy: Record<Locale, ActivityCenterCopy> = {
     failedSection: "失败",
     emptyDownloads: "没有进行中或已暂停的下载。",
     closePopover: "关闭",
+    clearAll: "全部清除",
     configureAction: "配置",
     launchTitle: "模型加载",
     launchLoadingSingle: "正在加载",

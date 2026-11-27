@@ -15,6 +15,66 @@ fn install_cleanup_removes_partial_archive_and_staging_directory() {
 }
 
 #[test]
+fn retaining_cleanup_keeps_partial_archive_bytes_but_clears_staging() {
+    let root = std::env::temp_dir().join(format!("aiolm-cleanup-retain-{}", Uuid::new_v4()));
+    let archive = root.join(".cpu-b10638-llama-b10638-bin-win-cpu-x64.zip");
+    let staging = root.join("staging");
+    fs::create_dir_all(&staging).expect("create staging");
+    fs::write(&archive, b"partial").expect("create archive");
+    let mut cleanup = InstallCleanup::new(archive.clone(), staging.clone());
+    // The keep path of a cancelled runtime install: the resumable bytes
+    // survive, and staging is still cleaned up. Running the plan is
+    // idempotent, so the `Drop` that follows changes nothing.
+    cleanup.retain_archives = true;
+    cleanup.plan().run();
+    assert!(
+        archive.exists(),
+        "interrupted resume state must outlive the cleanup"
+    );
+    assert!(!staging.exists());
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn deterministic_partial_names_are_never_sweepable_orphans() {
+    // Resumable runtime partials are bounded by the pending store and
+    // removed by the next install or an explicit discard. None of their
+    // names may resemble the nonce-prefixed orphans the age sweep deletes,
+    // no matter which catalog backend or build kind they carry.
+    for backend in crate::runtime::CATALOG_BACKENDS {
+        for name in [
+            &format!(".{backend}-b10638-llama-b10638-bin-win-{backend}-x64.zip"),
+            &format!(".{backend}-pr27342-aiolm-pr27342-{backend}-windows-x64.zip"),
+            &format!(".{backend}-local_test-runtime.zip"),
+        ] {
+            assert!(
+                !is_runtime_download_file_name(name),
+                "{name} is resume state, not a sweepable orphan"
+            );
+        }
+    }
+    // A partial older than the sweep's age bound must still survive it.
+    let root = std::env::temp_dir().join(format!(
+        "aiolm-partial-sweep-{}-{}",
+        std::process::id(),
+        Uuid::new_v4().simple()
+    ));
+    let downloads = root.join("downloads");
+    let runtimes = root.join("runtimes");
+    fs::create_dir_all(&downloads).expect("create downloads");
+    fs::create_dir_all(&runtimes).expect("create runtimes");
+    let partial = downloads.join(".cpu-b10638-llama-b10638-bin-win-cpu-x64.zip");
+    fs::write(&partial, b"resumable bytes").expect("create partial");
+    let old_now = SystemTime::now() + ORPHAN_SWEEP_MAX_AGE + Duration::from_secs(1);
+    sweep_orphaned_work_in(&downloads, &runtimes, old_now);
+    assert!(
+        partial.exists(),
+        "the startup sweep must leave interrupted runtime downloads alone"
+    );
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
 fn orphan_sweep_removes_only_old_exactly_named_work() {
     let root = std::env::temp_dir().join(format!(
         "aiolm-orphan-sweep-{}-{}",

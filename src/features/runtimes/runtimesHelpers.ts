@@ -36,22 +36,10 @@ export function writeLatestCache(infos: Record<string, api.LatestInfo>, errors: 
   }
 }
 
-export const BACKENDS = [
-  { id: "metal", label: "backendMetal", note: "noteMetal" },
-  { id: "rocm", label: "backendRocm", note: "noteAmd" },
-  { id: "vulkan", label: "backendVulkan", note: "noteVulkan" },
-  { id: "cuda", label: "backendCuda", note: "noteNvidia" },
-  { id: "sycl", label: "backendSycl", note: "noteIntel" },
-  { id: "openvino", label: "backendOpenvino", note: "noteIntel" },
-  { id: "cpu", label: "backendCpu", note: "noteCpu" },
-] as const satisfies readonly { id: string; label: UiTextKey; note: UiTextKey }[];
-
-export function backendDisplayName(locale: Locale, backend: string): string {
-  const entry = BACKENDS.find((item) => item.id === backend);
-  return entry
-    ? translate(locale, `ui.${entry.label}`)
-    : translate(locale, "ui.unknownBackend", { id: backend });
-}
+// The backend identities moved to a shared module so the header download
+// center can name backends identically without reaching into this feature.
+import { BACKENDS, backendDisplayName } from "../../shared/runtime/runtimeBackends";
+export { BACKENDS, backendDisplayName };
 
 export interface BackendRow {
   backend: string;

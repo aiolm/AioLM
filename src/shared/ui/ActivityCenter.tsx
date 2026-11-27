@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "../i18n/i18n";
-import { isDownloadCenterTask, useTasks } from "../state/taskRegistry";
+import { dismissTask, isDownloadCenterTask, useTasks } from "../state/taskRegistry";
 import { activityCenterCopy } from "./activityCenterCopy";
 import { usePanelFeedbackSummary } from "./PanelFeedback";
 import { headerPopoverStyle, useExclusiveHeaderPopover, useHeaderPopoverPosition } from "./useHeaderPopoverPosition";
@@ -35,7 +35,13 @@ export default function ActivityCenter({
     () => tasks.filter((task) => task.state === "running" || task.state === "cancelling").length,
     [tasks],
   );
-  const { count: noticeCount, attention: noticeAttention, attentionSignatures } = usePanelFeedbackSummary();
+  // Finished work is the only thing "clear all" may drop; running and
+  // cancelling tasks keep their own stop/pause controls.
+  const clearableTasks = useMemo(
+    () => tasks.filter((task) => task.state !== "running" && task.state !== "cancelling"),
+    [tasks],
+  );
+  const { count: noticeCount, attention: noticeAttention, attentionSignatures, dismissibleNotices, clearNotices } = usePanelFeedbackSummary();
   const hasProblems = globalError || failures.length > 0 || noticeAttention > 0;
   const badgeCount =
     activeCount + failures.length + noticeCount + (globalError && noticeCount === 0 ? 1 : 0);
@@ -160,6 +166,19 @@ export default function ActivityCenter({
       >
         <div className="aiolm-header-popover__head">
           <h2 className="aiolm-header-popover__title">{title}</h2>
+          {(clearableTasks.length > 0 || dismissibleNotices > 0) && (
+            <button
+              type="button"
+              className="app-button app-button--ghost app-button--sm"
+              data-testid="activity-center-clear"
+              onClick={() => {
+                for (const task of clearableTasks) dismissTask(task.id);
+                clearNotices();
+              }}
+            >
+              {copy.clearAll}
+            </button>
+          )}
           <button
             type="button"
             className="app-icon-button app-icon-button--sm"

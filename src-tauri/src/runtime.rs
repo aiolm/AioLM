@@ -33,6 +33,7 @@ mod environment;
 mod github;
 mod install;
 mod manifests;
+mod pending;
 mod probe;
 mod toolchain;
 
@@ -73,6 +74,10 @@ pub use install::install;
 pub use install::install_pr;
 pub use install::install_pr_with;
 pub use install::install_with;
+pub use pending::discard as discard_pending_download;
+pub use pending::list as list_pending_downloads;
+pub use pending::PendingRuntimeDownload;
+pub use pending::PendingRuntimeFile;
 pub use probe::probe;
 pub use probe::probe_cancellable;
 pub use probe::run_runtime_tool;

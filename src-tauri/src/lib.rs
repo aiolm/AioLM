@@ -398,6 +398,8 @@ pub fn run() {
             commands::runtimes::rt_import,
             commands::runtimes::rt_cancel,
             commands::runtimes::rt_uninstall,
+            commands::runtimes::rt_pending_downloads,
+            commands::runtimes::rt_discard_pending_download,
             commands::runtimes::device_profile,
             commands::runtimes::rt_probe
         ])
