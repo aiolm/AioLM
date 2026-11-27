@@ -74,7 +74,7 @@ Accepting refreshed runtime options under **Key settings** repeats the support c
 
 Choose exact input UTF-8 byte sizes, client concurrencies and corpus.
 Input sizes and concurrencies are always-visible checkbox chips. Input choices
-are 1K, 4K, 16K, 64K, 256K and 1M UTF-8 bytes (K=1024, M=1024K), and the
+are 1K, 4K, 8K, 16K, 32K, 64K, 128K, 256K and 1M UTF-8 bytes (K=1024, M=1024K), and the
 benchmark page labels input sizes in K/M; concurrency choices are 1, 2, 4 and 8. Defaults are
 4K/16K input bytes, concurrencies
 1/2/4 and Python code. No measured-workload warmup is sent. Optional streamed token usage is requested
