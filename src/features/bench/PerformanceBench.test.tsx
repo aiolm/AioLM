@@ -141,7 +141,7 @@ describe("Performance benchmark workflow", () => {
     table.focus();
     fireEvent.keyDown(table, { key: 'ArrowRight' });
     expect(table.scrollLeft).toBeGreaterThan(0);
-    expect(within(table).getByRole('columnheader', { name: /Decode/ })).toBeVisible();
+    expect(within(table).getByRole('columnheader', { name: /per req/ })).toBeVisible();
     expect(within(table).getByRole('columnheader', { name: /Output/ })).toBeVisible();
     fireEvent.keyDown(table, { key: 'End' });
     expect(table.scrollLeft).toBe(640);

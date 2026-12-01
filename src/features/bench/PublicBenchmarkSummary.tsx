@@ -22,6 +22,7 @@ export function ServingResultTable({ points, copy, label = copy.servingResults }
     first_output_ms: [copy.tableFirstOutput, copy.tableFirstOutputSub, copy.milliseconds, copy.firstOutput],
     prefill_tokens_per_second: [copy.tablePrefillRate, copy.tablePrefillRateSub, copy.tokens, copy.prefillRate],
     decode_tokens_per_second: [copy.tableDecodeRate, copy.tableDecodeRateSub, copy.tokens, copy.decodeRate],
+    decode_tokens_per_second_total: [copy.tableDecodeTotalRate, copy.tableDecodeTotalRateSub, copy.tokens, copy.decodeTotalRate],
     tpot_ms: [copy.tableTpot, copy.tableTpotSub, copy.milliseconds, copy.tpot],
     reported_tokens_per_second: [copy.tableReportedRate, copy.tableReportedRateSub, copy.tokens, copy.reportedRate],
     output_bytes_per_second: [copy.tableOutputRate, '', copy.bytesPerSecond, copy.outputRate],
@@ -36,7 +37,6 @@ export function ServingResultTable({ points, copy, label = copy.servingResults }
       <thead><tr>
         <th scope="col" title={copy.inputBytes}>{copy.tableInput}<small>{copy.bytes}</small></th>
         <th scope="col" title={copy.concurrency}>{copy.tableConcurrency}</th>
-        <th scope="col" title={copy.repeat}>{copy.tableSamples}</th>
         {SERVING_METRIC_KEYS.map(key => {
           const [heading, sub, unit, full] = metrics[key];
           return <th scope="col" key={key} title={full}>{heading}{sub && <span className="performance-th-sub">{sub}</span>}<small>{unit}</small></th>;
@@ -44,7 +44,7 @@ export function ServingResultTable({ points, copy, label = copy.servingResults }
       </tr></thead>
       <tbody>{points.map(point => <tr key={`${point.input_bytes}/${point.concurrency}/${point.max_output_tokens}`}>
         <th scope="row">{formatInputSize(point.input_bytes)}</th>
-        <td>{point.concurrency}×</td><td>{point.samples}</td>
+        <td>{point.concurrency}×</td>
         {SERVING_METRIC_KEYS.map(key => <MetricCell key={key} stat={point[key]} copy={copy} memory={key === 'peak_memory_bytes'} />)}
       </tr>)}</tbody>
     </table></BenchmarkTableScroll>

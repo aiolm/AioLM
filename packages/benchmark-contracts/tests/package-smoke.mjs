@@ -353,15 +353,25 @@ try {
     for (const topology of ['attached', 'unknown']) assert.throws(() => validateBenchmarkConfiguration({
       ...configuration, execution: { ...configuration.execution, topology, memory_scope: 'owned_process_tree' } }));
 
-    const metricKeys = ['first_output_ms', 'prefill_tokens_per_second', 'decode_tokens_per_second', 'tpot_ms',
+    const metricKeys = ['first_output_ms', 'prefill_tokens_per_second', 'decode_tokens_per_second', 'decode_tokens_per_second_total', 'tpot_ms',
       'reported_tokens_per_second', 'output_bytes_per_second', 'e2e_ms', 'peak_memory_bytes'];
     assert.deepEqual(SERVING_METRIC_KEYS, metricKeys);
     assert.deepEqual(Object.keys(servingMetricValues(observed)).sort(), [...metricKeys].sort());
     assert.equal(servingMetricValues(observed).output_bytes_per_second, 60);
     assert.equal(servingMetricValues(observed).reported_tokens_per_second, null);
+    assert.equal(servingMetricValues(observed).decode_tokens_per_second_total, null);
     assert.equal(servingMetricValues(usage.measurements.rows[0]).prefill_tokens_per_second, 1100);
     assert.equal(servingMetricValues(usage.measurements.rows[0]).decode_tokens_per_second, 100);
+    assert.equal(servingMetricValues(usage.measurements.rows[0]).decode_tokens_per_second_total, 100 * usage.measurements.rows[0].concurrency);
     assert.equal(servingMetricValues(usage.measurements.rows[0]).tpot_ms, 10);
+    const concurrentUsageRow = { ...usage.measurements.rows[0], concurrency: 2, finish_reasons: ['stop', 'stop'], input_sha256_by_request: ['a'.repeat(64), 'b'.repeat(64)] };
+    assert.equal(servingMetricValues(concurrentUsageRow).decode_tokens_per_second, 100);
+    assert.equal(servingMetricValues(concurrentUsageRow).decode_tokens_per_second_total, 200);
+    assert.equal(servingMetricValues({ ...observed, concurrency: 2 }).decode_tokens_per_second_total, null);
+    for (const badConcurrency of [0, -2, 1.5, NaN, Infinity]) {
+      assert.equal(servingMetricValues({ ...usage.measurements.rows[0], concurrency: badConcurrency }).decode_tokens_per_second_total, null);
+    }
+    assert.deepEqual(summarizeServingPoints([concurrentUsageRow])[0].decode_tokens_per_second_total, { median: 200, min: 200, max: 200, samples: 1 });
     const point = summarizeServingPoints([10, null, 30].map(first_output_ms => ({ ...observed, first_output_ms })))[0];
     assert.deepEqual(Object.keys(point).sort(), ['input_bytes', 'concurrency', 'max_output_tokens', 'samples', ...metricKeys].sort());
     assert.deepEqual(point.first_output_ms, { median: 20, min: 10, max: 30, samples: 2 });
@@ -570,7 +580,7 @@ try {
   assert.deepEqual(JSON.parse(JSON.stringify(browser.namespace.publicBenchmarkSchema)), publicSchema);
   const openapi = JSON.parse(readFileSync(consumerRequire.resolve('@aiolm/benchmark-contracts/openapi'), 'utf8'));
   assert.equal(openapi.info.version, '3.0.0');
-  assert.equal(JSON.parse(readFileSync(consumerRequire.resolve('@aiolm/benchmark-contracts/package.json'), 'utf8')).version, '0.15.0');
+  assert.equal(JSON.parse(readFileSync(consumerRequire.resolve('@aiolm/benchmark-contracts/package.json'), 'utf8')).version, '0.16.0');
   assert(publicSchema.$defs.servingRuntime && publicSchema.$defs.servingExecution);
   const requestSchema = openapi.paths['/v1/benchmark-runs'].post.requestBody.content['application/json'].schema;
   assert.deepEqual(requestSchema, { $ref: './publication.schema.json' });

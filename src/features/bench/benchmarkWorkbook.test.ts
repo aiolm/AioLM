@@ -41,7 +41,7 @@ describe('benchmark workbook', () => {
     expect(sheet.getCell(1, column('max_output_tokens')).value).toBe('Max output token request');
     expect(sheet.getCell(2, column('first_output_ms.median')).value).toBe(20);
     expect(sheet.getCell(2, column('output_bytes_per_second.median')).value).toBe(60);
-    for (const key of ['prefill_tokens_per_second', 'decode_tokens_per_second', 'tpot_ms', 'reported_tokens_per_second']) {
+    for (const key of ['prefill_tokens_per_second', 'decode_tokens_per_second', 'decode_tokens_per_second_total', 'tpot_ms', 'reported_tokens_per_second']) {
       expect(sheet.getCell(2, column(`${key}.median`)).value).toBeNull();
     }
     expect(JSON.stringify(sheet.getSheetValues())).not.toMatch(/PRIVATE|synthetic|private|diagnostic/);

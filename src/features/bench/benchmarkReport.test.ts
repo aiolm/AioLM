@@ -44,15 +44,15 @@ const markdownCells = (line: string) => line.slice(1, -1).split(/(?<!\\)\|/).map
 
 // Export seams: frozen local record -> actual CSV, reopened workbook and copied Markdown.
 describe('benchmark report exports', () => {
-  it('preserves reproducibility metadata and the eight metrics in CSV, XLSX and Markdown', async () => {
+  it('preserves reproducibility metadata and the nine metrics in CSV, XLSX and Markdown', async () => {
     const record = servingBenchmark();
     const report = benchmarkReport([record]);
     const column = (key: string) => report.columns.findIndex(value => value.key === key);
-    const metricKeys = ['first_output_ms', 'prefill_tokens_per_second', 'decode_tokens_per_second', 'tpot_ms',
+    const metricKeys = ['first_output_ms', 'prefill_tokens_per_second', 'decode_tokens_per_second', 'decode_tokens_per_second_total', 'tpot_ms',
       'reported_tokens_per_second', 'output_bytes_per_second', 'e2e_ms', 'peak_memory_bytes'];
     expect(report.columns.filter(value => /\.(median|min|max|samples)$/.test(value.key ?? '')).map(value => value.key))
       .toEqual(metricKeys.flatMap(key => ['median', 'min', 'max', 'samples'].map(stat => `${key}.${stat}`)));
-    expect(report.columns).toHaveLength(60);
+    expect(report.columns).toHaveLength(64);
     expect(report.columns.map(value => value.key).join(' ')).not.toMatch(/legacy|content_bytes|reasoning_bytes|reported_prompt_tokens|reported_completion_tokens|cached|output_bytes\./);
     const csv = performanceCsv([record]).trim().split('\r\n').map(csvCells);
     const markdown = performanceMarkdown(record, 'en').split('\n').filter(line => line.startsWith('|')).map(markdownCells);
@@ -63,6 +63,7 @@ describe('benchmark report exports', () => {
       method: 'openai-chat-serving@5', 'workload.corpus': 'novel_en', 'workload.cache_policy': 'cold_prompt',
       'workload.prompt_nonce': '0123456789abcdef0123456789abcdef', max_output_tokens: 128,
       'first_output_ms.median': 20, 'prefill_tokens_per_second.median': null, 'decode_tokens_per_second.median': null,
+      'decode_tokens_per_second_total.median': null,
       'tpot_ms.median': null, 'reported_tokens_per_second.median': null, 'output_bytes_per_second.median': 60,
       'e2e_ms.median': 200, 'peak_memory_bytes.median': null,
     })) {
@@ -76,10 +77,10 @@ describe('benchmark report exports', () => {
   });
 
   it.each<[Locale, string[]]>([
-    ['en', ['First output (TTFT, ms)', 'Prompt processing per request (Prefill, tok/s)', 'Generation speed per request (Decode, tok/s)', 'Time per output token (TPOT, ms)', 'Total token throughput (tok/s)', 'Observed output (B/s)', 'Batch duration (E2E, ms)', 'Peak process RAM (bytes)']],
-    ['ko', ['첫 출력 (TTFT, ms)', '요청당 입력 처리 속도 (Prefill, tok/s)', '요청당 생성 속도 (Decode, tok/s)', '출력 토큰당 시간 (TPOT, ms)', '전체 토큰 처리량 (Throughput, tok/s)', '관측 출력 (B/s)', '배치 소요 시간 (E2E, ms)', '최대 프로세스 RAM (bytes)']],
-    ['ja', ['最初の出力 (TTFT, ms)', 'リクエストあたりの入力処理速度 (Prefill, tok/s)', 'リクエストあたりの生成速度 (Decode, tok/s)', '出力トークンあたりの時間 (TPOT, ms)', '全体トークン処理量 (Throughput, tok/s)', '観測出力 (B/s)', 'バッチ所要時間 (E2E, ms)', '最大プロセス RAM (bytes)']],
-    ['zh', ['首次输出 (TTFT, ms)', '每请求输入处理速度 (Prefill, tok/s)', '每请求生成速度 (Decode, tok/s)', '每输出令牌时间 (TPOT, ms)', '总令牌吞吐量 (Throughput, tok/s)', '观测输出 (B/s)', '批次耗时 (E2E, ms)', '进程峰值 RAM (bytes)']],
+    ['en', ['First output (TTFT, ms)', 'Prompt processing per request (Prefill, tok/s)', 'Generation speed per request (Decode, tok/s)', 'Combined generation speed of all requests (Decode total, tok/s)', 'Time per output token (TPOT, ms)', 'Total token throughput (tok/s)', 'Observed output (B/s)', 'Batch duration (E2E, ms)', 'Peak process RAM (bytes)']],
+    ['ko', ['첫 출력 (TTFT, ms)', '요청당 입력 처리 속도 (Prefill, tok/s)', '요청당 생성 속도 (Decode, tok/s)', '전체 생성 속도 (Decode 총합, tok/s)', '출력 토큰당 시간 (TPOT, ms)', '전체 토큰 처리량 (Throughput, tok/s)', '관측 출력 (B/s)', '배치 소요 시간 (E2E, ms)', '최대 프로세스 RAM (bytes)']],
+    ['ja', ['最初の出力 (TTFT, ms)', 'リクエストあたりの入力処理速度 (Prefill, tok/s)', 'リクエストあたりの生成速度 (Decode, tok/s)', '全リクエスト合計生成速度 (Decode 合計, tok/s)', '出力トークンあたりの時間 (TPOT, ms)', '全体トークン処理量 (Throughput, tok/s)', '観測出力 (B/s)', 'バッチ所要時間 (E2E, ms)', '最大プロセス RAM (bytes)']],
+    ['zh', ['首次输出 (TTFT, ms)', '每请求输入处理速度 (Prefill, tok/s)', '每请求生成速度 (Decode, tok/s)', '所有请求生成速度合计 (Decode 总量, tok/s)', '每输出令牌时间 (TPOT, ms)', '总令牌吞吐量 (Throughput, tok/s)', '观测输出 (B/s)', '批次耗时 (E2E, ms)', '进程峰值 RAM (bytes)']],
   ])('keeps %s metric labels in display order', (locale, labels) => {
     expect(benchmarkReport([servingBenchmark()], locale).columns.filter(column => column.key?.endsWith('.median'))
       .map(column => column.label.split(' · ')[0])).toEqual(labels);
@@ -170,17 +171,28 @@ describe('benchmark report exports', () => {
   });
 
   it('exports the new usage-backed observations without deriving or exposing raw token counts', () => {
-    const record = serving([trial({
-      reported_prompt_tokens: 50, reported_completion_tokens: 11, usage_status: 'complete',
-      prefill_tokens_per_second: 500, decode_tokens_per_second: 10, tpot_ms: 100,
-    })]);
+    const record = serving([
+      trial({
+        reported_prompt_tokens: 50, reported_completion_tokens: 11, usage_status: 'complete',
+        prefill_tokens_per_second: 500, decode_tokens_per_second: 10, tpot_ms: 100,
+      }),
+      trial({
+        id: '4k-c2', concurrency: 2, finish_reasons: ['stop', 'stop'], input_sha256_by_request: ['b'.repeat(64), 'c'.repeat(64)],
+        reported_prompt_tokens: 100, reported_completion_tokens: 22, usage_status: 'complete',
+        prefill_tokens_per_second: 500, decode_tokens_per_second: 10, tpot_ms: 100,
+      }),
+    ]);
     const report = benchmarkReport([record]);
     for (const [key, value] of Object.entries({
-      prefill_tokens_per_second: 500, decode_tokens_per_second: 10, tpot_ms: 100, reported_tokens_per_second: 11,
+      prefill_tokens_per_second: 500, decode_tokens_per_second: 10, decode_tokens_per_second_total: 10, tpot_ms: 100, reported_tokens_per_second: 11,
     })) {
       const index = report.columns.findIndex(column => column.key === `${key}.median`);
       expect(defined(report.rows[0])[index]).toBe(value);
     }
+    const decodeIndex = report.columns.findIndex(column => column.key === 'decode_tokens_per_second.median');
+    const decodeTotalIndex = report.columns.findIndex(column => column.key === 'decode_tokens_per_second_total.median');
+    expect(defined(report.rows[1])[decodeIndex]).toBe(10);
+    expect(defined(report.rows[1])[decodeTotalIndex]).toBe(20);
     expect(report.columns.some(column => column.key?.startsWith('reported_prompt_tokens'))).toBe(false);
     expect(report.columns.some(column => column.key?.startsWith('reported_completion_tokens'))).toBe(false);
   });

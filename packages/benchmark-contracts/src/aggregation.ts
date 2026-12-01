@@ -12,6 +12,7 @@ export const SERVING_METRIC_KEYS = [
   'first_output_ms',
   'prefill_tokens_per_second',
   'decode_tokens_per_second',
+  'decode_tokens_per_second_total',
   'tpot_ms',
   'reported_tokens_per_second',
   'output_bytes_per_second',
@@ -25,12 +26,25 @@ function servingRate(numerator: number | null, e2eMs: number): number | null {
   return Number.isFinite(rate) ? rate : null;
 }
 
+/**
+ * Decode is stored as the arithmetic mean of exactly `concurrency` per-request rates, so
+ * multiplying it back recovers the batch sum of single-stream decode speeds: the combined
+ * generation throughput while every concurrent request decodes together. Single-request
+ * and total decode separate cleanly only because that mean has one sample per launch slot.
+ */
+function decodeTotal(rate: number | null, concurrency: number): number | null {
+  if (!measured(rate) || !Number.isSafeInteger(concurrency) || concurrency <= 0) return null;
+  const total = rate * concurrency;
+  return Number.isFinite(total) ? total : null;
+}
+
 function servingValues(row: Omit<ServingBenchmarkRow, 'failed'>): Record<ServingMetricKey, number | null> {
   const observation = (value: number | null): number | null => measured(value) ? value : null;
   return {
     first_output_ms: observation(row.first_output_ms),
     prefill_tokens_per_second: observation(row.prefill_tokens_per_second),
     decode_tokens_per_second: observation(row.decode_tokens_per_second),
+    decode_tokens_per_second_total: decodeTotal(row.decode_tokens_per_second, row.concurrency),
     tpot_ms: observation(row.tpot_ms),
     reported_tokens_per_second: servingRate(row.reported_completion_tokens, row.e2e_ms),
     output_bytes_per_second: servingRate(row.output_bytes, row.e2e_ms),
@@ -78,6 +92,7 @@ export function summarizeServingPoints(rows: readonly ServingAggregationRow[]): 
           first_output_ms: [],
           prefill_tokens_per_second: [],
           decode_tokens_per_second: [],
+          decode_tokens_per_second_total: [],
           tpot_ms: [],
           reported_tokens_per_second: [],
           output_bytes_per_second: [],
@@ -102,6 +117,7 @@ export function summarizeServingPoints(rows: readonly ServingAggregationRow[]): 
     first_output_ms: servingStat(group.observations.first_output_ms),
     prefill_tokens_per_second: servingStat(group.observations.prefill_tokens_per_second),
     decode_tokens_per_second: servingStat(group.observations.decode_tokens_per_second),
+    decode_tokens_per_second_total: servingStat(group.observations.decode_tokens_per_second_total),
     tpot_ms: servingStat(group.observations.tpot_ms),
     reported_tokens_per_second: servingStat(group.observations.reported_tokens_per_second),
     output_bytes_per_second: servingStat(group.observations.output_bytes_per_second),

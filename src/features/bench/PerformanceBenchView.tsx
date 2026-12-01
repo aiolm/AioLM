@@ -220,6 +220,7 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
               <div><dt>{copy.firstOutput}</dt><dd>{copy.firstOutputHint}</dd></div>
               <div><dt>{copy.prefillRate}</dt><dd>{copy.prefillRateHint}</dd></div>
               <div><dt>{copy.decodeRate}</dt><dd>{copy.decodeRateHint}</dd></div>
+              <div><dt>{copy.decodeTotalRate}</dt><dd>{copy.decodeTotalRateHint}</dd></div>
               <div><dt>{copy.tpot}</dt><dd>{copy.tpotHint}</dd></div>
               <div><dt>{copy.reportedRate}</dt><dd>{copy.reportedRateHint}</dd></div>
               <div><dt>{copy.outputRate}</dt><dd>{copy.outputRateHint}</dd></div>

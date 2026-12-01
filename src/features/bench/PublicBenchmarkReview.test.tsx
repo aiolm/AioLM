@@ -79,7 +79,9 @@ describe('public benchmark review', () => {
     const table = within(summary).getByRole('table', { name: 'Results' });
     const cells = within(defined(within(table).getAllByRole('row')[1])).getAllByRole('cell');
     expect(cells[7]).toHaveTextContent(/^45\.0$/);
-    expect(cells[2]).toHaveTextContent(/^50\.0$/);
+    expect(cells[1]).toHaveTextContent(/^50\.0$/);
+    expect(cells[3]).toHaveTextContent(/^N\/A$/);
+    expect(cells[4]).toHaveTextContent(/^N\/A$/);
     expect(cells[6]).toHaveTextContent(/^N\/A$/);
     expect(summary).toHaveTextContent('sglang');
     expect(summary).toHaveTextContent('example/model');
@@ -94,7 +96,7 @@ describe('public benchmark review', () => {
     Object.assign(defined(snapshot.measurements.rows[0]), { first_output_ms: null, output_bytes: 0 });
     render(<PublicBenchmarkSummary snapshot={snapshot} copy={benchmarkCopy('en')} />);
     const cells = within(defined(within(screen.getByRole('table', { name: 'Results' })).getAllByRole('row')[1])).getAllByRole('cell');
-    expect(cells[2]).toHaveTextContent('N/A');
+    expect(cells[1]).toHaveTextContent('N/A');
     expect(cells[7]).toHaveTextContent(/^0\.0$/);
     expect(cells[6]).toHaveTextContent('N/A');
     expect(screen.getByLabelText('Shared details')).toHaveTextContent('valid zero-byte output');
@@ -117,12 +119,39 @@ describe('public benchmark review', () => {
     const snapshot = toPublicBenchmark(record, '00000000-0000-4000-8000-000000000001');
     render(<PublicBenchmarkSummary snapshot={snapshot} copy={benchmarkCopy('ko')} />);
     const cells = within(defined(within(screen.getByRole('table')).getAllByRole('row')[1])).getAllByRole('cell');
-    expect(cells[2]).toHaveTextContent('20.0');
-    expect(cells[3]).toHaveTextContent('2750.0');
+    expect(cells[1]).toHaveTextContent('20.0');
+    expect(cells[2]).toHaveTextContent('2750.0');
+    expect(cells[3]).toHaveTextContent('127.8');
     expect(cells[4]).toHaveTextContent('127.8');
     expect(cells[5]).toHaveTextContent('7.8');
     expect(cells[6]).toHaveTextContent('120.0');
     expect(cells[9]).toHaveTextContent('1.00 GiB');
+  });
+
+  it('displays combined decode multiplied by concurrency separately from per-request decode when concurrency > 1', () => {
+    const record = servingBenchmark();
+    record.request.concurrencies = record.result.provenance!.workload.concurrencies = [2];
+    record.request.request_usage = record.result.provenance!.workload.request_usage = true;
+    record.result.provenance!.execution = {
+      topology: 'owned', memory_scope: 'owned_process_tree',
+      settings: [...record.result.provenance!.execution.settings,
+        { target: 'request' as const, scope: [], name: 'stream_options.include_usage', value: true, unit: null, role: null }]
+        .sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
+    };
+    Object.assign(defined(record.result.rows[0]), {
+      concurrency: 2,
+      input_sha256_by_request: ['a'.repeat(64), 'b'.repeat(64)],
+      finish_reasons: ['stop', 'stop'],
+      reported_prompt_tokens: 110, reported_completion_tokens: 48,
+      prefill_tokens_per_second: 2750, decode_tokens_per_second: 127.7777777778, tpot_ms: 180 / 23,
+      usage_status: 'complete', peak_memory_bytes: 1073741824,
+    });
+    const snapshot = toPublicBenchmark(record, '00000000-0000-4000-8000-000000000001');
+    render(<PublicBenchmarkSummary snapshot={snapshot} copy={benchmarkCopy('en')} />);
+    const cells = within(defined(within(screen.getByRole('table')).getAllByRole('row')[1])).getAllByRole('cell');
+    expect(cells[0]).toHaveTextContent(/^2×$/);
+    expect(cells[3]).toHaveTextContent(/^127\.8$/);
+    expect(cells[4]).toHaveTextContent(/^255\.6$/);
   });
 
   it('prepares a review only when opened and never publishes automatically', async () => {

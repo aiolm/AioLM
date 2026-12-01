@@ -101,7 +101,7 @@ describe('performance history and export', () => {
     expect(value('method')).toBe('openai-chat-serving@5');
     expect(value('output_bytes_per_second.median')).toBe(60);
     expect(value('e2e_ms.median')).toBe(200);
-    for (const key of ['prefill_tokens_per_second', 'decode_tokens_per_second', 'tpot_ms', 'reported_tokens_per_second']) {
+    for (const key of ['prefill_tokens_per_second', 'decode_tokens_per_second', 'decode_tokens_per_second_total', 'tpot_ms', 'reported_tokens_per_second']) {
       expect(value(`${key}.median`)).toBeNull();
     }
   });

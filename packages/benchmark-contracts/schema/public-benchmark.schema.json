@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:aiolm:benchmark:public:1",
   "title": "AioLM public benchmark submission",
-  "description": "A reviewed public schema-4 snapshot for openai-chat-serving@5. Null means unknown. Local paths, raw arguments, diagnostics and persistent hardware identifiers are excluded. Model status sha256 requires a hash; unidentified and multipart require null. Cold Prompt uses corpus version 2, a fresh run nonce, no workload warmup and unique actual request input hashes. The eight metrics are first-output latency, per-request prompt processing, per-request generation speed, time per output token, total reported token throughput, output byte throughput, batch end-to-end duration and sampled owned process-tree memory. Token metrics depend on engine-reported usage; unavailable evidence remains null.",
+  "description": "A reviewed public schema-4 snapshot for openai-chat-serving@5. Null means unknown. Local paths, raw arguments, diagnostics and persistent hardware identifiers are excluded. Model status sha256 requires a hash; unidentified and multipart require null. Cold Prompt uses corpus version 2, a fresh run nonce, no workload warmup and unique actual request input hashes. The nine metrics are first-output latency, per-request prompt processing, per-request generation speed, combined generation speed across concurrent launch slots (decode_tokens_per_second multiplied by concurrency), time per output token, total reported token throughput, output byte throughput, batch end-to-end duration and sampled owned process-tree memory. Token metrics depend on engine-reported usage; unavailable evidence remains null.",
   "$ref": "#/$defs/serving",
   "$defs": {
     "gpu": {

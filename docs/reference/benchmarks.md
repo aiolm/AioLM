@@ -158,6 +158,7 @@ not retained in memory.
 | First observed output (TTFT, ms) | Mean request start to first nonempty content or reasoning byte; unavailable if any slot emits no output. |
 | Prompt processing per request (Prefill, tok/s) | Mean of `1000 × reported prompt tokens / first-output ms`; each slot needs positive prompt usage and first-output time. |
 | Generation speed per request (Decode, tok/s) | Mean of `1000 / slot TPOT`; needs at least two reported completion tokens and positive post-first-output duration in every slot. |
+| Combined generation speed of all requests (Decode total, tok/s) | `decode_tokens_per_second × concurrency`: the sum of the per-slot decode speeds while every concurrent request generates; same evidence as generation speed per request. |
 | Time per output token (TPOT, ms) | Mean of `(request E2E − first output) / (reported completion tokens − 1)`; request E2E ends at its `[DONE]`. |
 | Total token throughput (tok/s) | Batch reported completion-token total divided by batch E2E in seconds. |
 | Output throughput (B/s) | Batch decoded UTF-8 output bytes divided by batch E2E in seconds; includes content and reasoning, not tool arguments or framing. |
@@ -166,7 +167,8 @@ not retained in memory.
 
 The three per-request token metrics need engine-reported usage and stay
 unavailable without it. A missing slot input or non-finite result makes that
-metric unavailable for the row. Invalid usage clears all three derived metrics.
+metric unavailable for the row. Invalid usage clears all three derived metrics
+and the combined generation speed derived from them.
 Raw output bytes and prompt/completion counts remain evidence, not display or
 export metrics. Counters are never inferred from chunks, bytes, caps or earlier
 usage snapshots. A completed zero-byte response has no first-output observation;

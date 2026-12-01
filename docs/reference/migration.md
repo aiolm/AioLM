@@ -67,8 +67,9 @@ use schema3; public submissions use schema4. Requests retain Cold Prompt
 input isolation, a fresh run nonce and per-slot input hashes. The output cap is
 1–128 tokens; desktop runs send 128 and measure each point once.
 
-Results expose exactly eight metrics. Per-request prompt processing,
-generation speed and time per output token require engine usage evidence.
+Results expose exactly nine metrics. Per-request prompt processing,
+generation speed and time per output token require engine usage evidence; the
+combined generation speed sums the per-request decode across concurrent slots.
 Raw byte and token counts remain row evidence rather than display metrics.
 
 Older journals and frozen requests are not converted or rewritten. Unsupported

@@ -27,7 +27,7 @@ deletion.
 
 ## Versioned public contracts
 
-`@aiolm/benchmark-contracts` 0.15.0 accepts only `openai-chat-serving@5`
+`@aiolm/benchmark-contracts` 0.16.0 accepts only `openai-chat-serving@5`
 with public schema4. The `/v1` publication body is always
 `{ benchmark, description_md }`; bare submissions and historical methods are
 rejected. A website must deploy the matching contract before accepting uploads.
@@ -45,10 +45,11 @@ rejection permits resending that batch without the field; mixed acceptance and
 rejection fails. Provenance records the effective usage request and exact
 matching request descriptors. Valid unsolicited response counters are preserved.
 
-Each operating point exposes exactly eight metrics: first output, prompt
-processing per request, generation speed per request, time per output token,
-total token throughput, output byte throughput, batch end-to-end time and peak
-owned process-tree RAM. Token-derived per-request metrics require engine usage;
+Each operating point exposes exactly nine metrics: first output, prompt
+processing per request, generation speed per request, summed generation speed
+across the concurrent requests, time per output token, total token throughput,
+output byte throughput, batch end-to-end time and peak owned process-tree RAM.
+Token-derived per-request metrics require engine usage;
 missing evidence stays unavailable. Raw output bytes and prompt/completion
 counts remain row inputs, not displayed metrics. See [Benchmarks](benchmarks.md)
 for formulas and aggregation.

@@ -140,7 +140,7 @@ export type ServingAggregationRow = Omit<ServingBenchmarkRow, 'failed'> & {
 };
 
 export type ServingMetricKey =
-  | 'first_output_ms' | 'prefill_tokens_per_second' | 'decode_tokens_per_second' | 'tpot_ms'
+  | 'first_output_ms' | 'prefill_tokens_per_second' | 'decode_tokens_per_second' | 'decode_tokens_per_second_total' | 'tpot_ms'
   | 'reported_tokens_per_second' | 'output_bytes_per_second' | 'e2e_ms' | 'peak_memory_bytes';
 
 export interface ServingMetricStat {
