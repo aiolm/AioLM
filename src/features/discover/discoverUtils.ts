@@ -22,6 +22,13 @@ export function validateHfRepoId(value: string): boolean {
   return parts.length === 2 && parts.every((part) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(part));
 }
 
+/** Recognizes Hugging Face 401/403 authentication errors so Discover can offer token setup on demand. */
+export function isHfAuthError(message: string | null | undefined): boolean {
+  if (!message) return false;
+  return /\bHTTP\s+(?:401|403)\b/i.test(message)
+    || /requires authentication|rejected access|access token/i.test(message);
+}
+
 export function validateHfPath(value: string): boolean {
   const path = value.trim();
   if (!path || path.startsWith("/") || path.includes("\\")) return false;

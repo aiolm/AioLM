@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { firstShard, groupHfFiles, groupSafetensorsFiles, markInstalled, selectedBundleContains, shardTotal } from './discoverUtils';
+import { firstShard, groupHfFiles, groupSafetensorsFiles, isHfAuthError, markInstalled, selectedBundleContains, shardTotal } from './discoverUtils';
 import { defined } from '../../testing/assertDefined';
 
 describe('GGUF download choices', () => {
@@ -133,5 +133,26 @@ describe('Safetensors download choices', () => {
       files: [file('4bit/model-0001-of-0002.safetensors'), second],
       displayPath: '4bit/model.safetensors', sizeBytes: 3072, shardCount: 2, missingParts: 0,
     }]);
+  });
+});
+
+describe('isHfAuthError', () => {
+  it('detects 401/403 HTTP status and Hugging Face auth failure messages', () => {
+    expect(isHfAuthError('This repository requires authentication (HTTP 401 Unauthorized). Accept its terms on huggingface.co and add a Hugging Face access token in Settings.')).toBe(true);
+    expect(isHfAuthError('Hugging Face rejected access (HTTP 403 Forbidden). Accept the model license on huggingface.co or check your Hugging Face access token.')).toBe(true);
+    expect(isHfAuthError('Failed with HTTP 401')).toBe(true);
+    expect(isHfAuthError('Failed with HTTP 403')).toBe(true);
+    expect(isHfAuthError('Repository requires authentication.')).toBe(true);
+    expect(isHfAuthError('Hugging Face rejected access.')).toBe(true);
+    expect(isHfAuthError('Invalid Hugging Face access token.')).toBe(true);
+  });
+
+  it('ignores non-auth errors and empty values', () => {
+    expect(isHfAuthError(null)).toBe(false);
+    expect(isHfAuthError(undefined)).toBe(false);
+    expect(isHfAuthError('')).toBe(false);
+    expect(isHfAuthError('Hugging Face API 404 Not Found: repository not found')).toBe(false);
+    expect(isHfAuthError('Hugging Face API 429 Too Many Requests: rate limited')).toBe(false);
+    expect(isHfAuthError('Network request timed out')).toBe(false);
   });
 });

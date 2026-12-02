@@ -17,12 +17,14 @@ import type { PendingDownload } from '../../shared/api/index';
 import type { AppTask } from '../../shared/state/taskRegistry';
 import { useModelDownloads } from '../../shared/state/modelDownloadTask';
 import { discoverRecoveryCopy } from './discoverRecoveryCopy';
+import HfTokenDialog from './HfTokenDialog';
 import type { HfSearchFormat, HfSortKey } from '../../shared/api/index';
 import {
   formatBytes,
   formatSpeedBps,
   groupHfFiles,
   groupSafetensorsFiles,
+  isHfAuthError,
   quantLabel,
   selectedBundleContains,
   shardTotal,
@@ -157,13 +159,10 @@ export default function DiscoverView({ controller }: { controller: ReturnType<ty
     includeCompanions, setIncludeCompanions, snapshotCandidate, downloadSnapshot, wholeSnapshots, installedSnapshot,
     checkingSnapshots, currentInspectionError, noInAppDownload, safetensorsFiles, repoSnapshots, installed, download,
     discarding, discardBusy, discardPending, setDiscarding, openModelCard, fileFilter, setFileFilter,
-    hfTokenConfigured, hfTokenInput, setHfTokenInput, hfTokenBusy, hfTokenFeedback, setHfTokenFeedback,
-    hfTokenOpen, setHfTokenOpen, saveHfToken, clearHfToken,
+    hfTokenConfigured, hfTokenDialogOpen, hfTokenNotice, setHfTokenNotice, openHfTokenDialog, closeHfTokenDialog, handleHfTokenSaved,
   } = controller;
 
   const fileFilterId = useId();
-  const tokenInputId = useId();
-  const tokenInputRef = useRef<HTMLInputElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const modelDownloadTasks = useModelDownloads();
   const hasFailedModelDownload = modelDownloadTasks.some(
@@ -263,58 +262,32 @@ export default function DiscoverView({ controller }: { controller: ReturnType<ty
         </button>
       </form>
 
-      <details
-        className="discover-token-disclosure app-card app-card--tight mb-3"
-        open={hfTokenOpen}
-        onToggle={(event) => setHfTokenOpen(event.currentTarget.open)}
-      >
-        <summary className="discover-token-summary cursor-pointer text-xs font-medium ui-color-ink">
-          <span>{tokenCopy.tokenTitle}</span>
-          <Badge tone={hfTokenConfigured ? 'success' : 'neutral'}>
-            <StableLabel value={hfTokenConfigured ? tokenCopy.tokenConfigured : tokenCopy.tokenNotConfigured} labels={[tokenCopy.tokenConfigured, tokenCopy.tokenNotConfigured]} />
-          </Badge>
-        </summary>
-        <div className="mt-3 space-y-2.5">
-          <div className="flex flex-wrap items-end gap-2">
-            <div className="min-w-0 flex-[1_1_16rem]">
-              <label htmlFor={tokenInputId} className="block text-xs ui-color-muted">{tokenCopy.tokenLabel}</label>
-              <input
-                ref={tokenInputRef}
-                id={tokenInputId}
-                type="password"
-                autoComplete="off"
-                value={hfTokenInput}
-                onChange={(event) => setHfTokenInput(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') {
-                    event.preventDefault();
-                    void saveHfToken();
-                  }
-                }}
-                placeholder={tokenCopy.tokenPlaceholder}
-                disabled={hfTokenBusy}
-                className="app-input mt-1"
-              />
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={() => void saveHfToken()} disabled={hfTokenBusy || !hfTokenInput.trim()} className="app-button app-button--primary">{tokenCopy.tokenSave}</button>
-              {hfTokenConfigured && <button type="button" onClick={() => void clearHfToken()} disabled={hfTokenBusy} className="app-button app-button--secondary">{tokenCopy.tokenClear}</button>}
-            </div>
-          </div>
-          <p className="text-xs ui-color-faint">{tokenCopy.tokenHint}</p>
-          {hfTokenFeedback && (
-            <FeedbackBanner tone={hfTokenFeedback.tone === 'error' ? 'error' : 'success'} onDismiss={() => setHfTokenFeedback(null)}>
-              {hfTokenFeedback.message}
-            </FeedbackBanner>
-          )}
-        </div>
-      </details>
-
       {error && hasFailedModelDownload && (
-        <FeedbackBanner tone="error" title={t("error.wrong")} onDismiss={() => setError(null)}>{error}</FeedbackBanner>
+        <FeedbackBanner
+          tone="error"
+          title={t("error.wrong")}
+          onDismiss={() => setError(null)}
+          action={isHfAuthError(error) ? { label: tokenCopy.gatedConfigure, onClick: openHfTokenDialog } : undefined}
+        >
+          {error}
+        </FeedbackBanner>
       )}
       <PanelFeedback>
-        {error && !hasFailedModelDownload && <FeedbackBanner tone="error" title={t("error.wrong")} onDismiss={() => setError(null)}>{error}</FeedbackBanner>}
+        {error && !hasFailedModelDownload && (
+          <FeedbackBanner
+            tone="error"
+            title={t("error.wrong")}
+            onDismiss={() => setError(null)}
+            action={isHfAuthError(error) ? { label: tokenCopy.gatedConfigure, onClick: openHfTokenDialog } : undefined}
+          >
+            {error}
+          </FeedbackBanner>
+        )}
+        {hfTokenNotice && (
+          <FeedbackBanner tone="success" onDismiss={() => setHfTokenNotice(null)}>
+            {hfTokenNotice}
+          </FeedbackBanner>
+        )}
         {notice?.repo === selected?.id && notice?.destination === modelsDir && <FeedbackBanner tone="success" title={t("panel.downloadComplete")} onDismiss={() => setNotice(null)}>{notice.message}</FeedbackBanner>}
       </PanelFeedback>
 
@@ -389,18 +362,38 @@ export default function DiscoverView({ controller }: { controller: ReturnType<ty
                 title={tokenCopy.gatedTitle}
                 action={{
                   label: tokenCopy.gatedConfigure,
-                  onClick: () => {
-                    setHfTokenOpen(true);
-                    window.requestAnimationFrame(() => tokenInputRef.current?.focus());
-                  },
+                  onClick: openHfTokenDialog,
                 }}
               >
                 {tokenCopy.gatedBody}
               </FeedbackBanner>
             )}
             {loadingFiles && <div className="p-6 text-center text-sm ui-color-muted" role="status">{t("extra.readingFiles")}</div>}
-            {!loadingFiles && currentInspectionError && <FeedbackBanner tone="error" className="mx-4 my-3" title={discoverRecoveryCopy[locale]}
-              action={{ label: t("panel.retry"), onClick: () => void inspect(selected) }}>{currentInspectionError.message}</FeedbackBanner>}
+            {!loadingFiles && currentInspectionError && (
+              <FeedbackBanner
+                tone="error"
+                className="mx-4 my-3"
+                title={discoverRecoveryCopy[locale]}
+                action={{ label: t("panel.retry"), onClick: () => void inspect(selected) }}
+              >
+                {isHfAuthError(currentInspectionError.message) && !(selected.gated && !hfTokenConfigured) ? (
+                  <>
+                    <p>{currentInspectionError.message}</p>
+                    <div className="mt-2">
+                      <button
+                        type="button"
+                        className="app-button app-button--secondary app-button--sm"
+                        onClick={openHfTokenDialog}
+                      >
+                        {tokenCopy.gatedConfigure}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  currentInspectionError.message
+                )}
+              </FeedbackBanner>
+            )}
             {!loadingFiles && noInAppDownload && <div className="p-6 text-center text-xs ui-color-faint" role="status">{providerCopy[locale].noInAppDownload}</div>}
             {!loadingFiles && totalFileGroups > 1 && (
               <div className="discover-file-filter px-4 pt-3">
@@ -617,6 +610,11 @@ export default function DiscoverView({ controller }: { controller: ReturnType<ty
         busy={discardBusy}
         onConfirm={() => { if (discarding) void discardPending(discarding); }}
         onCancel={() => { if (!discardBusy) setDiscarding(null); }}
+      />
+      <HfTokenDialog
+        open={hfTokenDialogOpen}
+        onClose={closeHfTokenDialog}
+        onSaved={handleHfTokenSaved}
       />
     </div>
   );

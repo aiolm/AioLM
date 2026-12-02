@@ -463,7 +463,7 @@ pub(super) fn auth_failure_message(status: reqwest::StatusCode, has_token: bool)
         )
     } else {
         format!(
-            "This repository requires authentication (HTTP {status}). Accept its terms on huggingface.co and add a Hugging Face access token in Discover."
+            "This repository requires authentication (HTTP {status}). Accept its terms on huggingface.co and add a Hugging Face access token in Settings."
         )
     }
 }
@@ -2627,7 +2627,7 @@ mod tests {
         }
         assert!(
             auth_failure_message(reqwest::StatusCode::UNAUTHORIZED, false)
-                .contains("add a Hugging Face access token")
+                .contains("add a Hugging Face access token in Settings")
         );
         assert!(auth_failure_message(reqwest::StatusCode::FORBIDDEN, true)
             .contains("Accept the model license"));

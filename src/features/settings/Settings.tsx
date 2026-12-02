@@ -16,6 +16,7 @@ import { preferenceText } from "../../shared/i18n/preferenceText";
 import { getNotificationPermission, requestNotificationPermission, sendTestNotification, type NotificationPermission } from "../../shared/lib/notifications";
 import type { AppStore } from "../../shared/state/store";
 import AppUpdateSettings from "../updates/AppUpdateSettings";
+import HfTokenSettings from "./HfTokenSettings";
 import PersonalizationSettings, { usePersonalizationEditor } from "./PersonalizationSettings";
 import { personalizationText } from "../../shared/i18n/personalizationText";
 import { useFlashMessage } from "../../shared/hooks/useFlashMessage";
@@ -383,6 +384,7 @@ export default function SettingsPanel({ preferences, update, reset, store, updat
             </label>
           </ActionRow>
           {ioError && <FeedbackBanner tone="error" className="settings-row-feedback">{normalizeDisplayText(ioError)}</FeedbackBanner>}
+          {isNativeRuntimeAvailable() && <HfTokenSettings query={normalizedQuery} />}
           <div className="settings-danger-zone" role="group" aria-labelledby="settings-danger-title">
             <h3 id="settings-danger-title">{dangerText[locale].title}</h3>
             <ActionRow id="settings-reset" label={t("settings.resetAction")} description={resetCopy.resetHint} danger>

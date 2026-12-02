@@ -10,9 +10,6 @@
 .discover-results .app-list-row, .discover-detail .app-list-row { padding: 10px 12px; }
 .discover-file-row { display: grid; gap: 8px; min-width: 0; }
 .discover-file-row__main { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-width: 0; }
-.discover-token-disclosure { padding: 12px 16px; }
-.discover-token-disclosure > summary.discover-token-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.discover-token-disclosure > summary.discover-token-summary::after { margin-inline-start: auto; }
 .discover-file-filter { border-bottom: 1px solid var(--ui-border); padding-bottom: 12px; }
 /* Download actions move to a new line before a narrow card can clip Cancel. */
 .discover-progress-summary, .discover-progress-actions { min-width: 0; flex-wrap: wrap; }

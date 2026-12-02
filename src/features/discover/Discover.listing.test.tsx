@@ -5,6 +5,7 @@ import * as api from "../../shared/api/index";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { createTestStore } from "../../testing/appStore";
 import { finishTask, getTaskSnapshot, registerTask, removeTask, TASK_CLEAR_DELAY_MS, updateTask } from "../../shared/state/taskRegistry";
+import { resetHfTokenStoreForTests } from "../../shared/state/hfTokenStore";
 import { resetPendingDownloadsStoreForTests } from "../../shared/state/pendingDownloadsStore";
 import { defined } from "../../testing/assertDefined";
 import { DraftGuardProvider, useEditorDraft } from "../../shared/state/draftGuard";
@@ -62,10 +63,18 @@ describe("Discover listing and installed files", () => {
     vi.mocked(api.hfModelFiles).mockResolvedValue(ggufOnly([]));
     vi.mocked(api.hfInstalledFiles).mockResolvedValue([]);
     vi.mocked(api.hfInstalledSnapshots).mockResolvedValue([]);
+    vi.mocked(api.hfTokenStatus).mockResolvedValue({ configured: false });
+    vi.mocked(api.hfSetToken).mockResolvedValue({ configured: true });
+    vi.mocked(api.hfClearToken).mockResolvedValue({ configured: false });
+    resetHfTokenStoreForTests();
     resetPendingDownloadsStoreForTests();
     localStorage.clear();
   });
-  afterEach(() => { resetPendingDownloadsStoreForTests(); for (const task of getTaskSnapshot()) removeTask(task.id); });
+  afterEach(() => {
+    resetHfTokenStoreForTests();
+    resetPendingDownloadsStoreForTests();
+    for (const task of getTaskSnapshot()) removeTask(task.id);
+  });
 
   it("opens on trending repositories without a search term and still re-lists by most downloads", async () => {
     // The synthetic Hub ranks a different repository first for each order, so
@@ -772,7 +781,7 @@ describe("Discover listing and installed files", () => {
     expect(screen.getByRole("button", { name: "Download: model.gguf" })).toBeEnabled();
   });
 
-  it("clears catalog search, filters in-repo files with type=search, manages HF token, and links gated warning", async () => {
+  it("hides token controls until needed, clears search, filters in-repo files, and configures HF token in a modal", async () => {
     vi.mocked(api.hfSearchModels).mockResolvedValue([
       { ...repository, id: "owner/gated-repo", gated: true },
     ]);
@@ -781,6 +790,9 @@ describe("Discover listing and installed files", () => {
       { path: "model-F16.gguf", size_bytes: 2000, is_mmproj: false, download_url: "" },
     ]));
     render(<I18nProvider initialLocale="en"><DiscoverPanel store={createTestStore()} /></I18nProvider>);
+
+    expect(screen.queryByText("Hugging Face access token")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Access token")).not.toBeInTheDocument();
 
     const catalogSearch = screen.getByRole("textbox");
     fireEvent.change(catalogSearch, { target: { value: "qwen" } });
@@ -804,19 +816,72 @@ describe("Discover listing and installed files", () => {
     expect(screen.getByRole("button", { name: "Download: model-F16.gguf" })).toBeVisible();
 
     fireEvent.click(screen.getByRole("button", { name: "Configure token" }));
-    const tokenInput = screen.getByLabelText("Access token");
+    const dialog = await screen.findByRole("dialog", { name: "Hugging Face access token" });
+    expect(dialog).toBeVisible();
+    const tokenInput = within(dialog).getByLabelText("Access token");
     expect(tokenInput).toHaveAttribute("type", "password");
     await waitFor(() => expect(tokenInput).toHaveFocus());
     fireEvent.change(tokenInput, { target: { value: "hf_synthetic_test_token" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save token" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save token" }));
     await waitFor(() => expect(api.hfSetToken).toHaveBeenCalledWith("hf_synthetic_test_token"));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Hugging Face access token" })).not.toBeInTheDocument());
+    expect(screen.queryByText("Gated repository")).not.toBeInTheDocument();
     expect(await screen.findByText("Hugging Face access token saved.")).toBeVisible();
-    expect(screen.getByText("Token saved")).toBeVisible();
+  });
 
-    fireEvent.click(screen.getByRole("button", { name: "Clear token" }));
+  it("offers token configuration on 401/403 inspection errors, allows clearing stale tokens, and retries inspection on save", async () => {
+    vi.mocked(api.hfTokenStatus).mockResolvedValue({ configured: true });
+    vi.mocked(api.hfSearchModels).mockResolvedValue([
+      { ...repository, id: "owner/gated-repo", gated: true },
+    ]);
+    vi.mocked(api.hfModelFiles)
+      .mockRejectedValueOnce(new Error("Hugging Face rejected access (HTTP 403 Forbidden). Accept the model license on huggingface.co or check your Hugging Face access token."))
+      .mockResolvedValueOnce(ggufOnly([
+        { path: "model.gguf", size_bytes: 1000, is_mmproj: false, download_url: "" },
+      ]));
+    render(<I18nProvider initialLocale="en"><DiscoverPanel store={createTestStore()} /></I18nProvider>);
+
+    fireEvent.click(await screen.findByRole("button", { name: /owner\/gated-repo/ }));
+    expect(await screen.findByText(/HTTP 403 Forbidden/)).toBeVisible();
+    const configureButtons = screen.getAllByRole("button", { name: "Configure token" });
+    expect(configureButtons).toHaveLength(1);
+
+    fireEvent.click(configureButtons[0]!);
+    const dialog = await screen.findByRole("dialog", { name: "Hugging Face access token" });
+    expect(within(dialog).getByText("Token saved")).toBeVisible();
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Clear token" }));
     await waitFor(() => expect(api.hfClearToken).toHaveBeenCalledOnce());
-    expect(await screen.findByText("Hugging Face access token removed.")).toBeVisible();
-    expect(screen.getByText("Not set")).toBeVisible();
+    expect(await within(dialog).findByText("Hugging Face access token removed.")).toBeVisible();
+    expect(within(dialog).getByText("Not set")).toBeVisible();
+
+    const tokenInput = within(dialog).getByLabelText("Access token");
+    fireEvent.change(tokenInput, { target: { value: "hf_replacement_token" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save token" }));
+
+    await waitFor(() => expect(api.hfSetToken).toHaveBeenCalledWith("hf_replacement_token"));
+    await waitFor(() => expect(api.hfModelFiles).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Hugging Face access token" })).not.toBeInTheDocument());
+    expect(await screen.findByRole("button", { name: "Download: model.gguf" })).toBeVisible();
+    expect(screen.getByText("Hugging Face access token saved.")).toBeVisible();
+  });
+
+  it("offers token configuration when a download fails with HTTP 401/403", async () => {
+    vi.mocked(api.hfSearchModels).mockResolvedValue([repository]);
+    vi.mocked(api.hfModelFiles).mockResolvedValue(ggufOnly([
+      { path: "model.gguf", size_bytes: 1000, is_mmproj: false, download_url: "" },
+    ]));
+    vi.mocked(api.hfDownloadModel).mockRejectedValueOnce(
+      new Error("This repository requires authentication (HTTP 401 Unauthorized). Accept its terms on huggingface.co and add a Hugging Face access token in Settings."),
+    );
+    render(<I18nProvider initialLocale="en"><DiscoverPanel store={createTestStore()} /></I18nProvider>);
+
+    fireEvent.click(await screen.findByRole("button", { name: /owner\/model/ }));
+    await clickDownload("Download: model.gguf");
+
+    expect(await screen.findByText(/HTTP 401 Unauthorized/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Configure token" }));
+    expect(await screen.findByRole("dialog", { name: "Hugging Face access token" })).toBeVisible();
   });
 
   it("does not freeze searching when re-selecting the active format in flight or when typing a new query", async () => {

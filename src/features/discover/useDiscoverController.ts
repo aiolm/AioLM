@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from 'react';
 import * as api from '../../shared/api/index';
+import { hfTokenCopy } from '../../shared/i18n/hfTokenCopy';
 import { useI18n } from '../../shared/i18n/i18n';
 import { modelActions } from '../../shared/i18n/modelActions';
 import { useDraftGuard } from '../../shared/state/draftGuard';
+import { refreshHfTokenStatus, useHfTokenStatus } from '../../shared/state/hfTokenStore';
 import { useModelSettings } from '../model-settings/ModelSettingsProvider';
 import { previewExecution } from '../models/modelExecutionState';
 import type { DiscoverProps, DownloadedChoice, DownloadNotice } from './discoverControllerTypes';
 import { discoverTokenCopy } from './discoverTokenCopy';
+import { isHfAuthError } from './discoverUtils';
 import { useDiscoverCatalog } from './useDiscoverCatalog';
 import { useDiscoverTransfers } from './useDiscoverTransfers';
 import { usePendingDownloads } from './usePendingDownloads';
@@ -16,11 +19,9 @@ export function useDiscoverController({ store, active = true, onSelectModel, onO
   const { t, locale } = useI18n();
   const [includeCompanions, setIncludeCompanions] = useState(false);
   const [fileFilter, setFileFilter] = useState('');
-  const [hfTokenConfigured, setHfTokenConfigured] = useState(false);
-  const [hfTokenInput, setHfTokenInput] = useState('');
-  const [hfTokenBusy, setHfTokenBusy] = useState(false);
-  const [hfTokenFeedback, setHfTokenFeedback] = useState<{ tone: 'info' | 'error'; message: string } | null>(null);
-  const [hfTokenOpen, setHfTokenOpen] = useState(false);
+  const { configured: hfTokenConfigured } = useHfTokenStatus();
+  const [hfTokenDialogOpen, setHfTokenDialogOpen] = useState(false);
+  const [hfTokenNotice, setHfTokenNotice] = useState<string | null>(null);
   const modelSettings = useModelSettings();
   const modelCopy = modelActions(locale);
   const tokenCopy = discoverTokenCopy[locale];
@@ -101,59 +102,27 @@ export function useDiscoverController({ store, active = true, onSelectModel, onO
   }, [selected?.id]);
 
   useEffect(() => {
-    if (!active || !api.isNativeRuntimeAvailable() || typeof api.hfTokenStatus !== 'function') return;
-    let cancelled = false;
-    void api
-      .hfTokenStatus()
-      .then((status) => {
-        if (!cancelled) setHfTokenConfigured(status.configured);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
+    if (!active) return;
+    void refreshHfTokenStatus();
   }, [active]);
 
-  const saveHfToken = async () => {
-    if (hfTokenBusy || typeof api.hfSetToken !== 'function') return;
-    setHfTokenBusy(true);
-    setHfTokenFeedback(null);
-    try {
-      const status = await api.hfSetToken(hfTokenInput);
-      setHfTokenConfigured(status.configured);
-      setHfTokenInput('');
-      setHfTokenFeedback({ tone: 'info', message: tokenCopy.tokenSaved });
-      if (catalog.selected && catalog.currentInspectionError) {
-        void catalog.inspect(catalog.selected);
-      }
-    } catch (cause) {
-      setHfTokenFeedback({
-        tone: 'error',
-        message: cause instanceof Error ? cause.message : String(cause),
-      });
-    } finally {
-      setHfTokenBusy(false);
-    }
-  };
+  const openHfTokenDialog = useCallback(() => {
+    setHfTokenNotice(null);
+    setHfTokenDialogOpen(true);
+  }, []);
 
-  const clearHfToken = async () => {
-    if (hfTokenBusy || typeof api.hfClearToken !== 'function') return;
-    setHfTokenBusy(true);
-    setHfTokenFeedback(null);
-    try {
-      const status = await api.hfClearToken();
-      setHfTokenConfigured(status.configured);
-      setHfTokenInput('');
-      setHfTokenFeedback({ tone: 'info', message: tokenCopy.tokenCleared });
-    } catch (cause) {
-      setHfTokenFeedback({
-        tone: 'error',
-        message: cause instanceof Error ? cause.message : String(cause),
-      });
-    } finally {
-      setHfTokenBusy(false);
+  const closeHfTokenDialog = useCallback(() => {
+    setHfTokenDialogOpen(false);
+  }, []);
+
+  const handleHfTokenSaved = useCallback(() => {
+    setHfTokenDialogOpen(false);
+    setHfTokenNotice(hfTokenCopy[locale].saved);
+    setError((current) => (isHfAuthError(current) ? null : current));
+    if (catalog.selected && catalog.currentInspectionError) {
+      void catalog.inspect(catalog.selected);
     }
-  };
+  }, [catalog, locale]);
 
   const configureDownloaded = (choice: { path: string; projector: boolean }) => {
     const cfg = latestStore.current.getConfig();
@@ -212,15 +181,12 @@ export function useDiscoverController({ store, active = true, onSelectModel, onO
     fileFilter,
     setFileFilter,
     hfTokenConfigured,
-    hfTokenInput,
-    setHfTokenInput,
-    hfTokenBusy,
-    hfTokenFeedback,
-    setHfTokenFeedback,
-    hfTokenOpen,
-    setHfTokenOpen,
-    saveHfToken,
-    clearHfToken,
+    hfTokenDialogOpen,
+    hfTokenNotice,
+    setHfTokenNotice,
+    openHfTokenDialog,
+    closeHfTokenDialog,
+    handleHfTokenSaved,
     modelsDir,
     currentDownloadedChoices,
     configureDownloaded,
