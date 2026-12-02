@@ -1030,4 +1030,26 @@ describe("Performance benchmark workflow", () => {
     expect(container.querySelector('.performance-notice, .performance-workspace .app-feedback')).toBeNull();
     expect(screen.getByRole('button', { name: 'Run benchmark' })).toBeDisabled();
   });
+
+  it('warns before benchmarking when llama.cpp context is smaller than concurrent slots and surfaces context hint on overflow failure', async () => {
+    const open = vi.fn<ModelSettingsContext['open']>();
+    vi.mocked(useModelSettings).mockReturnValue({
+      open, suspended: false, resume: vi.fn(), getRequestConfig: (_id, value) => value, getRequestProfile: () => null,
+    } satisfies ModelSettingsContext);
+    const { config: narrow } = assignedConfig({ ctx_size: 4096, parallel: 0, runtime_defaults: ['ctx_size', 'parallel'] });
+    const narrowStore = { ...store, cfg: narrow };
+    mocked.runPerformanceBench.mockImplementationOnce(async (_cfg, request) => ({
+      ...result(request.run_id, [], 'failed'),
+      message: 'point b16384/c4/o128, repetition 1: runtime returned a completion error: Context size has been exceeded.',
+    }));
+
+    renderPanel(narrowStore);
+    expect(await screen.findByText(/Configured context \(4,096 tokens, shared across up to 4 concurrent slots in automatic mode\)/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Adjust context settings' }));
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ section: 'tuning' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run benchmark' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Context size has been exceeded.');
+    expect(screen.getByText(/The inference runtime exceeded its allocated KV\/context size during concurrent serving/)).toBeVisible();
+  });
 });

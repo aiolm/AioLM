@@ -1,6 +1,38 @@
 const active = new Set<string>();
+const pendingReleases = new Map<string, Set<Promise<void>>>();
+
 export function setSessionActivity(id: string, busy: boolean): void {
   if (busy) active.add(id); else active.delete(id);
 }
 export function sessionHasActivity(id: string): boolean { return active.has(id); }
 export function anySessionActivity(): boolean { return active.size > 0; }
+
+/** Track an in-flight native `serverActivity("end")` call so model unload waits for it before checking `active_requests`. */
+export function trackSessionActivityRelease(id: string, release: Promise<unknown>): void {
+  let releases = pendingReleases.get(id);
+  if (!releases) {
+    releases = new Set();
+    pendingReleases.set(id, releases);
+  }
+  const settled = Promise.resolve(release)
+    .catch(() => undefined)
+    .then(() => undefined)
+    .finally(() => {
+      const current = pendingReleases.get(id);
+      current?.delete(settled);
+      if (current && current.size === 0) pendingReleases.delete(id);
+    });
+  releases.add(settled);
+}
+
+export function hasPendingSessionActivityRelease(id: string): boolean {
+  return (pendingReleases.get(id)?.size ?? 0) > 0;
+}
+
+export async function waitSessionActivityRelease(id: string): Promise<void> {
+  while (true) {
+    const releases = pendingReleases.get(id);
+    if (!releases || releases.size === 0) return;
+    await Promise.all([...releases]);
+  }
+}

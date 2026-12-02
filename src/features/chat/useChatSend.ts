@@ -9,7 +9,7 @@ import { retryTools } from "./chatRetryTools";
 import { appliedProfile, requestProfileFromApplication } from "../model-settings/profileEditor";
 import type { FailedRequest, QueuedChatMessage } from "./chatSendTypes";
 import { createStreamDeltaHandler, resolveDetectedToolCall, sameDocuments, sameImages } from "./chatSendHelpers";
-import { setSessionActivity } from "../../shared/state/sessionActivity";
+import { setSessionActivity, trackSessionActivityRelease } from "../../shared/state/sessionActivity";
 import { notifyCompletion } from "../../shared/lib/notifications";
 import { chatPersonalizationText, type ChatPersonalizationTextKey } from "../../shared/i18n/chatPersonalizationText";
 import { translate } from "../../shared/i18n/i18nUnified";
@@ -58,12 +58,15 @@ export function useChatSend({
   if (historyConversionCacheRef.current === null) historyConversionCacheRef.current = createHistoryConversionCache();
   const turnRef = useRef<ChatTurnSnapshot | null>(null);
   const activityRef = useRef<{ sessionId: string; started: boolean } | null>(null);
+  const endNativeActivity = (id: string) => {
+    trackSessionActivityRelease(id, api.serverActivity("end", id).catch(() => undefined));
+  };
   const releaseActivity = () => {
     const activity = activityRef.current;
     activityRef.current = null;
     if (!activity) return;
     setSessionActivity(activity.sessionId, false);
-    if (activity.started) void api.serverActivity("end", activity.sessionId).catch(() => undefined);
+    if (activity.started) endNativeActivity(activity.sessionId);
   };
   const { pendingToolCall, setPendingToolCall, toolCallInProgress, setToolCallInProgress, approvePendingTool, rejectPendingTool } = useChatToolApproval({
     phase, ctrlRef, turnGeneration, failedRef, turnRef, toolRoundsRef, skillReadsRef,
@@ -75,16 +78,25 @@ export function useChatSend({
   // across follow-up rounds until a new user message (or thread switch) resets it.
   const documentTruncationRef = useRef(false);
 
-  useEffect(() => () => {
-    turnGeneration.current += 1;
-    ctrlRef.current?.abort();
-    if (renderFrameRef.current !== null) window.cancelAnimationFrame(renderFrameRef.current);
-    const activity = activityRef.current;
-    activityRef.current = null;
-    if (activity) {
-      setSessionActivity(activity.sessionId, false);
-      if (activity.started) void api.serverActivity("end", activity.sessionId).catch(() => undefined);
-    }
+  useEffect(() => {
+    const releaseOnTearDown = () => {
+      turnGeneration.current += 1;
+      ctrlRef.current?.abort();
+      if (renderFrameRef.current !== null) window.cancelAnimationFrame(renderFrameRef.current);
+      const activity = activityRef.current;
+      activityRef.current = null;
+      if (activity) {
+        setSessionActivity(activity.sessionId, false);
+        if (activity.started) endNativeActivity(activity.sessionId);
+      }
+    };
+    window.addEventListener("pagehide", releaseOnTearDown);
+    window.addEventListener("beforeunload", releaseOnTearDown);
+    return () => {
+      window.removeEventListener("pagehide", releaseOnTearDown);
+      window.removeEventListener("beforeunload", releaseOnTearDown);
+      releaseOnTearDown();
+    };
   }, [renderFrameRef]);
 
 
@@ -119,7 +131,7 @@ export function useChatSend({
       activityRef.current = null;
       if (activity) {
         setSessionActivity(activity.sessionId, false);
-        if (activity.started) void api.serverActivity("end", activity.sessionId).catch(() => undefined);
+        if (activity.started) endNativeActivity(activity.sessionId);
       }
       turnRef.current = null;
       historyConversionCacheRef.current = createHistoryConversionCache();
@@ -161,6 +173,10 @@ export function useChatSend({
     queued?: QueuedChatMessage;
   }) => {
     if (isChatWorkspaceClearing() || ctrlRef.current || (!historyOverride && (!baseUrl || pendingToolCall))) {
+      if (historyOverride && !ctrlRef.current) {
+        releaseActivity();
+        turnRef.current = null;
+      }
       if (queued) onQueuedNotSent?.(queued);
       return;
     }
@@ -238,7 +254,10 @@ export function useChatSend({
       };
     }
     const turn = turnRef.current;
-    if (!turn) return;
+    if (!turn) {
+      if (toolFollowup) releaseActivity();
+      return;
+    }
 
     const controller = new AbortController();
     ctrlRef.current = controller;
@@ -268,7 +287,7 @@ export function useChatSend({
         await api.serverActivity("start", turn.sessionId);
         activity.started = true;
         // An unmount can release the frontend lock while native wake-up is pending.
-        if (activityRef.current !== activity) void api.serverActivity("end", turn.sessionId).catch(() => undefined);
+        if (activityRef.current !== activity) endNativeActivity(turn.sessionId);
       }
       controller.signal.throwIfAborted();
 

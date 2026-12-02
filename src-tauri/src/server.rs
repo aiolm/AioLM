@@ -410,6 +410,7 @@ pub struct ServerState {
     pub last_error: Option<String>,
     pub last_activity_at: Instant,
     pub active_requests: u32,
+    pub frontend_active_requests: u32,
     /// A forgotten named session cannot accept a launch through an older Arc.
     pub retired: bool,
     launch_generation: u64,
@@ -546,6 +547,7 @@ impl ServerState {
             last_error: None,
             last_activity_at: Instant::now(),
             active_requests: 0,
+            frontend_active_requests: 0,
             retired: false,
             launch_generation: 0,
             launch_operation: None,
@@ -566,6 +568,7 @@ impl ServerState {
         self.execution = None;
         self.engine = None;
         self.active_requests = 0;
+        self.frontend_active_requests = 0;
         self.launch_generation = self.launch_generation.wrapping_add(1);
         self.lifecycle = Lifecycle::Starting;
         self.launch_generation
@@ -614,6 +617,7 @@ impl ServerState {
         self.last_error = None;
         self.last_activity_at = Instant::now();
         self.active_requests = 0;
+        self.frontend_active_requests = 0;
     }
 
     pub fn touch_activity(&mut self) {
@@ -628,6 +632,30 @@ impl ServerState {
     pub fn end_request(&mut self) {
         self.active_requests = self.active_requests.saturating_sub(1);
         self.touch_activity();
+    }
+
+    pub fn begin_frontend_request(&mut self) {
+        self.frontend_active_requests = self.frontend_active_requests.saturating_add(1);
+        self.active_requests = self.active_requests.saturating_add(1);
+        self.touch_activity();
+    }
+
+    pub fn end_frontend_request(&mut self) {
+        if self.frontend_active_requests > 0 {
+            self.frontend_active_requests = self.frontend_active_requests.saturating_sub(1);
+            self.active_requests = self.active_requests.saturating_sub(1);
+        }
+        self.touch_activity();
+    }
+
+    pub fn clear_frontend_requests(&mut self) {
+        if self.frontend_active_requests > 0 {
+            self.active_requests = self
+                .active_requests
+                .saturating_sub(self.frontend_active_requests);
+            self.frontend_active_requests = 0;
+            self.touch_activity();
+        }
     }
 
     pub fn idle_seconds(&self) -> u64 {
@@ -1617,6 +1645,7 @@ pub fn reap_if_exited(state: &mut ServerState, err: &Arc<ErrBuf>) -> Option<Tear
                 state.mmproj.clear();
                 state.lifecycle = Lifecycle::Crashed;
                 state.active_requests = 0;
+                state.frontend_active_requests = 0;
                 state.execution = None;
                 state.last_error = Some(if tail.trim().is_empty() {
                     format!("failed to inspect server process: {error}")
@@ -1635,6 +1664,7 @@ pub fn reap_if_exited(state: &mut ServerState, err: &Arc<ErrBuf>) -> Option<Tear
     state.mmproj.clear();
     state.lifecycle = Lifecycle::Crashed;
     state.active_requests = 0;
+    state.frontend_active_requests = 0;
     state.execution = None;
     let tail = err.tail();
     let code = status

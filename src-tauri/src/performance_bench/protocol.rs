@@ -10,6 +10,69 @@ use std::time::{Duration, Instant};
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
+const MAX_ERROR_DETAIL_CHARS: usize = 240;
+
+fn sanitize_error_detail(raw: &str) -> Option<String> {
+    let cleaned = raw
+        .chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect::<String>();
+    let normalized = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    if normalized.is_empty() {
+        return None;
+    }
+    let lower = normalized.to_ascii_lowercase();
+    if lower.starts_with("<!doctype") || lower.starts_with("<html") {
+        return None;
+    }
+    if normalized.chars().count() > MAX_ERROR_DETAIL_CHARS {
+        let truncated: String = normalized.chars().take(MAX_ERROR_DETAIL_CHARS).collect();
+        Some(format!("{}…", truncated.trim_end()))
+    } else {
+        Some(normalized)
+    }
+}
+
+fn extract_json_error_detail(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => sanitize_error_detail(text),
+        Value::Object(map) => {
+            if let Some(nested) = map.get("error").filter(|entry| !entry.is_null()) {
+                if let Some(detail) = extract_json_error_detail(nested) {
+                    return Some(detail);
+                }
+            }
+            for key in ["message", "detail", "type"] {
+                if let Some(detail) = map
+                    .get(key)
+                    .and_then(Value::as_str)
+                    .and_then(sanitize_error_detail)
+                {
+                    return Some(detail);
+                }
+            }
+            None
+        }
+        _ => None,
+    }
+}
+
+fn is_context_size_error(detail: &str) -> bool {
+    let lower = detail.to_ascii_lowercase();
+    lower.contains("context size has been exceeded")
+        || lower.contains("exceeds the available context size")
+        || lower.contains("exceed_context_size_error")
+        || lower.contains("maximum context length")
+}
+
+fn stream_error(message: String) -> AppError {
+    let error = AppError::unavailable(message);
+    if is_context_size_error(&error.message) {
+        error.with_code("benchmark_context_exceeded")
+    } else {
+        error
+    }
+}
 
 /// Bounded per-request wall time and streamed byte budget. The 64 KiB line
 /// and event limits of the SSE framer apply regardless of the budget.
@@ -128,7 +191,14 @@ impl Observed {
         now: Instant,
     ) -> Result<bool, String> {
         if event_type == Some("error") {
-            return Err("runtime returned an SSE error event".into());
+            let detail = serde_json::from_str::<Value>(data)
+                .ok()
+                .and_then(|parsed| extract_json_error_detail(&parsed))
+                .or_else(|| sanitize_error_detail(data));
+            return Err(match detail {
+                Some(detail) => format!("runtime returned an SSE error event: {detail}"),
+                None => "runtime returned an SSE error event".into(),
+            });
         }
         if data == "[DONE]" {
             self.finished = Some(now);
@@ -139,8 +209,11 @@ impl Observed {
         let object = value
             .as_object()
             .ok_or("benchmark SSE data is not an object")?;
-        if object.get("error").is_some_and(|value| !value.is_null()) {
-            return Err("runtime returned a completion error".into());
+        if let Some(error) = object.get("error").filter(|value| !value.is_null()) {
+            return Err(match extract_json_error_detail(error) {
+                Some(detail) => format!("runtime returned a completion error: {detail}"),
+                None => "runtime returned a completion error".into(),
+            });
         }
         if let Some(usage) = object.get("usage").filter(|value| !value.is_null()) {
             // A snapshot replaces the entire preceding one; missing fields are
@@ -298,10 +371,22 @@ pub(super) async fn request_outcome(
             return Ok(RequestOutcome::UsageRejected(response.status().as_u16()));
         }
         if !response.status().is_success() {
-            return Err(AppError::unavailable(format!(
-                "benchmark HTTP {}",
-                response.status()
-            )));
+            let status = response.status();
+            let detail =
+                match tokio::time::timeout(Duration::from_millis(100), response.chunk()).await {
+                    Ok(Ok(Some(chunk))) => {
+                        let bounded = &chunk[..chunk.len().min(8192)];
+                        serde_json::from_slice::<Value>(bounded)
+                            .ok()
+                            .and_then(|value| extract_json_error_detail(&value))
+                            .or_else(|| sanitize_error_detail(&String::from_utf8_lossy(bounded)))
+                    }
+                    _ => None,
+                };
+            return Err(stream_error(match detail {
+                Some(detail) => format!("benchmark HTTP {status}: {detail}"),
+                None => format!("benchmark HTTP {status}"),
+            }));
         }
         if !response
             .headers()
@@ -324,17 +409,14 @@ pub(super) async fn request_outcome(
             .await
             .map_err(|error| request_error("benchmark stream failed", error))?
         {
-            if stream
-                .push(&chunk, Instant::now())
-                .map_err(AppError::unavailable)?
-            {
+            if stream.push(&chunk, Instant::now()).map_err(stream_error)? {
                 break;
             }
         }
         stream
             .complete(started)
             .map(RequestOutcome::Complete)
-            .map_err(AppError::unavailable)
+            .map_err(stream_error)
     };
     tokio::select! {
         biased;
@@ -912,5 +994,79 @@ mod tests {
             );
             fixture.abort();
         }
+    }
+
+    #[tokio::test]
+    async fn sse_and_http_errors_surface_runtime_detail_and_tag_context_overflow() {
+        let context_sse = event(json!({
+            "error": {
+                "code": 500,
+                "message": "Context size has been exceeded.",
+                "type": "server_error"
+            }
+        }))
+        .into_bytes();
+        let (client, prepared, fixture) = http_fixture(200, context_sse, true).await;
+        let error = request_outcome(
+            &client,
+            &prepared,
+            &AtomicBool::new(false),
+            Budget::default(),
+            false,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Unavailable);
+        assert_eq!(error.code, Some("benchmark_context_exceeded"));
+        assert_eq!(
+            error.message,
+            "runtime returned a completion error: Context size has been exceeded."
+        );
+        fixture.abort();
+
+        let http_context = json!({
+            "error": {
+                "code": 400,
+                "message": "request (7684 tokens) exceeds the available context size (128 tokens), try increasing it",
+                "type": "exceed_context_size_error"
+            }
+        })
+        .to_string()
+        .into_bytes();
+        let (client, prepared, fixture) = http_fixture(400, http_context, true).await;
+        let error = request_outcome(
+            &client,
+            &prepared,
+            &AtomicBool::new(false),
+            Budget::default(),
+            false,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Unavailable);
+        assert_eq!(error.code, Some("benchmark_context_exceeded"));
+        assert!(error.message.contains("7684 tokens"));
+        assert!(error.message.contains("benchmark HTTP 400"));
+        fixture.abort();
+
+        let sse_event_err =
+            b"event: error\ndata: {\"error\":{\"message\":\"slot unavailable\"}}\n\n".to_vec();
+        let (client, prepared, fixture) = http_fixture(200, sse_event_err, true).await;
+        let error = request_outcome(
+            &client,
+            &prepared,
+            &AtomicBool::new(false),
+            Budget::default(),
+            false,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.kind, ErrorKind::Unavailable);
+        assert_eq!(error.code, None);
+        assert_eq!(
+            error.message,
+            "runtime returned an SSE error event: slot unavailable"
+        );
+        fixture.abort();
     }
 }

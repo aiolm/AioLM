@@ -93,7 +93,7 @@ export function BenchmarkEnvironment({ config, application, device, runtimes, ac
   })() : null;
   const profile = config.settings_profiles?.entries.find(entry => entry.id === application.profile_id);
   const profileName = profile ? profileDisplayName(profile, locale) : application.profile_name || copy.unknown;
-  const value = (key: 'ngl' | 'threads' | 'batch_size' | 'ubatch_size' | 'cache_type_k' | 'cache_type_v' | 'flash_attn') => {
+  const value = (key: 'ctx_size' | 'parallel' | 'ngl' | 'threads' | 'batch_size' | 'ubatch_size' | 'cache_type_k' | 'cache_type_v' | 'flash_attn') => {
     // These dedicated controls are app-managed; launch filters their raw aliases.
     if (usesRuntimeDefault(config, key)) {
       const info = settingDefaultInfo(key, runtime.options, runtime.verified, locale, { selected: true });
@@ -101,7 +101,7 @@ export function BenchmarkEnvironment({ config, application, device, runtimes, ac
     }
     const selected = config[key];
     if (selected === undefined || selected === '') return copy.unknown;
-    if ((key === 'threads' && selected === 0) || selected === 'auto') return copy.automatic;
+    if (((key === 'threads' || key === 'ctx_size' || key === 'parallel') && selected === 0) || selected === 'auto') return copy.automatic;
     if (key === 'ngl' && selected === -1) return copy.allLayers;
     return normalizeDisplayText(String(selected));
   };
@@ -147,8 +147,8 @@ export function BenchmarkEnvironment({ config, application, device, runtimes, ac
       <div className="performance-environment-disclosure-body">
         <p className="performance-hint">{copy.profileHint}</p>
         {llama ? <dl className="performance-environment-settings">
-          <div><dt>{copy.context}</dt><dd>{usesRuntimeDefault(config, 'ctx_size') ? copy.automatic : config.ctx_size}</dd></div>
-          <div><dt>{copy.parallel}</dt><dd>{usesRuntimeDefault(config, 'parallel') ? copy.automatic : config.parallel}</dd></div>
+          <div><dt>{copy.context}</dt><dd>{value('ctx_size')}</dd></div>
+          <div><dt>{copy.parallel}</dt><dd>{value('parallel')}</dd></div>
           <div><dt>{copy.gpuLayers}</dt><dd>{value('ngl')}</dd></div>
           <div><dt>{copy.threads}</dt><dd>{value('threads')}</dd></div>
           <div><dt>{copy.batch}</dt><dd>{value('batch_size')} / {value('ubatch_size')}</dd></div>

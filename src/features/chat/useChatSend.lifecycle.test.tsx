@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../../shared/api/index';
 import { createTestStore } from '../../testing/appStore';
 import { defined } from '../../testing/assertDefined';
-import { sessionHasActivity } from '../../shared/state/sessionActivity';
+import { sessionHasActivity, waitSessionActivityRelease } from '../../shared/state/sessionActivity';
 import type { ChatHistoryMessage } from '../../shared/api/conversationTypes'
 import type { DocumentAttachment, ImageAttachment } from '../../shared/api/mediaTypes'
 import { useChatSend } from './useChatSend';
@@ -129,5 +129,51 @@ describe('chat turn lifecycle', () => {
         { type: 'image_url', image_url: { url: attachment.dataUrl } },
       ],
     });
+  });
+
+  it('waits for pending serverActivity end before reporting session release complete', async () => {
+    let resolveEnd!: () => void;
+    vi.mocked(api.serverActivity)
+      .mockResolvedValueOnce(undefined)
+      .mockImplementationOnce(() => new Promise<void>(resolve => { resolveEnd = resolve; }));
+    vi.mocked(api.chatStream).mockResolvedValueOnce('Reply');
+    const { result } = setup();
+    await act(async () => { await result.current.send(); });
+
+    expect(api.serverActivity).toHaveBeenCalledWith('end', 'lifecycle-session');
+    let released = false;
+    const waiting = waitSessionActivityRelease('lifecycle-session').then(() => { released = true; });
+    await Promise.resolve();
+    expect(released).toBe(false);
+
+    await act(async () => {
+      resolveEnd();
+      await waiting;
+    });
+    expect(released).toBe(true);
+  });
+
+  it('releases active server_activity on pagehide during an active turn', async () => {
+    let abortSignal: AbortSignal | undefined;
+    vi.mocked(api.chatStream).mockImplementationOnce((_url, _key, _model, _history, _sampling, _onDelta, signal) => {
+      abortSignal = signal;
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+      });
+    });
+    const { result } = setup();
+    let sending!: Promise<void>;
+    act(() => { sending = result.current.send(); });
+    await waitFor(() => expect(api.chatStream).toHaveBeenCalledOnce());
+    expect(sessionHasActivity('lifecycle-session')).toBe(true);
+
+    await act(async () => {
+      window.dispatchEvent(new Event('pagehide'));
+      await sending;
+    });
+
+    expect(abortSignal?.aborted).toBe(true);
+    expect(sessionHasActivity('lifecycle-session')).toBe(false);
+    expect(api.serverActivity).toHaveBeenLastCalledWith('end', 'lifecycle-session');
   });
 });

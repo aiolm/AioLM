@@ -492,6 +492,7 @@ fn stop_target(
     server.draft_model.clear();
     server.last_error = None;
     server.active_requests = 0;
+    server.frontend_active_requests = 0;
     server.touch_activity();
     teardown
 }
@@ -629,14 +630,19 @@ pub(crate) async fn server_activity(
     let mut server = target
         .lock()
         .map_err(|_| "server state lock was poisoned".to_string())?;
+    if phase == "end" {
+        if server.frontend_active_requests > 0 {
+            server.end_frontend_request();
+        }
+        return Ok(());
+    }
     if server.lifecycle != server::Lifecycle::Ready {
         return Err(AppError::unavailable(
             "server is not ready for activity tracking",
         ));
     }
     match phase.as_str() {
-        "start" => server.begin_request(),
-        "end" => server.end_request(),
+        "start" => server.begin_frontend_request(),
         "touch" => server.touch_activity(),
         _ => {
             return Err(AppError::validation(
@@ -645,6 +651,24 @@ pub(crate) async fn server_activity(
         }
     }
     Ok(())
+}
+
+/// Drop chat UI activity counts when the webview reloads so an interrupted
+/// frontend stream never leaves the loaded model un-unloadable while keeping
+/// in-flight API gateway leases untouched.
+pub(crate) fn clear_frontend_activity(state: &AppState) {
+    state
+        .server
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear_frontend_requests();
+    for entry in state.sessions.entries() {
+        entry
+            .state
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear_frontend_requests();
+    }
 }
 
 fn activity_target(
@@ -1436,6 +1460,53 @@ mod tests {
             busy.state.lock().unwrap().lifecycle,
             server::Lifecycle::Ready
         );
+    }
+
+    #[tokio::test]
+    async fn clear_frontend_activity_releases_leaked_ui_requests_without_dropping_gateway_leases() {
+        let state = AppState::default();
+        let named = state.sessions.get_or_create("named", "Named").unwrap();
+        for target in [&state.server, &named.state] {
+            let mut model = target.lock().unwrap();
+            model.lifecycle = server::Lifecycle::Ready;
+            model.model = "synthetic.gguf".into();
+            model.begin_frontend_request();
+            model.begin_request();
+            assert_eq!(model.active_requests, 2);
+            assert_eq!(model.frontend_active_requests, 1);
+        }
+
+        clear_frontend_activity(&state);
+
+        for (id, target) in [("default", &state.server), ("named", &named.state)] {
+            {
+                let model = target.lock().unwrap();
+                assert_eq!(model.frontend_active_requests, 0);
+                assert_eq!(model.active_requests, 1);
+            }
+            let err = stop_session_by_id(&state, id).await.unwrap_err();
+            assert_eq!(err.kind, crate::error::ErrorKind::Busy);
+            assert!(err.message.contains("active response"));
+
+            target.lock().unwrap().end_request();
+            stop_session_by_id(&state, id).await.unwrap();
+            assert_eq!(target.lock().unwrap().lifecycle, server::Lifecycle::Stopped);
+        }
+    }
+
+    #[test]
+    fn extra_frontend_end_never_underflows_gateway_active_requests() {
+        let mut model = server::ServerState::default();
+        model.lifecycle = server::Lifecycle::Ready;
+        model.begin_request();
+        model.begin_frontend_request();
+        assert_eq!(model.active_requests, 2);
+        assert_eq!(model.frontend_active_requests, 1);
+
+        model.end_frontend_request();
+        model.end_frontend_request();
+        assert_eq!(model.frontend_active_requests, 0);
+        assert_eq!(model.active_requests, 1);
     }
 }
 

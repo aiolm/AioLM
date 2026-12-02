@@ -431,6 +431,15 @@ pub fn run() {
         // working. macOS overlays the webview while retaining its native frame
         // and traffic lights. The frontend reads the actual frame presentation,
         // so failed frame removal keeps native controls without duplicating them.
+        .on_page_load(|webview, payload| {
+            if webview.label() == "main"
+                && matches!(payload.event(), tauri::webview::PageLoadEvent::Started)
+            {
+                if let Some(state) = webview.app_handle().try_state::<AppState>() {
+                    commands::server::clear_frontend_activity(&state);
+                }
+            }
+        })
         .setup(move |app| {
             if let Some(window) = app.get_webview_window("main") {
                 #[cfg(any(windows, target_os = "linux"))]
@@ -524,10 +533,7 @@ pub fn run() {
     // would be no way back to the hidden window.
     if let Err(error) = tray::apply(
         app.handle(),
-        start_minimized
-            || startup_config
-                .as_ref()
-                .is_some_and(|cfg| cfg.close_to_tray),
+        start_minimized || startup_config.as_ref().is_some_and(|cfg| cfg.close_to_tray),
     ) {
         eprintln!("{error}");
     }
@@ -609,6 +615,9 @@ mod tests {
             START_MINIMIZED.to_owned(),
         ]));
         assert!(!starts_minimized(&[]));
-        assert!(!starts_minimized(&["--minimized".to_owned(), "--start-min=off".to_owned()]));
+        assert!(!starts_minimized(&[
+            "--minimized".to_owned(),
+            "--start-min=off".to_owned()
+        ]));
     }
 }

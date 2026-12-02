@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../api/index";
 import { IpcError, isIpcErrorKind } from "../api/ipcError";
 import { createConfigSaveQueue, type ConfigPatch } from "./configSaveQueue";
-import { isLifecycleCancellation, lifecycleErrorMessage, nextPollDelay, shouldAutoStart, shouldPoll, withTimeout } from "../lib/serverLifecycle";
+import { classifyLifecycleError, isLifecycleCancellation, lifecycleErrorMessage, nextPollDelay, shouldAutoStart, shouldPoll, withTimeout } from "../lib/serverLifecycle";
+import { hasPendingSessionActivityRelease, waitSessionActivityRelease } from "./sessionActivity";
 import { normalizeAppConfig, normalizeConfigPatch } from "./storeConfig";
 import { withManualOverrides } from "../config/tuningDefaults";
 import { migrateProfileLibrary } from "../config/profileMigration";
@@ -81,6 +82,8 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
   const cfgRef = useRef<api.AppConfig | null>(null);
   const configRevisionRef = useRef(0);
   const [status, setStatus] = useState<api.ServerStatus>({ state: "stopped" });
+  const statusRef = useRef(status);
+  statusRef.current = status;
   const [busy, setBusy] = useState(false);
   const [bootError, setBootError] = useState<string | null>(null);
   const [bootState, setBootState] = useState<AppStore["bootState"]>("loading");
@@ -265,16 +268,24 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
     }
     const cancellingStart = startOperation.current !== null || (operationInFlight.current && status.state === "starting");
     if ((operationInFlight.current && !cancellingStart) || status.state === "stopping" || (status.state === "stopped" && !cancellingStart)) return;
+    const previousStatus = statusRef.current;
     startOperation.current = null;
     setBusy(true); setActionError(null); setStatus((current) => ({ ...current, state: "stopping" })); operationInFlight.current = true; statusGeneration.current += 1;
     const generation = statusGeneration.current;
     try {
+      if (hasPendingSessionActivityRelease("default")) await waitSessionActivityRelease("default");
       await withTimeout(api.stopServer(), STOP_TIMEOUT_MS, "Model unload timed out after 20 seconds.");
       if (generation === statusGeneration.current) setStatus({ state: "stopped" });
     } catch (error) {
       if (generation !== statusGeneration.current) throw error;
-      setStatus((current) => ({ ...current, state: "failed", error: lifecycleErrorMessage("stop", error, storedLocale()) }));
-      setActionError(lifecycleErrorMessage("stop", error, storedLocale()));
+      const message = lifecycleErrorMessage("stop", error, storedLocale());
+      const kind = classifyLifecycleError(error);
+      if (kind === "active-response" || kind === "busy") {
+        setStatus(previousStatus);
+      } else {
+        setStatus((current) => ({ ...current, state: "failed", error: message }));
+      }
+      setActionError(message);
       throw error;
     } finally {
       if (generation === statusGeneration.current) {

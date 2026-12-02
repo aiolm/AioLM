@@ -989,10 +989,14 @@ async fn trial(
         )
         .await;
     let failure = |e: AppError| {
-        AppError::new(
+        let mut wrapped = AppError::new(
             e.kind,
             format!("point b{input_bytes}/c{concurrency}/o{target}, repetition {repetition}: {e}"),
-        )
+        );
+        if let Some(code) = e.code {
+            wrapped = wrapped.with_code(code);
+        }
+        wrapped
     };
     let (started, measurements, peak) = measured.map_err(failure)?;
     if cancel.load(Ordering::Acquire) {

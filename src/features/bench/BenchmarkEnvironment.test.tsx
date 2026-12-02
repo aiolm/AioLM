@@ -261,4 +261,18 @@ describe('benchmark execution environment', () => {
     expect(await within(previewDisclosure).findByText('Choose a runtime')).toBeVisible();
     expect(providers.providerCommandPreview).not.toHaveBeenCalled();
   });
+
+  it('shows app default 4096 for inherited ctx_size and Automatic only when ctx_size is explicitly 0', async () => {
+    const rendered = render(view({ ...cfg, runtime_defaults: ['ctx_size', 'parallel'] }));
+    await waitFor(() => expect(rtProbe).toHaveBeenCalled());
+    expect(term('Context tokens')).toHaveTextContent('4096');
+    expect(term('Context tokens')).toHaveTextContent('Default');
+    expect(term('Context tokens')).not.toHaveTextContent('Automatic');
+    expect(term('Server request capacity')).toHaveTextContent('-1');
+    expect(term('Server request capacity')).toHaveTextContent('Default');
+
+    rendered.rerender(view({ ...cfg, ctx_size: 0, parallel: 0, runtime_defaults: [] }));
+    expect(term('Context tokens')).toHaveTextContent('Automatic');
+    expect(term('Server request capacity')).toHaveTextContent('Automatic');
+  });
 });

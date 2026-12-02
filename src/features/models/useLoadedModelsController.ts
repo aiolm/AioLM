@@ -16,7 +16,7 @@ import {
   sessionDefinitionFromStatus,
   sessionPort
 } from "../../shared/runtime/sessionUtils";
-import { sessionHasActivity } from "../../shared/state/sessionActivity";
+import { hasPendingSessionActivityRelease, sessionHasActivity, waitSessionActivityRelease } from "../../shared/state/sessionActivity";
 import type { AppStore } from "../../shared/state/store";
 import { getTaskSnapshot, subscribeTasks, updateTask } from "../../shared/state/taskRegistry";
 import { useModelSettings } from "../model-settings/ModelSettingsProvider";
@@ -238,6 +238,7 @@ export function useLoadedModelsController({ store, poll, refresh }: LoadedModels
     setNotice(null);
     setFailure(null);
     try {
+      if (hasPendingSessionActivityRelease(id)) await waitSessionActivityRelease(id);
       if (unload) await api.sessionUnload(id);
       else await api.sessionStop(id);
       notifySessionStatusChanged();
@@ -272,6 +273,7 @@ export function useLoadedModelsController({ store, poll, refresh }: LoadedModels
     setNotice(null);
     setFailure(null);
     try {
+      if (hasPendingSessionActivityRelease(definition.id)) await waitSessionActivityRelease(definition.id);
       await api.sessionUnload(definition.id);
       notifySessionStatusChanged();
       await store.updateConfig(current => {

@@ -86,7 +86,10 @@ the setup shows the output cap as a read-only fact. The local
 `max_output_tokens` field is the request limit, not an exact output target.
 Model context is not enlarged
 automatically: prompt plus output must fit the model's context allocation,
-including each parallel slot's share.
+including each parallel slot's share. When a supported llama.cpp configuration
+uses a smaller context (such as the 4,096-token app default shared across
+automatic parallel slots) than the selected concurrent workload needs, the
+setup displays a non-blocking warning and links to context tuning.
 
 The shared cap range is 1–128. Desktop runs require cap 128, one repetition
 and concurrency at most 8. Public comparison uses the same single method and
@@ -134,9 +137,10 @@ No `ignore_eos`, `min_tokens` or saved request defaults are injected. There are
 no forced-generation controls, general per-point retries, engine-specific
 calibration or cap fallbacks. Only the initial all-400/422 usage rejection permits
 the resend described above.
-HTTP errors outside the optional-field negotiation, SSE errors, malformed response
-events, timeout and EOF before `[DONE]` fail the in-flight batch; earlier completed
-rows remain available.
+HTTP errors outside the optional-field negotiation, SSE errors (retaining the
+sanitized runtime error detail when provided), malformed response events, timeout
+and EOF before `[DONE]` fail the in-flight batch; earlier completed rows remain
+available.
 
 Native readiness accepts a configured model alias only when that launch
 advertises it, then routes through the verified advertised ID. A path-based

@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as api from "../api/index";
 import { IpcError } from "../api/ipcError";
+import { trackSessionActivityRelease } from "./sessionActivity";
 import { useAppStore } from "./store";
 import { useExecutionStore } from "../../features/models/useExecutionStore";
 import { testConfig } from "../../testing/appStore";
@@ -647,4 +648,43 @@ it('uses the saved locale when a pending launch fails without translating the ru
   const rejected = expect(launch).rejects.toBe(failure);
   await act(async () => { pending.reject(failure); await rejected; });
   expect(result.current.actionError).toBe('모델 로드 실패: 이 설정에 필요한 메모리 또는 VRAM이 부족합니다. (CUDA out of memory)');
+});
+
+it('waits for pending session activity release before calling stopServer', async () => {
+  vi.mocked(api.serverStatus).mockResolvedValueOnce({ state: "running", url: "http://localhost:8080/v1" });
+  const { result } = renderHook(() => useAppStore({ pollIntervalMs: 60_000 }));
+  await waitFor(() => expect(result.current.status.state).toBe("running"));
+
+  const pendingRelease = deferred<void>();
+  trackSessionActivityRelease("default", pendingRelease.promise);
+  let stopping!: Promise<void>;
+  await act(async () => {
+    stopping = result.current.stop();
+    await Promise.resolve();
+  });
+  expect(api.stopServer).not.toHaveBeenCalled();
+
+  await act(async () => {
+    pendingRelease.resolve();
+    await stopping;
+  });
+  expect(api.stopServer).toHaveBeenCalledOnce();
+  expect(result.current.status.state).toBe("stopped");
+});
+
+it('keeps the model running when unload is refused by the active-response guard', async () => {
+  await loadLocale('ko');
+  localStorage.setItem('aiolm-locale', 'ko');
+  vi.mocked(api.serverStatus).mockResolvedValue({ state: "running", url: "http://localhost:8080/v1", model: "model.gguf" });
+  const blocker = new IpcError("busy", "finish or stop the active response before unloading this model");
+  vi.mocked(api.stopServer).mockRejectedValueOnce(blocker);
+  const { result } = renderHook(() => useAppStore({ pollIntervalMs: 60_000 }));
+  await waitFor(() => expect(result.current.status.state).toBe("running"));
+
+  await act(async () => {
+    await expect(result.current.stop()).rejects.toBe(blocker);
+  });
+  expect(result.current.status.state).toBe("running");
+  expect(result.current.status.error).toBeUndefined();
+  expect(result.current.actionError).toBe("모델 언로드 실패: 진행 중인 응답을 완료하거나 중지한 후 다시 시도하세요. (finish or stop the active response before unloading this model)");
 });

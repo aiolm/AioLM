@@ -838,6 +838,12 @@ async fn serving_trials_checkpoint_but_eof_errors_and_cancel_discard_whole_batch
             failure.message.contains("repetition 2"),
             "{label}: {failure}"
         );
+        if label == "SSE error" {
+            assert!(
+                failure.message.contains("synthetic error"),
+                "{label}: {failure}"
+            );
+        }
         assert_eq!(serde_json::to_value(&result.rows).unwrap(), kept, "{label}");
     }
     let (client, buffered, owner) = fixture(vec![

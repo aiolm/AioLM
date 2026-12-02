@@ -11,6 +11,7 @@ import StableLabel from '../../shared/ui/StableLabel';
 import { providerOf } from '../../shared/api/providers';
 import { runSetupGapMessage } from '../../shared/runtime/runReadiness';
 import { normalizeDisplayPath, normalizeDisplayText } from '../../shared/lib/displayPaths';
+import { lifecycleErrorMessage } from '../../shared/lib/serverLifecycle';
 import { benchmarkHistoryModelLabel } from './performanceRecords';
 import { PublicBenchmarkReview } from './PublicBenchmarkReview';
 import { BenchmarkOwnedList } from './BenchmarkOwnedList';
@@ -23,6 +24,7 @@ import PanelFeedback, { ActivePanelContext } from '../../shared/ui/PanelFeedback
 import CommandLineViewer from '../../shared/ui/CommandLineViewer';
 import { commandToolsCopy } from '../model-settings/commandToolsCopy';
 import type { usePerformanceBench } from './usePerformanceBench';
+import { benchmarkContextAdvisory, formatBenchmarkContextAdvisory, isBenchmarkContextExceededMessage } from './benchmarkContextGuard';
 import { CONCURRENCIES, CORPORA, OUTPUT_TOKENS, PROMPT_BYTES, TASK_ID, formatInputSize } from './performanceBenchConfig';
 
 /**
@@ -59,6 +61,12 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
     exportResults, deleteSelectedHistory,
     importDefaultTarget,
   } = controller;
+  const contextAdvisory = !setupGaps.length && !busy && valid && admission?.status === 'supported'
+    ? benchmarkContextAdvisory(displayedTarget?.config, promptBytes, concurrencies)
+    : null;
+  const contextFailure =
+    (Boolean(selectedRecord) && isBenchmarkContextExceededMessage(visibleResult?.message))
+    || isBenchmarkContextExceededMessage(error);
   return <div className="app-page-scroll performance-page">
     <header className="app-page-header performance-heading">
       <div><h1 className="app-page-title">{copy.title}</h1><p className="app-page-description">{copy.description}</p></div>
@@ -83,10 +91,14 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
       <span role="status">{admission.status === 'unknown' ? copy.admissionUnknown : copy.admissionRequest}</span>
       {admission.detail && <details><summary>{copy.details}</summary>{normalizeDisplayText(admission.detail)}</details>}
     </FeedbackBanner>}
-    {serverRunning && !busy && <FeedbackBanner tone="warning" className="performance-notice" action={{ label: copy.stopServer, disabled: store.busy, onClick: () => void store.stop().catch((caught: unknown) => setError(caught instanceof Error ? caught.message : String(caught))) }}>{copy.stopHint}</FeedbackBanner>}
+    {serverRunning && !busy && <FeedbackBanner tone="warning" className="performance-notice" action={{ label: copy.stopServer, disabled: store.busy, onClick: () => void store.stop().catch((caught: unknown) => setError(lifecycleErrorMessage("stop", caught, locale))) }}>{copy.stopHint}</FeedbackBanner>}
     {blockingSessions.length > 0 && !busy && <FeedbackBanner tone="warning" className="performance-notice" action={{ label: modelCopy.stopSessions, disabled: stoppingSessions, onClick: () => void stopSessions() }}>{`${modelCopy.sessionsHint} ${blockingSessions.map(session => normalizeDisplayText(session.name || session.id)).join(', ')}`}</FeedbackBanner>}
     {sessionsError && <FeedbackBanner tone="error" className="performance-notice" action={{ label: modelCopy.retry, onClick: () => void refreshSessions().catch(() => undefined) }}>{modelCopy.sessionsError}</FeedbackBanner>}
     {otherBenchmark && <FeedbackBanner tone="warning" className="performance-notice">{copy.activeElsewhere}</FeedbackBanner>}
+    {contextAdvisory && <FeedbackBanner tone="warning" className="performance-notice"
+      action={modelSettings ? { label: copy.adjustContext, onClick: () => editModel('tuning') } : undefined}>
+      {formatBenchmarkContextAdvisory(contextAdvisory, copy)}
+    </FeedbackBanner>}
     <div className="performance-workspace">
       <div className="performance-setup-column">
         <h2 id="performance-setup-title" className="performance-section-title">{copy.setupTitle}</h2>
@@ -166,6 +178,10 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
             {visibleResult?.message && <p>{normalizeDisplayText(visibleResult.message)}</p>}
           </div>}
           {error && <FeedbackBanner tone="error" className="performance-notice performance-error">{normalizeDisplayText(error)}</FeedbackBanner>}
+          {contextFailure && <FeedbackBanner tone="warning" className="performance-notice"
+            action={!busy && modelSettings ? { label: copy.adjustContext, onClick: () => editModel('tuning') } : undefined}>
+            {copy.contextExceededHint}
+          </FeedbackBanner>}
           {storageError && !selectedHistory && <FeedbackBanner tone="warning" className="performance-notice">{copy.storageError}</FeedbackBanner>}
           {historyError && <FeedbackBanner tone="error" className="performance-notice" action={{ label: modelCopy.retry, disabled: busy || historyLoading || deleting, onClick: () => void loadHistory() }}>{copy.historyError}</FeedbackBanner>}
           {historyWarnings && <FeedbackBanner tone="warning" className="performance-notice">{copy.historyWarning}</FeedbackBanner>}
