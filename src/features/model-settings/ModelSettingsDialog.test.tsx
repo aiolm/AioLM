@@ -310,6 +310,35 @@ describe('confirming a profile save', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
     expect(within(screen.getByRole('dialog', { name: /^Save these changes/ })).getByText('Nothing in this profile would change.')).toBeVisible();
   });
+
+  it('reviews the same change list before “Save profile & start” launches the model', async () => {
+    // Starting saves first, so a launch that would rewrite the profile is
+    // reviewed against the same list the save button opens.
+    const { onApply } = mount({ initialSection: 'tuning', initialConfig: withProfile });
+    fireEvent.change(numeric('ngl'), { target: { value: '25' } });
+    const start = screen.getByRole('button', { name: 'Save profile & start' });
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+    expect(onApply).not.toHaveBeenCalled();
+    const confirm = screen.getByRole('dialog', { name: /^Save these changes .* and start\?$/ });
+    expect(within(confirm).getByText('GPU layers')).toBeVisible();
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: /^Save these changes .* and start\?$/ })).not.toBeInTheDocument();
+    expect(onApply).not.toHaveBeenCalled();
+    expect(numeric('ngl')).toHaveValue(25);
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile & start' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: /^Save these changes .* and start\?$/ })).getByRole('button', { name: 'Save & start' }));
+    await waitFor(() => expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ ngl: 25 }), 'start', expect.anything()));
+  });
+
+  it('launches straight away when the start would rewrite nothing', async () => {
+    const { onApply } = mount({ initialSection: 'tuning', initialConfig: withProfile });
+    const start = screen.getByRole('button', { name: 'Save profile & start' });
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+    expect(screen.queryByRole('dialog', { name: /^Save these changes .* and start\?$/ })).not.toBeInTheDocument();
+    await waitFor(() => expect(onApply).toHaveBeenCalledOnce());
+  });
 });
 
 describe('context size bounds', () => {

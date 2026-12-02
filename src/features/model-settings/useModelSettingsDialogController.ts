@@ -16,6 +16,7 @@ import { useServerOptions } from '../tuning/useServerOptions';
 import './model-settings.css';
 import { modelSettingsCopy } from './modelSettingsCopy';
 import type { ModelSettingsDialogProps } from './ModelSettingsDialog';
+import { changeCount } from './SettingsChangeList';
 import { modelSettingsHelp } from './modelSettingsHelp';
 import { appliedProfile, SettingsDeliveryError, type ProfileCommitResult } from './profileEditor';
 import { resetProfileOptions } from './profileResetState';
@@ -69,9 +70,10 @@ export function useModelSettingsDialogController({ open, initialConfig, targetLa
   const pendingCancel = useRef<(() => void) | null>(null);
   const cancelPending = () => { pendingCancel.current?.(); pendingCancel.current = null; setPending(null); };
   // A profile is a wide snapshot, and the editor gives no sense of how much of it
-  // an edit touched. Pressing save shows what it would rewrite, from and to, and
-  // waits: overwriting a profile is not undoable from here.
-  const [confirmSave, setConfirmSave] = useState(false);
+  // an edit touched. Pressing save — or starting, which saves first — shows what
+  // it would rewrite, from and to, and waits: overwriting a profile is not
+  // undoable from here.
+  const [confirmIntent, setConfirmIntent] = useState<null | 'save' | 'start'>(null);
   const [invalid, setInvalid] = useState<Set<string>>(new Set());
   const [providerOptionsPending, setProviderOptionsPending] = useState(false);
   const [profileDirty, setProfileDirty] = useState(false);
@@ -97,7 +99,7 @@ export function useModelSettingsDialogController({ open, initialConfig, targetLa
   const runtimeKey = JSON.stringify([provider, runtimeSelection]);
   const { dialog, heading, body, scroller, startButton, cancelFocus, flowHeading, tabOrientation, showSection, setFlow, profilePreview, setProfilePreview, canProfile, canOptions, step, navigateStep, continueStep, onDialogKeyDown, onDialogFocus } = useModelSettingsDialogSurface({ open, disabled, initialSection, runtimeSelection, runtimeKey, profileId: profiles.selected.id, profileDirty, setSection });
   const manageRuntimes = () => {
-    if (disabled || pending || confirmSave) return;
+    if (disabled || pending || confirmIntent) return;
     onManageRuntimes?.();
   };
   const running = liveState === 'running' && (mode === 'default' || mode === 'session');
@@ -272,6 +274,13 @@ export function useModelSettingsDialogController({ open, initialConfig, targetLa
     }
     finally { applyLock.current = false; setApplying(false); setStarting(false); }
   };
+  // Starting rewrites the profile before the model loads, so with something to
+  // save it first opens the same review the save button does; with nothing to
+  // write there is nothing to review, and the launch stays immediate.
+  const requestStart = () => {
+    if (changeCount(baseline, settings, profiles.savedApplication.system_prompt, profiles.systemPrompt) === 0) { void apply('start'); return; }
+    setConfirmIntent('start');
+  };
   const runtimeKnown = llama ? resourcesLoaded : providerReady !== null;
   const runtimeMissing = llama ? !!cfg.active_backend && !resources.runtimes.some(item => item.backend === cfg.active_backend && item.build === cfg.active_build) : providerReady === false;
   const runtimeSelected = llama ? !!cfg.active_backend && !!cfg.active_build : !!cfg.active_runtime;
@@ -331,6 +340,6 @@ export function useModelSettingsDialogController({ open, initialConfig, targetLa
   }).filter((gap): gap is 'modelShards' | 'runtimeMissing' => gap === 'modelShards' || gap === 'runtimeMissing');
   const editorKey = `${cfg.active_model}:${editorRevision}`;
   const launchStage = preflightState === 'checking' ? copy.preflightChecking : preflightState === 'saving' ? copy.pending : preflightState === 'loading' ? copy.loadingModel : preflightState === 'cancelling' ? copy.launchCancelling : copy.preparing;
-  return { open, targetLabel, mode, onApply, onClose, onManageRuntimes, busy, liveState, executionNotice, onCancelStart, onStop, preflightState, t, locale, copy, flowCopy, help, profileCopy, id, saved, baseline, settings, cfg, provider, llama, external, runtimeSchema, setProviderReady, profileBannerTarget, setProfileBannerTarget, latest, sections, section, query, setQuery, pathDraft, setPathDraft, error, setError, applying, starting, pending, setPending, pendingCancel, cancelPending, confirmSave, setConfirmSave, invalid, providerOptionsPending, setProviderOptionsPending, profileDirty, setProfileDirty, editorRevision, resourceError, resourceRevision, setResourceRevision, overlay, setOverlay, runtime, catalog, selectedMetadata, contextLimit, disabled, closingStart, benchmark, savedApplication, profiles, runtimeSelection, dialog, heading, body, scroller, startButton, cancelFocus, flowHeading, tabOrientation, showSection, profilePreview, setProfilePreview, canProfile, canOptions, step, navigateStep, continueStep, manageRuntimes, running, live, serverChanged, startText, executionCopy, stateText, enteredPath, pathImeHandlers, liveMatches, profileItems, defaultProfileId, displayId, profileInUse, saveTarget, working, pathPending, setFieldInvalid, change, guarded, closeEditor, chooseModel, resetProfile, commitProfile, revertProfile, selectProfile, apply, runtimeKnown, runtimeMissing, runtimeSelected, chooseProvider, devices, device, models, selected, compatibility, supportedInputs, compatibilityBlocked, incomplete, setupGaps, editorKey, launchStage, onDialogKeyDown, onDialogFocus };
+  return { open, targetLabel, mode, onApply, onClose, onManageRuntimes, busy, liveState, executionNotice, onCancelStart, onStop, preflightState, t, locale, copy, flowCopy, help, profileCopy, id, saved, baseline, settings, cfg, provider, llama, external, runtimeSchema, setProviderReady, profileBannerTarget, setProfileBannerTarget, latest, sections, section, query, setQuery, pathDraft, setPathDraft, error, setError, applying, starting, pending, setPending, pendingCancel, cancelPending, confirmIntent, setConfirmIntent, invalid, providerOptionsPending, setProviderOptionsPending, profileDirty, setProfileDirty, editorRevision, resourceError, resourceRevision, setResourceRevision, overlay, setOverlay, runtime, catalog, selectedMetadata, contextLimit, disabled, closingStart, benchmark, savedApplication, profiles, runtimeSelection, dialog, heading, body, scroller, startButton, cancelFocus, flowHeading, tabOrientation, showSection, profilePreview, setProfilePreview, canProfile, canOptions, step, navigateStep, continueStep, manageRuntimes, running, live, serverChanged, startText, executionCopy, stateText, enteredPath, pathImeHandlers, liveMatches, profileItems, defaultProfileId, displayId, profileInUse, saveTarget, working, pathPending, setFieldInvalid, change, guarded, closeEditor, chooseModel, resetProfile, commitProfile, revertProfile, selectProfile, apply, requestStart, runtimeKnown, runtimeMissing, runtimeSelected, chooseProvider, devices, device, models, selected, compatibility, supportedInputs, compatibilityBlocked, incomplete, setupGaps, editorKey, launchStage, onDialogKeyDown, onDialogFocus };
 }
 export type ModelSettingsDialogController = ReturnType<typeof useModelSettingsDialogController>;
