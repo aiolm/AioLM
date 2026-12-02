@@ -376,7 +376,7 @@ pub fn run() {
             commands::gateway::start_api_server,
             commands::gateway::stop_api_server,
             commands::gateway::api_server_status,
-            commands::gateway::reset_api_key,
+            commands::gateway::set_api_key,
             commands::gateway::start_anthropic_gateway,
             commands::gateway::stop_anthropic_gateway,
             commands::gateway::anthropic_gateway_status,

@@ -34,7 +34,8 @@ export default function DeveloperPanel({ store, onNavigate }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
-  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [keyDraft, setKeyDraft] = useState<string | null>(null);
   const [format, setFormat] = useState<ApiFormat>('openai');
   const configuredPort = store.cfg?.port ?? 8080;
   const panelActive = useContext(ActivePanelContext);
@@ -43,7 +44,10 @@ export default function DeveloperPanel({ store, onNavigate }: Props) {
   const apiPending = apiServer.pending;
   const baseUrl = apiRunning ? apiServer.status.url ?? '' : '';
   const apiKey = apiServer.status.api_key ?? '';
-  const canQueryModels = apiRunning && !!baseUrl && !!apiKey;
+  const keyValue = keyDraft ?? apiKey;
+  const keyChanged = keyDraft !== null && keyDraft !== apiKey;
+  // A saved key is optional: without one the API accepts every request.
+  const canQueryModels = apiRunning && !!baseUrl;
   const displayUrl = baseUrl || `http://127.0.0.1:${configuredPort}/v1`;
   const connectionUrl = format === 'anthropic' ? displayUrl.replace(/\/v1\/?$/, '') : displayUrl;
   const modelsRequest = useRef(0);
@@ -110,13 +114,30 @@ export default function DeveloperPanel({ store, onNavigate }: Props) {
       <StableLabel value={copied === id ? t('panel.copied') : label} labels={[t('panel.copied'), label]} />
     </button>;
 
-  const handleResetApiKey = async () => {
+  const handleGenerateKey = () => {
+    setError(null);
+    setAnnouncement('');
+    const bytes = new Uint8Array(32);
+    crypto.getRandomValues(bytes);
+    setKeyDraft(`sk-aiolm-${Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')}`);
+  };
+
+  const handleSaveKey = async () => {
+    if (!keyChanged || apiPending !== null) return;
     setError(null);
     if (copied === 'api-key') setCopied(null);
     setAnnouncement('');
-    const ok = await apiServer.resetKey();
-    setResetConfirmOpen(false);
-    if (ok) setAnnouncement(copy.resetKeyDone);
+    const ok = await apiServer.saveKey(keyValue);
+    if (ok) { setKeyDraft(null); setAnnouncement(copy.saveKeyDone); }
+  };
+
+  const handleDeleteKey = async () => {
+    setError(null);
+    if (copied === 'api-key') setCopied(null);
+    setAnnouncement('');
+    const ok = await apiServer.saveKey('');
+    setDeleteConfirmOpen(false);
+    if (ok) { setKeyDraft(null); setAnnouncement(copy.deleteKeyDone); }
   };
 
   const pendingLabels = { starting: t('ui.apiStarting'), stopping: t('ui.apiStopping'), restarting: t('ui.apiRestarting') };
@@ -173,15 +194,28 @@ export default function DeveloperPanel({ store, onNavigate }: Props) {
         </div>
         <dl className="api-connection-values">
           <div><dt>{t('ui.baseUrl')}</dt><dd><code>{connectionUrl}</code>{copyButton('base-url', connectionUrl, t('ui.copyUrl'), !connectionUrl)}</dd></div>
-          <div><dt>{copy.key}</dt><dd><code aria-hidden="true">••••••••••••••••</code><span className="api-key-actions"><button type="button" className="app-button app-button--ghost app-button--sm" data-icon="reset" disabled={!apiServer.checked || apiPending !== null} aria-busy={apiPending === 'resetting'} onClick={() => setResetConfirmOpen(true)}>{copy.resetKey}</button>{copyButton('api-key', apiKey, t('ui.copyApiKey'), !apiKey)}</span></dd></div>
+          <div><dt id="api-key-label">{copy.key}</dt><dd className="api-key-edit">
+            {/* The stored key is never written into the field; dots only show that one exists. */}
+            <input id="api-key-input" className="app-input api-key-input" type="password" autoComplete="off" spellCheck={false}
+              aria-labelledby="api-key-label" aria-describedby="api-key-hint"
+              placeholder={apiKey ? '••••••••••••••••' : copy.keyEmptyPlaceholder}
+              value={keyDraft ?? ''} disabled={!apiServer.checked || apiPending !== null}
+              onChange={event => { setKeyDraft(event.target.value); setCopied(null); }} />
+            <span className="api-key-actions">
+              <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="reset" disabled={!apiServer.checked || apiPending !== null} onClick={handleGenerateKey}>{copy.generateKey}</button>
+              <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="close" disabled={!apiServer.checked || apiPending !== null || !apiKey} onClick={() => setDeleteConfirmOpen(true)}>{copy.deleteKey}</button>
+              <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="save" disabled={!apiServer.checked || apiPending !== null || !keyChanged} aria-busy={apiPending === 'saving'} onClick={() => void handleSaveKey()}>{copy.saveKey}</button>
+              {copyButton('api-key', apiKey, t('ui.copyApiKey'), !apiKey)}
+            </span>
+          </dd></div>
         </dl>
-        <p className="api-hint api-key-hint">{copy.keyHint}</p>
+        <p id="api-key-hint" className="api-hint api-key-hint">{apiKey ? copy.keyHint : copy.keyOff}</p>
       </section>
 
-      <ConfirmDialog open={resetConfirmOpen} title={copy.resetKeyTitle} description={copy.resetKeyConfirm}
-        confirmLabel={copy.resetKey} tone="danger" confirmIcon="reset" busy={apiPending === 'resetting'}
-        onCancel={() => { if (apiPending !== 'resetting') setResetConfirmOpen(false); }}
-        onConfirm={() => void handleResetApiKey()} />
+      <ConfirmDialog open={deleteConfirmOpen} title={copy.deleteKeyTitle} description={copy.deleteKeyConfirm}
+        confirmLabel={copy.deleteKey} tone="danger" confirmIcon="close" busy={apiPending === 'saving'}
+        onCancel={() => { if (apiPending !== 'saving') setDeleteConfirmOpen(false); }}
+        onConfirm={() => void handleDeleteKey()} />
 
       <details className="api-disclosure">
         <summary>{copy.settings}</summary>

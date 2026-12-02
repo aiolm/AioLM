@@ -15,7 +15,7 @@ vi.mock("../../shared/api/index", () => ({
   apiServerStatus: vi.fn(),
   startApiServer: vi.fn(),
   stopApiServer: vi.fn(),
-  resetApiKey: vi.fn(),
+  setApiKey: vi.fn(),
   localModels: vi.fn(),
   sessionSummaryList: vi.fn(async () => []),
   normalizeSessionList: vi.fn((value: unknown): unknown[] => Array.isArray(value) ? value : []),

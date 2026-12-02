@@ -40,8 +40,9 @@ pub(crate) struct AppState {
     /// is loading.
     pub(crate) api_control: tokio::sync::Mutex<()>,
     /// The key external API clients present. It survives model replacement,
-    /// API stop/start, and application restarts until the user resets it, and is
-    /// stored in its own private `api-key` file rather than `config.json`.
+    /// API stop/start, and application restarts until the user changes or
+    /// removes it on the API page, and is stored in its own private `api-key`
+    /// file rather than `config.json`. An empty key means no authentication.
     pub(crate) api_key: gateway::ApiKey,
     api_key_path: Mutex<Option<PathBuf>>,
     pub(crate) selected_image: Mutex<Option<PathBuf>>,
@@ -99,12 +100,22 @@ fn new_api_key() -> Arc<str> {
     .into()
 }
 
-fn is_valid_api_key(value: &str) -> bool {
-    value.starts_with("sk-aiolm-")
-        && (64..=256).contains(&value.len())
-        && value
+/// Accepts an API key the user entered and returns the value to store, or
+/// `None` when it cannot be one. An empty value is accepted and means no key:
+/// the listener then admits any request. A non-empty key must be at most 256
+/// printable ASCII characters with no whitespace, so clients can always send
+/// it as a single `Authorization` or `x-api-key` header value. Surrounding
+/// whitespace is trimmed rather than rejected.
+pub(crate) fn normalize_api_key(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Some(String::new());
+    }
+    (trimmed.len() <= 256
+        && trimmed
             .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+            .all(|byte| (0x21..=0x7e).contains(&byte)))
+    .then(|| trimmed.to_owned())
 }
 
 fn check_private_key_target(path: &Path) -> Result<bool, AppError> {
@@ -169,9 +180,11 @@ fn load_or_create_api_key(path: &Path) -> Result<Arc<str>, AppError> {
     if check_private_key_target(path)? {
         let raw = fs::read_to_string(path)
             .map_err(|error| AppError::io("failed to read API key file", &error))?;
-        let trimmed = raw.trim();
-        if is_valid_api_key(trimmed) {
-            return Ok(Arc::from(trimmed));
+        // A deliberate "no key" is a valid empty file; only content that
+        // could never be a saved key (control characters, embedded spaces,
+        // oversize) is replaced with a fresh random one.
+        if let Some(key) = normalize_api_key(&raw) {
+            return Ok(Arc::from(key.as_str()));
         }
     }
     let key = new_api_key();
@@ -199,8 +212,10 @@ impl AppState {
         self.init_api_key_in(&crate::home::aiolm_home())
     }
 
-    pub(crate) fn reset_api_key(&self) -> Result<Arc<str>, AppError> {
-        let next = new_api_key();
+    /// Stores the given (already normalized) key - empty removes it - so the
+    /// listener immediately accepts the new key, any key, or no key.
+    pub(crate) fn set_api_key(&self, value: &str) -> Result<Arc<str>, AppError> {
+        let next: Arc<str> = Arc::from(value);
         let path = self
             .api_key_path
             .lock()
@@ -248,13 +263,13 @@ mod tests {
     }
 
     #[test]
-    fn persistent_api_key_survives_restarts_until_reset_or_recovery() {
+    fn persistent_api_key_survives_restarts_until_changed_or_recovered() {
         let dir = std::env::temp_dir().join(format!("aiolm-api-key-{}", Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
 
         let first = AppState::default();
         let initial = first.init_api_key_in(&dir).unwrap();
-        assert!(is_valid_api_key(&initial));
+        assert!(normalize_api_key(&initial).is_some());
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -272,24 +287,49 @@ mod tests {
         let reloaded = second.init_api_key_in(&dir).unwrap();
         assert_eq!(reloaded, initial);
 
-        let reset = second.reset_api_key().unwrap();
-        assert_ne!(reset, initial);
-        assert_eq!(second.current_api_key(), reset);
+        // Any printable key without spaces can be stored, not just generated ones.
+        let custom = second.set_api_key("my-own-key").unwrap();
+        assert_eq!(&*custom, "my-own-key");
+        assert_eq!(second.current_api_key(), custom);
+        assert_eq!(AppState::default().init_api_key_in(&dir).unwrap(), custom);
 
+        // An empty key persists as "no key" rather than being regenerated.
+        let removed = AppState::default();
+        removed.init_api_key_in(&dir).unwrap();
+        assert_eq!(&*removed.set_api_key("").unwrap(), "");
         let third = AppState::default();
-        assert_eq!(third.init_api_key_in(&dir).unwrap(), reset);
+        assert_eq!(&*third.init_api_key_in(&dir).unwrap(), "");
 
-        // Corrupted or empty file is recovered with a new valid persisted key.
-        fs::write(dir.join(API_KEY_FILE), b"corrupt-key\n").unwrap();
+        // Content that can never be a saved key is recovered with a new random
+        // valid persisted key.
+        fs::write(
+            dir.join(API_KEY_FILE),
+            b"not a key: whitespace and control \x01 bytes\n",
+        )
+        .unwrap();
         let recovered = AppState::default().init_api_key_in(&dir).unwrap();
-        assert!(is_valid_api_key(&recovered));
-        assert_ne!(recovered, reset);
+        assert!(normalize_api_key(&recovered).is_some());
+        assert!(!recovered.is_empty());
         assert_eq!(
             AppState::default().init_api_key_in(&dir).unwrap(),
             recovered
         );
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn normalize_api_key_accepts_empty_or_printable_ascii() {
+        assert_eq!(normalize_api_key("").as_deref(), Some(""));
+        assert_eq!(normalize_api_key("  \n").as_deref(), Some(""));
+        assert_eq!(normalize_api_key(" my-key ").as_deref(), Some("my-key"));
+        assert_eq!(normalize_api_key("Ab0-_/~!@#$%").as_deref(), Some("Ab0-_/~!@#$%"));
+        let longest = "k".repeat(256);
+        assert_eq!(normalize_api_key(&longest).as_deref(), Some(longest.as_str()));
+        assert_eq!(normalize_api_key(&"k".repeat(257)), None);
+        assert_eq!(normalize_api_key("space inside"), None);
+        assert_eq!(normalize_api_key("tab\tinside"), None);
+        assert_eq!(normalize_api_key("unicode 키"), None);
     }
 
     #[test]
@@ -300,7 +340,7 @@ mod tests {
         let state = AppState::default();
         let before = state.current_api_key();
         assert!(state.init_api_key_in(&dir).is_err());
-        assert!(state.reset_api_key().is_err());
+        assert!(state.set_api_key("replacement-key").is_err());
         assert_eq!(state.current_api_key(), before);
 
         #[cfg(unix)]
@@ -314,7 +354,7 @@ mod tests {
             let link_state = AppState::default();
             let original = link_state.current_api_key();
             assert!(link_state.init_api_key_in(&link_dir).is_err());
-            assert!(link_state.reset_api_key().is_err());
+            assert!(link_state.set_api_key("replacement-key").is_err());
             assert_eq!(link_state.current_api_key(), original);
             let _ = fs::remove_dir_all(&link_dir);
         }

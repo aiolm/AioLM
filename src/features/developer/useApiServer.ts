@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as api from "../../shared/api/index";
 import type { LayoutReadPhase } from "../../shared/api/transport";
 
-export type ApiServerPending = "starting" | "stopping" | "restarting" | "resetting" | null;
+export type ApiServerPending = "starting" | "stopping" | "restarting" | "saving" | null;
 
 /** How often the visible API page re-reads the listener, so a failure or another control surface shows up. */
 const POLL_INTERVAL_MS = 3000;
@@ -105,10 +105,10 @@ export function useApiServer(fallbackPort: number, active = true) {
     setStatus(stopped);
     setStatus(await api.startApiServer());
   }).then(() => undefined), [run]);
-  const resetKey = useCallback(() => run("resetting", async () => { setStatus(await api.resetApiKey()); }), [run]);
+  const saveKey = useCallback((key: string) => run("saving", async () => { setStatus(await api.setApiKey(key)); }), [run]);
 
   const clearError = useCallback(() => setError(null), []);
   const getActionRevision = useCallback(() => generation.current, []);
 
-  return { status, checked, pending, error, refresh, start, stop, restart, resetKey, clearError, getActionRevision };
+  return { status, checked, pending, error, refresh, start, stop, restart, saveKey, clearError, getActionRevision };
 }

@@ -47,7 +47,10 @@ curl http://127.0.0.1:8080/v1/models \
 ```
 
 The API key stays the same across restarts, model reloads, and API server
-stop/start until you reset it from the API server page. It is stored separately
+stop/start until you change or delete it on the API server page, where you can
+type your own key or generate a random one. A stored key must be at most 256
+printable ASCII characters without spaces. With no key saved, the server
+accepts every request, with or without a key. The key is stored separately
 from configuration in a private `api-key` file inside the AioLM data folder.
 Copy it from the API server page; examples and diagnostic output do not contain
 the key. Private model-process credentials are separate.
@@ -89,7 +92,7 @@ are closed rather than queued for request handling.
 Browser preflights permit only these caller-requested headers:
 `authorization`, `content-type`, `x-api-key`, `anthropic-version`, and `expect`.
 Only the app's allowed origins receive CORS permissions; the actual request
-still needs the API key.
+still needs the API key, unless no key is saved.
 
 ## Load, unload and stop
 

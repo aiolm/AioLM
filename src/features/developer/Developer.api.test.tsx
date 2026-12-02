@@ -15,7 +15,7 @@ vi.mock("../../shared/api/index", () => ({
   apiServerStatus: vi.fn(),
   startApiServer: vi.fn(),
   stopApiServer: vi.fn(),
-  resetApiKey: vi.fn(),
+  setApiKey: vi.fn(),
   localModels: vi.fn(),
   sessionSummaryList: vi.fn(async () => []),
   normalizeSessionList: vi.fn((value: unknown): unknown[] => Array.isArray(value) ? value : []),
@@ -77,7 +77,7 @@ beforeEach(() => {
   vi.mocked(api.localModels).mockResolvedValue([]);
   vi.mocked(api.startApiServer).mockResolvedValue(runningApi);
   vi.mocked(api.stopApiServer).mockResolvedValue(undefined);
-  vi.mocked(api.resetApiKey).mockResolvedValue(runningApi);
+  vi.mocked(api.setApiKey).mockResolvedValue(runningApi);
 });
 
 describe("API server lifecycle", () => {
@@ -568,70 +568,99 @@ describe("API key and connection details", () => {
     expect(screen.getByRole("button", { name: "Copy API key" })).toBeEnabled();
   });
 
-  it("resets the API key only after confirmation and uses the new key without rendering it", async () => {
-    const ROTATED = "sk-rotated-test-secret-value";
+  it("saves a typed API key only on Save and uses it without rendering it", async () => {
+    const TYPED = "typed-custom-secret-value";
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     vi.mocked(api.apiServerStatus).mockResolvedValue(runningApi);
-    vi.mocked(api.resetApiKey).mockResolvedValue({ ...runningApi, api_key: ROTATED });
+    vi.mocked(api.setApiKey).mockResolvedValue({ ...runningApi, api_key: TYPED });
     const { container } = render(page(storeWith(privateModel)));
 
-    const resetTrigger = await screen.findByRole("button", { name: "Reset API key" });
-    await waitFor(() => expect(resetTrigger).toBeEnabled());
-    fireEvent.click(resetTrigger);
+    const keyInput = await screen.findByLabelText("API key");
+    await waitFor(() => expect(keyInput).toBeEnabled());
+    const save = screen.getByRole("button", { name: "Save key" });
+    expect(save).toBeDisabled();
 
-    const dialog = await screen.findByRole("dialog");
-    expect(api.resetApiKey).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(api.resetApiKey).not.toHaveBeenCalled();
+    fireEvent.change(keyInput, { target: { value: TYPED } });
+    expect(api.setApiKey).not.toHaveBeenCalled();
+    // Until saved, requests keep using the stored key.
+    await waitFor(() => expect(api.localModels).toHaveBeenCalledWith(API_URL, SECRET));
 
-    fireEvent.click(screen.getByRole("button", { name: "Reset API key" }));
-    const confirmDialog = await screen.findByRole("dialog");
-    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Reset API key" }));
-
-    await waitFor(() => expect(api.resetApiKey).toHaveBeenCalledOnce());
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    await waitFor(() => expect(api.localModels).toHaveBeenCalledWith(API_URL, ROTATED));
-    expect(document.querySelector(".sr-only[role='status']")).toHaveTextContent("API key reset");
+    fireEvent.click(save);
+    await waitFor(() => expect(api.setApiKey).toHaveBeenCalledWith(TYPED));
+    await waitFor(() => expect(api.localModels).toHaveBeenCalledWith(API_URL, TYPED));
+    expect(document.querySelector(".sr-only[role='status']")).toHaveTextContent("API key saved");
+    expect(screen.getByRole("button", { name: "Save key" })).toBeDisabled();
 
     fireEvent.click(screen.getByRole("button", { name: "Copy API key" }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(ROTATED));
-    expect(container.textContent).not.toContain(ROTATED);
-    expect(container.innerHTML).not.toContain(ROTATED);
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(TYPED));
+    expect(container.textContent).not.toContain(TYPED);
+    expect(container.innerHTML).not.toContain(TYPED);
     expect(container.textContent).not.toContain(SECRET);
     expect(container.innerHTML).not.toContain(SECRET);
   });
 
-  it("allows resetting the API key while stopped and reports reset errors without losing status", async () => {
-    const ROTATED = "sk-stopped-rotated-secret";
-    const writeText = vi.fn(async () => undefined);
-    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
-    vi.mocked(api.apiServerStatus).mockResolvedValue(stoppedApi);
-    vi.mocked(api.resetApiKey)
-      .mockResolvedValueOnce({ ...stoppedApi, api_key: ROTATED })
-      .mockRejectedValueOnce(new Error("cannot write private api-key file"));
-    const { container } = render(page(storeWith()));
+  it("fills the field with a generated random key that saving then stores", async () => {
+    vi.mocked(api.apiServerStatus).mockResolvedValue(runningApi);
+    vi.mocked(api.setApiKey).mockImplementation(async key => ({ ...runningApi, api_key: key }));
+    render(page(storeWith()));
 
-    const resetTrigger = await screen.findByRole("button", { name: "Reset API key" });
-    await waitFor(() => expect(resetTrigger).toBeEnabled());
-    fireEvent.click(resetTrigger);
+    const keyInput = await screen.findByLabelText("API key");
+    const generate = screen.getByRole("button", { name: "Generate random key" });
+    await waitFor(() => expect(generate).toBeEnabled());
+    fireEvent.click(generate);
+
+    const generated = (keyInput as HTMLInputElement).value;
+    expect(generated).toMatch(/^sk-aiolm-[0-9a-f]{64}$/);
+    expect(api.setApiKey).not.toHaveBeenCalled();
+    const save = screen.getByRole("button", { name: "Save key" });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    await waitFor(() => expect(api.setApiKey).toHaveBeenCalledWith(generated));
+  });
+
+  it("deletes the saved key only after confirmation and keeps working without one", async () => {
+    vi.mocked(api.apiServerStatus).mockResolvedValue(runningApi);
+    vi.mocked(api.setApiKey).mockResolvedValue({ ...runningApi, api_key: "" });
+    render(page(storeWith(privateModel)));
+
+    const deleteTrigger = await screen.findByRole("button", { name: "Delete key" });
+    await waitFor(() => expect(deleteTrigger).toBeEnabled());
+    fireEvent.click(deleteTrigger);
+
     const dialog = await screen.findByRole("dialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Reset API key" }));
-    await waitFor(() => expect(api.resetApiKey).toHaveBeenCalledOnce());
+    expect(api.setApiKey).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(document.querySelector(".sr-only[role='status']")).toHaveTextContent("API key reset");
+    expect(api.setApiKey).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Copy API key" }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith(ROTATED));
-    expect(container.textContent).not.toContain(ROTATED);
-    expect(container.innerHTML).not.toContain(ROTATED);
-    expect(api.localModels).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Delete key" }));
+    const confirmDialog = await screen.findByRole("dialog");
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Delete key" }));
+    await waitFor(() => expect(api.setApiKey).toHaveBeenCalledWith(""));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(document.querySelector(".sr-only[role='status']")).toHaveTextContent("API key deleted");
 
-    fireEvent.click(screen.getByRole("button", { name: "Reset API key" }));
-    const failDialog = await screen.findByRole("dialog");
-    fireEvent.click(within(failDialog).getByRole("button", { name: "Reset API key" }));
+    // With no key saved, the page still queries models and says so.
+    await waitFor(() => expect(api.localModels).toHaveBeenCalledWith(API_URL, ""));
+    expect(await screen.findByText(/No API key is saved/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Delete key" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Copy API key" })).toBeDisabled();
+  });
+
+  it("reports a failed key save without losing the draft or the status", async () => {
+    vi.mocked(api.apiServerStatus).mockResolvedValue(stoppedApi);
+    vi.mocked(api.setApiKey).mockRejectedValue(new Error("cannot write private api-key file"));
+    render(page(storeWith()));
+
+    const keyInput = await screen.findByLabelText("API key");
+    await waitFor(() => expect(keyInput).toBeEnabled());
+    fireEvent.change(keyInput, { target: { value: "my-new-key" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save key" }));
+
     expect(await screen.findByRole("alert")).toHaveTextContent("cannot write private api-key file");
+    expect(keyInput).toHaveValue("my-new-key");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Save key" })).toBeEnabled());
   });
 
   it("lists only the endpoints the selected format serves and no LM Studio REST or HTTP model management", async () => {

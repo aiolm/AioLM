@@ -500,8 +500,13 @@ fn constant_time_eq(left: &str, right: &str) -> bool {
 }
 
 /// The app-lifetime key, presented as a Bearer token (OpenAI style) or as
-/// `x-api-key` (Anthropic style).
+/// `x-api-key` (Anthropic style). While the key is empty the user has removed
+/// it on purpose, so every request is admitted: with any value, or without
+/// either header.
 fn authorized(headers: &HashMap<String, String>, key: &str) -> bool {
+    if key.is_empty() {
+        return true;
+    }
     let bearer = headers.get("authorization").and_then(|value| {
         let (scheme, token) = value.split_once(' ')?;
         scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())

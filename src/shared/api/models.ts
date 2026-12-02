@@ -78,9 +78,10 @@ export interface HfInstalledFile {
 
 export const localModels = (baseUrl: string, apiKey: string) => trackInitialRead(() => readLocalModels(baseUrl, apiKey));
 async function readLocalModels(baseUrl: string, apiKey: string): Promise<LocalModelInfo[]> {
-  if (!baseUrl || !apiKey) throw new Error("The local server is not ready.");
+  if (!baseUrl) throw new Error("The local server is not ready.");
   const url = baseUrl.replace(/\/v1\/?$/, "") + "/v1/models";
-  const response = await fetch(url, { headers: { Authorization: `Bearer ${apiKey}` } });
+  // An empty key means the user removed it: send no credential at all.
+  const response = await fetch(url, { headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {} });
   const body = await readBoundedResponseText(response);
   if (!response.ok) throw new Error(`HTTP ${response.status}: ${body.slice(0, 500)}`);
   const parsed = JSON.parse(body) as { data?: LocalModelInfo[] };
@@ -89,9 +90,9 @@ async function readLocalModels(baseUrl: string, apiKey: string): Promise<LocalMo
 
 export const nativeModels = (baseUrl: string, apiKey: string) => trackInitialRead(() => readNativeModels(baseUrl, apiKey));
 async function readNativeModels(baseUrl: string, apiKey: string): Promise<LocalModelInfo[]> {
-  if (!baseUrl || !apiKey) throw new Error("The local server is not ready.");
+  if (!baseUrl) throw new Error("The local server is not ready.");
   const response = await fetch(`${baseUrl.replace(/\/+$/, "").replace(/\/v1$/, "")}/api/v1/models`, {
-    headers: { Authorization: `Bearer ${apiKey}` },
+    headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
   });
   const body = await readBoundedResponseText(response);
   if (!response.ok) throw new Error(`Native API HTTP ${response.status}: ${body.slice(0, 500)}`);

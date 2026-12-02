@@ -168,21 +168,35 @@ pub(crate) fn api_server_status(state: State<'_, AppState>) -> Result<ApiServerS
     status_of(&state, configured_port)
 }
 
-async fn reset_key(
+async fn save_key(
     state: &AppState,
+    key: &str,
     configured_port: impl FnOnce() -> u16,
 ) -> Result<ApiServerStatus, AppError> {
     let _control = state.api_control.lock().await;
     if state.exiting.load(Ordering::Acquire) {
         return Err(AppError::busy("application is exiting"));
     }
-    state.reset_api_key()?;
+    state.set_api_key(key)?;
     status_of(state, configured_port)
 }
 
+/// Store the user's API key. An empty key removes it: the listener then
+/// accepts requests with any value, or none. Surrounding whitespace is
+/// trimmed; keys with inner whitespace, non-ASCII bytes, or more than 256
+/// characters are refused, because a client could not send them as one
+/// `Authorization` header value.
 #[tauri::command]
-pub(crate) async fn reset_api_key(state: State<'_, AppState>) -> Result<ApiServerStatus, AppError> {
-    reset_key(&state, configured_port).await
+pub(crate) async fn set_api_key(
+    state: State<'_, AppState>,
+    key: String,
+) -> Result<ApiServerStatus, AppError> {
+    let next = crate::state::normalize_api_key(&key).ok_or_else(|| {
+        AppError::validation(
+            "the API key must be empty, or at most 256 printable ASCII characters without spaces",
+        )
+    })?;
+    save_key(&state, &next, configured_port).await
 }
 
 /// Legacy alias: the Anthropic endpoint of the unified listener.
@@ -600,9 +614,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn resetting_the_api_key_rotates_a_running_listener_immediately_and_persists_across_restarts(
+    async fn saving_an_api_key_takes_effect_on_a_running_listener_immediately_and_persists_across_restarts(
     ) {
-        let dir = std::env::temp_dir().join(format!("aiolm-gw-reset-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("aiolm-gw-save-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
 
         let state1 = AppState::default();
@@ -613,11 +627,13 @@ mod tests {
         let url = format!("{}/models", started.url.as_ref().unwrap());
         assert_eq!(models_status(&client, &started).await, 200);
 
-        let reset_status = reset_key(&state1, || started.port).await.unwrap();
-        assert!(reset_status.running);
-        assert_eq!(reset_status.port, started.port);
-        let new_key = reset_status.api_key.clone().unwrap();
-        assert_ne!(new_key, &*initial_key);
+        let saved_status = save_key(&state1, "typed-replacement-key", || started.port)
+            .await
+            .unwrap();
+        assert!(saved_status.running);
+        assert_eq!(saved_status.port, started.port);
+        let new_key = saved_status.api_key.clone().unwrap();
+        assert_eq!(new_key, "typed-replacement-key");
 
         // Old key is refused immediately without restarting the listener.
         let stale = client
@@ -627,7 +643,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(stale.status(), 401);
-        assert_eq!(models_status(&client, &reset_status).await, 200);
+        assert_eq!(models_status(&client, &saved_status).await, 200);
 
         stop_api(&state1).await.unwrap();
 
@@ -637,34 +653,68 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn resetting_the_api_key_while_stopped_persists_for_the_next_start() {
-        let dir =
-            std::env::temp_dir().join(format!("aiolm-gw-reset-stopped-{}", uuid::Uuid::new_v4()));
+    async fn deleting_the_api_key_admits_any_value_and_no_value_at_all() {
+        let dir = std::env::temp_dir().join(format!("aiolm-gw-nokey-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
 
         let state = AppState::default();
         let initial_key = state.init_api_key_in(&dir).unwrap();
-        let reset_status = reset_key(&state, || 8080).await.unwrap();
-        assert!(!reset_status.running);
-        let rotated = reset_status.api_key.unwrap();
-        assert_ne!(rotated, &*initial_key);
-
         let started = start_api(&state, 0).await.unwrap();
-        assert_eq!(started.api_key.as_deref(), Some(rotated.as_str()));
-        assert_eq!(models_status(&client(), &started).await, 200);
+        let client = client();
+        let url = format!("{}/models", started.url.as_ref().unwrap());
+
+        let saved = save_key(&state, "", || started.port).await.unwrap();
+        assert_eq!(saved.api_key.as_deref(), Some(""));
+
+        let no_header = client.get(&url).send().await.unwrap();
+        assert_eq!(no_header.status(), 200);
+        let any_header = client
+            .get(&url)
+            .bearer_auth("some-arbitrary-value")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(any_header.status(), 200);
+
+        // While a key is set again, a missing header goes back to being refused.
+        save_key(&state, &initial_key, || started.port).await.unwrap();
+        assert_eq!(client.get(&url).send().await.unwrap().status(), 401);
 
         stop_api(&state).await.unwrap();
-        let state2 = AppState::default();
-        assert_eq!(&*state2.init_api_key_in(&dir).unwrap(), rotated);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]
-    async fn a_reset_after_exit_began_is_refused() {
+    async fn saving_the_api_key_while_stopped_persists_for_the_next_start() {
+        let dir =
+            std::env::temp_dir().join(format!("aiolm-gw-save-stopped-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let state = AppState::default();
+        let initial_key = state.init_api_key_in(&dir).unwrap();
+        let saved_status = save_key(&state, "stored-while-stopped", || 8080)
+            .await
+            .unwrap();
+        assert!(!saved_status.running);
+        let stored = saved_status.api_key.unwrap();
+        assert_ne!(stored, &*initial_key);
+
+        let started = start_api(&state, 0).await.unwrap();
+        assert_eq!(started.api_key.as_deref(), Some(stored.as_str()));
+        assert_eq!(models_status(&client(), &started).await, 200);
+
+        stop_api(&state).await.unwrap();
+        let state2 = AppState::default();
+        assert_eq!(&*state2.init_api_key_in(&dir).unwrap(), stored);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn a_save_after_exit_began_is_refused() {
         let state = AppState::default();
         let before = state.current_api_key();
         state.begin_normal_exit();
-        let error = reset_key(&state, || 0).await.unwrap_err();
+        let error = save_key(&state, "whatever", || 0).await.unwrap_err();
         assert_eq!(error.kind, crate::error::ErrorKind::Busy);
         assert_eq!(error.message, "application is exiting");
         assert_eq!(state.current_api_key(), before);
