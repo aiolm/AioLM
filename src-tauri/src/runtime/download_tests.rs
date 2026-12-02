@@ -250,7 +250,10 @@ async fn request_headers(socket: &mut tokio::net::TcpStream) -> String {
     let mut byte = [0_u8; 1];
     while !request.ends_with(b"\r\n\r\n") {
         let read = socket.read(&mut byte).await.expect("request byte");
-        assert_ne!(read, 0, "HTTP request headers ended before their terminator");
+        assert_ne!(
+            read, 0,
+            "HTTP request headers ended before their terminator"
+        );
         request.push(byte[0]);
     }
     String::from_utf8(request).expect("ASCII request headers")
@@ -275,11 +278,17 @@ async fn resumed_runtime_download_appends_and_reports_cumulative_bytes() {
     let path = root.join(".cpu-b123-llama-b123-bin-win-cpu-x64.zip");
     fs::write(&path, b"abc").unwrap();
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-    let url = format!("http://{}/llama-b123-bin-win-cpu-x64.zip", listener.local_addr().unwrap());
+    let url = format!(
+        "http://{}/llama-b123-bin-win-cpu-x64.zip",
+        listener.local_addr().unwrap()
+    );
     let server = tokio::spawn(async move {
         let (mut socket, _) = listener.accept().await.unwrap();
         let request = request_headers(&mut socket).await;
-        assert!(request.to_ascii_lowercase().contains("range: bytes=3-"), "{request}");
+        assert!(
+            request.to_ascii_lowercase().contains("range: bytes=3-"),
+            "{request}"
+        );
         socket
             .write_all(
                 b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 3-9/10\r\nContent-Length: 7\r\nConnection: close\r\n\r\ndefghij",
@@ -331,13 +340,19 @@ async fn a_range_reply_that_skips_the_flushed_bytes_restarts_the_file_from_zero(
     let path = root.join(".cpu-b123-llama-b123-bin-win-cpu-x64.zip");
     fs::write(&path, b"abc").unwrap();
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-    let url = format!("http://{}/llama-b123-bin-win-cpu-x64.zip", listener.local_addr().unwrap());
+    let url = format!(
+        "http://{}/llama-b123-bin-win-cpu-x64.zip",
+        listener.local_addr().unwrap()
+    );
     let server = tokio::spawn(async move {
         // First attempt: a 206 whose range does not continue at byte 3 -
         // appending those bytes could only produce a corrupt archive.
         let (mut socket, _) = listener.accept().await.unwrap();
         let request = request_headers(&mut socket).await;
-        assert!(request.to_ascii_lowercase().contains("range: bytes=3-"), "{request}");
+        assert!(
+            request.to_ascii_lowercase().contains("range: bytes=3-"),
+            "{request}"
+        );
         socket
             .write_all(
                 b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-9/10\r\nContent-Length: 10\r\nConnection: close\r\n\r\nAAAAAAAAAA",
@@ -347,7 +362,10 @@ async fn a_range_reply_that_skips_the_flushed_bytes_restarts_the_file_from_zero(
         // Second attempt: the restart is a plain GET with no range at all.
         let (mut socket, _) = listener.accept().await.unwrap();
         let request = request_headers(&mut socket).await;
-        assert!(!request.to_ascii_lowercase().contains("range:"), "{request}");
+        assert!(
+            !request.to_ascii_lowercase().contains("range:"),
+            "{request}"
+        );
         socket
             .write_all(
                 b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n0123456789",
@@ -383,13 +401,19 @@ async fn a_full_reply_to_a_range_request_truncates_and_restarts_at_zero() {
     let path = root.join(".cpu-b123-llama-b123-bin-win-cpu-x64.zip");
     fs::write(&path, b"abc").unwrap();
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-    let url = format!("http://{}/llama-b123-bin-win-cpu-x64.zip", listener.local_addr().unwrap());
+    let url = format!(
+        "http://{}/llama-b123-bin-win-cpu-x64.zip",
+        listener.local_addr().unwrap()
+    );
     let server = tokio::spawn(async move {
         // The server ignores the range: its body starts at byte 0, so the
         // leftover is overwritten by the same response, not appended to.
         let (mut socket, _) = listener.accept().await.unwrap();
         let request = request_headers(&mut socket).await;
-        assert!(request.to_ascii_lowercase().contains("range: bytes=3-"), "{request}");
+        assert!(
+            request.to_ascii_lowercase().contains("range: bytes=3-"),
+            "{request}"
+        );
         socket
             .write_all(
                 b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n0123456789",
@@ -436,22 +460,29 @@ async fn a_range_past_the_end_of_the_remote_file_discards_the_partial_and_refetc
     // Longer than the remote file: these bytes can never complete it.
     fs::write(&path, b"abc").unwrap();
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-    let url = format!("http://{}/llama-b123-bin-win-cpu-x64.zip", listener.local_addr().unwrap());
+    let url = format!(
+        "http://{}/llama-b123-bin-win-cpu-x64.zip",
+        listener.local_addr().unwrap()
+    );
     let server = tokio::spawn(async move {
         let (mut socket, _) = listener.accept().await.unwrap();
         let request = request_headers(&mut socket).await;
-        assert!(request.to_ascii_lowercase().contains("range: bytes=3-"), "{request}");
+        assert!(
+            request.to_ascii_lowercase().contains("range: bytes=3-"),
+            "{request}"
+        );
         socket
             .write_all(b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
             .await
             .unwrap();
         let (mut socket, _) = listener.accept().await.unwrap();
         let request = request_headers(&mut socket).await;
-        assert!(!request.to_ascii_lowercase().contains("range:"), "{request}");
+        assert!(
+            !request.to_ascii_lowercase().contains("range:"),
+            "{request}"
+        );
         socket
-            .write_all(
-                b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nxyz",
-            )
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nxyz")
             .await
             .unwrap();
     });
@@ -483,7 +514,10 @@ async fn cancelling_a_resumed_runtime_download_keeps_the_bytes_on_disk() {
     let path = root.join(".cpu-b123-llama-b123-bin-win-cpu-x64.zip");
     fs::write(&path, b"abc").unwrap();
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-    let url = format!("http://{}/llama-b123-bin-win-cpu-x64.zip", listener.local_addr().unwrap());
+    let url = format!(
+        "http://{}/llama-b123-bin-win-cpu-x64.zip",
+        listener.local_addr().unwrap()
+    );
     let (stop_server, server_stopped) = tokio::sync::oneshot::channel::<()>();
     let server = tokio::spawn(async move {
         let (mut socket, _) = listener.accept().await.unwrap();
@@ -516,10 +550,13 @@ async fn cancelling_a_resumed_runtime_download_keeps_the_bytes_on_disk() {
                 None,
             ),
             async {
-                timeout(Duration::from_secs(5), progress_reached.wait_for(|seen| *seen))
-                    .await
-                    .expect("streamed bytes must reach the progress callback")
-                    .unwrap();
+                timeout(
+                    Duration::from_secs(5),
+                    progress_reached.wait_for(|seen| *seen),
+                )
+                .await
+                .expect("streamed bytes must reach the progress callback")
+                .unwrap();
                 cancel.store(true, Ordering::Release);
             }
         )

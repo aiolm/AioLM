@@ -464,9 +464,7 @@ pub(super) async fn download_resumable_request_to_file(
         // size its headers declare once known.
         let (start, declared_total) = match status {
             reqwest::StatusCode::PARTIAL_CONTENT if offset > 0 => {
-                match parse_content_range(
-                    response.headers().get(reqwest::header::CONTENT_RANGE),
-                ) {
+                match parse_content_range(response.headers().get(reqwest::header::CONTENT_RANGE)) {
                     Some((range_start, total)) if range_start == offset => (offset, total),
                     // A partial reply that does not continue exactly the
                     // bytes on disk - wrong start, or a missing or malformed
@@ -537,9 +535,7 @@ pub(super) async fn download_resumable_request_to_file(
 /// the reply starts at, and the whole-file size unless it is unknown (`*`).
 /// `None` when the header is missing or malformed, which the resume driver
 /// treats as "this reply cannot be appended to".
-fn parse_content_range(
-    range: Option<&reqwest::header::HeaderValue>,
-) -> Option<(u64, Option<u64>)> {
+fn parse_content_range(range: Option<&reqwest::header::HeaderValue>) -> Option<(u64, Option<u64>)> {
     let (span, size) = range?
         .to_str()
         .ok()?

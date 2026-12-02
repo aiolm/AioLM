@@ -677,7 +677,9 @@ mod tests {
         assert_eq!(any_header.status(), 200);
 
         // While a key is set again, a missing header goes back to being refused.
-        save_key(&state, &initial_key, || started.port).await.unwrap();
+        save_key(&state, &initial_key, || started.port)
+            .await
+            .unwrap();
         assert_eq!(client.get(&url).send().await.unwrap().status(), 401);
 
         stop_api(&state).await.unwrap();

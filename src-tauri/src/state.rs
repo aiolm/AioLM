@@ -107,11 +107,8 @@ pub(crate) fn normalize_api_key(value: &str) -> Option<String> {
     if trimmed.is_empty() {
         return Some(String::new());
     }
-    (trimmed.len() <= 256
-        && trimmed
-            .bytes()
-            .all(|byte| (0x21..=0x7e).contains(&byte)))
-    .then(|| trimmed.to_owned())
+    (trimmed.len() <= 256 && trimmed.bytes().all(|byte| (0x21..=0x7e).contains(&byte)))
+        .then(|| trimmed.to_owned())
 }
 
 fn check_private_key_target(path: &Path) -> Result<bool, AppError> {
@@ -319,9 +316,15 @@ mod tests {
         assert_eq!(normalize_api_key("").as_deref(), Some(""));
         assert_eq!(normalize_api_key("  \n").as_deref(), Some(""));
         assert_eq!(normalize_api_key(" my-key ").as_deref(), Some("my-key"));
-        assert_eq!(normalize_api_key("Ab0-_/~!@#$%").as_deref(), Some("Ab0-_/~!@#$%"));
+        assert_eq!(
+            normalize_api_key("Ab0-_/~!@#$%").as_deref(),
+            Some("Ab0-_/~!@#$%")
+        );
         let longest = "k".repeat(256);
-        assert_eq!(normalize_api_key(&longest).as_deref(), Some(longest.as_str()));
+        assert_eq!(
+            normalize_api_key(&longest).as_deref(),
+            Some(longest.as_str())
+        );
         assert_eq!(normalize_api_key(&"k".repeat(257)), None);
         assert_eq!(normalize_api_key("space inside"), None);
         assert_eq!(normalize_api_key("tab\tinside"), None);
