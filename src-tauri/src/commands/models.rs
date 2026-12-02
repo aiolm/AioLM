@@ -250,6 +250,14 @@ pub(crate) async fn delete_model(
         return Err(AppError::busy("stop the server before deleting a model"));
     }
     let cfg = config::load_result()?;
+    // Downloads no longer hold the operation gate, so reserve the paths
+    // against in-progress transfers before any bytes are removed.
+    let delete_paths: Vec<String> = if Path::new(&path).is_dir() {
+        vec![path.clone()]
+    } else {
+        paths.clone().unwrap_or_else(|| vec![path.clone()])
+    };
+    let _download_claim = state.download_jobs.claim_paths_for_cleanup(&delete_paths)?;
     if Path::new(&path).is_dir() {
         let candidate = ensure_deletable_snapshot(&cfg, Path::new(&path))?;
         for entry in state.sessions.entries() {
@@ -435,14 +443,14 @@ fn snapshot_deletion_plan(directory: &Path) -> Result<(Vec<PathBuf>, Vec<PathBuf
                 return Err(AppError::validation(format!(
                     "snapshot entry is a link or not a regular file: {}",
                     file.path
-                )))
+                )));
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => {
                 return Err(AppError::io(
                     &format!("cannot inspect snapshot file {}", file.path),
                     &error,
-                ))
+                ));
             }
         }
     }
@@ -1304,7 +1312,9 @@ mod tests {
         eprintln!("guard observations after checked owned-area cleanup: {observations:?}");
         for (role, lifecycle, protected, unrelated) in observations {
             let expected = lifecycle.blocks_resource_change() && role != "disabled-lora";
-            eprintln!("guard {role}/{lifecycle:?}: protected={protected:?}, unrelated={unrelated}, expected={expected}; owned area absent");
+            eprintln!(
+                "guard {role}/{lifecycle:?}: protected={protected:?}, unrelated={unrelated}, expected={expected}; owned area absent"
+            );
             assert_eq!(protected, [expected, expected], "{role}/{lifecycle:?}");
             assert!(!unrelated, "{role}/{lifecycle:?}");
         }

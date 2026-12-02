@@ -35,26 +35,20 @@ pub(super) fn runtime_resources_in_use(state: &AppState) -> Result<bool, String>
 }
 
 /// Claim `operation` before a runtime change checks `runtime_resources_in_use`.
-/// A model download also holds `operation`, for its whole transfer, but it
-/// already required every session to be stopped, keeps new starts waiting, and
-/// touches no runtime files, so the change proceeds beside it. Any other holder
-/// (a benchmark run or a model load) is rejected at once instead of queueing:
-/// a queued change would stay silently pending for the whole run and then
-/// apply long after the user asked, ignoring a cancel pressed meanwhile.
-/// Callers hold `RuntimeBusyGuard` first, so no start can slip in once the
-/// download ends.
+/// Model downloads no longer hold the gate (they run beside loaded models), so
+/// only a benchmark run or a model load can be holding it. Those reject the
+/// change at once instead of queueing: a queued change would stay silently
+/// pending for the whole run and then apply long after the user asked,
+/// ignoring a cancel pressed meanwhile.
+/// Callers hold `RuntimeBusyGuard` first, so no start can slip in meanwhile.
 pub(super) fn runtime_change_gate(
     state: &AppState,
 ) -> Result<Option<tokio::sync::MutexGuard<'_, ()>>, AppError> {
-    if let Ok(guard) = state.operation.try_lock() {
-        return Ok(Some(guard));
-    }
-    if state.model_download.load(Ordering::Acquire) {
-        return Ok(None);
-    }
-    Err(AppError::busy(
-        "wait for the current model or benchmark operation to finish before changing runtimes",
-    ))
+    state.operation.try_lock().map(Some).map_err(|_| {
+        AppError::busy(
+            "wait for the current model or benchmark operation to finish before changing runtimes",
+        )
+    })
 }
 
 impl RuntimeBusyGuard {

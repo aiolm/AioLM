@@ -14,8 +14,9 @@ fn resolve_models_dir(models_dir: String) -> Result<String, AppError> {
     }
 }
 
-/// Start one tracked transfer under `DownloadJobs`, sharing one `operation`
-/// gate claim while allowing concurrent downloads to distinct targets.
+/// Start one tracked transfer for a new model. Downloads need no session
+/// gate: they stage bytes outside final paths and never replace existing
+/// files, so they run beside loaded models.
 fn begin_download(
     state: &AppState,
     download_id: Option<String>,
@@ -24,17 +25,27 @@ fn begin_download(
     if state.exiting.load(Ordering::Acquire) {
         return Err(AppError::busy("application is exiting"));
     }
-    if super::runtimes::runtime_resources_in_use(state)? {
-        return Err(AppError::busy("stop model sessions before downloading"));
-    }
     let id = download_id
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let lease = state
-        .download_jobs
-        .begin(&id, targets, &state.operation, &state.model_download)?;
+    let lease = state.download_jobs.begin(&id, targets)?;
     Ok((id, lease))
+}
+
+/// An update replaces files of an already-installed model, which a running
+/// engine may hold open, so it keeps the every-session-stopped requirement.
+fn begin_update(
+    state: &AppState,
+    download_id: Option<String>,
+    targets: Vec<String>,
+) -> Result<(String, download_jobs::DownloadLease), AppError> {
+    if super::runtimes::runtime_resources_in_use(state)? {
+        return Err(AppError::busy(
+            "stop model sessions before updating a model",
+        ));
+    }
+    begin_download(state, download_id, targets)
 }
 
 #[tauri::command]
@@ -105,7 +116,7 @@ pub(crate) async fn hf_update_model(
 ) -> Result<discover::ModelUpdateResult, AppError> {
     let root = resolve_models_dir(models_dir)?;
     let targets = download_jobs::update_target_keys(&path, &root)?;
-    let (id, lease) = begin_download(&state, download_id, targets)?;
+    let (id, lease) = begin_update(&state, download_id, targets)?;
     discover::update_model(
         app,
         &id,
@@ -309,30 +320,30 @@ mod tests {
         assert!(!lease_b.cancel_flag().load(Ordering::Acquire));
 
         drop(lease_a);
-        assert!(state.model_download.load(Ordering::Acquire));
         drop(lease_b);
-        assert!(!state.model_download.load(Ordering::Acquire));
+        // Transfers never claim the shared `operation` gate, so model
+        // sessions stay manageable for the whole download.
         assert!(state.operation.try_lock().is_ok());
     }
 
     #[test]
-    fn active_model_blocks_both_download_entrypoints() {
+    fn loaded_models_block_updates_but_not_new_downloads() {
         let state = AppState::default();
         let root = test_models_dir();
         let targets =
             download_jobs::gguf_target_keys("owner/alpha", "alpha.gguf", &root, false).unwrap();
         state.server.lock().unwrap().lifecycle = crate::server::Lifecycle::Ready;
-        assert_eq!(
-            begin_download(&state, None, targets)
-                .err()
-                .expect("download must be blocked")
-                .kind,
-            crate::error::ErrorKind::Busy,
-        );
+        let error = begin_update(&state, None, targets.clone())
+            .err()
+            .expect("an update replacing loaded files must be blocked");
+        assert_eq!(error.kind, crate::error::ErrorKind::Busy);
+        let (_id, lease) = begin_download(&state, None, targets)
+            .expect("a loaded model must not block new downloads");
+        drop(lease);
     }
 
     #[test]
-    fn named_model_sessions_and_exit_block_downloads_but_runtime_changes_do_not() {
+    fn named_sessions_block_updates_and_exit_blocks_downloads() {
         let state = AppState::default();
         let root = test_models_dir();
         let targets =
@@ -342,13 +353,13 @@ mod tests {
             .get_or_create("synthetic-session", "Synthetic session")
             .unwrap();
         named.state.lock().unwrap().lifecycle = crate::server::Lifecycle::Ready;
-        assert_eq!(
-            begin_download(&state, None, targets.clone())
-                .err()
-                .expect("download must be blocked")
-                .kind,
-            crate::error::ErrorKind::Busy,
-        );
+        let error = begin_update(&state, None, targets.clone())
+            .err()
+            .expect("an update must wait for the named session");
+        assert_eq!(error.kind, crate::error::ErrorKind::Busy);
+        let (_id, lease) = begin_download(&state, None, targets.clone())
+            .expect("a named session must not block new downloads");
+        drop(lease);
         named.state.lock().unwrap().lifecycle = crate::server::Lifecycle::Stopped;
         state.exiting.store(true, Ordering::Release);
         assert_eq!(
@@ -359,24 +370,23 @@ mod tests {
             crate::error::ErrorKind::Busy,
         );
         state.exiting.store(false, Ordering::Release);
-        state.runtime_busy.store(true, Ordering::Release);
         let (_id, download) = begin_download(&state, None, targets).unwrap();
-        assert!(state.model_download.load(Ordering::Acquire));
         drop(download);
-        assert!(!state.model_download.load(Ordering::Acquire));
-        assert!(state.operation.try_lock().is_ok());
     }
 
     #[tokio::test]
-    async fn runtime_changes_proceed_beside_a_download_but_reject_other_operations() {
+    async fn runtime_changes_claim_the_free_gate_beside_a_download_but_reject_other_operations() {
         let state = AppState::default();
         let root = test_models_dir();
         let targets =
             download_jobs::gguf_target_keys("owner/alpha", "alpha.gguf", &root, false).unwrap();
         let (_id, download) = begin_download(&state, None, targets).unwrap();
+        // The download never holds the gate, so a runtime change acquires it
+        // normally while the transfer continues.
         let gate = super::super::runtimes::runtime_change_gate(&state)
             .expect("a runtime change must proceed beside a model download");
-        assert!(gate.is_none());
+        assert!(gate.is_some());
+        drop(gate);
         drop(download);
 
         // A benchmark run or model load holding the gate rejects the change at

@@ -747,7 +747,7 @@ export default {
     "downloadedModelReady": "모델을 다운로드했습니다: {file}",
     "downloadedProjector": "프로젝터를 다운로드하고 선택했습니다: {file}",
     "downloadedProjectorReady": "프로젝터를 다운로드했습니다: {file}",
-    "stopBeforeDownload": "모델을 다운로드하기 전에 모델을 언로드하세요.",
+    "stopBeforeDownload": "다운로드한 모델을 적용하기 전에 모델을 언로드하세요.",
     "enterSearchTerm": "모델 계열이나 Hugging Face 검색어를 입력하세요.",
     "invalidRepoId": "선택한 저장소 식별자가 올바르지 않습니다.",
     "flashAttentionHint": "auto/on/off. 재시작이 필요합니다.",

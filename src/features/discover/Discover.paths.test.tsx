@@ -327,14 +327,14 @@ describe('Discover runtime journeys', () => {
     expect(await screen.findByRole('button', { name: /owner\/model/ })).toBeInTheDocument();
   });
 
-  it('requires the model to be stopped for snapshot downloads', async () => {
+  it('downloads snapshots while a model is loaded', async () => {
     const store = createTestStore(); store.status = { state: 'running' };
     render(<I18nProvider initialLocale="en"><DiscoverPanel store={store} /></I18nProvider>);
     chooseFormat('HF Safetensors');
     fireEvent.click(await screen.findByRole('button', { name: /owner\/model/ }));
     const download = await screen.findByRole('button', { name: "Download complete model folder" });
     await waitFor(() => expect(download).toBeEnabled()); fireEvent.click(download);
-    expect(api.hfDownloadSnapshot).not.toHaveBeenCalled();
+    await waitFor(() => expect(api.hfDownloadSnapshot).toHaveBeenCalled());
   });
 
   it('classifies native cancellation independently of wording and allows a verified retry without overlapping transfers', async () => {

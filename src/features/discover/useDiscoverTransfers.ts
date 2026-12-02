@@ -160,10 +160,6 @@ export function useDiscoverTransfers({
       setError(t('ui.invalidRepoId'));
       return;
     }
-    if (!['stopped', 'failed', 'crashed'].includes(store.status.state)) {
-      setError(t('ui.stopBeforeDownload'));
-      return;
-    }
     const repoId = selected.id;
     const destination = store.cfg.models_dir;
     const partPaths = new Set(parts.map((part) => part.path));
@@ -315,27 +311,39 @@ export function useDiscoverTransfers({
       }
       if (projector) {
         if (!ownsCurrentDownload(origin)) return;
+        let skippedWhileLoaded = false;
         const applied = await guard.run(async () => {
           if (!ownsCurrentDownload(origin)) return;
           if (!['stopped', 'failed', 'crashed'].includes(latestStore.current.status.state)) {
-            throw new Error(t('ui.stopBeforeDownload'));
+            skippedWhileLoaded = true;
+            return;
           }
           await latestStore.current.updateConfig({ mmproj: downloaded.path });
         });
-        if (applied && ownsCurrentDownload(origin)) {
-          setNotice({
-            message: t('ui.downloadedProjector', { file: displayPath }),
-            repo: repoId,
-            destination,
-          });
+        if (ownsCurrentDownload(origin)) {
+          if (skippedWhileLoaded) {
+            setNotice({
+              message: t('ui.downloadedProjectorReady', { file: displayPath }),
+              repo: repoId,
+              destination,
+            });
+          } else if (applied) {
+            setNotice({
+              message: t('ui.downloadedProjector', { file: displayPath }),
+              repo: repoId,
+              destination,
+            });
+          }
         }
       } else {
         if (!ownsCurrentDownload(origin)) return;
+        let skippedWhileLoaded = false;
         const applied = onSelectModel
           ? await guard.run(async () => {
               if (!ownsCurrentDownload(origin)) return;
               if (!['stopped', 'failed', 'crashed'].includes(latestStore.current.status.state)) {
-                throw new Error(t('ui.stopBeforeDownload'));
+                skippedWhileLoaded = true;
+                return;
               }
               await onSelectModel(modelPath);
               onOpenModels?.();
@@ -343,16 +351,25 @@ export function useDiscoverTransfers({
           : await guard.run(async () => {
               if (!ownsCurrentDownload(origin)) return;
               if (!['stopped', 'failed', 'crashed'].includes(latestStore.current.status.state)) {
-                throw new Error(t('ui.stopBeforeDownload'));
+                skippedWhileLoaded = true;
+                return;
               }
               await latestStore.current.updateConfig({ active_model: modelPath });
             });
-        if (applied && ownsCurrentDownload(origin)) {
-          setNotice({
-            message: t('ui.downloadedModel', { file: displayPath }),
-            repo: repoId,
-            destination,
-          });
+        if (ownsCurrentDownload(origin)) {
+          if (skippedWhileLoaded) {
+            setNotice({
+              message: t('ui.downloadedModelReady', { file: displayPath }),
+              repo: repoId,
+              destination,
+            });
+          } else if (applied) {
+            setNotice({
+              message: t('ui.downloadedModel', { file: displayPath }),
+              repo: repoId,
+              destination,
+            });
+          }
         }
       }
     } catch (caught) {
@@ -404,13 +421,6 @@ export function useDiscoverTransfers({
 
   const downloadSnapshot = async (group?: HfSafetensorsGroup) => {
     if (!selected || !store.cfg) return;
-    if (
-      !['stopped', 'failed', 'crashed'].includes(latestStore.current.status.state) ||
-      latestStore.current.busy
-    ) {
-      setError(t('ui.stopBeforeDownload'));
-      return;
-    }
     const repo = selected.id;
     const destination = store.cfg.models_dir;
     const selectedFile = group?.file.path;

@@ -759,7 +759,7 @@ export default {
     "downloadedModelReady": "Downloaded model: {file}",
     "downloadedProjector": "Downloaded and selected projector: {file}",
     "downloadedProjectorReady": "Downloaded projector: {file}",
-    "stopBeforeDownload": "Unload the model before downloading a model.",
+    "stopBeforeDownload": "Unload the model before applying a downloaded model.",
     "enterSearchTerm": "Enter a model family or Hugging Face search term.",
     "invalidRepoId": "The selected repository identifier is invalid.",
     "flashAttention": "Flash attention",

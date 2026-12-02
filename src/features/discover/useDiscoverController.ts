@@ -86,12 +86,10 @@ export function useDiscoverController({ store, active = true, onSelectModel, onO
   });
   const pendingDownloads = usePendingDownloads({
     active,
-    latestStore,
     setError,
     setNotice,
     recordDownloadedChoice,
     setInstalledRevision: catalog.setInstalledRevision,
-    t,
   });
   const { selected } = catalog;
   const currentDownloadedChoices = downloadedChoices.filter(

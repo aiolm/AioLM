@@ -1,7 +1,6 @@
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import * as api from '../../shared/api/index';
 import { shouldConfirmDestructive } from '../../shared/config/preferences';
-import { useI18n } from '../../shared/i18n/i18n';
 import {
   discardPendingDownload,
   findActiveDownloadForPending,
@@ -9,25 +8,19 @@ import {
   resumePendingDownload,
   usePendingDownloadsStore,
 } from '../../shared/state/pendingDownloadsStore';
-import type { AppStore } from '../../shared/state/store';
 import { invalidateModelCatalog } from '../model-settings/useModelCatalog';
 import { isMmprojPath } from './discoverUtils';
 import type { DiscoverFeedback } from './discoverControllerTypes';
-import type { useDiscoverCatalog } from './useDiscoverCatalog';
 
 export function usePendingDownloads({
   active,
-  latestStore,
   setError,
   setNotice,
   recordDownloadedChoice,
   setInstalledRevision,
-  t,
 }: {
   active: boolean;
-  latestStore: RefObject<AppStore>;
-  setInstalledRevision: ReturnType<typeof useDiscoverCatalog>['setInstalledRevision'];
-  t: ReturnType<typeof useI18n>['t'];
+  setInstalledRevision: Dispatch<SetStateAction<number>>;
 } & Pick<DiscoverFeedback, 'setError' | 'setNotice' | 'recordDownloadedChoice'>) {
   const { entries, resumingIds, discardingIds } = usePendingDownloadsStore();
   const [discarding, setDiscarding] = useState<api.PendingDownload | null>(null);
@@ -41,13 +34,6 @@ export function usePendingDownloads({
   );
 
   const resumePending = async (entry: api.PendingDownload) => {
-    if (
-      !['stopped', 'failed', 'crashed'].includes(latestStore.current.status.state) ||
-      latestStore.current.busy
-    ) {
-      setError(t('ui.stopBeforeDownload'));
-      return;
-    }
     setError(null);
     setNotice(null);
     const result = await resumePendingDownload(entry, {

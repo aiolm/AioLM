@@ -1,9 +1,11 @@
 //! Registry of active Hugging Face download/update transfers.
 //!
-//! Concurrent transfers to distinct destinations share one `operation` gate
-//! ownership claim so server starts and model deletions still wait for every
-//! download to finish, while separate model downloads proceed in parallel and
-//! cancel or clean up independently.
+//! Transfers deliberately do not claim the global `operation` gate: a model
+//! may load, serve and be managed while downloads run. Isolation comes from
+//! the per-target conflict checks below — overlapping transfers, discards and
+//! library deletions of the same destination reject each other, while
+//! separate model downloads proceed in parallel and cancel or clean up
+//! independently.
 use crate::discover::{shard_group, validate_repo_id, validate_repo_path, PendingDownload};
 use crate::error::AppError;
 use std::collections::{HashMap, VecDeque};
@@ -12,7 +14,6 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
 };
-use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 
 const MAX_CANCEL_TOMBSTONES: usize = 128;
 
@@ -27,7 +28,6 @@ struct DownloadJobsInner {
     discard_claims: Vec<(u64, Vec<String>)>,
     next_discard_id: u64,
     cancelled_before_start: VecDeque<String>,
-    operation_guard: Option<OwnedMutexGuard<()>>,
 }
 
 /// Shared coordinator for concurrent model downloads and snapshot updates.
@@ -36,11 +36,10 @@ pub(crate) struct DownloadJobs {
     inner: Mutex<DownloadJobsInner>,
 }
 
-/// Active transfer lease. Dropping it unregisters the job and clears the
-/// shared operation gate / `model_download` flag once the last transfer ends.
+/// Active transfer lease. Dropping it unregisters the job so the target set
+/// becomes free for a new transfer or deletion.
 pub(crate) struct DownloadLease {
     jobs: Arc<DownloadJobs>,
-    model_download: Arc<AtomicBool>,
     id: String,
     cancel: Arc<AtomicBool>,
 }
@@ -53,22 +52,12 @@ impl DownloadLease {
 
 impl Drop for DownloadLease {
     fn drop(&mut self) {
-        let released_operation = {
-            let mut inner = self
-                .jobs
-                .inner
-                .lock()
-                .unwrap_or_else(|poison| poison.into_inner());
-            inner.jobs.remove(&self.id);
-            let still_active = !inner.jobs.is_empty();
-            self.model_download.store(still_active, Ordering::Release);
-            if still_active {
-                None
-            } else {
-                inner.operation_guard.take()
-            }
-        };
-        drop(released_operation);
+        let mut inner = self
+            .jobs
+            .inner
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        inner.jobs.remove(&self.id);
     }
 }
 
@@ -93,14 +82,13 @@ impl Drop for DiscardLease {
 }
 
 impl DownloadJobs {
-    /// Register one transfer for `targets`, acquiring `operation` if this is
-    /// the first active transfer or sharing the existing group claim.
+    /// Register one transfer for `targets`. Overlapping transfers or
+    /// cleanups are rejected per target; no global gate is held, so model
+    /// sessions continue beside the transfer.
     pub(crate) fn begin(
         self: &Arc<Self>,
         id: &str,
         targets: Vec<String>,
-        operation: &Arc<AsyncMutex<()>>,
-        model_download: &Arc<AtomicBool>,
     ) -> Result<DownloadLease, AppError> {
         let id = id.trim();
         if id.is_empty() || id.len() > 128 {
@@ -128,18 +116,11 @@ impl DownloadJobs {
             || inner
                 .discard_claims
                 .iter()
-                .any(|(_, claim)| target_lists_conflict(claim, &targets))
+                .any(|(_, claim)| transfer_overlaps_paths(claim, &targets))
         {
             return Err(AppError::busy(
                 "a download for this model destination is already in progress",
             ));
-        }
-        if inner.operation_guard.is_none() {
-            let guard = operation
-                .clone()
-                .try_lock_owned()
-                .map_err(|_| AppError::busy("another model operation is in progress"))?;
-            inner.operation_guard = Some(guard);
         }
         let cancel = Arc::new(AtomicBool::new(false));
         inner.jobs.insert(
@@ -149,10 +130,8 @@ impl DownloadJobs {
                 targets,
             },
         );
-        model_download.store(true, Ordering::Release);
         Ok(DownloadLease {
             jobs: self.clone(),
-            model_download: model_download.clone(),
             id: id.to_owned(),
             cancel,
         })
@@ -201,6 +180,47 @@ impl DownloadJobs {
             .any(|entry| target_lists_conflict(&entry.targets, &targets))
     }
 
+    /// Reserve exclusive cleanup access for local model `paths` against every
+    /// active transfer and cleanup. Library deletions hold it for the whole
+    /// deletion; transfers no longer hold the `operation` gate, so this
+    /// per-path reservation replaces that serialization.
+    pub(crate) fn claim_paths_for_cleanup(
+        self: &Arc<Self>,
+        paths: &[String],
+    ) -> Result<DiscardLease, AppError> {
+        let keys: Vec<String> = paths
+            .iter()
+            .flat_map(|path| local_target_keys(path))
+            .collect();
+        let mut inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if inner
+            .jobs
+            .values()
+            .any(|entry| transfer_overlaps_paths(&entry.targets, &keys))
+        {
+            return Err(AppError::busy(
+                "stop or discard the active download before deleting this model",
+            ));
+        }
+        if inner
+            .discard_claims
+            .iter()
+            .any(|(_, claim)| transfer_overlaps_paths(claim, &keys))
+        {
+            return Err(AppError::busy("this model is already being cleaned up"));
+        }
+        inner.next_discard_id = inner.next_discard_id.wrapping_add(1);
+        let claim_id = inner.next_discard_id;
+        inner.discard_claims.push((claim_id, keys));
+        Ok(DiscardLease {
+            jobs: self.clone(),
+            claim_id,
+        })
+    }
+
     /// Reserve exclusive cleanup access for `pending` unless an active download
     /// or another cleanup owns overlapping targets.
     pub(crate) fn try_discard_pending(
@@ -243,6 +263,54 @@ impl DownloadJobs {
 fn target_lists_conflict(left: &[String], right: &[String]) -> bool {
     left.iter()
         .any(|a| right.iter().any(|b| keys_conflict(a, b)))
+}
+
+/// Normalized filesystem keys for one local model path (file and bundle tree).
+fn local_target_keys(path: &str) -> Vec<String> {
+    let key = normalize_path_key(Path::new(path.trim()));
+    vec![format!("file:{key}"), format!("tree:{key}")]
+}
+
+/// Destination directory of a snapshot transfer key
+/// (`snapshot:{root}|{repo_id}|{file}`): snapshots land in `{root}/hf/{repo}`.
+fn snapshot_destination(key: &str) -> Option<String> {
+    let rest = key.strip_prefix("snapshot:")?;
+    let (root, remainder) = rest.split_once('|')?;
+    let (repo_id, _) = remainder.split_once('|')?;
+    Some(format!("{root}/hf/{}", repo_id.trim()))
+}
+
+/// Whether a transfer's target set overlaps paths a deletion would remove.
+/// Snapshot jobs are keyed logically, so their destination directory is
+/// matched against the deletion paths directly.
+fn transfer_overlaps_paths(targets: &[String], delete_keys: &[String]) -> bool {
+    targets.iter().any(|target| {
+        delete_keys.iter().any(|key| {
+            keys_conflict(target, key)
+                || snapshot_destination(target).is_some_and(|dest| path_contains_key(&dest, key))
+                || snapshot_destination(key).is_some_and(|dest| path_contains_key(&dest, target))
+        })
+    })
+}
+
+/// True when a prefixed path key lies inside a directory, or the directory
+/// lies inside that key's subtree (a deletion of an ancestor directory).
+fn path_contains_key(dir: &str, key: &str) -> bool {
+    let Some(path) = key
+        .strip_prefix("file:")
+        .or_else(|| key.strip_prefix("tree:"))
+    else {
+        return false;
+    };
+    #[cfg(windows)]
+    {
+        let (dir, path) = (dir.to_ascii_lowercase(), path.to_ascii_lowercase());
+        path_within(&path, &dir) || path_within(&dir, &path)
+    }
+    #[cfg(not(windows))]
+    {
+        path_within(path, dir) || path_within(dir, path)
+    }
 }
 
 fn keys_conflict(left: &str, right: &str) -> bool {
@@ -454,10 +522,8 @@ mod tests {
     use crate::discover::PendingFile;
 
     #[test]
-    fn concurrent_distinct_downloads_share_operation_gate_and_clear_on_last_drop() {
+    fn concurrent_distinct_downloads_register_without_the_gate_and_free_on_drop() {
         let jobs = Arc::new(DownloadJobs::default());
-        let operation = Arc::new(AsyncMutex::new(()));
-        let flag = Arc::new(AtomicBool::new(false));
         let root = std::env::temp_dir()
             .join(format!("aiolm-jobs-{}", uuid::Uuid::new_v4()))
             .to_string_lossy()
@@ -466,25 +532,21 @@ mod tests {
         let keys_a = gguf_target_keys("owner/alpha", "alpha.gguf", &root, false).unwrap();
         let keys_b = gguf_target_keys("owner/beta", "beta.gguf", &root, true).unwrap();
 
-        let lease_a = jobs.begin("dl-a", keys_a, &operation, &flag).unwrap();
-        let lease_b = jobs.begin("dl-b", keys_b, &operation, &flag).unwrap();
-        assert!(flag.load(Ordering::Acquire));
-        assert!(operation.try_lock().is_err());
+        let lease_a = jobs.begin("dl-a", keys_a).unwrap();
+        let lease_b = jobs.begin("dl-b", keys_b).unwrap();
 
         drop(lease_a);
-        assert!(flag.load(Ordering::Acquire));
-        assert!(operation.try_lock().is_err());
-
+        let reused = jobs.begin(
+            "dl-a2",
+            gguf_target_keys("owner/alpha", "alpha.gguf", &root, false).unwrap(),
+        );
+        assert!(reused.is_ok());
         drop(lease_b);
-        assert!(!flag.load(Ordering::Acquire));
-        assert!(operation.try_lock().is_ok());
     }
 
     #[test]
     fn duplicate_target_or_split_shard_is_rejected_while_disjoint_companions_run() {
         let jobs = Arc::new(DownloadJobs::default());
-        let operation = Arc::new(AsyncMutex::new(()));
-        let flag = Arc::new(AtomicBool::new(false));
         let root = std::env::temp_dir()
             .join(format!("aiolm-shards-{}", uuid::Uuid::new_v4()))
             .to_string_lossy()
@@ -497,22 +559,18 @@ mod tests {
         let separate_quant =
             gguf_target_keys("owner/split", "Q8/model-00001-of-00002.gguf", &root, true).unwrap();
 
-        let _lease_1 = jobs.begin("dl-1", shard_1, &operation, &flag).unwrap();
-        let dup = jobs.begin("dl-2", shard_2, &operation, &flag);
+        let _lease_1 = jobs.begin("dl-1", shard_1).unwrap();
+        let dup = jobs.begin("dl-2", shard_2);
         assert_eq!(
             dup.err().expect("sibling shard must conflict").kind,
             crate::error::ErrorKind::Busy
         );
-        let _lease_q8 = jobs
-            .begin("dl-q8", separate_quant, &operation, &flag)
-            .unwrap();
+        let _lease_q8 = jobs.begin("dl-q8", separate_quant).unwrap();
     }
 
     #[test]
     fn targeted_cancel_stops_only_the_requested_download() {
         let jobs = Arc::new(DownloadJobs::default());
-        let operation = Arc::new(AsyncMutex::new(()));
-        let flag = Arc::new(AtomicBool::new(false));
         let root = std::env::temp_dir()
             .join(format!("aiolm-cancel-{}", uuid::Uuid::new_v4()))
             .to_string_lossy()
@@ -522,16 +580,12 @@ mod tests {
             .begin(
                 "dl-a",
                 gguf_target_keys("owner/a", "a.gguf", &root, false).unwrap(),
-                &operation,
-                &flag,
             )
             .unwrap();
         let lease_b = jobs
             .begin(
                 "dl-b",
                 gguf_target_keys("owner/b", "b.gguf", &root, false).unwrap(),
-                &operation,
-                &flag,
             )
             .unwrap();
 
@@ -546,8 +600,6 @@ mod tests {
     #[test]
     fn discard_allowed_for_paused_model_while_another_model_downloads() {
         let jobs = Arc::new(DownloadJobs::default());
-        let operation = Arc::new(AsyncMutex::new(()));
-        let flag = Arc::new(AtomicBool::new(false));
         let root = std::env::temp_dir()
             .join(format!("aiolm-discard-{}", uuid::Uuid::new_v4()))
             .to_string_lossy()
@@ -557,8 +609,6 @@ mod tests {
             .begin(
                 "dl-a",
                 gguf_target_keys("owner/a", "a.gguf", &root, false).unwrap(),
-                &operation,
-                &flag,
             )
             .unwrap();
 
@@ -611,6 +661,73 @@ mod tests {
             discard_a
                 .err()
                 .expect("active download discard must fail")
+                .kind,
+            crate::error::ErrorKind::Busy
+        );
+    }
+
+    #[test]
+    fn library_deletion_is_rejected_while_a_transfer_owns_the_same_paths() {
+        let jobs = Arc::new(DownloadJobs::default());
+        let root = std::env::temp_dir()
+            .join(format!("aiolm-delete-{}", uuid::Uuid::new_v4()))
+            .to_string_lossy()
+            .into_owned();
+
+        let _gguf = jobs
+            .begin(
+                "dl-a",
+                gguf_target_keys("owner/a", "a.gguf", &root, false).unwrap(),
+            )
+            .unwrap();
+        let _snapshot = jobs
+            .begin(
+                "dl-s",
+                snapshot_target_keys("owner/snap", &root, Some("model.safetensors")).unwrap(),
+            )
+            .unwrap();
+
+        let overlapping_file = Path::new(&root)
+            .join("hf/owner/a/a.gguf")
+            .to_string_lossy()
+            .into_owned();
+        assert_eq!(
+            jobs.claim_paths_for_cleanup(&[overlapping_file])
+                .err()
+                .expect("deleting an active transfer target must fail")
+                .kind,
+            crate::error::ErrorKind::Busy
+        );
+        let inside_snapshot_dir = Path::new(&root)
+            .join("hf/owner/snap/model.safetensors")
+            .to_string_lossy()
+            .into_owned();
+        assert_eq!(
+            jobs.claim_paths_for_cleanup(&[inside_snapshot_dir])
+                .err()
+                .expect("deleting inside a snapshot destination must fail")
+                .kind,
+            crate::error::ErrorKind::Busy
+        );
+        let unrelated = Path::new(&root)
+            .join("hf/owner/other/model.gguf")
+            .to_string_lossy()
+            .into_owned();
+        let _claim = jobs
+            .claim_paths_for_cleanup(&[unrelated])
+            .expect("an unrelated model must stay deletable");
+
+        // While the cleanup claim is held, a new transfer to the same file is
+        // rejected; a new snapshot into the claimed directory is not blocked
+        // by an unrelated claim elsewhere.
+        let same_again = Path::new(&root)
+            .join("hf/owner/other/model.gguf")
+            .to_string_lossy()
+            .into_owned();
+        assert_eq!(
+            jobs.claim_paths_for_cleanup(&[same_again])
+                .err()
+                .expect("overlapping cleanup must fail")
                 .kind,
             crate::error::ErrorKind::Busy
         );

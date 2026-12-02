@@ -469,7 +469,6 @@ export default function DiscoverView({ controller }: { controller: ReturnType<ty
                       )
                     : undefined;
                   const displayPath = normalizeDisplayPath(group.displayPath);
-                  const canDownload = ['stopped', 'failed', 'crashed'].includes(store.status.state);
                   const action = readyPath ? t('ui.discoverInstalled') : activeItemTask ? t('extra.downloading') : incomplete ? modelCopy.retry : t('extra.download');
                   return <div key={path} role="listitem" className="app-list-row discover-file-row">
                     <div className="discover-file-row__main">
@@ -486,10 +485,9 @@ export default function DiscoverView({ controller }: { controller: ReturnType<ty
                         {!pausedEntry && (
                           <button
                             type="button"
-                            className={`app-button app-button--primary app-button--sm shrink-0${!canDownload ? " opacity-80" : ""}`}
+                            className="app-button app-button--primary app-button--sm shrink-0"
                             disabled={!!activeItemTask || store.busy || checkingSnapshots || !!readyPath || group.missingParts > 0}
-                            aria-disabled={!canDownload ? 'true' : undefined}
-                            title={readyPath ? t('ui.discoverInstalledAt', { path: normalizeDisplayPath(readyPath) }) : !canDownload ? t('ui.stopBeforeDownload') : undefined}
+                            title={readyPath ? t('ui.discoverInstalledAt', { path: normalizeDisplayPath(readyPath) }) : undefined}
                             aria-label={`${action}: ${displayPath}`}
                             onClick={() => void downloadSnapshot(group)}
                           >
@@ -548,12 +546,10 @@ export default function DiscoverView({ controller }: { controller: ReturnType<ty
                 );
                 const readyPath = present?.local_path ?? completed?.path;
                 const missing = firstPresent?.missing_shards.length ?? (shardTotal(file.path) ? (shardTotal(file.path)! - group.files.filter(part => installed[part.path]).length) : 0);
-                const canDownload = ["stopped", "failed", "crashed"].includes(store.status.state);
                 const downloadCompanions = includeCompanions && file.companions_available;
                 const downloadActionLabel = present && !downloadCompanions ? t("ui.discoverInstalled") : activeItemTask ? t("extra.downloading") : file.is_mmproj ? t("extra.downloadProjector") : t("extra.download");
                 const blockedReason = present ? t("ui.discoverInstalledAt", { path: normalizeDisplayPath(present.local_path) })
-                  : checkingInstalled ? t("ui.discoverInstalledChecking")
-                  : !canDownload ? t("ui.stopBeforeDownload") : undefined;
+                  : checkingInstalled ? t("ui.discoverInstalledChecking") : undefined;
                 return <div key={file.path} role="listitem" className="app-list-row discover-file-row">
                   <div className="discover-file-row__main">
                     <div className="min-w-0 flex-[1_1_12rem]">
@@ -572,17 +568,12 @@ export default function DiscoverView({ controller }: { controller: ReturnType<ty
                           type="button"
                           onClick={() => {
                             if (present && !downloadCompanions) return;
-                            if (!canDownload) {
-                              setError(t("ui.stopBeforeDownload"));
-                              return;
-                            }
                             void download(group);
                           }}
                           disabled={!!activeItemTask || store.busy || (!!present && !downloadCompanions) || checkingInstalled}
-                          aria-disabled={!canDownload ? "true" : undefined}
                           title={blockedReason}
                           aria-label={`${downloadActionLabel}: ${displayFilePath}`}
-                          className={`app-button app-button--primary app-button--sm shrink-0 ${!canDownload ? "opacity-80" : ""}`}
+                          className="app-button app-button--primary app-button--sm shrink-0"
                         >
                           <StableLabel value={downloadActionLabel} labels={[t("extra.download"), t("extra.downloadProjector"), t("extra.downloading"), t("ui.discoverInstalled")]} />
                         </button>
