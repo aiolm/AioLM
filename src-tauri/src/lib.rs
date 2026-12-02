@@ -61,6 +61,7 @@ pub use server::ErrBuf;
 use state::AppState;
 use std::sync::atomic::Ordering;
 use tauri::{Manager, RunEvent, WindowEvent};
+use tauri_plugin_autostart::ManagerExt;
 
 // Inspect the real frame, not the webview's user agent. A failed frame removal
 // keeps the native controls; macOS overlays retain AppKit's real traffic lights.
@@ -179,9 +180,20 @@ fn closes_to_tray(app: &tauri::AppHandle) -> bool {
     config::load_result().is_ok_and(|cfg| cfg.close_to_tray) && tray::is_present(app)
 }
 
+/// Command line carried by the login-startup registration. A sign-in launch
+/// starts AioLM hidden in the system tray instead of opening the window; the
+/// flag is part of the entry, so a manually started copy still shows it.
+const START_MINIMIZED: &str = "--start-minimized";
+
+/// Whether this process was started through the login-startup entry.
+fn starts_minimized(args: &[String]) -> bool {
+    args.iter().any(|arg| arg == START_MINIMIZED)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
+    let start_minimized = starts_minimized(&args);
     if providers::runtime_auto::is_internal(&args) {
         let result = tokio::runtime::Runtime::new()
             .expect("initialize automatic connection helper")
@@ -214,10 +226,11 @@ pub fn run() {
         // Linux submissions retain their bus sender for the app's lifetime.
         .plugin(tauri_plugin_notification::init())
         // Launch at login is set from Settings through `set_launch_at_login`;
-        // no plugin command is exposed to the webview.
+        // no plugin command is exposed to the webview. The registered entry
+        // carries `--start-minimized`, so a sign-in launch starts in the tray.
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            None,
+            Some(vec![START_MINIMIZED]),
         ))
         // The tray menu is handled once for the whole process; see
         // `tray::on_menu_event` for why not with each tray icon.
@@ -418,7 +431,7 @@ pub fn run() {
         // working. macOS overlays the webview while retaining its native frame
         // and traffic lights. The frontend reads the actual frame presentation,
         // so failed frame removal keeps native controls without duplicating them.
-        .setup(|app| {
+        .setup(move |app| {
             if let Some(window) = app.get_webview_window("main") {
                 #[cfg(any(windows, target_os = "linux"))]
                 if let Err(error) = window.set_decorations(false) {
@@ -432,8 +445,14 @@ pub fn run() {
                 if let Err(error) = window.maximize() {
                     eprintln!("could not maximize the initial window: {error}");
                 }
-                let _ = window.show();
-                let _ = window.set_focus();
+                // A sign-in launch of `--start-minimized` keeps the window as
+                // it was built: hidden. Only the tray icon, installed below,
+                // brings it back. The webview still loads, so the API server
+                // and auto-start model behave exactly as in a visible window.
+                if !start_minimized {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
             }
             Ok(())
         })
@@ -442,6 +461,19 @@ pub fn run() {
 
     #[cfg(windows)]
     drop(instance_startup);
+
+    // Entries registered by earlier builds name the executable without the
+    // minimized flag, so a user who already turned login-start on would keep
+    // seeing the window at sign-in. While login-start is on, rewrite the entry
+    // with the current executable path and arguments; it is an idempotent
+    // refresh of the same registration.
+    if home::is_production_identifier(&app.config().identifier)
+        && app.autolaunch().is_enabled().unwrap_or(false)
+    {
+        if let Err(error) = app.autolaunch().enable() {
+            eprintln!("could not refresh the startup registration: {error}");
+        }
+    }
 
     // The plugin has now rejected secondary launches. Only the primary may
     // prepare user data; otherwise another launch could stop at a migration
@@ -487,12 +519,22 @@ pub fn run() {
     };
 
     // Only a configuration that closes to the tray (the default) gets a tray
-    // icon, so someone who turned the setting off does not keep one.
+    // icon, so someone who turned the setting off does not keep one. A
+    // minimized login-start launch is the exception: without an icon there
+    // would be no way back to the hidden window.
     if let Err(error) = tray::apply(
         app.handle(),
-        startup_config.as_ref().is_some_and(|cfg| cfg.close_to_tray),
+        start_minimized
+            || startup_config
+                .as_ref()
+                .is_some_and(|cfg| cfg.close_to_tray),
     ) {
         eprintln!("{error}");
+    }
+    // A desktop that could not host the tray icon must not leave the login
+    // launch invisible with no way to restore it; show the window instead.
+    if start_minimized && !tray::is_present(app.handle()) {
+        tray::restore_main_window(app.handle());
     }
 
     // The API listener needs no model and no window, so it starts here rather
@@ -553,4 +595,20 @@ pub fn run() {
         }
         _ => {}
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{starts_minimized, START_MINIMIZED};
+
+    #[test]
+    fn only_the_login_startup_flag_starts_minimized() {
+        assert!(starts_minimized(&[START_MINIMIZED.to_owned()]));
+        assert!(starts_minimized(&[
+            "C:\\Program Files\\AioLM\\aiolm.exe".to_owned(),
+            START_MINIMIZED.to_owned(),
+        ]));
+        assert!(!starts_minimized(&[]));
+        assert!(!starts_minimized(&["--minimized".to_owned(), "--start-min=off".to_owned()]));
+    }
 }

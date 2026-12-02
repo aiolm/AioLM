@@ -38,10 +38,10 @@ const closeToTrayText = {
   zh: { label: "关闭时最小化到系统托盘", description: "关闭窗口后AioLM会隐藏到系统托盘，正在运行的服务器继续运行。可通过托盘图标恢复窗口或退出。", failed: "系统托盘不可用，设置未更改。" },
 };
 const launchAtLoginText = {
-  en: { label: "Start when the computer starts", description: "Open AioLM automatically when you sign in to this computer.", failed: "The startup registration could not be changed." },
-  ko: { label: "컴퓨터 켤 때 자동으로 시작", description: "이 컴퓨터에 로그인하면 AioLM을 자동으로 엽니다.", failed: "시작 프로그램 등록을 변경하지 못했습니다." },
-  ja: { label: "コンピューター起動時に自動で開始", description: "このコンピューターにサインインするとAioLMを自動で開きます。", failed: "スタートアップ登録を変更できませんでした。" },
-  zh: { label: "开机时自动启动", description: "登录此计算机时自动打开AioLM。", failed: "无法更改开机启动设置。" },
+  en: { label: "Start when the computer starts", description: "Start AioLM in the system tray, without opening the window, when you sign in to this computer.", failed: "The startup registration could not be changed." },
+  ko: { label: "컴퓨터 켤 때 자동으로 시작", description: "이 컴퓨터에 로그인하면 창을 열지 않고 시스템 트레이에 숨긴 채 AioLM을 자동으로 시작합니다.", failed: "시작 프로그램 등록을 변경하지 못했습니다." },
+  ja: { label: "コンピューター起動時に自動で開始", description: "このコンピューターにサインインすると、ウィンドウを開かずにシステムトレイに隠した状態でAioLMを自動起動します。", failed: "スタートアップ登録を変更できませんでした。" },
+  zh: { label: "开机时自动启动", description: "登录此计算机时自动启动AioLM，不打开窗口，直接隐藏到系统托盘。", failed: "无法更改开机启动设置。" },
 };
 const startApiOnLaunchText = {
   en: { label: "Start API server on app launch", description: "Start the local API server on the saved port when AioLM opens, even if no model is loaded yet.", failed: "The setting could not be saved." },
