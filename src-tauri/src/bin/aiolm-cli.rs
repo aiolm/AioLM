@@ -1501,7 +1501,8 @@ fn models_value() -> Result<Value, String> {
 
 fn device_value() -> Result<Value, String> {
     let profile = hardware::detect();
-    let recommended = backends::recommend(&profile);
+    let mut recommended = backends::recommend(&profile);
+    aiolm_lib::runtime::annotate_backend_prerequisites(&mut recommended);
     serde_json::to_value(serde_json::json!({ "profile": profile, "backends": recommended }))
         .map_err(|error| format!("cannot serialize device profile: {error}"))
 }

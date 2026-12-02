@@ -81,7 +81,10 @@ async fn a_complete_partial_archive_skips_the_network_entirely() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind unused port");
-    let url = format!("http://{}/llama-b123-bin-win-cpu-x64.zip", listener.local_addr().unwrap());
+    let url = format!(
+        "http://{}/llama-b123-bin-win-cpu-x64.zip",
+        listener.local_addr().unwrap()
+    );
     let plan = ArchivePlan {
         name: "llama-b123-bin-win-cpu-x64.zip".to_string(),
         url,
@@ -103,7 +106,10 @@ async fn a_complete_partial_archive_skips_the_network_entirely() {
             .is_err(),
         "the cached digest must short-circuit before the network"
     );
-    assert!(path.exists(), "the reused archive is consumed by extraction later");
+    assert!(
+        path.exists(),
+        "the reused archive is consumed by extraction later"
+    );
     let _ = fs::remove_dir_all(root);
 }
 
@@ -133,6 +139,45 @@ async fn a_stale_partial_archive_still_fetches() {
     .unwrap_err();
     assert_eq!(error.kind, crate::error::ErrorKind::Validation);
     let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn pending_runtime_retention_rejects_post_transfer_and_zero_byte_failures() {
+    // Packaging/preflight failure after archives were extracted and deleted
+    // must not leave a 0 B paused download row.
+    assert!(!should_keep_pending_runtime_download(
+        &AppError::unavailable("could not package the rocm runtime libraries"),
+        true,
+        false,
+    ));
+    assert!(!should_keep_pending_runtime_download(
+        &AppError::unavailable("could not package the rocm runtime libraries"),
+        true,
+        true,
+    ));
+    // Early network failure before any bytes were written leaves nothing to resume.
+    assert!(!should_keep_pending_runtime_download(
+        &AppError::unavailable("connection refused"),
+        false,
+        false,
+    ));
+    // Mid-transfer cancel or transient failure with partial bytes stays resumable.
+    assert!(should_keep_pending_runtime_download(
+        &AppError::cancelled("runtime install cancelled"),
+        false,
+        true,
+    ));
+    assert!(should_keep_pending_runtime_download(
+        &AppError::unavailable("stream reset"),
+        false,
+        true,
+    ));
+    // Digest/plan validation errors never keep untrusted partial bytes.
+    assert!(!should_keep_pending_runtime_download(
+        &AppError::validation("digest mismatch"),
+        false,
+        true,
+    ));
 }
 
 #[test]

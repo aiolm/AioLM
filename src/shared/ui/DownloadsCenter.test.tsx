@@ -827,4 +827,33 @@ describe('DownloadsCenter', () => {
 
     await act(async () => finishPrInstall({ backend: 'vulkan', build: 'pr27342', dir: '/synthetic', size_mb: 1 }));
   });
+
+  it('surfaces and clears runtimePending errors in the DownloadsCenter badge and Clear all button', async () => {
+    vi.mocked(api.rtPendingDownloads).mockResolvedValue([cudaInterrupted]);
+    vi.mocked(api.rtInstall).mockRejectedValueOnce(new IpcError('unavailable', 'raw error', 'windows_rocm_sdk_missing'));
+
+    render(
+      <I18nProvider initialLocale="en">
+        <DownloadsCenter />
+      </I18nProvider>,
+    );
+    fireEvent.click(await screen.findByTestId('downloads-center-trigger'));
+    const popover = await screen.findByTestId('downloads-center-popover');
+    const row = within(popover).getByTestId('download-center-paused-row');
+    fireEvent.click(within(row).getByRole('button', { name: /^Resume: llama\.cpp/ }));
+
+    const expected = /Upstream Windows ROCm archives omit redistributable HIP\/BLAS libraries/;
+    await waitFor(() => {
+      expect(within(popover).getByTestId('download-center-failed-row')).toHaveTextContent(expected);
+      expect(within(popover).getAllByText(expected)).toHaveLength(2);
+    });
+    const trigger = screen.getByTestId('downloads-center-trigger');
+    expect(trigger).toHaveAccessibleName(/1 failed/i);
+
+    fireEvent.click(within(popover).getByTestId('downloads-center-clear'));
+    await waitFor(() =>
+      expect(within(popover).queryByText(expected)).not.toBeInTheDocument(),
+    );
+    expect(trigger).not.toHaveAccessibleName(/failed/i);
+  });
 });

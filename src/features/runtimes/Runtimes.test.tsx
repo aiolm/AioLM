@@ -1562,4 +1562,45 @@ describe('neutral inference engine inventory', () => {
     expect(screen.getByTestId("activity-center-popover")).toHaveAttribute("hidden");
     expect(screen.queryByTestId("activity-center-badge")).not.toBeInTheDocument();
   });
+
+  it("shows Windows ROCm SDK prerequisite guidance on the backend row and localizes coded install failures", async () => {
+    mocked.rtList.mockResolvedValue([]);
+    mocked.rtLatest.mockImplementation(async (backend: string) => ({
+      build: "b12926",
+      file_name: `llama-b12926-bin-win-${backend}-x64.zip`,
+      url: "https://example.invalid/runtime.zip",
+    }));
+    mocked.deviceProfile.mockResolvedValue({
+      ...NVIDIA_REPORT,
+      backends: [
+        { backend: "rocm", fit: "recommended", reason: "vendorMatch", device: "AMD Radeon", prerequisite: "windowsRocmSdk" },
+        { backend: "vulkan", fit: "recommended", reason: "portableGpu", device: "AMD Radeon" },
+      ],
+    });
+    mocked.rtInstall.mockRejectedValueOnce(
+      new IpcError("unavailable", "raw English SDK error", "windows_rocm_sdk_missing"),
+    );
+
+    render(
+      <I18nProvider initialLocale="en">
+        <PanelFeedbackProvider>
+          <DownloadsCenter />
+          <RuntimesPanel store={store} engineRequest={LLAMA_REQUEST} />
+        </PanelFeedbackProvider>
+      </I18nProvider>,
+    );
+
+    expect(await screen.findByText("SDK required")).toBeVisible();
+    expect(screen.getByText(/Windows ROCm builds require a matching AMD ROCm\/HIP SDK/)).toBeVisible();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Install b12926: ROCm (AMD)" }));
+    const downloadsPopover = await screen.findByTestId("downloads-center-popover");
+    await waitFor(() => {
+      const expected = /Upstream Windows ROCm archives omit redistributable HIP\/BLAS libraries/;
+      expect(within(downloadsPopover).getByRole("alert")).toHaveTextContent(expected);
+      expect(
+        screen.getByText(/Install failed: Upstream Windows ROCm archives omit redistributable HIP\/BLAS libraries/),
+      ).toBeVisible();
+    });
+  });
 });

@@ -78,7 +78,8 @@ pub(crate) struct DeviceReport {
 #[tauri::command]
 pub(crate) fn device_profile() -> DeviceReport {
     let profile = hardware::detect();
-    let backends = backends::recommend(&profile);
+    let mut backends = backends::recommend(&profile);
+    runtime::annotate_backend_prerequisites(&mut backends);
     DeviceReport {
         profile,
         backends,
@@ -290,8 +291,8 @@ pub(crate) fn rt_cancel(state: State<'_, AppState>) {
 /// same runtime resumes these transfers byte-level; nothing here pauses or
 /// restarts anything by itself.
 #[tauri::command]
-pub(crate) async fn rt_pending_downloads(
-) -> Result<Vec<runtime::PendingRuntimeDownload>, AppError> {
+pub(crate) async fn rt_pending_downloads() -> Result<Vec<runtime::PendingRuntimeDownload>, AppError>
+{
     tokio::task::spawn_blocking(runtime::list_pending_downloads)
         .await
         .map_err(|error| {
@@ -313,7 +314,9 @@ pub(crate) async fn rt_discard_pending_download(
     tokio::task::spawn_blocking(move || runtime::discard_pending_download(&id))
         .await
         .map_err(|error| {
-            AppError::internal(format!("discard pending runtime download task failed: {error}"))
+            AppError::internal(format!(
+                "discard pending runtime download task failed: {error}"
+            ))
         })?
 }
 

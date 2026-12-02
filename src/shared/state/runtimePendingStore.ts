@@ -2,6 +2,8 @@ import { useSyncExternalStore } from "react";
 import * as api from "../api/index";
 import { isIpcErrorKind } from "../api/ipcError";
 import type { PendingRuntimeDownload } from "../api/types";
+import type { Locale } from "../i18n/i18nCatalog";
+import { formatRuntimeError } from "../runtime/runtimeErrorText";
 import { notifyRuntimeInventoryChanged } from "../runtime/runtimeInventoryEvents";
 import {
   finishTask,
@@ -85,6 +87,7 @@ export function refreshRuntimePendingDownloads(): Promise<void> {
 export interface ResumeRuntimeOptions {
   /** Display name for the registered task; the caller localizes it. */
   label: string;
+  locale?: Locale;
 }
 
 /**
@@ -145,7 +148,7 @@ export async function resumeRuntimeDownload(
       if (isIpcErrorKind(error, "cancelled")) {
         finishTask(RUNTIME_DOWNLOAD_TASK_ID, "cancelled");
       } else {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = formatRuntimeError(options.locale ?? "en", error);
         finishTask(RUNTIME_DOWNLOAD_TASK_ID, "failed", message);
         pendingError = message;
       }

@@ -53,6 +53,7 @@ pub use build::SOURCE_BUILD_TARGETS;
 pub use bundles::export_bundle;
 pub use bundles::import_bundle;
 pub use cleanup::sweep_orphaned_work;
+pub use dependencies::annotate_backend_prerequisites;
 pub use dependencies::repair_runtime_dependencies;
 pub use download::download_verified;
 pub use download::file_sha256;

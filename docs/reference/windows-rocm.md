@@ -30,8 +30,9 @@ usable by disabling an engine feature.
 
 ## Portable packaging
 
-When AioLM builds a ROCm runtime from source, set `HIP_PATH` or `ROCM_PATH` to
-the SDK used for the build. Packaging the runtime:
+Upstream Windows ROCm release archives omit redistributable HIP/BLAS libraries and kernel data, so Windows ROCm release installs require a matching local AMD ROCm/HIP SDK (including TheRock `rocm-sdk` wheel layouts discovered through `HIP_PATH`/`ROCM_PATH` or `rocm-sdk` on `PATH`) and fail before downloading the archive when no compatible SDK is detected.
+
+When AioLM builds a ROCm runtime from source or packages a release runtime, set `HIP_PATH` or `ROCM_PATH` to the SDK used for the build (or place its `rocm-sdk` environment on `PATH`). Packaging the runtime:
 
 - Copies the HIP, comgr and BLAS libraries, including kpack, TensileLite and
   Origami runtime dependencies when supplied by the SDK.

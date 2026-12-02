@@ -33,6 +33,8 @@ pub enum ErrorKind {
 pub struct AppError {
     pub kind: ErrorKind,
     pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<&'static str>,
 }
 
 impl AppError {
@@ -40,7 +42,13 @@ impl AppError {
         Self {
             kind,
             message: message.into(),
+            code: None,
         }
+    }
+
+    pub fn with_code(mut self, code: &'static str) -> Self {
+        self.code = Some(code);
+        self
     }
 
     pub fn cancelled(message: impl Into<String>) -> Self {
@@ -147,6 +155,19 @@ mod tests {
         assert_eq!(
             value,
             serde_json::json!({ "kind": "not_found", "message": "model file is missing" })
+        );
+    }
+
+    #[test]
+    fn with_code_serializes_code_only_when_set() {
+        let coded = AppError::unavailable("SDK missing").with_code("windows_rocm_sdk_missing");
+        assert_eq!(
+            serde_json::to_value(coded).unwrap(),
+            serde_json::json!({
+                "kind": "unavailable",
+                "message": "SDK missing",
+                "code": "windows_rocm_sdk_missing"
+            })
         );
     }
 

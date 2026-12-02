@@ -9,7 +9,7 @@ import { normalizeDisplayPath, normalizeDisplayText } from "../../shared/lib/dis
 import { formatBytes, formatMebibytes, formatSpeedBps } from "../../shared/lib/units";
 import type { UnifiedKey, TranslationVars } from "../../shared/i18n/i18nUnified";
 import { prSourceTitle, type BackendRow } from "./runtimesHelpers";
-import { fitLabelOf, fitOf, reasonText, stateOf, suitabilityOf } from "./runtimeRowPresentation";
+import { fitLabelOf, prerequisiteBadgeOf, prerequisiteNoteOf, reasonText, stateOf, suitabilityOf } from "./runtimeRowPresentation";
 
 export interface RuntimeBackendRowProps {
   t: (key: UnifiedKey, vars?: TranslationVars) => string;
@@ -44,8 +44,11 @@ export default function RuntimeBackendRow({
   const latestVersion = formatRuntimeVersion(info?.build ?? "", latestInstalled?.version);
   const rowAction = runtimeRowAction({ busy: row.busy, newestInstalled });
   const backendName = t(`ui.${row.label}`, { id: row.backend });
-  const fit = device ? fitOf(device, row.backend) : null;
-  const reason = device ? reasonText(locale, suitabilityOf(device, row.backend)) : "";
+  const suitability = device ? suitabilityOf(device, row.backend) : undefined;
+  const fit = suitability?.fit ?? (device ? "compatible" : null);
+  const reason = suitability ? reasonText(locale, suitability) : "";
+  const prereqBadge = prerequisiteBadgeOf(locale, suitability);
+  const prereqNote = prerequisiteNoteOf(locale, suitability);
   const installBlockedReason = serverRunning
     ? t("ui.stopBeforeRuntime")
     : prBusy
@@ -78,9 +81,11 @@ export default function RuntimeBackendRow({
           <div className="runtime-group__title">
             <h4 id={`runtime-${row.backend}`} className="runtime-group__name">{backendName}</h4>
             {fit && <span className={`runtime-group__fit is-${fit}`}>{fitLabelOf(locale, fit)}</span>}
+            {prereqBadge && <span className="runtime-group__prereq">{prereqBadge}</span>}
             {row.installed.length > 0 || row.busy ? <StatusBadge className={`runtime-group__state is-${state.tone}`} label={state.label} tone={state.tone} /> : null}
           </div>
           <p className="runtime-group__note">{t(`ui.${row.note}`)}{reason ? ` · ${normalizeDisplayText(reason)}` : ""}</p>
+          {prereqNote && <p className="runtime-group__hint">{prereqNote}</p>}
         </div>
         <div className={`runtime-group__latest runtime-latest-slot ${info || latestPending ? "" : "is-error"}`}>
           {info

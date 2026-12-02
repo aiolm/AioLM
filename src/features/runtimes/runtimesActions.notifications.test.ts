@@ -1,6 +1,7 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../../shared/api/index";
+import { loadLocale } from "../../shared/i18n/i18nUnified";
 import { notifyCompletion } from "../../shared/lib/notifications";
 import { runExportRuntime, runImportRuntime, runInstall, runInstallPullRequest } from "./runtimesActions";
 import type { BackendRow } from "./runtimesHelpers";
@@ -18,6 +19,10 @@ vi.mock("../../shared/lib/notifications", () => ({ notifyCompletion: vi.fn(async
 
 const deps = { locale: "en" as const, flashT: vi.fn(), setFailure: vi.fn(), serverRunning: false };
 const refresh = vi.fn(async () => undefined);
+
+beforeAll(async () => {
+  await loadLocale("ko");
+});
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -73,5 +78,19 @@ describe("native runtime cancellation kinds", () => {
     expect(getTaskSnapshot()).toEqual([expect.objectContaining({ state: "failed", detail: message })]);
     expect(deps.setFailure).toHaveBeenLastCalledWith(expect.stringContaining(message));
     expect(notifyCompletion).not.toHaveBeenCalled();
+  });
+
+  it("localizes coded ROCm SDK failures into the caller locale", async () => {
+    vi.mocked(api.rtInstall).mockRejectedValueOnce(
+      new IpcError("unavailable", "english fallback message", "windows_rocm_sdk_missing"),
+    );
+    const rows = [{ backend: "rocm", latest: { build: "b12926" } }] as unknown as BackendRow[];
+    const koDeps = { ...deps, locale: "ko" as const };
+    await runInstall("rocm", rows, vi.fn(), refresh, false, false, koDeps);
+    expect(koDeps.setFailure).toHaveBeenLastCalledWith(expect.stringContaining("업스트림 Windows ROCm"));
+    const tasks = getTaskSnapshot();
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]?.state).toBe("failed");
+    expect(tasks[0]?.detail).toContain("업스트림 Windows ROCm");
   });
 });

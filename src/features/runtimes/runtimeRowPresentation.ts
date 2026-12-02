@@ -56,6 +56,20 @@ export function reasonText(locale: Locale, suitability?: api.BackendSuitability)
   return translate(locale, `ui.${Object.prototype.hasOwnProperty.call(uiText.en, key) ? key : "reasonUnavailable"}`, { device: suitability.device ?? "" });
 }
 
+export function prerequisiteBadgeOf(locale: Locale, suitability?: api.BackendSuitability): string {
+  if (suitability?.prerequisite === "windowsRocmSdk") {
+    return translate(locale, "ui.prereqRocmSdkBadge");
+  }
+  return "";
+}
+
+export function prerequisiteNoteOf(locale: Locale, suitability?: api.BackendSuitability): string {
+  if (suitability?.prerequisite === "windowsRocmSdk") {
+    return translate(locale, "ui.prereqWindowsRocmSdk");
+  }
+  return "";
+}
+
 /**
  * What a backend row is, as installation state alone.
  *

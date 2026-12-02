@@ -24,11 +24,13 @@ function isIpcErrorKindName(value: string): value is IpcErrorKind {
  */
 export class IpcError extends Error {
   readonly kind: IpcErrorKind;
+  readonly code?: string;
 
-  constructor(kind: IpcErrorKind, message: string) {
+  constructor(kind: IpcErrorKind, message: string, code?: string) {
     super(message);
     this.name = 'IpcError';
     this.kind = kind;
+    if (code !== undefined) this.code = code;
   }
 
   override toString(): string {
@@ -42,9 +44,14 @@ export function toIpcError(cause: unknown): unknown {
   const record = cause as Record<string, unknown>;
   const { kind, message } = record;
   if (typeof kind !== 'string' || !isIpcErrorKindName(kind) || typeof message !== 'string') return cause;
-  return new IpcError(kind, message);
+  const code = typeof record.code === 'string' && record.code.length > 0 ? record.code : undefined;
+  return new IpcError(kind, message, code);
 }
 
 export function isIpcErrorKind(cause: unknown, kind: IpcErrorKind): boolean {
   return cause instanceof IpcError && cause.kind === kind;
+}
+
+export function ipcErrorCode(cause: unknown): string | undefined {
+  return cause instanceof IpcError ? cause.code : undefined;
 }

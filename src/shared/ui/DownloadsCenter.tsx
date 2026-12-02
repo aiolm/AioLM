@@ -237,7 +237,7 @@ export default function DownloadsCenter({
   if (paused.length + runtimePaused.length > 0) {
     summaryParts.push(copy.pausedCount(paused.length + runtimePaused.length));
   }
-  if (failed.length > 0 || pendingStore.error) {
+  if (failed.length > 0 || pendingStore.error || runtimePending.error) {
     summaryParts.push(`${failed.length || 1} ${copy.failedSection}`);
   }
   const triggerAriaLabel =
@@ -252,7 +252,7 @@ export default function DownloadsCenter({
         : paused.length + runtimePaused.length > 0
           ? paused.length + runtimePaused.length
           : 0;
-  const hasErrorBadge = failed.length > 0 || Boolean(pendingStore.error);
+  const hasErrorBadge = failed.length > 0 || Boolean(pendingStore.error || runtimePending.error);
   const hasReadyDot = badgeCount === 0 && !hasErrorBadge && completedCount > 0;
 
   const requestDiscard = (entry: PendingDownload) => {
@@ -275,12 +275,13 @@ export default function DownloadsCenter({
   // popover, but live transfers and paused partial files keep their own
   // per-row controls so nothing downloaded or in flight is touched.
   const clearableCount =
-    failed.length + unmatchedCompletedTasks.length + visibleCompleted.length + (pendingStore.error ? 1 : 0);
+    failed.length + unmatchedCompletedTasks.length + visibleCompleted.length + (pendingStore.error ? 1 : 0) + (runtimePending.error ? 1 : 0);
   const clearAll = () => {
     for (const task of failed) dismissTask(task.id);
     for (const task of unmatchedCompletedTasks) dismissTask(task.id);
     for (const record of pendingStore.completed) dismissCompletedDownload(record.id);
     if (pendingStore.error) clearPendingDownloadsError();
+    if (runtimePending.error) clearRuntimePendingError();
   };
 
   return (
@@ -505,7 +506,7 @@ export default function DownloadsCenter({
                             data-icon="download"
                             disabled={busy}
                             aria-label={`${t("ui.pendingResume")}: ${name}`}
-                            onClick={() => void resumeRuntimeDownload(entry, { label: name })}
+                            onClick={() => void resumeRuntimeDownload(entry, { label: name, locale })}
                           >
                             {t("ui.pendingResume")}
                           </button>

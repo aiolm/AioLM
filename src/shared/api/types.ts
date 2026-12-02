@@ -287,6 +287,8 @@ export interface BackendSuitability {
   /** Reason key resolved by the UI catalog, not a display string. */
   reason: string;
   device?: string;
+  /** Prerequisite key when a matching backend requires host software (for example Windows ROCm SDK). */
+  prerequisite?: string;
 }
 
 export interface DeviceReport {

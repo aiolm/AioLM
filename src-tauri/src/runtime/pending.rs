@@ -118,7 +118,12 @@ fn downloads_root() -> PathBuf {
 /// recomputed from the entry - which is what lets `discard` delete only files
 /// an entry actually authorized, with no globs and nothing remembered about
 /// where bytes were put.
-pub(super) fn partial_path(download_root: &Path, backend: &str, build: &str, name: &str) -> PathBuf {
+pub(super) fn partial_path(
+    download_root: &Path,
+    backend: &str,
+    build: &str,
+    name: &str,
+) -> PathBuf {
     download_root.join(format!(".{backend}-{build}-{name}"))
 }
 
@@ -170,9 +175,9 @@ fn bytes_on_disk(
     }
     let path = partial_path(download_root, &entry.backend, &entry.build, &file.name);
     match fs::symlink_metadata(&path) {
-        Ok(metadata) if metadata.is_file() => {
-            file.total.map_or(metadata.len(), |total| metadata.len().min(total))
-        }
+        Ok(metadata) if metadata.is_file() => file
+            .total
+            .map_or(metadata.len(), |total| metadata.len().min(total)),
         _ => 0,
     }
 }
@@ -192,6 +197,33 @@ fn list_in(store: &Path, download_root: &Path) -> Vec<PendingRuntimeDownload> {
     }
     entries.sort_by_key(|entry| std::cmp::Reverse(entry.updated_at));
     entries
+}
+
+fn list_resumable_in(store: &Path, download_root: &Path) -> Vec<PendingRuntimeDownload> {
+    let mut entries = list_in(store, download_root);
+    entries.retain(|entry| entry.received > 0);
+    entries
+}
+
+pub(super) fn has_partial_bytes(
+    download_root: &Path,
+    backend: &str,
+    build: &str,
+    names: &[String],
+) -> bool {
+    if validate_runtime_identifiers(backend, build).is_err() {
+        return false;
+    }
+    names.iter().any(|name| {
+        if validate_asset_file_name(name).is_err() {
+            return false;
+        }
+        let path = partial_path(download_root, backend, build, name);
+        matches!(
+            fs::symlink_metadata(&path),
+            Ok(metadata) if metadata.is_file() && metadata.len() > 0
+        )
+    })
 }
 
 fn find_in(store: &Path, id: &str) -> Option<PendingRuntimeDownload> {
@@ -235,11 +267,7 @@ fn note_total_in(store: &Path, id: &str, file_name: &str, total: u64) -> Result<
     let Some(entry) = entries.iter_mut().find(|entry| entry.id == id) else {
         return Ok(());
     };
-    let Some(file) = entry
-        .files
-        .iter_mut()
-        .find(|file| file.name == file_name)
-    else {
+    let Some(file) = entry.files.iter_mut().find(|file| file.name == file_name) else {
         return Ok(());
     };
     if file.total == Some(total) {
@@ -280,10 +308,11 @@ fn discard_in(store: &Path, download_root: &Path, id: &str) -> Result<(), AppErr
 }
 
 /// Interrupted runtime downloads, most recent first, with the partial bytes
-/// measured from disk.
+/// measured from disk. Entries with zero staged bytes are excluded so a failed
+/// pre-transfer check or post-extraction failure never leaves a 0 B paused row.
 pub fn list() -> Vec<PendingRuntimeDownload> {
     default_store()
-        .map(|store| list_in(&store, &downloads_root()))
+        .map(|store| list_resumable_in(&store, &downloads_root()))
         .unwrap_or_default()
 }
 
@@ -345,7 +374,10 @@ mod tests {
     }
 
     fn planned(name: &str) -> PendingRuntimeFile {
-        PendingRuntimeFile { name: name.into(), total: None }
+        PendingRuntimeFile {
+            name: name.into(),
+            total: None,
+        }
     }
 
     #[test]
@@ -509,6 +541,83 @@ mod tests {
         // entry at the front either way.
         assert_eq!(listed[0].build, format!("b{}", MAX_ENTRIES));
         assert!(listed.iter().all(|entry| entry.build != "b0"));
+        fs::remove_dir_all(root).expect("clean pending test root");
+    }
+
+    #[test]
+    fn list_resumable_drops_zero_byte_entries_and_has_partial_bytes_checks_regular_files() {
+        let root = test_root("runtime-pending-resumable");
+        let store = root.join("pending-runtime-downloads.json");
+        let downloads = root.join("downloads");
+        fs::create_dir_all(&downloads).expect("create downloads");
+
+        let zero_asset = "llama-b10638-bin-win-rocm-x64.zip";
+        let active_asset = "llama-b10638-bin-win-cuda-x64.zip";
+        let dir_asset = "llama-b10638-bin-win-cpu-x64.zip";
+
+        let zero_entry = PendingRuntimeDownload::new(
+            "release",
+            "rocm",
+            "b10638",
+            None,
+            None,
+            zero_asset,
+            vec![PendingRuntimeFile {
+                name: zero_asset.into(),
+                total: Some(100),
+            }],
+        );
+        let active_entry = PendingRuntimeDownload::new(
+            "release",
+            "cuda",
+            "b10638",
+            None,
+            None,
+            active_asset,
+            vec![PendingRuntimeFile {
+                name: active_asset.into(),
+                total: Some(100),
+            }],
+        );
+
+        let zero_path = partial_path(&downloads, "rocm", "b10638", zero_asset);
+        fs::write(&zero_path, b"").expect("write empty partial");
+        let active_path = partial_path(&downloads, "cuda", "b10638", active_asset);
+        fs::write(&active_path, b"abc").expect("write non-empty partial");
+        let dir_path = partial_path(&downloads, "cpu", "b10638", dir_asset);
+        fs::create_dir_all(&dir_path).expect("create directory wearing partial name");
+
+        assert!(!has_partial_bytes(
+            &downloads,
+            "rocm",
+            "b10638",
+            &[zero_asset.into()]
+        ));
+        assert!(!has_partial_bytes(
+            &downloads,
+            "vulkan",
+            "b10638",
+            &["missing.zip".into()]
+        ));
+        assert!(!has_partial_bytes(
+            &downloads,
+            "cpu",
+            "b10638",
+            &[dir_asset.into()]
+        ));
+        assert!(has_partial_bytes(
+            &downloads,
+            "cuda",
+            "b10638",
+            &[active_asset.into()]
+        ));
+
+        remember_in(&store, zero_entry).expect("remember zero");
+        remember_in(&store, active_entry.clone()).expect("remember active");
+        let resumable = list_resumable_in(&store, &downloads);
+        assert_eq!(resumable.len(), 1);
+        assert_eq!(resumable[0].id, active_entry.id);
+
         fs::remove_dir_all(root).expect("clean pending test root");
     }
 }

@@ -29,6 +29,10 @@ pub struct BackendSuitability {
     pub reason: String,
     /// Device that drove the verdict, when one did.
     pub device: Option<String>,
+    /// Machine-readable prerequisite key when a matching backend needs host
+    /// software that was not detected (for example the Windows ROCm SDK).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prerequisite: Option<String>,
 }
 
 fn entry(
@@ -42,6 +46,7 @@ fn entry(
         fit,
         reason: reason.to_string(),
         device,
+        prerequisite: None,
     }
 }
 

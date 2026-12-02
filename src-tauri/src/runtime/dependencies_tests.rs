@@ -434,3 +434,247 @@ fn release_rocm_missing_sdk_reports_release_guidance_not_pr_wording() {
     );
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn release_rocm_version_hint_parses_upstream_asset_names() {
+    assert_eq!(
+        release_rocm_version_hint("llama-b12926-bin-win-rocm-10.0-x64.zip").as_deref(),
+        Some("10.0")
+    );
+    assert_eq!(
+        release_rocm_version_hint("llama-b12926-bin-ubuntu-rocm-6.3.3-x64.tar.gz").as_deref(),
+        Some("6.3.3")
+    );
+    assert_eq!(
+        release_rocm_version_hint("llama-b12926-bin-win-rocm-x64.zip"),
+        None
+    );
+    assert_eq!(
+        release_rocm_version_hint("llama-b12926-bin-win-vulkan-x64.zip"),
+        None
+    );
+}
+
+#[test]
+fn expand_rocm_sdk_root_discovers_therock_wheel_layouts() {
+    let root = test_directory("therock-expand");
+    let direct = root.join("site-packages");
+    let venv = root.join("venv");
+    let venv_site = venv.join("Lib").join("site-packages");
+    for base in [&direct, &venv_site] {
+        for name in ["_rocm_sdk_devel", "_rocm_sdk_libraries", "_rocm_sdk_core"] {
+            fs::create_dir_all(base.join(name)).unwrap();
+        }
+    }
+    assert_eq!(
+        expand_rocm_sdk_root(&direct),
+        vec![
+            direct.join("_rocm_sdk_devel"),
+            direct.join("_rocm_sdk_libraries"),
+            direct.join("_rocm_sdk_core"),
+        ]
+    );
+    assert_eq!(
+        expand_rocm_sdk_root(&venv),
+        vec![
+            venv_site.join("_rocm_sdk_devel"),
+            venv_site.join("_rocm_sdk_libraries"),
+            venv_site.join("_rocm_sdk_core"),
+        ]
+    );
+    let classic = root.join("classic");
+    fs::create_dir_all(classic.join("bin")).unwrap();
+    assert_eq!(expand_rocm_sdk_root(&classic), vec![classic.clone()]);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn therock_libraries_and_sibling_core_complete_and_guard_release_staging() {
+    let root = test_directory("therock-paired-release");
+    let site = root.join("site-packages");
+    let core = site.join("_rocm_sdk_core");
+    let libs = site.join("_rocm_sdk_libraries");
+    let bundle = root.join("bundle");
+    let mismatched = root.join("mismatched");
+
+    fs::create_dir_all(core.join("bin")).unwrap();
+    fs::create_dir_all(core.join("share").join("therock")).unwrap();
+    fs::create_dir_all(libs.join("bin").join("rocblas").join("library")).unwrap();
+    fs::create_dir_all(libs.join("bin").join("hipblaslt").join("library")).unwrap();
+    fs::create_dir_all(libs.join(".kpack")).unwrap();
+    fs::create_dir_all(&bundle).unwrap();
+    fs::create_dir_all(&mismatched).unwrap();
+
+    for name in ["amdhip64_7.dll", "amd_comgr.dll", "rocm_kpack.dll"] {
+        fs::write(core.join("bin").join(name), name).unwrap();
+        fs::write(bundle.join(name), name).unwrap();
+        fs::write(mismatched.join(name), format!("other-{name}")).unwrap();
+    }
+    fs::write(
+        core.join("share")
+            .join("therock")
+            .join("therock_manifest.json"),
+        b"{}",
+    )
+    .unwrap();
+    for name in [
+        "hipblas.dll",
+        "rocblas.dll",
+        "libhipblaslt.dll",
+        "origami.dll",
+    ] {
+        fs::write(libs.join("bin").join(name), name).unwrap();
+    }
+    fs::write(
+        libs.join("bin")
+            .join("rocblas")
+            .join("library")
+            .join("kernels.dat"),
+        b"rocblas-kernels",
+    )
+    .unwrap();
+    fs::write(
+        libs.join("bin")
+            .join("hipblaslt")
+            .join("library")
+            .join("TensileLibrary.dat"),
+        b"hipblaslt-kernels",
+    )
+    .unwrap();
+    fs::write(libs.join(".kpack").join("blas_lib_gfx1151.kpack"), b"kpack").unwrap();
+
+    let cancel = Arc::new(AtomicBool::new(false));
+    copy_backend_runtime_dependencies_from_roots_with_context(
+        "rocm",
+        &bundle,
+        &cancel,
+        std::slice::from_ref(&libs),
+        DependencyPackagingContext::Release,
+    )
+    .unwrap();
+    assert!(rocm_runtime_dependencies_complete(&bundle));
+    assert!(bundle.join("hipblas.dll").is_file());
+    assert!(bundle.join("rocblas.dll").is_file());
+    assert!(bundle.join("libhipblaslt.dll").is_file());
+    assert!(bundle
+        .join("rocblas")
+        .join("library")
+        .join("kernels.dat")
+        .is_file());
+    assert!(bundle
+        .join("hipblaslt")
+        .join("library")
+        .join("TensileLibrary.dat")
+        .is_file());
+    assert!(bundle
+        .join(".kpack")
+        .join("blas_lib_gfx1151.kpack")
+        .is_file());
+    assert!(bundle
+        .join("share")
+        .join("therock")
+        .join("therock_manifest.json")
+        .is_file());
+
+    // Mismatch on sibling _rocm_sdk_core DLL fails before copying BLAS data.
+    let error = copy_backend_runtime_dependencies_from_roots_with_context(
+        "rocm",
+        &mismatched,
+        &cancel,
+        &[libs],
+        DependencyPackagingContext::Release,
+    )
+    .unwrap_err();
+    assert_eq!(error.kind, crate::error::ErrorKind::Validation);
+    assert_eq!(error.code, Some("rocm_sdk_mismatch"));
+    assert!(error.message.contains("do not match the configured SDK"));
+    assert!(!mismatched.join("rocblas").exists());
+    assert!(!mismatched.join("hipblas.dll").exists());
+
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn windows_rocm_release_preflight_requires_blas_and_kernel_data() {
+    let root = test_directory("rocm-release-preflight");
+    let core_only = root.join("_rocm_sdk_core");
+    let libs_no_data = root.join("no-data").join("_rocm_sdk_libraries");
+    let valid_libs = root.join("valid").join("_rocm_sdk_libraries");
+    fs::create_dir_all(core_only.join("bin")).unwrap();
+    fs::write(core_only.join("bin").join("amdhip64_7.dll"), b"hip").unwrap();
+    fs::create_dir_all(libs_no_data.join("bin")).unwrap();
+    fs::write(libs_no_data.join("bin").join("rocblas.dll"), b"rocblas").unwrap();
+    fs::create_dir_all(valid_libs.join("bin").join("rocblas").join("library")).unwrap();
+    fs::write(valid_libs.join("bin").join("rocblas.dll"), b"rocblas").unwrap();
+    fs::write(
+        valid_libs
+            .join("bin")
+            .join("rocblas")
+            .join("library")
+            .join("kernels.dat"),
+        b"kernels",
+    )
+    .unwrap();
+
+    let err = check_windows_rocm_release_sdk_in_roots(&[core_only, libs_no_data], Some("10.0"))
+        .unwrap_err();
+    assert_eq!(err.kind, crate::error::ErrorKind::Unavailable);
+    assert_eq!(
+        err.code,
+        Some(if cfg!(windows) {
+            "windows_rocm_sdk_missing"
+        } else {
+            "rocm_sdk_missing"
+        })
+    );
+    assert!(err.message.contains("ROCm 10.0"));
+
+    assert!(check_windows_rocm_release_sdk_in_roots(&[valid_libs], Some("10.0")).is_ok());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn annotate_backend_prerequisites_marks_windows_rocm_only_when_sdk_is_absent() {
+    let make = |fit: crate::backends::BackendFit| {
+        vec![
+            crate::backends::BackendSuitability {
+                backend: "rocm".into(),
+                fit,
+                reason: "vendorMatch".into(),
+                device: Some("Radeon".into()),
+                prerequisite: None,
+            },
+            crate::backends::BackendSuitability {
+                backend: "vulkan".into(),
+                fit: crate::backends::BackendFit::Recommended,
+                reason: "portableGpu".into(),
+                device: Some("Radeon".into()),
+                prerequisite: None,
+            },
+        ]
+    };
+
+    let mut missing = make(crate::backends::BackendFit::Recommended);
+    annotate_backend_prerequisites_with(&mut missing, true, false);
+    assert_eq!(missing[0].prerequisite.as_deref(), Some("windowsRocmSdk"));
+    assert_eq!(missing[1].prerequisite, None);
+
+    let mut compatible = make(crate::backends::BackendFit::Compatible);
+    annotate_backend_prerequisites_with(&mut compatible, true, false);
+    assert_eq!(
+        compatible[0].prerequisite.as_deref(),
+        Some("windowsRocmSdk")
+    );
+
+    let mut present = make(crate::backends::BackendFit::Recommended);
+    annotate_backend_prerequisites_with(&mut present, true, true);
+    assert_eq!(present[0].prerequisite, None);
+
+    let mut non_windows = make(crate::backends::BackendFit::Recommended);
+    annotate_backend_prerequisites_with(&mut non_windows, false, false);
+    assert_eq!(non_windows[0].prerequisite, None);
+
+    let mut unsupported = make(crate::backends::BackendFit::Unsupported);
+    annotate_backend_prerequisites_with(&mut unsupported, true, false);
+    assert_eq!(unsupported[0].prerequisite, None);
+}

@@ -47,6 +47,15 @@ pub async fn install_with(
         AppError::validation("release asset has no SHA-256 digest; refusing unverified install")
     })?)?;
     validate_download_url(&info.url)?;
+    #[cfg(windows)]
+    if backend == "rocm" {
+        let version_hint = release_rocm_version_hint(&info.file_name);
+        tokio::task::spawn_blocking(move || {
+            check_windows_rocm_release_sdk_ready(version_hint.as_deref())
+        })
+        .await
+        .map_err(|error| format!("runtime SDK preflight task failed: {error}"))??;
+    }
     let companions = companion_assets(build, &info.file_name).await?;
     // Resolve and validate every archive - asset name, digest, host - before
     // any byte moves, so the sidecar entry and the deterministic partial
@@ -120,6 +129,7 @@ pub async fn install_with(
     // this below before the plan is allowed to run.
     cleanup.retain_archives = true;
 
+    let mut transfer_complete = false;
     let result = async {
         progress("downloading", 0.0, 0.0);
         let main = &archives[0];
@@ -181,6 +191,11 @@ pub async fn install_with(
             .map_err(|error| format!("runtime extraction task failed: {error}"))??;
             let _ = tokio::fs::remove_file(&companion_path).await;
         }
+        // Every release archive has been verified, extracted, and consumed, so
+        // nothing remains to resume if packaging, preflight, or activation
+        // fails or is cancelled.
+        transfer_complete = true;
+        pending::forget(&pending_id);
 
         // Upstream Windows ROCm archives can omit redistributable BLAS DLLs
         // and architecture kernel data. Package them from the detected local
@@ -239,18 +254,39 @@ pub async fn install_with(
         Ok(installed)
     }
     .await;
+    let has_partial_bytes = if transfer_complete || result.is_ok() {
+        false
+    } else {
+        let names = archives
+            .iter()
+            .map(|archive| archive.name.clone())
+            .collect::<Vec<_>>();
+        let download_root = download_root.clone();
+        let backend = backend.to_owned();
+        let build = build.to_owned();
+        tokio::task::spawn_blocking(move || {
+            pending::has_partial_bytes(&download_root, &backend, &build, &names)
+        })
+        .await
+        .unwrap_or(false)
+    };
     // Decide what survives the attempt before the cleanup plan runs.
     match &result {
         // Success: every partial was removed as it was consumed, and the
         // resume entry has served its purpose.
         Ok(_) => pending::forget(&pending_id),
-        // Cancelled, or a failure the bytes can outlive: keep the partial
-        // archives and the sidecar entry so the next install resumes from
-        // them instead of refetching.
-        Err(error) if interrupted_archive_is_resumable(error) => {}
-        // The plan itself was wrong or the bytes cannot become this release
-        // (missing asset, digest or size mismatch): forget the resume state
-        // and let the plan delete the archives; they cannot be trusted.
+        // Cancelled, or a transient transfer failure while partial bytes remain
+        // on disk: keep the partial archives and the sidecar entry so the next
+        // install resumes from them instead of refetching.
+        Err(error)
+            if should_keep_pending_runtime_download(
+                error,
+                transfer_complete,
+                has_partial_bytes,
+            ) => {}
+        // Either all archives were already extracted/removed (post-transfer
+        // packaging/preflight failure), no bytes were staged (0 B), or the plan
+        // / bytes are invalid: forget the resume state and drop any partials.
         Err(_) => {
             pending::forget(&pending_id);
             cleanup.retain_archives = false;
@@ -327,6 +363,7 @@ async fn install_pr_artifact_with(
     );
     let pending_id = entry.id.clone();
     pending::remember(entry);
+    let mut download_complete = false;
     let result = async {
         progress("resolving", 1.0, 1.0);
         progress("downloading", 0.0, artifact.bytes as f64);
@@ -344,6 +381,7 @@ async fn install_pr_artifact_with(
             )
             .await?;
         }
+        download_complete = true;
         import_bundle_with_digest(
             &archive_path,
             Some(&artifact.sha256),
@@ -355,15 +393,32 @@ async fn install_pr_artifact_with(
         .await
     }
     .await;
-    // Cancel and transient failures leave the partial archive and the sidecar
-    // entry for the next attempt; success consumed the bytes into an installed
-    // runtime, and an integrity failure means they cannot become this
-    // artifact, so both drop the entry and its bytes.
-    if !result
-        .as_ref()
-        .err()
-        .is_some_and(interrupted_archive_is_resumable)
-    {
+    let has_partial_bytes = if result.is_ok() {
+        false
+    } else {
+        let download_root = download_root.clone();
+        let backend = backend.to_owned();
+        let build = build.clone();
+        let name = artifact.name.clone();
+        tokio::task::spawn_blocking(move || {
+            pending::has_partial_bytes(&download_root, &backend, &build, &[name])
+        })
+        .await
+        .unwrap_or(false)
+    };
+    // Cancel and transient transfer failures with staged bytes leave the
+    // partial archive and sidecar entry for the next attempt; post-download
+    // packaging/preflight failures, 0 B failures, and integrity errors drop
+    // the entry and its bytes.
+    let keep_pending = match &result {
+        Ok(_) => false,
+        Err(error) => {
+            has_partial_bytes
+                && ((!download_complete && interrupted_archive_is_resumable(error))
+                    || (download_complete && error.kind == crate::error::ErrorKind::Cancelled))
+        }
+    };
+    if !keep_pending {
         let _ = tokio::task::spawn_blocking({
             let path = archive_path.clone();
             move || fs::remove_file(&path)
@@ -448,6 +503,14 @@ fn interrupted_archive_is_resumable(error: &AppError) -> bool {
             | crate::error::ErrorKind::Timeout
             | crate::error::ErrorKind::Internal
     )
+}
+
+pub(super) fn should_keep_pending_runtime_download(
+    error: &AppError,
+    transfer_complete: bool,
+    has_partial_bytes: bool,
+) -> bool {
+    !transfer_complete && has_partial_bytes && interrupted_archive_is_resumable(error)
 }
 
 /// Refuse a build whose head no longer matches what the user was shown.

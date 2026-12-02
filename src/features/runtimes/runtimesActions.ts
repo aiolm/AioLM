@@ -6,6 +6,7 @@ import { translate } from "../../shared/i18n/i18nUnified";
 import { finishTask, getTaskSnapshot, registerTask, type TaskState } from "../../shared/state/taskRegistry";
 import { backendDisplayName, type BackendRow } from "./runtimesHelpers";
 import { notifyRuntimeInventoryChanged } from '../../shared/runtime/runtimeInventoryEvents';
+import { formatRuntimeError } from "../../shared/runtime/runtimeErrorText";
 import { isIpcErrorKind } from "../../shared/api/ipcError";
 
 const RUNTIME_TASK_ID = "runtime-operation";
@@ -86,7 +87,7 @@ export async function runInstall(
     await refresh();
     finishRuntimeTask(owner, "completed");
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = formatRuntimeError(deps.locale, error);
     const cancelled = isIpcErrorKind(error, "cancelled");
     if (cancelled) deps.flashT(translate(deps.locale, "ui.installCancelled"));
     else deps.setFailure(`${translate(deps.locale, "ui.installFailed")}: ${message}`);
@@ -127,7 +128,7 @@ export async function runExportRuntime(
     }));
     finishRuntimeTask(owner, "completed");
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = formatRuntimeError(deps.locale, error);
     const cancelled = isIpcErrorKind(error, "cancelled");
     if (cancelled) {
       deps.flashT(translate(deps.locale, "ui.runtimeBundleCancelled"));
@@ -166,7 +167,7 @@ export async function runImportRuntime(
     await refresh(true);
     finishRuntimeTask(owner, "completed");
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = formatRuntimeError(deps.locale, error);
     const cancelled = isIpcErrorKind(error, "cancelled");
     if (cancelled) {
       deps.flashT(translate(deps.locale, "ui.runtimeBundleCancelled"));
@@ -285,7 +286,7 @@ export async function runInstallPullRequest(state: PrInstallState, deps: CommonD
     await state.refresh();
     finishRuntimeTask(owner, "completed");
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = formatRuntimeError(deps.locale, error);
     const cancelled = isIpcErrorKind(error, "cancelled");
     if (cancelled) deps.flashT(translate(deps.locale, "ui.installCancelled"));
     else deps.setFailure(`${translate(deps.locale, "ui.installFailed")}: ${message}`);

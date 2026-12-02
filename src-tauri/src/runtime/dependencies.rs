@@ -273,6 +273,82 @@ pub(super) fn copy_msvc_runtime_dependencies(
     Ok(())
 }
 
+#[cfg(any(windows, test))]
+pub(super) fn release_rocm_version_hint(file_name: &str) -> Option<String> {
+    let rest = file_name.split("-rocm-").nth(1)?;
+    let token = rest.split('-').next()?;
+    (!token.is_empty()
+        && token.starts_with(|ch: char| ch.is_ascii_digit())
+        && token.chars().all(|ch| ch.is_ascii_digit() || ch == '.'))
+    .then(|| token.to_string())
+}
+
+pub(super) fn expand_rocm_sdk_root(root: &Path) -> Vec<PathBuf> {
+    const THEROCK_DIRS: [&str; 3] = ["_rocm_sdk_devel", "_rocm_sdk_libraries", "_rocm_sdk_core"];
+    let mut expanded = Vec::new();
+    for container in [root.to_path_buf(), root.join("Lib").join("site-packages")] {
+        for name in THEROCK_DIRS {
+            let candidate = container.join(name);
+            if candidate.is_dir() && !expanded.contains(&candidate) {
+                expanded.push(candidate);
+            }
+        }
+    }
+    if expanded.is_empty() && root.is_dir() {
+        expanded.push(root.to_path_buf());
+    }
+    expanded
+}
+
+fn rocm_sdk_roots_from_rocm_sdk_cli() -> Vec<PathBuf> {
+    let Ok(cli) = which::which("rocm-sdk") else {
+        return Vec::new();
+    };
+    let cli = fs::canonicalize(&cli).unwrap_or(cli);
+    #[cfg(windows)]
+    let cli = strip_windows_verbatim_prefix(cli);
+    let Some(env_root) = cli.parent().and_then(Path::parent) else {
+        return Vec::new();
+    };
+    let mut site_packages = Vec::new();
+    let win_site = env_root.join("Lib").join("site-packages");
+    if win_site.is_dir() {
+        site_packages.push(win_site);
+    }
+    for lib_dir in ["lib", "lib64"] {
+        let Ok(entries) = fs::read_dir(env_root.join(lib_dir)) else {
+            continue;
+        };
+        let mut py_dirs = entries
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let path = entry.path().join("site-packages");
+                (name.starts_with("python") && path.is_dir()).then_some(path)
+            })
+            .collect::<Vec<_>>();
+        py_dirs.sort();
+        site_packages.extend(py_dirs);
+    }
+    let mut roots = Vec::new();
+    for dir in site_packages {
+        for expanded in expand_rocm_sdk_root(&dir) {
+            if expanded.is_dir() && !roots.contains(&expanded) {
+                roots.push(expanded);
+            }
+        }
+    }
+    roots
+}
+
+fn push_rocm_root(roots: &mut Vec<PathBuf>, candidate: PathBuf) {
+    for expanded in expand_rocm_sdk_root(&candidate) {
+        if expanded.is_dir() && !roots.contains(&expanded) {
+            roots.push(expanded);
+        }
+    }
+}
+
 fn backend_sdk_roots(backend: &str) -> Vec<PathBuf> {
     let variables: &[&str] = match backend {
         "cuda" => &["CUDA_PATH", "CUDA_HOME", "CUDA_TOOLKIT_ROOT_DIR"],
@@ -282,8 +358,12 @@ fn backend_sdk_roots(backend: &str) -> Vec<PathBuf> {
     let mut roots = Vec::new();
     for variable in variables {
         if let Some(root) = std::env::var_os(variable).map(PathBuf::from) {
-            if root.is_dir() && !roots.contains(&root) {
-                roots.push(root);
+            if root.is_dir() {
+                if backend == "rocm" {
+                    push_rocm_root(&mut roots, root);
+                } else if !roots.contains(&root) {
+                    roots.push(root);
+                }
             }
         }
     }
@@ -293,15 +373,24 @@ fn backend_sdk_roots(backend: &str) -> Vec<PathBuf> {
         _ => None,
     };
     if let Some(root) = compiler_root.filter(|root| root.is_dir()) {
-        if !roots.contains(&root) {
+        if backend == "rocm" {
+            push_rocm_root(&mut roots, root);
+        } else if !roots.contains(&root) {
             roots.push(root);
+        }
+    }
+    if backend == "rocm" {
+        for root in rocm_sdk_roots_from_rocm_sdk_cli() {
+            if root.is_dir() && !roots.contains(&root) {
+                roots.push(root);
+            }
         }
     }
     #[cfg(windows)]
     if backend == "rocm" {
         for root in windows_rocm_sdk_candidates() {
-            if root.is_dir() && !roots.contains(&root) {
-                roots.push(root);
+            if root.is_dir() {
+                push_rocm_root(&mut roots, root);
             }
         }
     }
@@ -611,35 +700,177 @@ fn windows_rocm_sdk_candidates() -> Vec<PathBuf> {
     rocm_sdk_candidates_in_bases(&bases)
 }
 
+fn sibling_therock_core(root: &Path) -> Option<PathBuf> {
+    if root.file_name() != Some(OsStr::new("_rocm_sdk_libraries")) {
+        return None;
+    }
+    let candidate = root.parent()?.join("_rocm_sdk_core");
+    candidate.is_dir().then_some(candidate)
+}
+
+fn rocm_sdk_search_roots(root: &Path) -> Vec<PathBuf> {
+    let mut search_roots = Vec::new();
+    if let Some(core) = sibling_therock_core(root) {
+        search_roots.push(core);
+    }
+    search_roots.push(root.to_path_buf());
+    search_roots
+}
+
+fn rocm_roots_have_library(
+    search_roots: &[PathBuf],
+    destination: Option<&Path>,
+    prefix: &str,
+) -> bool {
+    const LIB_DIRS: [&str; 4] = ["bin", "lib", "lib64", "lib/x64"];
+    destination.is_some_and(|dir| directory_has_named_runtime_library(dir, prefix))
+        || search_roots.iter().any(|candidate| {
+            LIB_DIRS.iter().any(|rel| {
+                directory_has_named_runtime_library(&join_relative(candidate, rel), prefix)
+            })
+        })
+}
+
+fn rocm_roots_have_blas_data(
+    search_roots: &[PathBuf],
+    destination: Option<&Path>,
+    dest_subpath: &str,
+    sdk_rels: &[&str],
+) -> bool {
+    destination.is_some_and(|dir| blas_library_has_data(&join_relative(dir, dest_subpath)))
+        || search_roots.iter().any(|candidate| {
+            sdk_rels
+                .iter()
+                .any(|rel| blas_library_has_data(&join_relative(candidate, rel)))
+        })
+}
+
 fn rocm_sdk_root_can_complete(root: &Path, destination: &Path) -> bool {
-    let lib_dirs = ["bin", "lib", "lib64", "lib/x64"];
-    let has_hip = directory_has_named_runtime_library(destination, "amdhip64")
-        || lib_dirs
-            .iter()
-            .any(|rel| directory_has_named_runtime_library(&join_relative(root, rel), "amdhip64"));
-    let has_hipblas = directory_has_named_runtime_library(destination, "hipblas")
-        || lib_dirs
-            .iter()
-            .any(|rel| directory_has_named_runtime_library(&join_relative(root, rel), "hipblas"));
-    let has_rocblas = directory_has_named_runtime_library(destination, "rocblas")
-        || lib_dirs
-            .iter()
-            .any(|rel| directory_has_named_runtime_library(&join_relative(root, rel), "rocblas"));
-    let has_hipblaslt = directory_has_named_runtime_library(destination, "hipblaslt")
-        || lib_dirs
-            .iter()
-            .any(|rel| directory_has_named_runtime_library(&join_relative(root, rel), "hipblaslt"));
+    let search_roots = rocm_sdk_search_roots(root);
+    let has_hip = rocm_roots_have_library(&search_roots, Some(destination), "amdhip64");
+    let has_hipblas = rocm_roots_have_library(&search_roots, Some(destination), "hipblas");
+    let has_rocblas = rocm_roots_have_library(&search_roots, Some(destination), "rocblas");
+    let has_hipblaslt = rocm_roots_have_library(&search_roots, Some(destination), "hipblaslt");
     let rocblas_data_ok = !has_rocblas
-        || blas_library_has_data(&destination.join("rocblas").join("library"))
-        || ["bin/rocblas/library", "lib/rocblas/library"]
-            .iter()
-            .any(|rel| blas_library_has_data(&join_relative(root, rel)));
+        || rocm_roots_have_blas_data(
+            &search_roots,
+            Some(destination),
+            "rocblas/library",
+            &["bin/rocblas/library", "lib/rocblas/library"],
+        );
     let hipblaslt_data_ok = !has_hipblaslt
-        || blas_library_has_data(&destination.join("hipblaslt").join("library"))
-        || ["bin/hipblaslt/library", "lib/hipblaslt/library"]
-            .iter()
-            .any(|rel| blas_library_has_data(&join_relative(root, rel)));
+        || rocm_roots_have_blas_data(
+            &search_roots,
+            Some(destination),
+            "hipblaslt/library",
+            &["bin/hipblaslt/library", "lib/hipblaslt/library"],
+        );
     has_hip && (has_hipblas || has_rocblas) && rocblas_data_ok && hipblaslt_data_ok
+}
+
+pub(super) fn rocm_sdk_root_can_complete_release(root: &Path) -> bool {
+    let search_roots = rocm_sdk_search_roots(root);
+    let has_hipblas = rocm_roots_have_library(&search_roots, None, "hipblas");
+    let has_rocblas = rocm_roots_have_library(&search_roots, None, "rocblas");
+    let has_hipblaslt = rocm_roots_have_library(&search_roots, None, "hipblaslt");
+    let rocblas_data_ok = !has_rocblas
+        || rocm_roots_have_blas_data(
+            &search_roots,
+            None,
+            "rocblas/library",
+            &["bin/rocblas/library", "lib/rocblas/library"],
+        );
+    let hipblaslt_data_ok = !has_hipblaslt
+        || rocm_roots_have_blas_data(
+            &search_roots,
+            None,
+            "hipblaslt/library",
+            &["bin/hipblaslt/library", "lib/hipblaslt/library"],
+        );
+    (has_hipblas || has_rocblas) && rocblas_data_ok && hipblaslt_data_ok
+}
+
+pub(super) fn rocm_release_sdk_available_in_roots(roots: &[PathBuf]) -> bool {
+    roots
+        .iter()
+        .any(|root| rocm_sdk_root_can_complete_release(root))
+}
+
+pub(super) fn rocm_release_missing_sdk_error(rocm_version: Option<&str>) -> AppError {
+    let sdk_label = match rocm_version {
+        Some(version) => format!("the matching AMD ROCm {version} / HIP SDK"),
+        None => "the AMD ROCm/HIP SDK".to_string(),
+    };
+    let code = if cfg!(windows) {
+        "windows_rocm_sdk_missing"
+    } else {
+        "rocm_sdk_missing"
+    };
+    AppError::unavailable(format!(
+        "could not package the rocm runtime libraries from the installed SDK. Upstream Windows ROCm release archives omit redistributable HIP/BLAS libraries; install {sdk_label} (or set HIP_PATH/ROCM_PATH) and retry, or install the Vulkan backend instead; {}",
+        DependencyPackagingContext::Release.failure_suffix()
+    ))
+    .with_code(code)
+}
+
+fn rocm_sdk_mismatch_error(context: DependencyPackagingContext) -> AppError {
+    let message = if context == DependencyPackagingContext::Release {
+        format!(
+            "the installed ROCm libraries do not match the configured SDK. Install the matching AMD ROCm SDK version (or set HIP_PATH/ROCM_PATH to it), or install the Vulkan backend instead; {}",
+            context.failure_suffix()
+        )
+    } else {
+        "the installed ROCm libraries do not match the configured SDK. Import a complete runtime bundle built with that SDK instead of mixing vendor libraries.".to_string()
+    };
+    AppError::validation(message).with_code("rocm_sdk_mismatch")
+}
+
+#[cfg(any(windows, test))]
+pub(super) fn check_windows_rocm_release_sdk_in_roots(
+    roots: &[PathBuf],
+    rocm_version: Option<&str>,
+) -> Result<(), AppError> {
+    if rocm_release_sdk_available_in_roots(roots) {
+        Ok(())
+    } else {
+        Err(rocm_release_missing_sdk_error(rocm_version))
+    }
+}
+
+#[cfg(windows)]
+pub(super) fn check_windows_rocm_release_sdk_ready(
+    rocm_version: Option<&str>,
+) -> Result<(), AppError> {
+    check_windows_rocm_release_sdk_in_roots(&backend_sdk_roots("rocm"), rocm_version)
+}
+
+pub(super) fn annotate_backend_prerequisites_with(
+    verdicts: &mut [crate::backends::BackendSuitability],
+    is_windows: bool,
+    has_rocm_sdk: bool,
+) {
+    if !is_windows || has_rocm_sdk {
+        return;
+    }
+    for verdict in verdicts {
+        if verdict.backend == "rocm" && verdict.fit != crate::backends::BackendFit::Unsupported {
+            verdict.prerequisite = Some("windowsRocmSdk".to_string());
+        }
+    }
+}
+
+pub fn annotate_backend_prerequisites(verdicts: &mut [crate::backends::BackendSuitability]) {
+    if !cfg!(windows) {
+        return;
+    }
+    let needs_rocm_check = verdicts.iter().any(|verdict| {
+        verdict.backend == "rocm" && verdict.fit != crate::backends::BackendFit::Unsupported
+    });
+    if !needs_rocm_check {
+        return;
+    }
+    let has_rocm_sdk = rocm_release_sdk_available_in_roots(&backend_sdk_roots("rocm"));
+    annotate_backend_prerequisites_with(verdicts, true, has_rocm_sdk);
 }
 
 /// Copy redistributable vendor runtime libraries beside the runtime binaries. The
@@ -700,6 +931,11 @@ pub(super) fn copy_backend_runtime_dependencies_from_roots_with_context(
         if cfg!(windows) && backend == "rocm" && !rocm_sdk_root_can_complete(root, destination) {
             continue;
         }
+        let search_roots = if backend == "rocm" {
+            rocm_sdk_search_roots(root)
+        } else {
+            vec![root.to_path_buf()]
+        };
         let mut library_directories =
             vec![("bin", ""), ("lib", ""), ("lib64", ""), ("lib/x64", "")];
         if cfg!(target_os = "linux") && backend == "rocm" {
@@ -710,73 +946,90 @@ pub(super) fn copy_backend_runtime_dependencies_from_roots_with_context(
                 ("lib64/llvm/lib", "llvm/lib"),
             ]);
         }
-        for (relative, target_relative) in library_directories {
-            let directory = join_relative(root, relative);
-            let Ok(entries) = fs::read_dir(&directory) else {
-                continue;
-            };
-            for entry in entries.flatten() {
-                if cancel.load(Ordering::Acquire) {
-                    return Err(AppError::cancelled("runtime install cancelled"));
-                }
-                let path = entry.path();
-                let Ok(metadata) = fs::metadata(&path) else {
+        for search_root in &search_roots {
+            let sdk_root =
+                fs::canonicalize(search_root).map_err(|error| AppError::from_io(&error))?;
+            for (relative, target_relative) in &library_directories {
+                let directory = join_relative(search_root, relative);
+                let Ok(entries) = fs::read_dir(&directory) else {
                     continue;
                 };
-                if !metadata.is_file()
-                    || !is_backend_runtime_library(backend, &entry.file_name().to_string_lossy())
-                {
-                    continue;
-                }
-                let sdk_root = fs::canonicalize(root).map_err(|error| AppError::from_io(&error))?;
-                let resolved =
-                    fs::canonicalize(&path).map_err(|error| AppError::from_io(&error))?;
-                if !resolved.starts_with(&sdk_root) {
-                    return Err(AppError::validation(
-                        "runtime SDK library link escapes the configured SDK",
-                    ));
-                }
-                found += 1;
-                let target_directory = join_relative(destination, target_relative);
-                let target = target_directory.join(entry.file_name());
-                if target.exists() {
-                    if backend == "rocm" && sha256_file(&target)? != sha256_file(&path)? {
-                        return Err(AppError::validation("the installed ROCm libraries do not match the configured SDK. Import a complete runtime bundle built with that SDK instead of mixing vendor libraries."));
+                for entry in entries.flatten() {
+                    if cancel.load(Ordering::Acquire) {
+                        return Err(AppError::cancelled("runtime install cancelled"));
                     }
-                    continue;
+                    let path = entry.path();
+                    let Ok(metadata) = fs::metadata(&path) else {
+                        continue;
+                    };
+                    if !metadata.is_file()
+                        || !is_backend_runtime_library(
+                            backend,
+                            &entry.file_name().to_string_lossy(),
+                        )
+                    {
+                        continue;
+                    }
+                    let resolved =
+                        fs::canonicalize(&path).map_err(|error| AppError::from_io(&error))?;
+                    if !resolved.starts_with(&sdk_root) {
+                        return Err(AppError::validation(
+                            "runtime SDK library link escapes the configured SDK",
+                        ));
+                    }
+                    found += 1;
+                    let target_directory = join_relative(destination, target_relative);
+                    let target = target_directory.join(entry.file_name());
+                    if target.exists() {
+                        if backend == "rocm" && sha256_file(&target)? != sha256_file(&path)? {
+                            return Err(rocm_sdk_mismatch_error(context));
+                        }
+                        continue;
+                    }
+                    fs::create_dir_all(&target_directory)
+                        .map_err(|error| AppError::from_io(&error))?;
+                    fs::copy(&path, &target).map_err(|error| {
+                        AppError::new(
+                            AppError::io_kind(&error),
+                            format!(
+                                "failed to package the {backend} runtime library {}: {error}",
+                                path.display()
+                            ),
+                        )
+                    })?;
+                    #[cfg(unix)]
+                    fs::set_permissions(&target, metadata.permissions())
+                        .map_err(|error| AppError::from_io(&error))?;
                 }
-                fs::create_dir_all(&target_directory).map_err(|error| AppError::from_io(&error))?;
-                fs::copy(&path, &target).map_err(|error| {
-                    AppError::new(
-                        AppError::io_kind(&error),
-                        format!(
-                            "failed to package the {backend} runtime library {}: {error}",
-                            path.display()
-                        ),
-                    )
-                })?;
-                #[cfg(unix)]
-                fs::set_permissions(&target, metadata.permissions())
-                    .map_err(|error| AppError::from_io(&error))?;
             }
         }
         if backend == "rocm" {
-            for (relative, target_name) in [
-                ("bin/rocblas", "rocblas"),
-                ("lib/rocblas", "rocblas"),
-                ("bin/hipblaslt", "hipblaslt"),
-                ("lib/hipblaslt", "hipblaslt"),
-                (".kpack", ".kpack"),
-                ("share/therock", "share/therock"),
-                ("share/doc", "share/doc"),
-            ] {
-                let source = join_relative(root, relative);
-                if !source.is_dir() {
-                    continue;
+            for search_root in &search_roots {
+                let data_trees: &[(&str, &str)] = if search_root == root {
+                    &[
+                        ("bin/rocblas", "rocblas"),
+                        ("lib/rocblas", "rocblas"),
+                        ("bin/hipblaslt", "hipblaslt"),
+                        ("lib/hipblaslt", "hipblaslt"),
+                        (".kpack", ".kpack"),
+                        ("share/therock", "share/therock"),
+                        ("share/doc", "share/doc"),
+                    ]
+                } else {
+                    &[
+                        ("share/therock", "share/therock"),
+                        ("share/doc", "share/doc"),
+                    ]
+                };
+                for (relative, target_name) in data_trees {
+                    let source = join_relative(search_root, relative);
+                    if !source.is_dir() {
+                        continue;
+                    }
+                    let target = join_relative(destination, target_name);
+                    copy_runtime_tree(&source, &target, cancel)?;
+                    found_data = found_data.saturating_add(count_files_recursive(&target));
                 }
-                let target = join_relative(destination, target_name);
-                copy_runtime_tree(&source, &target, cancel)?;
-                found_data = found_data.saturating_add(count_files_recursive(&target));
             }
         }
         // Do not overwrite one complete SDK's kernel data with another SDK's
@@ -790,20 +1043,19 @@ pub(super) fn copy_backend_runtime_dependencies_from_roots_with_context(
         && !(backend == "rocm" && found_data > 0 && rocm_runtime_dependencies_complete(destination))
     {
         if context == DependencyPackagingContext::Release && backend == "rocm" {
-            return Err(AppError::unavailable(format!(
-                "could not package the rocm runtime libraries from the installed SDK. Upstream Windows ROCm release archives omit redistributable HIP/BLAS libraries; install the AMD ROCm/HIP SDK (or set HIP_PATH/ROCM_PATH) and retry, or install the Vulkan backend instead; {suffix}"
-            )));
+            return Err(rocm_release_missing_sdk_error(None));
         }
         return Err(AppError::unavailable(format!("could not package the {backend} runtime libraries from the installed SDK. Keep the SDK root configured (HIP_PATH/ROCM_PATH for ROCm, CUDA_PATH/CUDA_HOME for CUDA) and retry; {suffix}")));
     }
     if backend == "rocm" && !rocm_runtime_dependencies_complete(destination) {
         rocm_shared_library_dependencies(destination)?;
-        return Err(AppError::unavailable(format!("could not package the ROCm rocblas/hipblaslt library data needed at runtime. The HIP SDK's bin/rocblas and bin/hipblaslt directories must be available; {suffix}")));
+        return Err(AppError::unavailable(format!("could not package the ROCm rocblas/hipblaslt library data needed at runtime. The HIP SDK's bin/rocblas and bin/hipblaslt directories must be available; {suffix}")).with_code("rocm_sdk_data_missing"));
     }
     if backend == "rocm" && found_data == 0 {
         return Err(AppError::unavailable(format!(
             "the ROCm SDK exposed runtime DLLs but no rocblas/hipblaslt kernel data; {suffix}"
-        )));
+        ))
+        .with_code("rocm_sdk_data_missing"));
     }
     Ok(())
 }
