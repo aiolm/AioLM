@@ -173,20 +173,27 @@ export function useModelSettingsDialogController({ open, initialConfig, targetLa
   const closeEditor = () => { if (closingStart) onClose(); else guarded(onClose); };
   const chooseModel = (path: string) => {
     if (!path.trim() || path === cfg.active_model) return;
-    const load = () => {
-      try {
-        const restored = previewExecution(cfg, path);
-        const next = executionSettings({ ...cfg, ...restored, active_model: path,
-          mmproj: restored.mmproj ?? '', spec_draft_model: restored.spec_draft_model ?? '', lora_adapters: restored.lora_adapters ?? [],
-          ...(mode === 'session' ? { gpu: initial.current.gpu } : {}) });
-        const assigned = executionSettings(profiles.resetModel(executionConfig(cfg, next), sessionId));
-        setSettings(assigned); setBaseline(assigned); setPathDraft(normalizeDisplayPath(path)); setInvalid(new Set()); setProfileDirty(false); setEditorRevision(value => value + 1); setError('');
-      } catch (cause) { setError(String(cause)); }
-    };
-    // Loading a model keeps the chosen runtime. Only values the load can
-    // replace need a discard confirmation.
-    const modelBaseline = { ...baseline, ...Object.fromEntries(RUNTIME_SELECTION_KEYS.map(key => [key, settings[key]])) };
-    if (!settingsEqual(settings, modelBaseline) || invalid.size || profileDirty || profiles.working) setPending(() => load); else load();
+    try {
+      const restored = previewExecution(cfg, path);
+      const next = executionSettings({ ...cfg, ...restored, active_model: path,
+        mmproj: restored.mmproj ?? '', spec_draft_model: restored.spec_draft_model ?? '', lora_adapters: restored.lora_adapters ?? [],
+        ...(mode === 'session' ? { gpu: initial.current.gpu } : {}) });
+      const assigned = executionSettings(profiles.resetModel(executionConfig(cfg, next), sessionId));
+      // Model selection and option adjustment are independent. Fields the user
+      // changed here (or still has flagged invalid) keep what was entered and
+      // stay concrete; untouched fields follow the model's profile resolution.
+      // Only the model and the fields paired with it - vision projector, draft
+      // model, spec type, LoRA set, and the session's GPU placement - always
+      // move with the model, so selecting one never asks to discard adjustments.
+      const paired = new Set<string>(['active_model', 'mmproj', 'spec_draft_model', 'spec_type', 'lora_adapters', ...(mode === 'session' ? ['gpu'] : [])]);
+      const overlay = (Object.keys(settings) as (keyof ExecutionSettings)[])
+        .filter(key => !paired.has(key) && (invalid.has(key)
+          || !settingsEqual({ [key]: settings[key] }, { [key]: baseline[key] })));
+      const defaults = new Set<string>(overlay.includes('runtime_defaults') ? settings.runtime_defaults ?? [] : assigned.runtime_defaults ?? []);
+      for (const key of overlay) if (key !== 'runtime_defaults') defaults.delete(key);
+      const kept = executionSettings({ ...assigned, ...Object.fromEntries(overlay.map(key => [key, settings[key]])), runtime_defaults: [...defaults].sort() });
+      setSettings(kept); setBaseline(assigned); setPathDraft(normalizeDisplayPath(path)); setEditorRevision(value => value + 1); setError('');
+    } catch (cause) { setError(String(cause)); }
   };
   const accept = ({ config, application }: ProfileCommitResult, applyTarget = true) => {
     initial.current = structuredClone(applyTarget ? config : { ...config, active_model: initial.current.active_model,

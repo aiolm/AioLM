@@ -83,7 +83,7 @@ describe('model settings editor', { timeout: 45000 }, () => {
     { draft: 'edited', confirmation: '229 fallback', dirty: true, isComposing: false, keyCode: 229 },
     { draft: 'clean', confirmation: 'compositionend before Enter', dirty: false, isComposing: false, keyCode: 13, committed: true },
     { draft: 'edited', confirmation: 'compositionend before Enter', dirty: true, isComposing: false, keyCode: 13, committed: true },
-  ] as const)('keeps the $draft model preview during $confirmation Enter and loads only after confirmation', async scenario => {
+  ] as const)('keeps the $draft model preview during $confirmation Enter and loads without a discard prompt', async scenario => {
     const { dirty, isComposing, keyCode } = scenario;
     const committed = 'committed' in scenario;
     const nextPath = 'models/模型-한글-🦊.gguf';
@@ -134,26 +134,17 @@ describe('model settings editor', { timeout: 45000 }, () => {
     await act(async () => {
       expect(fireEvent.keyDown(path, { key: 'Enter', keyCode: 13, isComposing: false })).toBe(false);
     });
-    if (dirty) {
-      expect(screen.getByRole('dialog', { name: 'Discard unsaved changes?' })).toBeVisible();
-      expect(header()).toHaveAttribute('title', cfg.active_model);
-      expect(numeric('ctx_size')).toHaveValue(8192);
-      fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
-      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).not.toBeInTheDocument());
-      expect(header()).toHaveAttribute('title', cfg.active_model);
-      expect(numeric('ctx_size')).toHaveValue(8192);
-      expect(path).toHaveValue(nextPath);
-      fireEvent.click(screen.getByRole('button', { name: 'Load into editor' }));
-      expect(screen.getByRole('dialog', { name: 'Discard unsaved changes?' })).toBeVisible();
-      fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
-    }
+    // Model selection and option adjustment are independent: the load happens
+    // directly, and an adjusted option keeps its entered value while unedited
+    // fields follow the model's own saved settings.
     await waitFor(() => expect(nextModel).toHaveAttribute('aria-pressed', 'true'));
+    expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).not.toBeInTheDocument();
     openOptions();
     await waitFor(() => expect(header()).toHaveAttribute('title', nextPath));
     expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).not.toBeInTheDocument();
     expect(oldModel).toHaveAttribute('aria-pressed', 'false');
     expect(nextModel).toHaveAttribute('aria-pressed', 'true');
-    expect(numeric('ctx_size')).toHaveValue(16384);
+    expect(numeric('ctx_size')).toHaveValue(dirty ? 8192 : 16384);
     expect(path).toHaveValue(nextPath);
     expect(screen.queryByRole('button', { name: 'Load into editor' })).not.toBeInTheDocument();
     expect(onApply).not.toHaveBeenCalled(); expect(onClose).not.toHaveBeenCalled();

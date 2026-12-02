@@ -44,6 +44,22 @@ describe('model settings editor', { timeout: 45000 }, () => {
     expect(screen.queryByRole('tab', { name: 'Profiles' })).not.toBeInTheDocument();
     expect(onApply).not.toHaveBeenCalled(); expect(onProfileCommit).not.toHaveBeenCalled();
   });
+  it('loads a model after option adjustments without a discard prompt and keeps the adjusted value', async () => {
+    mount({ initialSection: 'tuning', initialConfig: { ...cfg, active_model: '' } });
+    await waitFor(() => expect(api.rtList).toHaveBeenCalled());
+    // No model is selected yet; the adjustment below belongs to the profile
+    // draft and must survive the first model selection untouched.
+    fireEvent.change(numeric('ctx_size'), { target: { value: '8192' } });
+    fireEvent.blur(numeric('ctx_size'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Model' }));
+    const model = await screen.findByRole('button', { name: /^a\.gguf/ });
+    fireEvent.click(model);
+    expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).not.toBeInTheDocument();
+    await waitFor(() => expect(model).toHaveAttribute('aria-pressed', 'true'));
+    openOptions();
+    expect(numeric('ctx_size')).toHaveValue(8192);
+    expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).not.toBeInTheDocument();
+  });
   it('blocks profile and option navigation until an installed runtime is automatically selected', async () => {
     vi.mocked(api.rtProbe).mockClear();
     mount({ initialConfig: { ...cfg, active_backend: '', active_build: '' }, initialSection: 'advanced', onManageRuntimes: vi.fn() });
