@@ -283,16 +283,38 @@ pub(super) fn release_rocm_version_hint(file_name: &str) -> Option<String> {
     .then(|| token.to_string())
 }
 
+fn is_therock_libraries_dir_name(name: &str) -> bool {
+    name == "_rocm_sdk_libraries"
+        || name
+            .strip_prefix("_rocm_sdk_libraries_")
+            .is_some_and(|suffix| !suffix.is_empty())
+}
+
 pub(super) fn expand_rocm_sdk_root(root: &Path) -> Vec<PathBuf> {
-    const THEROCK_DIRS: [&str; 3] = ["_rocm_sdk_devel", "_rocm_sdk_libraries", "_rocm_sdk_core"];
     let mut expanded = Vec::new();
+    let mut push_unique = |candidate: PathBuf| {
+        if candidate.is_dir() && !expanded.contains(&candidate) {
+            expanded.push(candidate);
+        }
+    };
     for container in [root.to_path_buf(), root.join("Lib").join("site-packages")] {
-        for name in THEROCK_DIRS {
-            let candidate = container.join(name);
-            if candidate.is_dir() && !expanded.contains(&candidate) {
-                expanded.push(candidate);
+        push_unique(container.join("_rocm_sdk_devel"));
+        push_unique(container.join("_rocm_sdk_libraries"));
+        if let Ok(entries) = fs::read_dir(&container) {
+            let mut suffixed = entries
+                .flatten()
+                .filter_map(|entry| {
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    let path = entry.path();
+                    (is_therock_libraries_dir_name(&name) && path.is_dir()).then_some(path)
+                })
+                .collect::<Vec<_>>();
+            suffixed.sort();
+            for candidate in suffixed {
+                push_unique(candidate);
             }
         }
+        push_unique(container.join("_rocm_sdk_core"));
     }
     if expanded.is_empty() && root.is_dir() {
         expanded.push(root.to_path_buf());
@@ -701,7 +723,8 @@ fn windows_rocm_sdk_candidates() -> Vec<PathBuf> {
 }
 
 fn sibling_therock_core(root: &Path) -> Option<PathBuf> {
-    if root.file_name() != Some(OsStr::new("_rocm_sdk_libraries")) {
+    let name = root.file_name()?.to_str()?;
+    if !is_therock_libraries_dir_name(name) {
         return None;
     }
     let candidate = root.parent()?.join("_rocm_sdk_core");

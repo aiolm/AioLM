@@ -10,9 +10,8 @@ import { isServerBusy } from "../../shared/lib/serverLifecycle";
 import { useSessionPolling } from "../../shared/hooks/useSessionPolling";
 import { useSessionTransitionInProgress } from "../../shared/state/sessionTransitions";
 import { useFlashMessage } from "../../shared/hooks/useFlashMessage";
-import { getTaskSnapshot, isDownloadCenterTask, updateTask, useTasks } from "../../shared/state/taskRegistry";
-import { isRuntimeDownloadPhase } from "../../shared/runtime/runtimeUtils";
-import { appendDownloadSample, estimateDownloadSpeed, type DownloadSample } from "../../shared/lib/transfer";
+import { isDownloadCenterTask, useTasks } from "../../shared/state/taskRegistry";
+import { subscribeRuntimeProgress } from "../../shared/state/runtimeProgressTask";
 import { BACKENDS, backendDisplayName, initialRows, mergeBackendRows, readLatestCache, readShowAll, writeLatestCache, writeShowAll, type BackendRow } from "./runtimesHelpers";
 import { runExportRuntime, runImportRuntime, runInstall, runInstallPullRequest, runReviewPullRequest } from "./runtimesActions";
 
@@ -46,7 +45,6 @@ export function useRuntimesController(store: AppStore, active: boolean, native =
   const [cancelBusy, setCancelBusy] = useState(false);
   const [device, setDevice] = useState<api.DeviceReport | null>(null);
   const [showAll, setShowAll] = useState(readShowAll);
-  const unsubRef = useRef<(() => void) | null>(null);
   const refreshGeneration = useRef(0);
   const prBackendTouched = useRef(false);
   const [sessionsInUse, setSessionsInUse] = useState<api.SessionSummary[]>([]);
@@ -152,17 +150,10 @@ export function useRuntimesController(store: AppStore, active: boolean, native =
     }
   }, [active, native, refresh]);
 
-  // Keep the native progress subscription for the lifetime of the mounted
-  // panel. App keeps the panel mounted after first visit, so navigating away
-  // must not drop progress events from a still-running PR build.
+  // Subscribe through the shared runtime-progress hub so mounting Runtimes
+  // alongside AppShell or resumeRuntimeDownload reuses one native listener.
   useEffect(() => {
-    let mounted = true;
-    // Same sliding window as model downloads, so the task strip can show a
-    // rate and time left for an engine download too.
-    let samples: DownloadSample[] = [];
-    let sampleStreamKey = "";
-    void api.onRuntimeProgress((progress) => {
-      if (!mounted) return;
+    return subscribeRuntimeProgress((progress) => {
       if (progress.backend === "import" || progress.backend === "export") {
         setBundleProgress((previous) =>
           previous &&
@@ -192,41 +183,7 @@ export function useRuntimesController(store: AppStore, active: boolean, native =
           return previous.map((row, rowIndex) => (rowIndex === index ? { ...row, progress } : row));
         });
       }
-      const isDownloadPhase = isRuntimeDownloadPhase(progress.phase);
-      const isBundleBytes =
-        (progress.backend === "import" || progress.backend === "export") &&
-        (progress.phase === "packaging" || progress.phase === "extracting" || progress.phase === "verified") &&
-        progress.total > 0;
-      const streamKey = `${progress.backend}:${progress.build}:${progress.phase}`;
-      if (isDownloadPhase && (progress.received > 0 || progress.total > 0)) {
-        const baseSamples = streamKey === sampleStreamKey ? samples : [];
-        samples = appendDownloadSample(baseSamples, progress.received, Date.now());
-        sampleStreamKey = streamKey;
-      } else {
-        samples = [];
-        sampleStreamKey = "";
-      }
-      const currentTask = getTaskSnapshot().find((task) => task.id === "runtime-operation");
-      const estimatedSpeed = isDownloadPhase ? estimateDownloadSpeed(samples) : null;
-      const speedBps = isDownloadPhase
-        ? (estimatedSpeed ?? (currentTask?.phase === progress.phase ? currentTask.speedBps : undefined))
-        : undefined;
-      updateTask("runtime-operation", {
-        phase: progress.phase,
-        received: isDownloadPhase || isBundleBytes ? progress.received : undefined,
-        total: isDownloadPhase || isBundleBytes ? progress.total : undefined,
-        speedBps,
-      });
-    }).then((unlisten) => {
-      if (mounted) unsubRef.current = unlisten;
-      else unlisten();
-    }).catch(() => {
-      // Browser preview does not expose native runtime progress events.
     });
-    return () => {
-      mounted = false;
-      unsubRef.current?.();
-    };
   }, []);
 
   const cancelInstall = async () => {

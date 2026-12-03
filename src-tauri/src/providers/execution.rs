@@ -121,12 +121,9 @@ pub(crate) async fn probed_info_with_capabilities(
         {
             Some(probe) => probe,
             None => {
-                owned_probe = crate::runtime::probe_for_launch(
-                    &cfg.active_backend,
-                    &cfg.active_build,
-                    None,
-                )
-                .await?;
+                owned_probe =
+                    crate::runtime::probe_for_launch(&cfg.active_backend, &cfg.active_build, None)
+                        .await?;
                 &owned_probe
             }
         };

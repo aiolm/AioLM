@@ -11,9 +11,9 @@ use std::time::Duration;
 use tauri::{Manager, State};
 use uuid::Uuid;
 
-pub(super) struct PreparedLaunch {
+pub(crate) struct PreparedLaunch {
     pub cfg: config::AppConfig,
-    gpu: gpu::ResolvedGpu,
+    pub(crate) gpu: gpu::ResolvedGpu,
     capabilities: Option<crate::runtime::RuntimeCapabilities>,
 }
 
@@ -68,10 +68,17 @@ fn take_matching_handoff(
         if let Some(refusal) = crate::verify::engine::launch_refusal(cfg) {
             return Err(refusal);
         }
+    } else if let Some(capabilities) = handoff.capabilities.as_ref() {
+        let fingerprint = handoff
+            .hardware_fingerprint
+            .clone()
+            .unwrap_or_else(|| crate::hardware::detect().fingerprint);
+        crate::verify::launch_refusal(cfg, &handoff.gpu, &fingerprint, &capabilities.devices)?;
     }
     Ok(Some(ValidatedLaunch {
         gpu: handoff.gpu,
         capabilities: handoff.capabilities,
+        hardware_fingerprint: handoff.hardware_fingerprint,
     }))
 }
 
@@ -86,7 +93,7 @@ pub(super) async fn prepare_launch(
     prepare_launch_for_operation(state, cfg, persist, launch_cancel, None).await
 }
 
-pub(super) async fn prepare_launch_for_operation(
+pub(crate) async fn prepare_launch_for_operation(
     state: &AppState,
     mut cfg: config::AppConfig,
     persist: bool,
@@ -1620,6 +1627,7 @@ mod tests {
                     execution: config::execution::snapshot(&normalized),
                     gpu: expected_gpu.clone(),
                     capabilities: Some(expected_caps.clone()),
+                    hardware_fingerprint: None,
                     completed_at: std::time::Instant::now(),
                 },
             )
@@ -1665,22 +1673,18 @@ mod tests {
                     execution: config::execution::snapshot(&normalized),
                     gpu: expected_gpu,
                     capabilities: Some(expected_caps),
+                    hardware_fingerprint: None,
                     completed_at: std::time::Instant::now(),
                 },
             )
             .unwrap();
         let mut changed = cfg;
         changed.ctx_size = 8192;
-        let mismatch_error = prepare_launch_for_operation(
-            &state,
-            changed,
-            false,
-            &cancel,
-            Some("handoff-mismatch"),
-        )
-        .await
-        .err()
-        .expect("mismatched config must not reuse handoff");
+        let mismatch_error =
+            prepare_launch_for_operation(&state, changed, false, &cancel, Some("handoff-mismatch"))
+                .await
+                .err()
+                .expect("mismatched config must not reuse handoff");
         assert!(
             mismatch_error.message.contains("failed preflight")
                 || mismatch_error.message.contains("not installed"),

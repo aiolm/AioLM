@@ -96,6 +96,10 @@ export default function DraftAdvancedEditor({ cfg, options, verified = false, di
   const argsRef = useRef(cfg.server_args); argsRef.current = cfg.server_args;
   const changeRef = useRef(onChange); changeRef.current = onChange;
   const invalidRef = useRef(onInvalid); invalidRef.current = onInvalid;
+  const invalidFieldsRef = useRef(invalidFields); invalidFieldsRef.current = invalidFields;
+  useEffect(() => () => {
+    for (const key of invalidFieldsRef.current) invalidRef.current(key, false);
+  }, []);
   const sourceRef = useRef({ args: cfg.server_args, chat: cfg.chat_options });
   const emittedArgs = useRef<string[] | null>(null);
   const emittedChat = useRef<AppConfig['chat_options'] | null>(null);

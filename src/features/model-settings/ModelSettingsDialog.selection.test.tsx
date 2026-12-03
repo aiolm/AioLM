@@ -712,4 +712,29 @@ describe('model settings editor', { timeout: 45000 }, () => {
     expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Fresh profile' })).toBeVisible();
   });
+
+  it('clears stale invalid field errors when choosing a model after an invalid option entry', async () => {
+    mount({ initialSection: 'tuning' });
+    await waitFor(() => expect(api.rtList).toHaveBeenCalled());
+
+    fireEvent.change(numeric('ctx_size'), { target: { value: '8192' } });
+    fireEvent.blur(numeric('ctx_size'));
+    fireEvent.change(numeric('ctx_size'), { target: { value: '-5' } });
+
+    const save = screen.getByRole('button', { name: 'Save profile' });
+    const start = screen.getByRole('button', { name: 'Save profile & start' });
+    expect(save).toBeDisabled();
+    expect(start).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Model' }));
+    const nextModel = await screen.findByRole('button', { name: /^b\.gguf/ });
+    fireEvent.click(nextModel);
+
+    await waitFor(() => expect(nextModel).toHaveAttribute('aria-pressed', 'true'));
+    expect(save).toBeEnabled();
+    expect(start).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Performance & memory' }));
+    expect(numeric('ctx_size')).toHaveValue(8192);
+  });
 });

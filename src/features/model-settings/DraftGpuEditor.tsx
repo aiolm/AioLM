@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { DeviceReport, GpuPlacement, SplitMode } from '../../shared/api/types';
 import { useI18n } from '../../shared/i18n/i18n';
 import { cloneGpuPlacement, emptyGpuPlacement, gpuDeviceLabel, missingGpuIds, resolvedGpuPlacement, toggleGpuSelection } from '../../shared/runtime/sessionUtils';
@@ -27,6 +27,9 @@ export default function DraftGpuEditor({ placement, device, disabled, onChange, 
   const devices = (device?.profile.gpus ?? []).filter((item): item is typeof item & { stable_id: string } => !!item.stable_id);
   const [weights, setWeights] = useState<string | null>(null);
   const [weightsInvalid, setWeightsInvalid] = useState(false);
+  const onInvalidRef = useRef(onInvalid);
+  onInvalidRef.current = onInvalid;
+  useEffect(() => () => { onInvalidRef.current('gpu_tensor_split', false); }, []);
   // Keep an empty manual draft editable; merely opening the editor never rewrites saved placement.
   const [manualDraft, setManualDraft] = useState(!!draftDevice.trim());
   const manual = !!onDraftDeviceChange && (manualDraft || !!draftDevice.trim());

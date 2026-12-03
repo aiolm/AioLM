@@ -14,6 +14,7 @@ pub(crate) struct PreflightHandoff {
     pub execution: crate::config::execution::ExecutionSettings,
     pub gpu: crate::gpu::ResolvedGpu,
     pub capabilities: Option<crate::runtime::RuntimeCapabilities>,
+    pub hardware_fingerprint: Option<String>,
     pub completed_at: Instant,
 }
 
@@ -304,6 +305,7 @@ mod tests {
             execution: crate::config::execution::snapshot(&crate::config::AppConfig::default()),
             gpu: crate::gpu::ResolvedGpu::default(),
             capabilities: None,
+            hardware_fingerprint: None,
             completed_at: Instant::now() - age,
         }
     }
@@ -354,7 +356,10 @@ mod tests {
             jobs.store_handoff(&format!("op-{index}"), synthetic_handoff(Duration::ZERO))
                 .unwrap();
         }
-        assert_eq!(jobs.0.lock().unwrap().handoffs.len(), MAX_PREFLIGHT_HANDOFFS);
+        assert_eq!(
+            jobs.0.lock().unwrap().handoffs.len(),
+            MAX_PREFLIGHT_HANDOFFS
+        );
         assert!(jobs.take_handoff("op-0").is_none());
         assert!(jobs
             .take_handoff(&format!("op-{}", MAX_PREFLIGHT_HANDOFFS + 7))

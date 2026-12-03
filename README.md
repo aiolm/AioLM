@@ -27,7 +27,7 @@ Search shows every repository. In-app downloads support GGUF files and complete 
 
 Downloads show their rate and time left and can be paused. Paused, failed or app-interrupted transfers appear under **Discover → Paused downloads**. **Resume** keeps the original repository revision and verifies the complete file against its published digest; files without a digest restart rather than appending unverified bytes.
 
-Discarding a pending download removes its staged partials, including companion-file partials, but keeps completed files. Inference engines can be installed while a model downloads, and loaded models keep serving: downloads and resumes never require unloading. The library's **Update** action is the exception - it replaces installed files, so it waits until every session is stopped. Closing the window hides AioLM in the system tray by default, and **Settings → Server** can also start AioLM when you sign in.
+Discarding a pending download removes its staged partials, including companion-file partials, but keeps completed files. Inference engines can be installed while a model downloads, and loaded models keep serving: downloads and resumes never require unloading. The library's **Update** action is the exception - it replaces installed files, so it waits until every session is stopped. Closing the window hides AioLM in the system tray by default, and **Settings → Server** can also start AioLM minimized to the system tray when you sign in.
 
 Loading a model makes it available to internal chat. To use loaded models from other applications, start **API server** from the sidebar and copy its URL, key and model ID. See [API server and model lifecycle](docs/guides/local-api.md).
 

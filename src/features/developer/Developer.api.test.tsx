@@ -648,6 +648,28 @@ describe("API key and connection details", () => {
     expect(screen.getByRole("button", { name: "Copy API key" })).toBeDisabled();
   });
 
+  it("keeps Save key disabled after clearing or entering whitespace so deletion still requires confirmation", async () => {
+    vi.mocked(api.apiServerStatus).mockResolvedValue(runningApi);
+    render(page(storeWith(privateModel)));
+
+    const keyInput = await screen.findByLabelText("API key");
+    await waitFor(() => expect(keyInput).toBeEnabled());
+    const save = screen.getByRole("button", { name: "Save key" });
+
+    fireEvent.change(keyInput, { target: { value: "temporary-draft" } });
+    expect(save).toBeEnabled();
+
+    fireEvent.change(keyInput, { target: { value: "" } });
+    expect(save).toBeDisabled();
+    fireEvent.click(save);
+    expect(api.setApiKey).not.toHaveBeenCalled();
+
+    fireEvent.change(keyInput, { target: { value: "   " } });
+    expect(save).toBeDisabled();
+    fireEvent.click(save);
+    expect(api.setApiKey).not.toHaveBeenCalled();
+  });
+
   it("reports a failed key save without losing the draft or the status", async () => {
     vi.mocked(api.apiServerStatus).mockResolvedValue(stoppedApi);
     vi.mocked(api.setApiKey).mockRejectedValue(new Error("cannot write private api-key file"));

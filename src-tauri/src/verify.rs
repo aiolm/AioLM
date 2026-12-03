@@ -2123,7 +2123,11 @@ mod canary_cancel_public_flow_tests {
         observation.take_identity_requests();
 
         // Canary failures/unsupported records alone do not block or trigger measurement.
-        store(&key, record(Verdict::Fail, Some(25.0), "synthetic canary fail")).unwrap();
+        store(
+            &key,
+            record(Verdict::Fail, Some(25.0), "synthetic canary fail"),
+        )
+        .unwrap();
         store(
             &key_alt,
             record(Verdict::Unsupported, None, "synthetic canary unsupported"),
@@ -2134,12 +2138,56 @@ mod canary_cancel_public_flow_tests {
         assert_eq!(observation.take_identity_requests(), 0);
         assert_eq!(observation.count(), 0);
 
-        // Stored deep failures refuse launch unless overridden by deep or canary key.
+        // Stored deep failures refuse launch unless overridden by deep or canary key,
+        // including when consuming a matching preflight handoff without re-probing.
         let deep_failure = record(Verdict::Fail, None, "synthetic deep failure");
         store_deep(&deep, deep_failure.clone()).unwrap();
         let err = launch_refusal(&cfg, &placement, hardware, &devices).unwrap_err();
         assert_eq!(err.kind, crate::error::ErrorKind::Validation);
         assert_eq!(err, refusal(&deep, &deep_failure));
+        assert_eq!(observation.count(), 0);
+
+        let handoff_state = crate::state::AppState::default();
+        let mut normalized = cfg.clone();
+        normalized.normalize();
+        let handoff_caps = crate::runtime::RuntimeCapabilities {
+            backend: cfg.active_backend.clone(),
+            build: cfg.active_build.clone(),
+            executable: "llama-server".into(),
+            state: "available".into(),
+            version: "test".into(),
+            flags: vec!["--model".into()],
+            server_help: "--model FILE".into(),
+            supports_dflash: false,
+            devices: devices.clone(),
+            diagnostics: vec![],
+            bench_available: false,
+        };
+        handoff_state
+            .launch_jobs
+            .store_handoff(
+                "handoff-deep-fail",
+                crate::launch_jobs::PreflightHandoff {
+                    execution: crate::config::execution::snapshot(&normalized),
+                    gpu: placement.clone(),
+                    capabilities: Some(handoff_caps.clone()),
+                    hardware_fingerprint: Some(hardware.to_owned()),
+                    completed_at: std::time::Instant::now(),
+                },
+            )
+            .unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let handoff_err = crate::commands::server::prepare_launch_for_operation(
+            &handoff_state,
+            cfg.clone(),
+            false,
+            &cancel,
+            Some("handoff-deep-fail"),
+        )
+        .await
+        .err()
+        .expect("matching handoff must still honor stored Llama deep failure");
+        assert_eq!(handoff_err, refusal(&deep, &deep_failure));
         assert_eq!(observation.count(), 0);
 
         // Host-only launch still skips deep check without inspecting runtime files.
@@ -2151,6 +2199,30 @@ mod canary_cancel_public_flow_tests {
 
         allow_override(&deep).unwrap();
         assert!(launch_refusal(&cfg, &placement, hardware, &devices).is_ok());
+        handoff_state
+            .launch_jobs
+            .store_handoff(
+                "handoff-deep-overridden",
+                crate::launch_jobs::PreflightHandoff {
+                    execution: crate::config::execution::snapshot(&normalized),
+                    gpu: placement.clone(),
+                    capabilities: Some(handoff_caps),
+                    hardware_fingerprint: Some(hardware.to_owned()),
+                    completed_at: std::time::Instant::now(),
+                },
+            )
+            .unwrap();
+        let prepared = crate::commands::server::prepare_launch_for_operation(
+            &handoff_state,
+            cfg.clone(),
+            false,
+            &cancel,
+            Some("handoff-deep-overridden"),
+        )
+        .await
+        .expect("overridden matching handoff must succeed without re-probing");
+        assert_eq!(prepared.gpu, placement);
+        assert_eq!(observation.count(), 0);
 
         let deep_alt_failure = record(Verdict::Fail, None, "synthetic alt deep failure");
         store_deep(&deep_alt, deep_alt_failure.clone()).unwrap();

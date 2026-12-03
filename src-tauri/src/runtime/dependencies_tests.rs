@@ -595,6 +595,77 @@ fn therock_libraries_and_sibling_core_complete_and_guard_release_staging() {
 }
 
 #[test]
+fn therock_suffixed_libraries_wheel_discovers_and_pairs_with_sibling_core() {
+    let root = test_directory("therock-suffixed");
+    let site = root.join("venv").join("Lib").join("site-packages");
+    let core = site.join("_rocm_sdk_core");
+    let libs = site.join("_rocm_sdk_libraries_gfx120X");
+    let ignored = site.join("_rocm_sdk_libraries_");
+    let bundle = root.join("bundle");
+
+    fs::create_dir_all(core.join("bin")).unwrap();
+    fs::create_dir_all(core.join("share").join("therock")).unwrap();
+    fs::create_dir_all(libs.join("bin").join("rocblas").join("library")).unwrap();
+    fs::create_dir_all(libs.join("bin").join("hipblaslt").join("library")).unwrap();
+    fs::create_dir_all(&ignored).unwrap();
+    fs::create_dir_all(&bundle).unwrap();
+
+    fs::write(core.join("bin").join("amdhip64_7.dll"), b"hip").unwrap();
+    fs::write(
+        core.join("share")
+            .join("therock")
+            .join("therock_manifest.json"),
+        b"{}",
+    )
+    .unwrap();
+    for name in ["hipblas.dll", "rocblas.dll", "libhipblaslt.dll"] {
+        fs::write(libs.join("bin").join(name), name).unwrap();
+    }
+    fs::write(
+        libs.join("bin")
+            .join("rocblas")
+            .join("library")
+            .join("kernels.dat"),
+        b"rocblas-kernels",
+    )
+    .unwrap();
+    fs::write(
+        libs.join("bin")
+            .join("hipblaslt")
+            .join("library")
+            .join("TensileLibrary.dat"),
+        b"hipblaslt-kernels",
+    )
+    .unwrap();
+
+    assert_eq!(
+        expand_rocm_sdk_root(&root.join("venv")),
+        vec![libs.clone(), core]
+    );
+    assert!(rocm_sdk_root_can_complete_release(&libs));
+
+    let cancel = Arc::new(AtomicBool::new(false));
+    copy_backend_runtime_dependencies_from_roots_with_context(
+        "rocm",
+        &bundle,
+        &cancel,
+        &[libs],
+        DependencyPackagingContext::Release,
+    )
+    .unwrap();
+    assert!(rocm_runtime_dependencies_complete(&bundle));
+    assert!(bundle.join("amdhip64_7.dll").is_file());
+    assert!(bundle.join("rocblas.dll").is_file());
+    assert!(bundle
+        .join("share")
+        .join("therock")
+        .join("therock_manifest.json")
+        .is_file());
+
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn windows_rocm_release_preflight_requires_blas_and_kernel_data() {
     let root = test_directory("rocm-release-preflight");
     let core_only = root.join("_rocm_sdk_core");

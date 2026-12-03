@@ -375,8 +375,7 @@ async fn launch_probe_skips_bench_caches_healthy_runs_and_invalidates_on_changes
             };
             let log = log_path.to_string_lossy().into_owned();
             run_probe_with(&node, &["-e", script, &log, &arg], Duration::from_secs(5)).await
-        })
-            as std::pin::Pin<Box<dyn std::future::Future<Output = ProbeCommand> + Send>>
+        }) as std::pin::Pin<Box<dyn std::future::Future<Output = ProbeCommand> + Send>>
     };
     let line_count = |path: &Path| {
         fs::read_to_string(path)

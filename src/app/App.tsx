@@ -21,6 +21,7 @@ import TaskStrip from "../shared/ui/TaskStrip";
 import { TaskCancellationProvider } from "../shared/ui/TaskCancellation";
 import { getTaskSnapshot, type AppTask } from "../shared/state/taskRegistry";
 import { useModelDownloadTask } from "../shared/state/modelDownloadTask";
+import { useRuntimeProgressTask } from "../shared/state/runtimeProgressTask";
 import { PanelBoundary } from "../shared/ui/ErrorBoundary";
 import { AioMark } from "../shared/ui/AppIcons";
 import { navigationGroups, navigationText, type ViewId } from "./navigation";
@@ -167,6 +168,7 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   // Held here, not in Discover, so a download keeps reporting after the user
   // navigates away from the page that started it.
   useModelDownloadTask();
+  useRuntimeProgressTask();
   const copy = navigationText[locale];
   useEffect(() => {
     const dialog = menuRef.current;

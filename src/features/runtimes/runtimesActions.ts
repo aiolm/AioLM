@@ -32,7 +32,7 @@ function beginRuntimeTask(
     interruptible: true,
     // An install that stops mid-transfer keeps its bytes (the backend's
     // pending entry survives cancel), so the download center names this
-    // control Pause and offers 재개 from the paused section, like a model.
+    // control Pause and offers Resume from the paused section, like a model.
     pausable: installs,
     ...(runtimeRef ? { runtimeRef } : {}),
     cancel,

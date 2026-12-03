@@ -182,7 +182,7 @@
 .hf-token-dialog { width: min(480px, calc(100vw - 32px)); max-height: calc(100dvh - 32px - var(--app-window-chrome-height, 0px)); overflow: auto; }
 .hf-token-dialog__panel { padding: 24px; }
 .hf-token-dialog__header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
-.hf-token-dialog h1 { font-size: var(--ui-text-section); font-weight: 600; margin: 0; }
+.hf-token-dialog h2 { font-size: var(--ui-text-section); font-weight: 600; margin: 0; }
 .hf-token-dialog__hint { color: var(--ui-muted); font-size: var(--ui-text-support); line-height: 1.5; margin: 0; }
 .hf-token-dialog__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 8px; margin-top: 16px; }
 .hf-token-dialog__clear { margin-inline-end: auto; }

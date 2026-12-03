@@ -233,15 +233,59 @@ fn find_in(store: &Path, id: &str) -> Option<PendingRuntimeDownload> {
     read_store(store).into_iter().find(|entry| entry.id == id)
 }
 
-fn remember_in(store: &Path, entry: PendingRuntimeDownload) -> Result<(), AppError> {
+fn remove_unreferenced_partials(
+    download_root: &Path,
+    removed: &PendingRuntimeDownload,
+    retained: &[PendingRuntimeDownload],
+) {
+    if validate_runtime_identifiers(&removed.backend, &removed.build).is_err() {
+        return;
+    }
+    for file in &removed.files {
+        if validate_asset_file_name(&file.name).is_err() {
+            continue;
+        }
+        let still_referenced = retained.iter().any(|entry| {
+            entry.backend == removed.backend
+                && entry.build == removed.build
+                && entry
+                    .files
+                    .iter()
+                    .any(|candidate| candidate.name == file.name)
+        });
+        if still_referenced {
+            continue;
+        }
+        let path = partial_path(download_root, &removed.backend, &removed.build, &file.name);
+        if let Ok(metadata) = fs::symlink_metadata(&path) {
+            if metadata.is_file() {
+                let _ = fs::remove_file(&path);
+            }
+        }
+    }
+}
+
+fn remember_in(
+    store: &Path,
+    download_root: &Path,
+    entry: PendingRuntimeDownload,
+) -> Result<(), AppError> {
     let _guard = STORE_LOCK
         .lock()
         .unwrap_or_else(|poison| poison.into_inner());
     let mut entries = read_store(store);
     entries.retain(|existing| existing.id != entry.id);
     entries.insert(0, entry);
-    entries.truncate(MAX_ENTRIES);
-    write_store(store, &entries)
+    let evicted = if entries.len() > MAX_ENTRIES {
+        entries.drain(MAX_ENTRIES..).collect()
+    } else {
+        Vec::new()
+    };
+    write_store(store, &entries)?;
+    for removed in evicted {
+        remove_unreferenced_partials(download_root, &removed, &entries);
+    }
+    Ok(())
 }
 
 fn forget_in(store: &Path, id: &str) -> Result<(), AppError> {
@@ -321,7 +365,7 @@ pub fn list() -> Vec<PendingRuntimeDownload> {
 /// its resume - never the download in progress.
 pub(super) fn remember(entry: PendingRuntimeDownload) {
     if let Ok(store) = default_store() {
-        let _ = remember_in(&store, entry);
+        let _ = remember_in(&store, &downloads_root(), entry);
     }
 }
 
@@ -413,9 +457,9 @@ mod tests {
         let companion_partial = partial_path(&downloads, "cpu", "b10638", companion);
         fs::write(&main_partial, b"1234").expect("write main partial");
         fs::write(&companion_partial, b"12").expect("write companion partial");
-        remember_in(&store, record.clone()).expect("remember");
+        remember_in(&store, &downloads, record.clone()).expect("remember");
         // Starting the same install again replaces its entry, never stacks.
-        remember_in(&store, record).expect("remember again");
+        remember_in(&store, &downloads, record).expect("remember again");
         let listed = list_in(&store, &downloads);
         assert_eq!(listed.len(), 1);
         assert_eq!(listed[0].received, 6);
@@ -439,7 +483,12 @@ mod tests {
             "forgetting a finished install touches no files"
         );
 
-        remember_in(&store, entry(vec![planned(main), planned(companion)])).expect("remember");
+        remember_in(
+            &store,
+            &downloads,
+            entry(vec![planned(main), planned(companion)]),
+        )
+        .expect("remember");
         discard_in(&store, &downloads, &id).expect("discard");
         assert!(list_in(&store, &downloads).is_empty());
         assert!(!main_partial.exists(), "discard removes the partial bytes");
@@ -464,7 +513,7 @@ mod tests {
         let impostor = partial_path(&downloads, "cpu", "b10638", "missing.zip");
         fs::create_dir_all(&impostor).expect("directory wearing a partial name");
         fs::write(impostor.join("inside.txt"), b"keep").expect("directory contents");
-        remember_in(&store, record).expect("remember");
+        remember_in(&store, &downloads, record).expect("remember");
 
         discard_in(&store, &downloads, &id).expect("discard");
         assert!(!partial_path(&downloads, "cpu", "b10638", main).exists());
@@ -488,7 +537,7 @@ mod tests {
         fs::write(&real, b"precious").expect("write user data");
         let link = partial_path(&downloads, "cpu", "b10638", "llama.zip");
         std::os::unix::fs::symlink(&real, &link).expect("create symlink");
-        remember_in(&store, entry(vec![planned("llama.zip")])).expect("remember");
+        remember_in(&store, &downloads, entry(vec![planned("llama.zip")])).expect("remember");
         discard_in(&store, &downloads, &entry(vec![planned("llama.zip")]).id).expect("discard");
         assert_eq!(fs::read(&real).expect("symlink target intact"), b"precious");
         assert!(
@@ -511,7 +560,8 @@ mod tests {
         fs::write(&store, vec![b' '; MAX_STORE_BYTES as usize + 1]).expect("oversize the store");
         assert!(list_in(&store, &downloads).is_empty());
         // Writing resumes normally over either state.
-        remember_in(&store, entry(vec![planned("a.zip")])).expect("remember over garbage");
+        remember_in(&store, &downloads, entry(vec![planned("a.zip")]))
+            .expect("remember over garbage");
         assert_eq!(list_in(&store, &downloads).len(), 1);
         fs::remove_dir_all(root).expect("clean pending test root");
     }
@@ -522,17 +572,28 @@ mod tests {
         let store = root.join("pending-runtime-downloads.json");
         let downloads = root.join("downloads");
         fs::create_dir_all(&downloads).expect("create downloads");
+        let evicted_impostor = partial_path(&downloads, "cpu", "b0", "impostor-b0.zip");
+        fs::create_dir_all(&evicted_impostor).expect("create impostor directory");
+        fs::write(evicted_impostor.join("inside.txt"), b"keep").expect("write inside");
         for build in 0..=(MAX_ENTRIES as u64) {
+            let asset = format!("llama-b{build}.zip");
+            let partial = partial_path(&downloads, "cpu", &format!("b{build}"), &asset);
+            fs::write(&partial, b"partial").expect("write partial");
+            let files = if build == 0 {
+                vec![planned(&asset), planned("impostor-b0.zip")]
+            } else {
+                vec![planned(&asset)]
+            };
             let record = PendingRuntimeDownload::new(
                 "release",
                 "cpu",
                 &format!("b{build}"),
                 None,
                 None,
-                &format!("llama-b{build}.zip"),
-                vec![planned(&format!("llama-b{build}.zip"))],
+                &asset,
+                files,
             );
-            remember_in(&store, record).expect("remember");
+            remember_in(&store, &downloads, record).expect("remember");
         }
         let listed = list_in(&store, &downloads);
         assert_eq!(listed.len(), MAX_ENTRIES);
@@ -541,6 +602,18 @@ mod tests {
         // entry at the front either way.
         assert_eq!(listed[0].build, format!("b{}", MAX_ENTRIES));
         assert!(listed.iter().all(|entry| entry.build != "b0"));
+        assert!(
+            !partial_path(&downloads, "cpu", "b0", "llama-b0.zip").exists(),
+            "evicted pending entry's partial archive must be removed from disk"
+        );
+        assert!(
+            partial_path(&downloads, "cpu", "b1", "llama-b1.zip").exists(),
+            "retained pending entry's partial archive must stay on disk"
+        );
+        assert_eq!(
+            fs::read(evicted_impostor.join("inside.txt")).expect("directory intact"),
+            b"keep"
+        );
         fs::remove_dir_all(root).expect("clean pending test root");
     }
 
@@ -612,8 +685,8 @@ mod tests {
             &[active_asset.into()]
         ));
 
-        remember_in(&store, zero_entry).expect("remember zero");
-        remember_in(&store, active_entry.clone()).expect("remember active");
+        remember_in(&store, &downloads, zero_entry).expect("remember zero");
+        remember_in(&store, &downloads, active_entry.clone()).expect("remember active");
         let resumable = list_resumable_in(&store, &downloads);
         assert_eq!(resumable.len(), 1);
         assert_eq!(resumable[0].id, active_entry.id);

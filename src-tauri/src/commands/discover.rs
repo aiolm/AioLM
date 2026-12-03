@@ -33,19 +33,43 @@ fn begin_download(
     Ok((id, lease))
 }
 
+struct UpdateLease {
+    _operation: tokio::sync::OwnedMutexGuard<()>,
+    lease: download_jobs::DownloadLease,
+}
+
+impl UpdateLease {
+    fn cancel_flag(&self) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+        self.lease.cancel_flag()
+    }
+}
+
 /// An update replaces files of an already-installed model, which a running
-/// engine may hold open, so it keeps the every-session-stopped requirement.
+/// engine may hold open, so it keeps the every-session-stopped requirement and
+/// holds `state.operation` for the duration of the replacement.
 fn begin_update(
     state: &AppState,
     download_id: Option<String>,
     targets: Vec<String>,
-) -> Result<(String, download_jobs::DownloadLease), AppError> {
+) -> Result<(String, UpdateLease), AppError> {
+    let operation = state.operation.clone().try_lock_owned().map_err(|_| {
+        AppError::busy(
+            "wait for the current model or benchmark operation to finish before updating a model",
+        )
+    })?;
     if super::runtimes::runtime_resources_in_use(state)? {
         return Err(AppError::busy(
             "stop model sessions before updating a model",
         ));
     }
-    begin_download(state, download_id, targets)
+    let (id, lease) = begin_download(state, download_id, targets)?;
+    Ok((
+        id,
+        UpdateLease {
+            _operation: operation,
+            lease,
+        },
+    ))
 }
 
 #[tauri::command]
@@ -398,5 +422,47 @@ mod tests {
         assert!(super::super::runtimes::runtime_change_gate(&state)
             .unwrap()
             .is_some());
+    }
+
+    #[tokio::test]
+    async fn updates_hold_operation_gate_against_concurrent_launches_until_dropped() {
+        let state = AppState::default();
+        let root = test_models_dir();
+        let update_targets =
+            download_jobs::gguf_target_keys("owner/alpha", "alpha.gguf", &root, false).unwrap();
+        let download_targets =
+            download_jobs::gguf_target_keys("owner/beta", "beta.gguf", &root, false).unwrap();
+
+        // An existing launch or benchmark holding `operation` blocks starting an update.
+        let operation = state.operation.lock().await;
+        let blocked = begin_update(&state, None, update_targets.clone())
+            .err()
+            .expect("update must be rejected while an operation holds the gate");
+        assert_eq!(blocked.kind, crate::error::ErrorKind::Busy);
+        drop(operation);
+
+        let (_id, update_lease) =
+            begin_update(&state, Some("upd-1".into()), update_targets.clone()).unwrap();
+        assert!(state.operation.try_lock().is_err());
+        assert_eq!(
+            begin_update(&state, Some("upd-2".into()), download_targets.clone())
+                .err()
+                .expect("concurrent update must be rejected while update holds operation")
+                .kind,
+            crate::error::ErrorKind::Busy
+        );
+        assert_eq!(
+            super::super::runtimes::runtime_change_gate(&state)
+                .expect_err("runtime change must be rejected while update holds operation")
+                .kind,
+            crate::error::ErrorKind::Busy
+        );
+
+        // Separate-destination downloads still run concurrently without claiming `operation`.
+        let (_dl_id, download_lease) = begin_download(&state, None, download_targets).unwrap();
+        drop(download_lease);
+
+        drop(update_lease);
+        assert!(state.operation.try_lock().is_ok());
     }
 }

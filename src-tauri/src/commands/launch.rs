@@ -40,6 +40,7 @@ async fn run_launch_preflight(
                 execution: config::execution::snapshot(&cfg),
                 gpu: validated.gpu,
                 capabilities: validated.capabilities,
+                hardware_fingerprint: validated.hardware_fingerprint,
                 completed_at: std::time::Instant::now(),
             },
         )?;
@@ -98,7 +99,8 @@ pub(crate) async fn verify_model_deeply(
         return crate::verify::engine::run_deep(&cfg, state.verify_cancel.clone()).await;
     }
     validate_start_config(&mut cfg)?;
-    let capabilities = runtime::probe_for_launch(&cfg.active_backend, &cfg.active_build, None).await?;
+    let capabilities =
+        runtime::probe_for_launch(&cfg.active_backend, &cfg.active_build, None).await?;
     let profile = hardware::detect();
     let resolved = gpu::resolve_with_runtime_devices(
         &cfg.gpu,

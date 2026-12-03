@@ -44,8 +44,8 @@ export default function DeveloperPanel({ store, onNavigate }: Props) {
   const apiPending = apiServer.pending;
   const baseUrl = apiRunning ? apiServer.status.url ?? '' : '';
   const apiKey = apiServer.status.api_key ?? '';
-  const keyValue = keyDraft ?? apiKey;
-  const keyChanged = keyDraft !== null && keyDraft !== apiKey;
+  const trimmedKeyDraft = keyDraft?.trim() ?? '';
+  const keyChanged = trimmedKeyDraft.length > 0 && trimmedKeyDraft !== apiKey;
   // A saved key is optional: without one the API accepts every request.
   const canQueryModels = apiRunning && !!baseUrl;
   const displayUrl = baseUrl || `http://127.0.0.1:${configuredPort}/v1`;
@@ -127,7 +127,7 @@ export default function DeveloperPanel({ store, onNavigate }: Props) {
     setError(null);
     if (copied === 'api-key') setCopied(null);
     setAnnouncement('');
-    const ok = await apiServer.saveKey(keyValue);
+    const ok = await apiServer.saveKey(trimmedKeyDraft);
     if (ok) { setKeyDraft(null); setAnnouncement(copy.saveKeyDone); }
   };
 
@@ -200,7 +200,7 @@ export default function DeveloperPanel({ store, onNavigate }: Props) {
               aria-labelledby="api-key-label" aria-describedby="api-key-hint"
               placeholder={apiKey ? '••••••••••••••••' : copy.keyEmptyPlaceholder}
               value={keyDraft ?? ''} disabled={!apiServer.checked || apiPending !== null}
-              onChange={event => { setKeyDraft(event.target.value); setCopied(null); }} />
+              onChange={event => { setKeyDraft(event.target.value ? event.target.value : null); setCopied(null); }} />
             <span className="api-key-actions">
               <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="reset" disabled={!apiServer.checked || apiPending !== null} onClick={handleGenerateKey}>{copy.generateKey}</button>
               <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="close" disabled={!apiServer.checked || apiPending !== null || !apiKey} onClick={() => setDeleteConfirmOpen(true)}>{copy.deleteKey}</button>

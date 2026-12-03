@@ -42,11 +42,16 @@ export default function DraftTuningEditor({ cfg, section, disabled, benchmark = 
   const [customText, setCustomText] = useState<Partial<Record<ServerTextKey, boolean>>>({});
   const prevCfgRef = useRef<AppConfig>(cfg);
   const patchKeysRef = useRef<Set<string> | null>(null);
+  const clearInvalidRef = useRef<() => void>(() => undefined);
+  clearInvalidRef.current = () => {
+    for (const name of new Set([...Object.keys(numbers), ...Object.keys(chatNumbers), ...Object.keys(customText), ...Object.keys(selectModes)])) onInvalid(name, false);
+  };
   const clearDraftsRef = useRef<() => void>(() => undefined);
   clearDraftsRef.current = () => {
-    for (const name of new Set([...Object.keys(numbers), ...Object.keys(chatNumbers), ...Object.keys(customText), ...Object.keys(selectModes)])) onInvalid(name, false);
+    clearInvalidRef.current();
     setNumbers({}); setChatNumbers({}); setCustomText({}); setSelectModes({});
   };
+  useEffect(() => () => { clearInvalidRef.current(); }, []);
   const emitChange: DraftPatch = (patch) => {
     patchKeysRef.current ??= new Set();
     for (const fieldKey of Object.keys(patch)) patchKeysRef.current.add(fieldKey);

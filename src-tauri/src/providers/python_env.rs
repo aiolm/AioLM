@@ -2563,23 +2563,21 @@ mod tests {
                 let _ = fs::remove_dir_all(&self.0);
             }
         }
-        let home = TempHome(
-            std::env::temp_dir().join(format!("aiolm-py-cache-{}", uuid::Uuid::new_v4())),
-        );
+        let home =
+            TempHome(std::env::temp_dir().join(format!("aiolm-py-cache-{}", uuid::Uuid::new_v4())));
         fs::create_dir_all(&home.0).unwrap();
-        let output = crate::procutil::std_command(
-            std::env::current_exe().expect("current test executable"),
-        )
-        .args([
-            "--exact",
-            "providers::python_env::tests::isolated_python_launch_cache_worker",
-            "--nocapture",
-            "--test-threads=1",
-        ])
-        .env("AIOLM_HOME", &home.0)
-        .env(WORKER_ENV, "1")
-        .output()
-        .expect("spawn python launch cache worker");
+        let output =
+            crate::procutil::std_command(std::env::current_exe().expect("current test executable"))
+                .args([
+                    "--exact",
+                    "providers::python_env::tests::isolated_python_launch_cache_worker",
+                    "--nocapture",
+                    "--test-threads=1",
+                ])
+                .env("AIOLM_HOME", &home.0)
+                .env(WORKER_ENV, "1")
+                .output()
+                .expect("spawn python launch cache worker");
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(

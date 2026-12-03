@@ -31,6 +31,7 @@ vi.mock('../api/index', async (importOriginal) => ({
     size_mb: 1,
   })),
   rtCancel: vi.fn(async () => undefined),
+  onRuntimeProgress: vi.fn(async () => () => undefined),
 }));
 
 const cudaInterrupted = (): PendingRuntimeDownload => ({
@@ -195,5 +196,44 @@ describe('runtime pending downloads', () => {
       runtimeRef: { backend: 'cuda', build: 'b10638' },
     });
     expect(findActiveDownloadForRuntimePending(entry)).toBe(true);
+  });
+
+  it('subscribes to runtime progress during Downloads Center resume even without RuntimesPanel', async () => {
+    let listener: ((progress: api.DownloadProgress) => void) | undefined;
+    const unlisten = vi.fn();
+    let finishInstall!: (value: api.InstalledRuntime) => void;
+    let now = 1000;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    vi.mocked(api.onRuntimeProgress).mockImplementationOnce(async (cb) => {
+      listener = cb;
+      return unlisten;
+    });
+    vi.mocked(api.rtInstall).mockImplementationOnce(
+      () => new Promise<api.InstalledRuntime>((resolve) => { finishInstall = resolve; }),
+    );
+    try {
+      const resuming = resumeRuntimeDownload(cudaInterrupted(), {
+        label: 'llama.cpp · CUDA (NVIDIA) · b10638',
+      });
+      await vi.waitFor(() => expect(listener).toBeTypeOf('function'));
+
+      now = 1000;
+      listener?.({ backend: 'cuda', build: 'b10638', phase: 'downloading', received: 0, total: 10_000_000 });
+      now = 2000;
+      listener?.({ backend: 'cuda', build: 'b10638', phase: 'downloading', received: 2_000_000, total: 10_000_000 });
+
+      expect(getTaskSnapshot().find((task) => task.id === RUNTIME_DOWNLOAD_TASK_ID)).toMatchObject({
+        phase: 'downloading',
+        received: 2_000_000,
+        total: 10_000_000,
+        speedBps: 2_000_000,
+      });
+
+      finishInstall({ backend: 'cuda', build: 'b10638', dir: '/synthetic/cuda', size_mb: 1 });
+      await resuming;
+      expect(unlisten).toHaveBeenCalledOnce();
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 });

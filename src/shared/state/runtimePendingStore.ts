@@ -10,12 +10,17 @@ import {
   getTaskSnapshot,
   registerTask,
 } from "./taskRegistry";
+import {
+  RUNTIME_OPERATION_TASK_ID,
+  resetRuntimeProgressSamples,
+  subscribeRuntimeProgress,
+} from "./runtimeProgressTask";
 
 /** One shared task row for engine work, mirroring the Runtimes panel's id so a
  * resume started from the download center is the same operation the panel
  * would have started: its progress events, busy gates and cancellation all
  * bind to this id. */
-export const RUNTIME_DOWNLOAD_TASK_ID = "runtime-operation";
+export const RUNTIME_DOWNLOAD_TASK_ID = RUNTIME_OPERATION_TASK_ID;
 
 interface RuntimePendingSnapshot {
   entries: PendingRuntimeDownload[];
@@ -38,6 +43,7 @@ let snapshot: RuntimePendingSnapshot = {
   error: pendingError,
 };
 const listeners = new Set<() => void>();
+const activeProgressUnsubscribes = new Set<() => void>();
 
 function publish() {
   snapshot = {
@@ -117,6 +123,9 @@ export async function resumeRuntimeDownload(
 
   // Same ownership token as the panel's actions: a late answer from this run
   // must not finish a newer operation registered under the shared id.
+  resetRuntimeProgressSamples();
+  const unsubscribeProgress = subscribeRuntimeProgress();
+  activeProgressUnsubscribes.add(unsubscribeProgress);
   const cancel = () => api.rtCancel();
   registerTask({
     id: RUNTIME_DOWNLOAD_TASK_ID,
@@ -154,6 +163,8 @@ export async function resumeRuntimeDownload(
       }
     }
   } finally {
+    activeProgressUnsubscribes.delete(unsubscribeProgress);
+    unsubscribeProgress();
     resumingIds.delete(entry.id);
     publish();
     await refreshRuntimePendingDownloads();
@@ -208,6 +219,10 @@ export function useRuntimePendingStore(): RuntimePendingSnapshot {
 
 /** Test seam: reset the store between cases. */
 export function resetRuntimePendingStoreForTests(): void {
+  for (const unsubscribe of [...activeProgressUnsubscribes]) {
+    activeProgressUnsubscribes.delete(unsubscribe);
+    unsubscribe();
+  }
   entries = [];
   resumingIds = new Set();
   discardingIds = new Set();

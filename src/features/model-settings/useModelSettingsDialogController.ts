@@ -212,6 +212,7 @@ export function useModelSettingsDialogController({ open, initialConfig, baseline
       const next = executionSettings({ ...cfg, ...pairedPatch, active_model: path });
       setSettings(next);
       setPathDraft(normalizeDisplayPath(path));
+      setInvalid(new Set());
       setEditorRevision(value => value + 1);
       setError('');
     } catch (cause) { setError(String(cause)); }

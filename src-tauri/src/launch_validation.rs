@@ -63,6 +63,7 @@ pub(crate) fn validate_start_config(cfg: &mut config::AppConfig) -> Result<(), A
 pub(crate) struct ValidatedLaunch {
     pub gpu: gpu::ResolvedGpu,
     pub capabilities: Option<runtime::RuntimeCapabilities>,
+    pub hardware_fingerprint: Option<String>,
 }
 
 pub async fn validate_launch_config(
@@ -158,6 +159,7 @@ pub(crate) async fn validate_launch_detailed(
         return Ok(ValidatedLaunch {
             gpu: gpu::ResolvedGpu::default(),
             capabilities: None,
+            hardware_fingerprint: None,
         });
     }
     if repair {
@@ -188,6 +190,7 @@ pub(crate) async fn validate_launch_detailed(
     Ok(ValidatedLaunch {
         gpu: resolved,
         capabilities: Some(capabilities),
+        hardware_fingerprint: Some(profile.fingerprint),
     })
 }
 

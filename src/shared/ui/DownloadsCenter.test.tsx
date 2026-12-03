@@ -35,6 +35,7 @@ vi.mock('../api', async (importOriginal) => {
     rtInstall: vi.fn(async () => ({ backend: 'cuda', build: 'b10638', dir: '/synthetic/cuda', size_mb: 1 })),
     rtInstallPr: vi.fn(async () => ({ backend: 'vulkan', build: 'pr7', dir: '/synthetic/vulkan', size_mb: 1 })),
     rtCancel: vi.fn(async () => undefined),
+    onRuntimeProgress: vi.fn(async () => () => undefined),
   };
 });
 
@@ -855,5 +856,66 @@ describe('DownloadsCenter', () => {
       expect(within(popover).queryByText(expected)).not.toBeInTheDocument(),
     );
     expect(trigger).not.toHaveAccessibleName(/failed/i);
+  });
+
+  it('shows live bytes, percentage and speed when resuming an engine download without RuntimesPanel mounted', async () => {
+    let listener: ((progress: api.DownloadProgress) => void) | undefined;
+    const unlisten = vi.fn();
+    let finishInstall!: (value: api.InstalledRuntime) => void;
+    let now = 1000;
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    vi.mocked(api.rtPendingDownloads).mockResolvedValueOnce([cudaInterrupted]).mockResolvedValue([]);
+    vi.mocked(api.onRuntimeProgress).mockImplementationOnce(async (cb) => {
+      listener = cb;
+      return unlisten;
+    });
+    vi.mocked(api.rtInstall).mockImplementationOnce(
+      () => new Promise<api.InstalledRuntime>((resolve) => { finishInstall = resolve; }),
+    );
+    try {
+      render(
+        <I18nProvider initialLocale="en">
+          <DownloadsCenter />
+        </I18nProvider>,
+      );
+
+      const trigger = await screen.findByTestId('downloads-center-trigger');
+      fireEvent.click(trigger);
+      const popover = await screen.findByTestId('downloads-center-popover');
+      const pausedRow = within(popover).getByTestId('download-center-paused-row');
+      fireEvent.click(within(pausedRow).getByRole('button', { name: /^Resume: llama\.cpp/ }));
+
+      await waitFor(() => expect(listener).toBeTypeOf('function'));
+      act(() => {
+        now = 1000;
+        listener?.({
+          backend: 'cuda',
+          build: 'b10638',
+          phase: 'downloading',
+          received: 0,
+          total: 10 * 1024 * 1024,
+        });
+        now = 2000;
+        listener?.({
+          backend: 'cuda',
+          build: 'b10638',
+          phase: 'downloading',
+          received: 2 * 1024 * 1024,
+          total: 10 * 1024 * 1024,
+        });
+      });
+
+      const activeRow = within(popover).getByTestId('download-center-active-row');
+      expect(within(activeRow).getByRole('progressbar')).toHaveAttribute('value', '20');
+      expect(activeRow).toHaveTextContent('2.0 MiB / 10.0 MiB · 2.0 MiB/s');
+      expect(trigger).toHaveAccessibleName('Downloads: 1 active (20%)');
+
+      await act(async () => {
+        finishInstall({ backend: 'cuda', build: 'b10638', dir: '/synthetic/cuda', size_mb: 1 });
+      });
+      await waitFor(() => expect(unlisten).toHaveBeenCalledOnce());
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 });

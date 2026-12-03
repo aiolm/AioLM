@@ -144,7 +144,7 @@ function HfTokenDialogContent({ onClose, onSaved }: Omit<HfTokenDialogProps, "op
     >
       <div className="hf-token-dialog__panel">
         <div className="hf-token-dialog__header">
-          <h1 id={titleId}>{copy.title}</h1>
+          <h2 id={titleId}>{copy.title}</h2>
           <Badge tone={configured ? "success" : "neutral"}>
             <StableLabel
               value={configured ? copy.configured : copy.notConfigured}
