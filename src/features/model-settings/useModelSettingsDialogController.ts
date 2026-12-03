@@ -11,7 +11,7 @@ import { isLifecycleCancellation } from '../../shared/lib/serverLifecycle';
 import { runSetupGaps } from '../../shared/runtime/runReadiness';
 import { runtimeGpuDevices } from '../../shared/runtime/sessionUtils';
 import { useImeEnterGuard } from '../../shared/ui/useImeEnterGuard';
-import { previewExecution } from '../models/modelExecutionState';
+import { executionSnapshot, savedExecution } from '../models/modelExecutionState';
 import { useServerOptions } from '../tuning/useServerOptions';
 import './model-settings.css';
 import { modelSettingsCopy } from './modelSettingsCopy';
@@ -178,25 +178,42 @@ export function useModelSettingsDialogController({ open, initialConfig, baseline
   const chooseModel = (path: string) => {
     if (!path.trim() || path === cfg.active_model) return;
     try {
-      const restored = previewExecution(cfg, path);
-      const next = executionSettings({ ...cfg, ...restored, active_model: path,
-        mmproj: restored.mmproj ?? '', spec_draft_model: restored.spec_draft_model ?? '', lora_adapters: restored.lora_adapters ?? [],
-        ...(mode === 'session' ? { gpu: initial.current.gpu } : {}) });
-      const assigned = executionSettings(profiles.resetModel(executionConfig(cfg, next), sessionId));
-      // Model selection and option adjustment are independent. Fields the user
-      // changed here (or still has flagged invalid) keep what was entered and
-      // stay concrete; untouched fields follow the model's profile resolution.
-      // Only the model and the fields paired with it - vision projector, draft
-      // model, spec type, LoRA set, and the session's GPU placement - always
-      // move with the model, so selecting one never asks to discard adjustments.
-      const paired = new Set<string>(['active_model', 'mmproj', 'spec_draft_model', 'spec_type', 'lora_adapters', ...(mode === 'session' ? ['gpu'] : [])]);
-      const overlay = (Object.keys(settings) as (keyof ExecutionSettings)[])
-        .filter(key => !paired.has(key) && (invalid.has(key)
-          || !settingsEqual({ [key]: settings[key] }, { [key]: baseline[key] })));
-      const defaults = new Set<string>(overlay.includes('runtime_defaults') ? settings.runtime_defaults ?? [] : assigned.runtime_defaults ?? []);
-      for (const key of overlay) if (key !== 'runtime_defaults') defaults.delete(key);
-      const kept = executionSettings({ ...assigned, ...Object.fromEntries(overlay.map(key => [key, settings[key]])), runtime_defaults: [...defaults].sort() });
-      setSettings(kept); setBaseline(assigned); setPathDraft(normalizeDisplayPath(path)); setEditorRevision(value => value + 1); setError('');
+      let pairedPatch: Partial<api.AppConfig> = {};
+      if (llama) {
+        const saved = savedExecution({ ...cfg, settings_profiles: profiles.library }, path);
+        const defaults = new Set<string>(settings.runtime_defaults ?? []);
+        if (saved) {
+          const restored = executionSnapshot({
+            ...cfg, mmproj: '', spec_draft_model: '', spec_type: 'none', lora_adapters: [], ...saved,
+          });
+          if (restored.spec_type && restored.spec_type !== 'none' && !restored.runtime_defaults?.includes('spec_type')) {
+            defaults.delete('spec_type');
+          } else if (restored.runtime_defaults?.includes('spec_type')) {
+            defaults.add('spec_type');
+          }
+          pairedPatch = {
+            mmproj: restored.mmproj ?? '',
+            spec_draft_model: restored.spec_draft_model ?? '',
+            spec_type: restored.spec_type ?? 'none',
+            lora_adapters: restored.lora_adapters ?? [],
+            runtime_defaults: [...defaults].sort(),
+          };
+        } else if (cfg.active_model) {
+          if (baseline.runtime_defaults?.includes('spec_type')) defaults.add('spec_type');
+          pairedPatch = {
+            mmproj: '',
+            spec_draft_model: '',
+            spec_type: 'none',
+            lora_adapters: [],
+            runtime_defaults: [...defaults].sort(),
+          };
+        }
+      }
+      const next = executionSettings({ ...cfg, ...pairedPatch, active_model: path });
+      setSettings(next);
+      setPathDraft(normalizeDisplayPath(path));
+      setEditorRevision(value => value + 1);
+      setError('');
     } catch (cause) { setError(String(cause)); }
   };
   const accept = ({ config, application }: ProfileCommitResult, applyTarget = true) => {
@@ -231,7 +248,9 @@ export function useModelSettingsDialogController({ open, initialConfig, baseline
     try {
       const next = prepare();
       applyTarget = next.applyTarget;
-      const result = await onProfileCommit(next.config, next.edit, next.applyTarget);
+      const result = next.applyTarget
+        ? await onProfileCommit(next.config, next.edit, next.applyTarget)
+        : await onProfileCommit(next.config, next.edit, next.applyTarget, next.edit.application.profile_id);
       if (preserveDraft) acceptMetadata(result); else accept(result, applyTarget);
     } catch (cause) {
       if (cause instanceof SettingsDeliveryError) {
@@ -246,7 +265,7 @@ export function useModelSettingsDialogController({ open, initialConfig, baseline
   const revertProfile = async () => {
     if (disabled || applyLock.current) return;
     applyLock.current = true; setApplying(true); setError('');
-    try { accept(await onReloadProfile(structuredClone(cfg)), false); }
+    try { accept(await onReloadProfile(structuredClone(cfg), profiles.selected.id), false); }
     catch (cause) { setError(String(cause)); throw cause; }
     finally { applyLock.current = false; setApplying(false); }
   };

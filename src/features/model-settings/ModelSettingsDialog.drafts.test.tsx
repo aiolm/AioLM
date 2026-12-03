@@ -499,20 +499,23 @@ describe('model settings editor', { timeout: 45000 }, () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('previews another model with its remembered configuration without changing the first model', async () => {
-    rememberExecution({ ...cfg, active_model: 'models/b.gguf', ctx_size: 16384, chat_options: { stop: ['synthetic-stop'] } });
+  it('keeps the selected profile options while restoring remembered model companions without changing the first model', async () => {
+    rememberExecution({ ...cfg, active_model: 'models/b.gguf', ctx_size: 16384, mmproj: 'models/b-mmproj.gguf', chat_options: { stop: ['synthetic-stop'] } });
     const stored = localStorage.getItem('aiolm-model-execution');
     const writes = vi.spyOn(Storage.prototype, 'setItem');
     const { onProfileCommit } = mount();
     fireEvent.click(await screen.findByRole('button', { name: /b.gguf/ }));
-    openOptions();
+    expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
     fireEvent.click(screen.getByRole('tab', { name: 'Performance & memory' }));
-    expect(numeric('ctx_size').value).toBe('16384');
+    expect(numeric('ctx_size').value).toBe('4096');
+    fireEvent.click(screen.getByRole('tab', { name: 'Auxiliary models & LoRA' }));
+    expect(screen.getByRole('combobox', { name: /^--mmproj\b/ })).toHaveValue('models/b-mmproj.gguf');
+    fireEvent.click(screen.getByRole('tab', { name: 'Performance & memory' }));
     fireEvent.change(numeric('ctx_size'), { target: { value: '12288' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(onProfileCommit).toHaveBeenCalledOnce());
-    expect(onProfileCommit).toHaveBeenCalledWith(expect.objectContaining({ active_model: 'models/b.gguf', ctx_size: 12288 }), expect.any(Object), true);
+    expect(onProfileCommit).toHaveBeenCalledWith(expect.objectContaining({ active_model: 'models/b.gguf', ctx_size: 12288, mmproj: 'models/b-mmproj.gguf' }), expect.any(Object), true);
     expect(cfg.ctx_size).toBe(4096);
     expect(localStorage.getItem('aiolm-model-execution')).toBe(stored);
     expect(writes).not.toHaveBeenCalled();

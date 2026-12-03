@@ -1,7 +1,7 @@
 import { cfg, mount, numeric, openOptions } from '../../testing/modelSettingsDialog';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { captureProfile, defaultSettingsProfile, emptyProfileLibrary } from '../../shared/config/settingsProfiles';
+import { captureProfile, defaultSettingsProfile, emptyProfileLibrary, materializeProfileApplication, profileTargetKey } from '../../shared/config/settingsProfiles';
 import * as api from '../../shared/api';
 import { effectiveSchema, schemaOption } from '../../testing/effectiveSchema';
 
@@ -56,7 +56,7 @@ describe('model settings editor', { timeout: 45000 }, () => {
     fireEvent.click(model);
     expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).not.toBeInTheDocument();
     await waitFor(() => expect(model).toHaveAttribute('aria-pressed', 'true'));
-    openOptions();
+    expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
     expect(numeric('ctx_size')).toHaveValue(8192);
     expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).not.toBeInTheDocument();
   });
@@ -559,5 +559,157 @@ describe('model settings editor', { timeout: 45000 }, () => {
     fireEvent.click(screen.getByRole('button', { name: 'Apply pasted settings' }));
     fireEvent.click(screen.getByRole('tab', { name: 'Model' }));
     expect(screen.getByRole('textbox', { name: 'Model path' })).toHaveValue('C:\\models\\pasted.gguf');
+  });
+
+  it('keeps the selected profile and stays on Adjust options when choosing a model with a different saved profile, then launches with it', async () => {
+    const chosen = captureProfile({ ...cfg, ctx_size: 16384, temperature: 0.3 }, 'Chosen profile', 'global', 'Custom instructions');
+    const other = captureProfile({ ...cfg, ctx_size: 8192, temperature: 0.9, mmproj: 'models/b-mmproj.gguf' }, 'Other model profile', 'global', 'Other prompt');
+    const initialConfig: api.AppConfig = {
+      ...cfg,
+      settings_profiles: {
+        ...emptyProfileLibrary(),
+        entries: [defaultSettingsProfile(), chosen, other],
+        applied: {
+          [profileTargetKey(cfg.active_model)]: materializeProfileApplication(cfg, 'Other prompt', other),
+          [profileTargetKey('models/b.gguf')]: materializeProfileApplication({ ...cfg, active_model: 'models/b.gguf', ctx_size: 8192, temperature: 0.9, mmproj: 'models/b-mmproj.gguf' }, 'Other prompt', other),
+        },
+      },
+    };
+    const { onApply } = mount({ initialSection: undefined, initialConfig });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to profile' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Chosen profile' }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Preview' })).getByRole('button', { name: 'Select this profile' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Preview' })).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Use this profile and adjust options' }));
+    expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
+
+    fireEvent.click(await screen.findByRole('button', { name: /^b\.gguf/ }));
+    expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Choose profile' })).not.toBeInTheDocument();
+    expect(within(document.querySelector<HTMLElement>('.settings-profile-banner')!).getByRole('heading', { name: /^Chosen profile/ })).toBeVisible();
+    expect(numeric('ctx_size')).toHaveValue(16384);
+    fireEvent.click(screen.getByRole('tab', { name: 'Generation' }));
+    expect(numeric('temperature')).toHaveValue(0.3);
+    expect(screen.getByRole('textbox', { name: 'Default system prompt' })).toHaveValue('Custom instructions');
+    fireEvent.click(screen.getByRole('tab', { name: 'Auxiliary models & LoRA' }));
+    expect(screen.getByRole('combobox', { name: /^--mmproj\b/ })).toHaveValue('models/b-mmproj.gguf');
+
+    const start = screen.getByRole('button', { name: 'Save profile & start' });
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+    const confirm = screen.getByRole('dialog', { name: 'Save these changes to “Chosen profile” and start?' });
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Save & start' }));
+    await waitFor(() => expect(onApply).toHaveBeenCalledWith(
+      expect.objectContaining({ active_model: 'models/b.gguf', ctx_size: 16384, temperature: 0.3, mmproj: 'models/b-mmproj.gguf' }),
+      'start',
+      expect.objectContaining({ application: match.objectContaining({ profile_id: chosen.id, system_prompt: 'Custom instructions' }) }),
+    ));
+  });
+
+  it('launches straight away with the selected profile when choosing a model without companion changes', async () => {
+    const chosen = captureProfile({ ...cfg, ctx_size: 16384 }, 'Chosen profile', 'global', 'Custom instructions');
+    const other = captureProfile({ ...cfg, ctx_size: 8192 }, 'Other model profile', 'global', 'Other prompt');
+    const initialConfig: api.AppConfig = {
+      ...cfg,
+      settings_profiles: {
+        ...emptyProfileLibrary(),
+        entries: [defaultSettingsProfile(), chosen, other],
+        applied: {
+          [profileTargetKey(cfg.active_model)]: materializeProfileApplication(cfg, 'Other prompt', other),
+          [profileTargetKey('models/b.gguf')]: materializeProfileApplication({ ...cfg, active_model: 'models/b.gguf', ctx_size: 8192 }, 'Other prompt', other),
+        },
+      },
+    };
+    const { onApply } = mount({ initialSection: undefined, initialConfig });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to profile' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Chosen profile' }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Preview' })).getByRole('button', { name: 'Select this profile' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Preview' })).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Use this profile and adjust options' }));
+
+    fireEvent.click(await screen.findByRole('button', { name: /^b\.gguf/ }));
+    expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Chosen profile · Editing' })).not.toBeInTheDocument();
+    const start = screen.getByRole('button', { name: 'Save profile & start' });
+    await waitFor(() => expect(start).toBeEnabled());
+    fireEvent.click(start);
+    expect(screen.queryByRole('dialog', { name: /^Save these changes/ })).not.toBeInTheDocument();
+    await waitFor(() => expect(onApply).toHaveBeenCalledWith(
+      expect.objectContaining({ active_model: 'models/b.gguf', ctx_size: 16384 }),
+      'start',
+      expect.objectContaining({ application: match.objectContaining({ profile_id: chosen.id }) }),
+    ));
+  });
+
+  it('preserves profile companions on first model selection and clears departing model companions when switching to an unseen model', async () => {
+    const profileWithMmproj = captureProfile({ ...cfg, mmproj: 'models/profile-mmproj.gguf' }, 'Vision profile', 'global', '');
+    const firstModelConfig: api.AppConfig = {
+      ...cfg,
+      active_model: '',
+      mmproj: 'models/profile-mmproj.gguf',
+      settings_profiles: {
+        ...emptyProfileLibrary(),
+        entries: [defaultSettingsProfile(), profileWithMmproj],
+        applied: {
+          [profileTargetKey('')]: materializeProfileApplication({ ...cfg, active_model: '', mmproj: 'models/profile-mmproj.gguf' }, '', profileWithMmproj),
+        },
+      },
+    };
+    mount({ initialSection: undefined, initialConfig: firstModelConfig });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to profile' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use this profile and adjust options' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^b\.gguf/ }));
+    expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Vision profile' })).toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: 'Auxiliary models & LoRA' }));
+    expect(screen.getByRole('combobox', { name: /^--mmproj\b/ })).toHaveValue('models/profile-mmproj.gguf');
+    cleanup();
+
+    const switchingConfig: api.AppConfig = {
+      ...cfg,
+      active_model: 'models/a.gguf',
+      mmproj: 'models/a-mmproj.gguf',
+      settings_profiles: {
+        ...emptyProfileLibrary(),
+        entries: [defaultSettingsProfile(), profileWithMmproj],
+        applied: {
+          [profileTargetKey('models/a.gguf')]: materializeProfileApplication({ ...cfg, active_model: 'models/a.gguf', mmproj: 'models/a-mmproj.gguf' }, '', profileWithMmproj),
+        },
+      },
+    };
+    mount({ initialSection: undefined, initialConfig: switchingConfig });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to profile' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use this profile and adjust options' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^b\.gguf/ }));
+    expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
+    expect(within(document.querySelector<HTMLElement>('.settings-profile-banner')!).getByRole('heading', { name: /^Vision profile/ })).toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: 'Auxiliary models & LoRA' }));
+    expect(screen.getByRole('combobox', { name: /^--mmproj\b/ })).toHaveValue('');
+  });
+
+  it('keeps a newly created profile selected and stays on Adjust options after selecting a model', async () => {
+    const other = captureProfile({ ...cfg, ctx_size: 8192 }, 'Other model profile', 'global', '');
+    const initialConfig: api.AppConfig = {
+      ...cfg,
+      settings_profiles: {
+        ...emptyProfileLibrary(),
+        entries: [defaultSettingsProfile(), other],
+        applied: {
+          [profileTargetKey('models/b.gguf')]: materializeProfileApplication({ ...cfg, active_model: 'models/b.gguf', ctx_size: 8192 }, '', other),
+        },
+      },
+    };
+    mount({ initialSection: undefined, initialConfig });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to profile' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save as new' }));
+    fireEvent.change(screen.getByLabelText('Profile name'), { target: { value: 'Fresh profile' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Create new profile' })); });
+    await waitFor(() => expect(screen.queryByLabelText('Profile name')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Use this profile and adjust options' }));
+    expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
+
+    fireEvent.click(await screen.findByRole('button', { name: /^b\.gguf/ }));
+    expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Fresh profile' })).toBeVisible();
   });
 });

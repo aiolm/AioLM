@@ -460,4 +460,66 @@ describe('model settings editor', { timeout: 45000 }, () => {
     expect(source.settings.ctx_size).toBe(12288);
     expect(source.system_prompt).toBe('Saved prompt');
   });
+
+  it('keeps the selected profile across revert, rename, and set-default after switching models in-dialog', async () => {
+    vi.spyOn(api, 'sessionList').mockResolvedValue([]);
+    vi.spyOn(api, 'serverStatus').mockResolvedValue({ state: 'stopped' });
+    const chosen = captureProfile({ ...cfg, temperature: 0.3 }, 'Chosen profile', 'global', 'Chosen prompt');
+    const other = captureProfile({ ...cfg, temperature: 0.9 }, 'Other model profile', 'global', 'Other prompt');
+    const store = createTestStore({
+      ...cfg,
+      settings_profiles: {
+        ...emptyProfileLibrary(),
+        entries: [defaultSettingsProfile(), chosen, other],
+        applied: {
+          [profileTargetKey(cfg.active_model)]: materializeProfileApplication(cfg, '', defaultSettingsProfile()),
+          [profileTargetKey('models/b.gguf')]: materializeProfileApplication({ ...cfg, active_model: 'models/b.gguf', temperature: 0.9 }, 'Other prompt', other),
+        },
+      },
+    });
+    function Consumer() {
+      const settings = useModelSettings()!;
+      return <button type="button" onClick={() => settings.open({ target: { kind: 'default' } })}>Open settings</button>;
+    }
+    render(<I18nProvider initialLocale="en"><ModelSettingsProvider store={store}><Consumer /></ModelSettingsProvider></I18nProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Open settings' }));
+    await screen.findByRole('heading', { name: 'Choose runtime' });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to profile' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Chosen profile' }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'Preview' })).getByRole('button', { name: 'Select this profile' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Preview' })).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Use this profile and adjust options' }));
+
+    const modelB = await screen.findByRole('button', { name: /^b\.gguf/ });
+    fireEvent.click(modelB);
+    expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Chosen profile' })).toBeVisible();
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Generation' }));
+    fireEvent.change(numeric('temperature'), { target: { value: '1.3' } });
+    fireEvent.blur(numeric('temperature'));
+    expect(screen.getByRole('heading', { name: 'Chosen profile · Editing' })).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Revert' }));
+    await waitFor(() => expect(numeric('temperature')).toHaveValue(0.3));
+    expect(screen.getByRole('heading', { name: 'Chosen profile' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to profile' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Chosen profile · Selected' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+    fireEvent.change(screen.getByLabelText('Profile name'), { target: { value: 'Renamed profile' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
+    await screen.findByRole('button', { name: 'Renamed profile · Selected' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Set as default' }));
+    await waitFor(() => expect(store.cfg!.settings_profiles!.default_profile_id).toBe(chosen.id));
+    expect(screen.getByRole('button', { name: /Renamed profile · Selected/ })).toBeVisible();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use this profile and adjust options' }));
+    expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Renamed profile' })).toBeVisible();
+    fireEvent.click(screen.getByRole('tab', { name: 'Model' }));
+    expect(screen.getByRole('button', { name: /^b\.gguf/ })).toHaveAttribute('aria-pressed', 'true');
+  });
 });

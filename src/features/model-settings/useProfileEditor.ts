@@ -35,7 +35,9 @@ export function useProfileEditor(initial: AppConfig, cfg: AppConfig, initialAppl
   const prepareSaveAs = (name: string, _scope: SettingsProfile['scope'] = 'global') => {
     if (available.some(entry => entry.name === name.trim() || displayName(entry) === name.trim())) throw new Error('A profile with this name already exists.');
     const entry = newProfile(cfg, name, 'global', systemPrompt, benchmark);
-    const nextLibrary = structuredClone(library); nextLibrary.entries.push(entry);
+    const nextLibrary = structuredClone(library);
+    nextLibrary.entries.push(entry);
+    nextLibrary.provider_recent = { ...nextLibrary.provider_recent, [providerOf(cfg)]: entry.id };
     return prepared(nextLibrary, cfg, entry, systemPrompt, true, benchmark ? 'benchmark' : 'all');
   };
   const prepareUpdate = (id: string) => {

@@ -92,7 +92,7 @@ describe('model settings editor', { timeout: 45000 }, () => {
       { name: '模型-한글-🦊.gguf', path: nextPath, size_mb: 1500, is_vision: false },
     ], truncated: false });
     vi.spyOn(api, 'modelMetadata').mockResolvedValue({});
-    rememberExecution({ ...cfg, active_model: nextPath, ctx_size: 16384 });
+    rememberExecution({ ...cfg, active_model: nextPath, ctx_size: 16384, mmproj: 'models/next-mmproj.gguf' });
     const stored = localStorage.getItem('aiolm-model-execution');
     const initial = structuredClone(cfg);
     const initialBefore = structuredClone(initial);
@@ -134,19 +134,20 @@ describe('model settings editor', { timeout: 45000 }, () => {
     await act(async () => {
       expect(fireEvent.keyDown(path, { key: 'Enter', keyCode: 13, isComposing: false })).toBe(false);
     });
-    // Model selection and option adjustment are independent: the load happens
-    // directly, and an adjusted option keeps its entered value while unedited
-    // fields follow the model's own saved settings.
+    // Model selection stays on Adjust options and keeps the selected profile
+    // and any edited options while restoring only the model's paired companions.
     await waitFor(() => expect(nextModel).toHaveAttribute('aria-pressed', 'true'));
     expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).not.toBeInTheDocument();
-    openOptions();
+    expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
     await waitFor(() => expect(header()).toHaveAttribute('title', nextPath));
     expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).not.toBeInTheDocument();
     expect(oldModel).toHaveAttribute('aria-pressed', 'false');
     expect(nextModel).toHaveAttribute('aria-pressed', 'true');
-    expect(numeric('ctx_size')).toHaveValue(dirty ? 8192 : 16384);
+    expect(numeric('ctx_size')).toHaveValue(dirty ? 8192 : cfg.ctx_size);
     expect(path).toHaveValue(nextPath);
     expect(screen.queryByRole('button', { name: 'Load into editor' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Auxiliary models & LoRA' }));
+    expect(screen.getByRole('combobox', { name: /^--mmproj\b/ })).toHaveValue('models/next-mmproj.gguf');
     expect(onApply).not.toHaveBeenCalled(); expect(onClose).not.toHaveBeenCalled();
     expect(onProfileCommit).not.toHaveBeenCalled(); expect(onReloadProfile).not.toHaveBeenCalled();
     expect(getSaved()).toEqual(savedBefore);

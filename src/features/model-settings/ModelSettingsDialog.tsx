@@ -37,8 +37,8 @@ export interface ModelSettingsDialogProps {
   mode: 'default' | 'session' | 'benchmark' | 'project'; initialSection?: string;
   /** The owner closes this editor after durable save and launch acceptance. */
   onApply: (cfg: api.AppConfig, intent: 'save' | 'start' | 'apply', profiles: ProfileEditorResult) => Promise<void>;
-  onProfileCommit: (cfg: api.AppConfig, edit: ProfileEditorResult, applyTarget: boolean) => Promise<ProfileCommitResult>;
-  onReloadProfile: (draft: api.AppConfig) => Promise<ProfileCommitResult>;
+  onProfileCommit: (cfg: api.AppConfig, edit: ProfileEditorResult, applyTarget: boolean, profileId?: string) => Promise<ProfileCommitResult>;
+  onReloadProfile: (draft: api.AppConfig, profileId?: string) => Promise<ProfileCommitResult>;
   onClose: () => void; onManageRuntimes?: () => void;
   busy?: boolean; startPending?: boolean; liveState?: string;
   preflightState?: 'preparing' | 'saving' | 'checking' | 'loading' | 'cancelling';

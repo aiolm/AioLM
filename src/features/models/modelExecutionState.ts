@@ -28,15 +28,18 @@ export function rememberExecution(cfg: AppConfig) {
   window.localStorage.setItem(MODEL_EXECUTION_KEY, JSON.stringify(value));
 }
 
-export function restoreExecution(cfg: AppConfig, path: string): Partial<AppConfig> {
-  if (identity(cfg.active_model) === identity(path)) return { ...executionSnapshot(cfg), active_model: path };
+/** Read saved execution settings for a model path, returning undefined when none are recorded. */
+export function savedExecution(cfg: AppConfig, path: string): Partial<AppConfig> | undefined {
   const application = cfg.settings_profiles?.applied[profileTargetKey(path, 'default', providerOf(cfg))];
   const persisted = application && identity(application.model) === identity(path) ? application.settings : undefined;
-  let saved = persisted;
-  if (saved === undefined || saved === null) {
-    const models = read().models;
-    saved = models[profileTargetKey(path, 'default', providerOf(cfg))] ?? (providerOf(cfg) === 'llama.cpp' ? models[identity(path)] : undefined);
-  }
+  if (persisted !== undefined && persisted !== null) return persisted;
+  const models = read().models;
+  return models[profileTargetKey(path, 'default', providerOf(cfg))] ?? (providerOf(cfg) === 'llama.cpp' ? models[identity(path)] : undefined);
+}
+
+export function restoreExecution(cfg: AppConfig, path: string): Partial<AppConfig> {
+  if (identity(cfg.active_model) === identity(path)) return { ...executionSnapshot(cfg), active_model: path };
+  const saved = savedExecution(cfg, path);
   // Re-capture through the allowlist even when local storage was manually edited.
   return { ...executionSnapshot({ ...cfg, mmproj: '', spec_draft_model: '', spec_type: 'none', lora_adapters: [], ...saved }), active_model: path };
 }

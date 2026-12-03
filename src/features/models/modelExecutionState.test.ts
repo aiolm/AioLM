@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { testConfig } from '../../testing/appStore';
-import { executionSnapshot, rememberExecution, restoreExecution, previewExecution, MODEL_EXECUTION_KEY } from './modelExecutionState';
+import { executionSnapshot, rememberExecution, restoreExecution, previewExecution, savedExecution, MODEL_EXECUTION_KEY } from './modelExecutionState';
 import { captureProfile, emptyProfileLibrary, materializeProfileApplication, profileTargetKey } from '../../shared/config/settingsProfiles';
 
 describe('model execution memory', () => {
@@ -104,5 +104,25 @@ describe('model execution memory', () => {
     expect(localStorage.length).toBe(before);
     rememberExecution({ ...a, active_model: 'b.gguf', mmproj: 'b-projector.gguf' });
     expect(previewExecution(a, 'b.gguf').mmproj).toBe('b-projector.gguf');
+  });
+  it('reads savedExecution from applied profile snapshots first, then local memory, or returns undefined for unseen models', () => {
+    const remembered = { ...testConfig, active_model: 'models/b.gguf', ctx_size: 16384, mmproj: 'models/b-local.gguf' };
+    expect(savedExecution(testConfig, 'models/unseen.gguf')).toBeUndefined();
+    rememberExecution(remembered);
+    expect(savedExecution(testConfig, 'models/unseen.gguf')).toBeUndefined();
+    expect(savedExecution(testConfig, 'models/b.gguf')).toMatchObject({ ctx_size: 16384, mmproj: 'models/b-local.gguf' });
+    const profile = captureProfile({ ...testConfig, ctx_size: 32768, mmproj: 'models/b-applied.gguf' }, 'Saved', 'global', '');
+    const withApplied = {
+      ...testConfig,
+      settings_profiles: {
+        ...emptyProfileLibrary(),
+        entries: [profile],
+        applied: { [profileTargetKey('models/b.gguf')]: materializeProfileApplication({ ...testConfig, active_model: 'models/b.gguf', ctx_size: 32768, mmproj: 'models/b-applied.gguf' }, '', profile) },
+      },
+    };
+    const read = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('Cache unavailable'); });
+    try {
+      expect(savedExecution(withApplied, 'models/b.gguf')).toMatchObject({ ctx_size: 32768, mmproj: 'models/b-applied.gguf' });
+    } finally { read.mockRestore(); }
   });
 });

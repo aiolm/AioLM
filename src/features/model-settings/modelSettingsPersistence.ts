@@ -49,7 +49,7 @@ export function assignedTarget(config: api.AppConfig, application?: ProfileAppli
 }
 export function createProfilePersistence(options: ProfilePersistenceOptions) {
   const { latest, editor, lock, persistOwner, startInFlight, liveProfiles, deletedProfileFallbacks, setEditor, setBusy, setLaunching, setPreflightState, copy, locale, targetLabel, open } = options;
-  const savedTarget = (current: api.AppConfig, draft: api.AppConfig, previousApplication?: ProfileApplication): ProfileCommitResult => {
+  const savedTarget = (current: api.AppConfig, draft: api.AppConfig, previousApplication?: ProfileApplication, preferredProfileId?: string): ProfileCommitResult => {
     if (!editor) throw new Error(copy.loading);
     const { target } = editor.request;
     const modelPath = draft.active_model;
@@ -70,6 +70,15 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
     const sameTarget = providerOf(base) === provider && profileTargetKey(base.active_model) === profileTargetKey(modelPath);
     const application = appliedProfile({ ...current, ...selection, active_model: modelPath }, sameTarget ? id : 'default');
     const library = profileLibrary(current);
+    const preferred = preferredProfileId
+      ? library.entries.find(entry => entry.id === preferredProfileId && (entry.provider ?? 'llama.cpp') === provider)
+      : undefined;
+    if (preferred) {
+      const selected = application?.profile_id === preferred.id
+        ? application
+        : materializeProfileApplication(applyProfile(config, preferred), preferred.system_prompt ?? '', preferred);
+      return assignedTarget(config, selected, id);
+    }
     const recent = library.entries.find(entry => entry.id === library.provider_recent?.[provider] && (entry.provider ?? 'llama.cpp') === provider);
     const fallback = recent ? materializeProfileApplication(applyProfile(config, recent), recent.system_prompt ?? '', recent) : applyDefaultProfile(config, library).application;
     return assignedTarget(config, application ?? fallback, id);
@@ -86,16 +95,16 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
         existingSession: previous.existingSession || !!definition };
     });
   };
-  const reloadProfile = async (draft: api.AppConfig): Promise<ProfileCommitResult> => {
+  const reloadProfile = async (draft: api.AppConfig, profileId?: string): Promise<ProfileCommitResult> => {
     if (!editor || lock.current) throw new Error(copy.busy);
     const current = latest.current.getConfig();
     if (!current) throw new Error(copy.loading);
-    const result = savedTarget(current, draft);
+    const result = savedTarget(current, draft, undefined, profileId);
     const target = editor.request.target;
-    rebase(target.kind === 'project' || target.kind === 'benchmark' ? savedTarget(current, editor.base) : result);
+    rebase(target.kind === 'project' || target.kind === 'benchmark' ? savedTarget(current, editor.base, undefined, profileId) : result);
     return structuredClone(result);
   };
-  const persist = async (draft: api.AppConfig, intent: 'save' | 'start' | 'apply', profile: ProfileEditorResult, close: boolean, applyTarget = true): Promise<ProfileCommitResult> => {
+  const persist = async (draft: api.AppConfig, intent: 'save' | 'start' | 'apply', profile: ProfileEditorResult, close: boolean, applyTarget = true, profileId?: string): Promise<ProfileCommitResult> => {
     if (!editor || lock.current) throw new Error(copy.busy);
     draft = structuredClone(draft); profile = structuredClone(profile);
     const capturedEditor = editor;
@@ -169,7 +178,7 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
           if (previous.profile_id && removed.has(previous.profile_id) && replacement) deletedProfileFallbacks.current.set(key, structuredClone(replacement));
         }
         for (const [key, cached] of liveProfiles.current) if (cached.application.profile_id && removed.has(cached.application.profile_id)) liveProfiles.current.delete(key);
-        const result = savedTarget(saved, draft);
+        const result = savedTarget(saved, draft, undefined, profileId);
         const externalResult = externalApplication ? savedTarget(saved, capturedEditor.base, externalApplication) : undefined;
         persisted = result.config; application = result.application;
         rebase(externalResult ?? result);
@@ -314,6 +323,6 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
   const apply = async (draft: api.AppConfig, intent: 'save' | 'start' | 'apply', profile: ProfileEditorResult) => {
     await persist(draft, intent, intent === 'apply' ? profile : { ...profile, saveMode: editor?.request.target.kind === 'benchmark' ? 'benchmark' : 'all' }, true);
   };
-  const commitProfile = (draft: api.AppConfig, profile: ProfileEditorResult, applyTarget: boolean) => persist(draft, 'save', profile, false, applyTarget);
+  const commitProfile = (draft: api.AppConfig, profile: ProfileEditorResult, applyTarget: boolean, profileId?: string) => persist(draft, 'save', profile, false, applyTarget, profileId);
   return { apply, commitProfile, reloadProfile };
 }
