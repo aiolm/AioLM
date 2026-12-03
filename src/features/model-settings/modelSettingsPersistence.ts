@@ -15,8 +15,8 @@ import { finishTask, getTaskSnapshot, registerTask, removeTask, updateTask } fro
 import { type ModelSettingsRequest } from '../../shared/state/modelSettingsContext';
 import { modelSettingsCopy } from '../../shared/i18n/modelSettingsCopy';
 import { launchModelSettings } from './modelSettingsLaunch';
-import { appliedProfile, mergeProfileEditor, profileLibrary, profileLibraryConfigPatch, profileTargetConfigPatch, SettingsDeliveryError, type ProfileCommitResult, type ProfileEditorResult } from './profileEditor';
-import { applyProfile } from './profileWorkspaceState';
+import { appliedProfile, mergeProfileEditor, profileLibrary, profileLibraryConfigPatch, profileTargetConfigPatch, SettingsDeliveryError, type ProfileCommitResult, type ProfileEditorResult } from './profiles/profileEditor';
+import { applyProfile } from './profiles/profileWorkspaceState';
 export interface LaunchCancellation {
   editorKey: number;
   id: string;

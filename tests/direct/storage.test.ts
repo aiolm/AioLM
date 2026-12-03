@@ -2,8 +2,8 @@
 import { test, vi } from "vitest";
 import assert from "node:assert/strict";
 import { storageAdapter, storageSchema } from "../../src/shared/storage/storageAdapter.ts";
-import { CHAT_WORKSPACE_KEY, loadChatWorkspaceAsync, saveChatWorkspaceAsync } from "../../src/features/chat/chatHistory.ts";
-import { createChatThread } from "../../src/features/chat/chatWorkspace.ts";
+import { CHAT_WORKSPACE_KEY, loadChatWorkspaceAsync, saveChatWorkspaceAsync } from "../../src/features/chat/history/chatHistory.ts";
+import { createChatThread } from "../../src/features/chat/history/chatWorkspace.ts";
 
 test("storage contracts", async () => {
   assert.deepEqual(storageSchema(), { name: "aiolm-storage", version: 1, store: "values" });

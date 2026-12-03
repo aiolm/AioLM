@@ -7,7 +7,7 @@ import * as api from "../../shared/api/index";
 import type { AppStore } from "../../shared/state/store";
 import { defaultPreferences, type AppPreferences } from "../../shared/config/preferences";
 import { useModelSettings } from "../model-settings/ModelSettingsProvider";
-import { chatQueueCopy } from "./chatQueueCopy";
+import { chatQueueCopy } from "./copy/chatQueueCopy";
 
 vi.mock("../model-settings/ModelSettingsProvider", () => ({ useModelSettings: vi.fn(() => null) }));
 

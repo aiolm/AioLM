@@ -9,7 +9,7 @@ import { isNativeRuntimeAvailable } from "../../shared/api/transport";
 import { createTestStore } from "../../testing/appStore";
 import { defined } from "../../testing/assertDefined";
 import type { AppStore } from "../../shared/state/store";
-import { resetPersonalizationWarningDismissalForTests } from "./personalizationWarningDismissal";
+import { resetPersonalizationWarningDismissalForTests } from "./context/personalizationWarningDismissal";
 
 vi.mock("../model-settings/ModelSettingsProvider", () => ({ useModelSettings: vi.fn(() => null) }));
 vi.mock("../../shared/api/index", () => ({

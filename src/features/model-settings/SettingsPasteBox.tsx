@@ -5,7 +5,7 @@ import FeedbackBanner from '../../shared/ui/FeedbackBanner';
 import type { ServerOption } from '../../shared/config/serverOptions';
 import { parseSettingsText, type RejectedSetting } from './settingsImport';
 import { modelSettingsCopy } from '../../shared/i18n/modelSettingsCopy';
-import type { DraftPatch } from './DraftTuningEditor';
+import type { DraftPatch } from './editors/DraftTuningEditor';
 
 function rejectionText(entry: RejectedSetting, copy: (typeof modelSettingsCopy)['en']): string {
   if (entry.reason === 'request') return `${entry.flag} — ${copy.benchmarkRequest}`;

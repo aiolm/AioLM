@@ -8,7 +8,7 @@ import { sessionConfig, sessionDefinitionFromStatus, sessionPort } from '../../s
 import { loadedModelPath } from '../../shared/runtime/loadedModel';
 import { useSessionPolling } from '../../shared/hooks/useSessionPolling';
 import type { ModelSettingsContext } from '../../shared/state/modelSettingsContext';
-import { embeddingSessions, selectEmbeddingSession } from './embeddingTarget';
+import { embeddingSessions, selectEmbeddingSession } from './context/embeddingTarget';
 
 export interface ChatSessionOptions {
   store: AppStore;

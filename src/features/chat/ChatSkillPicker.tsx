@@ -4,7 +4,7 @@ import { normalizeDisplayText } from "../../shared/lib/displayPaths";
 import StableLabel from "../../shared/ui/StableLabel";
 import FeedbackBanner from "../../shared/ui/FeedbackBanner";
 import type { ChatPersonalizationTextKey } from "../../shared/i18n/chatPersonalizationText";
-import { filterSkills } from "./chatPersonalization";
+import { filterSkills } from "./context/chatPersonalization";
 
 interface ChatSkillPickerProps {
   native: boolean;

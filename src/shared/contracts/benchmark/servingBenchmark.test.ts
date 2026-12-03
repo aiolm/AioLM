@@ -3,7 +3,7 @@ import { publicModelSource, toPublicBenchmark, validatePublicBenchmark } from '.
 import { localBenchmarkProfileSource, publicBenchmarkProfileSource, validateBenchmarkProfileSource } from './configuration';
 import { summarizeServingPoints } from './aggregation';
 import type { ServingPerformanceBenchmarkRecord } from '../../api/benchmarkHistory';
-import { PERFORMANCE_HISTORY_KEY, isPerformanceRecord, readPerformanceHistory, recordedBenchmarkModelLabel, savePerformanceRecord } from '../../../features/bench/performanceRecords';
+import { PERFORMANCE_HISTORY_KEY, isPerformanceRecord, readPerformanceHistory, recordedBenchmarkModelLabel, savePerformanceRecord } from '../../../features/bench/performance/performanceRecords';
 import { defined } from '../../../testing/assertDefined';
 import { servingBenchmark as serving } from '../../../testing/servingBenchmark';
 import { createPublicationBody, parseStoredPublicationBody } from './publication';

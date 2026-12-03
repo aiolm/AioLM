@@ -87,8 +87,8 @@ vi.mock("./ChatMessageLog", async () => {
   } };
 });
 
-vi.mock("./chatHistory", async () => {
-  const actual = await vi.importActual<typeof import("./chatHistory")>("./chatHistory");
+vi.mock("./history/chatHistory", async () => {
+  const actual = await vi.importActual<typeof import("./history/chatHistory")>("./history/chatHistory");
   return {
     ...actual,
     loadChatWorkspace: () => seedWorkspace,

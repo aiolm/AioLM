@@ -7,9 +7,9 @@ import {
   loadChatWorkspaceAsync,
   saveChatWorkspace,
   saveChatWorkspaceAsync,
-} from "../../src/features/chat/chatHistory.ts";
-import { chatRetrySnapshot, savedRetry } from "../../src/features/chat/chatRetrySnapshot.ts";
-import { createChatThread, defaultChatWorkspace, mergeHydratedWorkspace, threadMatchesQuery, titleFromMessage } from "../../src/features/chat/chatWorkspace.ts";
+} from "../../src/features/chat/history/chatHistory.ts";
+import { chatRetrySnapshot, savedRetry } from "../../src/features/chat/send/chatRetrySnapshot.ts";
+import { createChatThread, defaultChatWorkspace, mergeHydratedWorkspace, threadMatchesQuery, titleFromMessage } from "../../src/features/chat/history/chatWorkspace.ts";
 import type { ChatHistoryMessage, ChatStorage } from "../../src/shared/api/conversationTypes.ts";
 import { storageAdapter } from "../../src/shared/storage/storageAdapter.ts";
 import { defined } from "../../src/testing/assertDefined.ts";

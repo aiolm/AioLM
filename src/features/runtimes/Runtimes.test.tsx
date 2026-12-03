@@ -15,7 +15,7 @@ import { effectiveSchema } from "../../testing/effectiveSchema";
 import { testConfig } from "../../testing/appStore";
 import { defined } from "../../testing/assertDefined";
 import { getTaskSnapshot, registerTask, removeTask } from "../../shared/state/taskRegistry";
-import ActivityCenter from "../../shared/ui/ActivityCenter";
+import ActivityCenter from "../../shared/ui/centers/ActivityCenter";
 import DownloadsCenter from "../../shared/ui/DownloadsCenter";
 import { PanelFeedbackOutlet, PanelFeedbackProvider } from "../../shared/ui/PanelFeedback";
 import { IpcError } from "../../shared/api/ipcError";

@@ -5,7 +5,7 @@ import { isLifecycleCancellation } from '../../shared/lib/serverLifecycle';
 import { notifySessionStatusChanged } from '../../shared/runtime/sessionUtils';
 import { anySessionActivity, sessionHasActivity } from '../../shared/state/sessionActivity';
 import { finishTask, getTaskSnapshot, registerTask, updateTask } from '../../shared/state/taskRegistry';
-import { prepareSessionProfile } from '../model-settings/prepareSessionProfile';
+import { prepareSessionProfile } from '../model-settings/profiles/prepareSessionProfile';
 import type { ChatSessionOptions } from './useChatSession';
 
 interface ChatSessionLoadOptions extends Pick<ChatSessionOptions, 'store' | 'modelSettings' | 't'> {

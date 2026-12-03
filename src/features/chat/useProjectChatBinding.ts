@@ -4,8 +4,8 @@ import type { Locale } from "../../shared/i18n/i18nCatalog";
 import { activeProjectId, PROJECT_APPLIED_EVENT, PROJECTS_CHANGED_EVENT, readProjects, type ProjectPreset } from "../projects/projectStore";
 import type { ChatWorkspace } from "../../shared/api/conversationTypes";
 import type { DocumentAttachment } from "../../shared/api/mediaTypes";
-import { projectChatBindingCopy, projectDocumentBindingError } from "./projectChatBindingCopy";
-import type { ChatPhase } from "./chatSendTypes";
+import { projectChatBindingCopy, projectDocumentBindingError } from "./copy/projectChatBindingCopy";
+import type { ChatPhase } from "./send/chatSendTypes";
 
 const MAX_AUTOMATIC_DOCUMENTS = 4;
 

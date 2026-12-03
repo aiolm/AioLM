@@ -16,7 +16,7 @@ import type { AppStore } from '../../shared/state/store';
 import FeedbackBanner from '../../shared/ui/FeedbackBanner';
 import { modelSettingsContext as Context,MANAGE_MODEL_RUNTIMES,type ModelProfile,type ModelSettingsRequest } from '../../shared/state/modelSettingsContext';
 import { assignedTarget,createProfilePersistence,type LaunchCancellation,type SettingsEditor } from './modelSettingsPersistence';
-import { appliedProfile,profileLibrary,requestProfileFromApplication } from './profileEditor';
+import { appliedProfile,profileLibrary,requestProfileFromApplication } from './profiles/profileEditor';
 
 export { MANAGE_MODEL_RUNTIMES,useModelSettings } from '../../shared/state/modelSettingsContext';
 export type { ExecutionTarget,ModelSettingsContext,ModelSettingsRequest } from '../../shared/state/modelSettingsContext';

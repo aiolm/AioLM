@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import type { ChatThread, ChatWorkspace } from "../../shared/api/conversationTypes";
-import { loadChatWorkspaceAsync, saveChatWorkspaceAsync } from "./chatHistory";
+import { loadChatWorkspaceAsync, saveChatWorkspaceAsync } from "./history/chatHistory";
 import { useChatThreads } from "./useChatThreads";
-import type { ChatPhase } from "./chatSendTypes";
+import type { ChatPhase } from "./send/chatSendTypes";
 import { defined } from "../../testing/assertDefined";
 
 const thread = (id: string, title: string, updatedAt: number): ChatThread => ({
@@ -15,8 +15,8 @@ const workspace: ChatWorkspace = {
   threads: [thread("older", "Recipes", 1), thread("newer", "Release notes", 2)],
 };
 
-vi.mock("./chatHistory", async (importOriginal) => ({
-  ...await importOriginal<typeof import("./chatHistory")>(),
+vi.mock("./history/chatHistory", async (importOriginal) => ({
+  ...await importOriginal<typeof import("./history/chatHistory")>(),
   loadChatWorkspace: () => workspace,
   loadChatWorkspaceAsync: vi.fn(async () => workspace),
   saveChatWorkspaceAsync: vi.fn(async () => "local"),

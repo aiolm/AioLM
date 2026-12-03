@@ -12,7 +12,7 @@ import { registerSessionActivityCancel, setSessionActivity } from '../../shared/
 import type { ModelSettingsDialogProps } from './ModelSettingsDialog';
 import { ModelSettingsProvider, useModelSettings, type ModelSettingsContext, type ModelSettingsRequest } from './ModelSettingsProvider';
 import { applySettingsProfile, captureProfile, deleteSettingsProfile, emptyProfileLibrary, ensureProfileLibrary, materializeProfileApplication, profileSettingsSnapshot, profileTargetKey, setDefaultSettingsProfile } from '../../shared/config/settingsProfiles';
-import { profileLibraryConfigPatch, requestProfileFromApplication, SettingsDeliveryError, type ProfileCommitResult, type ProfileEditorResult } from './profileEditor';
+import { profileLibraryConfigPatch, requestProfileFromApplication, SettingsDeliveryError, type ProfileCommitResult, type ProfileEditorResult } from './profiles/profileEditor';
 import { createConfigSaveQueue } from '../../shared/state/configSaveQueue';
 import { getTaskSnapshot, removeTask } from '../../shared/state/taskRegistry';
 import TaskStrip from '../../shared/ui/TaskStrip';

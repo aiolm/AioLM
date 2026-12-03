@@ -8,25 +8,25 @@ import { chatPersonalizationText, type ChatPersonalizationTextKey } from '../../
 import { useFlashMessage } from '../../shared/hooks/useFlashMessage';
 import { useModelSettings } from '../model-settings/ModelSettingsProvider';
 import { useChatThreads } from './useChatThreads';
-import { useChatAttachments } from './useChatAttachments';
-import { useNativeAttachmentDrop } from './useNativeAttachmentDrop';
+import { useChatAttachments } from './media/useChatAttachments';
+import { useNativeAttachmentDrop } from './media/useNativeAttachmentDrop';
 import { useChatMcpTools } from './useChatMcpTools';
-import { useChatSend } from './useChatSend';
-import type { ChatPhase, QueuedChatMessage } from './chatSendTypes';
+import { useChatSend } from './send/useChatSend';
+import type { ChatPhase, QueuedChatMessage } from './send/chatSendTypes';
 import type { ChatBusySubmit } from '../../shared/config/preferences';
-import { chatQueueCopy } from './chatQueueCopy';
-import { titleFromMessage } from './chatWorkspace';
-import { unfinishedReply } from './chatRetrySnapshot';
+import { chatQueueCopy } from './copy/chatQueueCopy';
+import { titleFromMessage } from './history/chatWorkspace';
+import { unfinishedReply } from './send/chatRetrySnapshot';
 import { useChatSkills } from './useChatSkills';
-import { canPrepareAttachment } from './mediaPreprocessing';
-import { chatTemplateCopy } from './chatTemplateCopy';
-import { chatTaskCopy } from './chatTaskCopy';
+import { canPrepareAttachment } from './media/mediaPreprocessing';
+import { chatTemplateCopy } from './copy/chatTemplateCopy';
+import { chatTaskCopy } from './copy/chatTaskCopy';
 import { useProjectChatBinding } from './useProjectChatBinding';
-import { displayChatTitle, isGeneratedChatTitle } from './chatThreadTitle';
+import { displayChatTitle, isGeneratedChatTitle } from './history/chatThreadTitle';
 import { useChatSession } from './useChatSession';
 import { useChatSessionLoad } from './useChatSessionLoad';
 import { useChatScroll } from './useChatScroll';
-import { useChatRetryTools } from './useChatRetryTools';
+import { useChatRetryTools } from './send/useChatRetryTools';
 
 export interface ChatPanelProps {
   store: AppStore;

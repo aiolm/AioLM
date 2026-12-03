@@ -28,7 +28,7 @@ import { useModelSettings } from '../model-settings/ModelSettingsProvider';
 import { profileApplicationConfig, profileSettingsSnapshot, settingsEqual, type ProfileApplication } from '../../shared/config/settingsProfiles';
 import { resolveProfileForExecution } from '../../shared/config/profileAssignments';
 import { executionSettings } from '../../shared/config/executionSettings';
-import { appliedProfile, mergeProfileEditor, profileLibrary } from '../model-settings/profileEditor';
+import { appliedProfile, mergeProfileEditor, profileLibrary } from '../model-settings/profiles/profileEditor';
 import { useProjectResources } from "./useProjectResources";
 
 function fileName(project: ProjectPreset): string {

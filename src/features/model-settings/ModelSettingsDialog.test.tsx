@@ -5,11 +5,11 @@ import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-libra
 import { rememberExecution } from '../../shared/state/modelExecutionState';
 import { captureProfile, emptyProfileLibrary, materializeProfileApplication, profileTargetKey } from '../../shared/config/settingsProfiles';
 import * as api from '../../shared/api';
-import { appliedProfile, SettingsDeliveryError } from './profileEditor';
+import { appliedProfile, SettingsDeliveryError } from './profiles/profileEditor';
 import { IpcError } from '../../shared/api/ipcError';
-import { describeLaunchFailure, profileStatusCopy } from './profileStatusCopy';
+import { describeLaunchFailure, profileStatusCopy } from './copy/profileStatusCopy';
 import { effectiveSchema, schemaOption } from '../../testing/effectiveSchema';
-import { ORDER_KEY } from '../runtimes/optionOrder';
+import { ORDER_KEY } from '../runtimes/schema/optionOrder';
 
 // Each file keeps isolated mocks and the original semantic journeys.
 describe('model settings editor', { timeout: 45000 }, () => {

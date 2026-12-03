@@ -20,14 +20,14 @@ import {
   useRuntimePendingStore,
 } from "../state/runtimePendingStore";
 import { dismissTask, useDownloadCenterTasks } from "../state/taskRegistry";
-import { activityCenterCopy } from "./activityCenterCopy";
+import { activityCenterCopy } from "./centers/activityCenterCopy";
 import ConfirmDialog from "./ConfirmDialog";
 import DownloadActiveGroup from "./downloads/DownloadActiveGroup";
 import { formatRuntimeEntryName } from "./downloads/downloadFormatters";
 import DownloadHistoryGroups from "./downloads/DownloadHistoryGroups";
 import DownloadPausedGroup from "./downloads/DownloadPausedGroup";
 import FeedbackBanner from "./FeedbackBanner";
-import { headerPopoverStyle, useExclusiveHeaderPopover, useHeaderPopoverPosition } from "./useHeaderPopoverPosition";
+import { headerPopoverStyle, useExclusiveHeaderPopover, useHeaderPopoverPosition } from "./centers/useHeaderPopoverPosition";
 
 export default function DownloadsCenter({
   onConfigureModel,

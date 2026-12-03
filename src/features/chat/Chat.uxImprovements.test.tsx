@@ -1,8 +1,8 @@
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ChatPanel from './Chat';
-import { clearChatWorkspace, loadChatWorkspace, saveChatWorkspaceAsync } from './chatHistory';
-import { createChatThread } from './chatWorkspace';
+import { clearChatWorkspace, loadChatWorkspace, saveChatWorkspaceAsync } from './history/chatHistory';
+import { createChatThread } from './history/chatWorkspace';
 import { useChatScroll } from './useChatScroll';
 import * as api from '../../shared/api/index';
 import { getChatPersonalization, type ChatSkill } from '../../shared/api/personalization';

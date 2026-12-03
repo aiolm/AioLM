@@ -9,19 +9,19 @@ import ChatComposer from "./ChatComposer";
 import { providerCopy } from '../../shared/i18n/providerCopy';
 import { modelSettingsCopy } from "../../shared/i18n/modelSettingsCopy";
 import { formatModelLabel, isModelFilePath, normalizeDisplayPath } from "../../shared/lib/displayPaths";
-import { chatRetryCopy, chatRetryToolsCopy } from "./chatRetryCopy";
+import { chatRetryCopy, chatRetryToolsCopy } from "./copy/chatRetryCopy";
 import ChatSkillPicker from "./ChatSkillPicker";
-import { dismissPersonalizationWarnings, useVisiblePersonalizationWarnings } from "./personalizationWarningDismissal";
-import { embeddingSessionLabel } from './embeddingTarget';
-import { embeddingTargetCopy } from './embeddingTargetCopy';
-import { mediaPreparationCopy } from './mediaPreparationCopy';
-import { projectChatBindingCopy } from './projectChatBindingCopy';
+import { dismissPersonalizationWarnings, useVisiblePersonalizationWarnings } from "./context/personalizationWarningDismissal";
+import { embeddingSessionLabel } from './context/embeddingTarget';
+import { embeddingTargetCopy } from './copy/embeddingTargetCopy';
+import { mediaPreparationCopy } from './copy/mediaPreparationCopy';
+import { projectChatBindingCopy } from './copy/projectChatBindingCopy';
 import FeedbackBanner from '../../shared/ui/FeedbackBanner';
 import PanelFeedback from '../../shared/ui/PanelFeedback';
-import { displayChatTitle } from './chatThreadTitle';
-import { chatPersistenceCopy } from './chatPersistenceCopy';
+import { displayChatTitle } from './history/chatThreadTitle';
+import { chatPersistenceCopy } from './copy/chatPersistenceCopy';
 import { LocalTaskCancelButton } from '../../shared/ui/TaskCancellation';
-import { chatTurnOwnerCopy } from './chatTurnOwnerCopy';
+import { chatTurnOwnerCopy } from './copy/chatTurnOwnerCopy';
 import { useChatPanelController, type ChatPanelProps } from './useChatPanelController';
 
 export default function ChatPanel({ store, preferences, onOpenModels, onDiscoverModels, active = true }: ChatPanelProps) {

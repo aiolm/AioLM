@@ -2,7 +2,7 @@ import type { ChatContentPart, ChatMessage } from "../../shared/api/types";
 import type { JsonObject } from "../../shared/config/tuningValidation";
 import type { ChatCitation, DocumentAttachment, ImageAttachment } from "../../shared/api/mediaTypes.ts";
 import type { DocumentChunk, RankedDocumentChunk } from "./chatTypes.ts";
-import { validMediaPreparation } from './mediaPreparationHistory.ts';
+import { validMediaPreparation } from './media/mediaPreparationHistory.ts';
 
 export type { DocumentChunk, ImageAttachment, RankedDocumentChunk } from "./chatTypes.ts";
 

@@ -8,7 +8,7 @@ import { ModelSettingsDialog, type ModelSettingsDialogProps } from './ModelSetti
 import { rememberExecution } from '../../shared/state/modelExecutionState';
 import { captureProfile, emptyProfileLibrary, materializeProfileApplication, profileTargetKey } from '../../shared/config/settingsProfiles';
 import * as api from '../../shared/api';
-import { appliedProfile, mergeProfileEditor } from './profileEditor';
+import { appliedProfile, mergeProfileEditor } from './profiles/profileEditor';
 
 const match: { objectContaining: (value: Record<string, unknown>) => unknown } = expect;
 

@@ -78,7 +78,7 @@ export default [
     },
   },
   {
-    files: ["src/features/chat/MediaPreview.tsx"],
+    files: ["src/features/chat/media/MediaPreview.tsx"],
     rules: {
       // Local user media previews have no caption-track source.
       "jsx-a11y/media-has-caption": "off",
@@ -168,7 +168,7 @@ export default [
       "no-restricted-imports": ["error", {
         patterns: [
           { group: ["**/app/**", "**/testing/**"], message: "Features receive application callbacks through props and use shared contracts instead of importing the app shell." },
-          { group: ["../model-settings", "../model-settings/**"], message: "Break runtimes -> model-settings cycle; use shared contracts/i18n instead." },
+          { group: ["../model-settings", "../model-settings/**", "../../model-settings", "../../model-settings/**", "../../../model-settings", "../../../model-settings/**"], message: "Break runtimes -> model-settings cycle; use shared contracts/i18n instead." },
         ],
       }],
     },
@@ -180,7 +180,7 @@ export default [
       "no-restricted-imports": ["error", {
         patterns: [
           { group: ["**/app/**", "**/testing/**"], message: "Features receive application callbacks through props and use shared contracts instead of importing the app shell." },
-          { group: ["../chat", "../chat/**", "../discover", "../discover/**"], message: "Keep models independent of chat and discover; use shared modules instead." },
+          { group: ["../chat", "../chat/**", "../../chat", "../../chat/**", "../../../chat", "../../../chat/**", "../discover", "../discover/**", "../../discover", "../../discover/**", "../../../discover", "../../../discover/**"], message: "Keep models independent of chat and discover; use shared modules instead." },
         ],
       }],
     },
@@ -192,7 +192,7 @@ export default [
       "no-restricted-imports": ["error", {
         patterns: [
           { group: ["**/app/**", "**/testing/**"], message: "Features receive application callbacks through props and use shared contracts instead of importing the app shell." },
-          { group: ["../models", "../models/**"], message: "Keep chat independent of models; use shared UI/runtime modules instead." },
+          { group: ["../models", "../models/**", "../../models", "../../models/**", "../../../models", "../../../models/**"], message: "Keep chat independent of models; use shared UI/runtime modules instead." },
         ],
       }],
     },
@@ -204,7 +204,7 @@ export default [
       "no-restricted-imports": ["error", {
         patterns: [
           { group: ["**/app/**", "**/testing/**"], message: "Features receive application callbacks through props and use shared contracts instead of importing the app shell." },
-          { group: ["../models", "../models/**"], message: "Keep discover independent of models; use shared state/lib modules instead." },
+          { group: ["../models", "../models/**", "../../models", "../../models/**", "../../../models", "../../../models/**"], message: "Keep discover independent of models; use shared state/lib modules instead." },
         ],
       }],
     },
@@ -216,7 +216,7 @@ export default [
       "no-restricted-imports": ["error", {
         patterns: [
           { group: ["**/app/**", "**/testing/**"], message: "Features receive application callbacks through props and use shared contracts instead of importing the app shell." },
-          { group: ["../models", "../models/**"], message: "Keep model-settings independent of models; use shared state/config modules instead." },
+          { group: ["../models", "../models/**", "../../models", "../../models/**", "../../../models", "../../../models/**"], message: "Keep model-settings independent of models; use shared state/config modules instead." },
         ],
       }],
     },

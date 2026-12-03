@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import MessageBubble from './MessageBubble';
 import type { ChatHistoryMessage } from '../../shared/api/conversationTypes'
-import type { ChatPhase } from './chatSendTypes';
+import type { ChatPhase } from './send/chatSendTypes';
 
 function bubble(message: ChatHistoryMessage, phase: ChatPhase, isLast = true) {
   return <MessageBubble message={message} index={0} isLast={isLast} phase={phase} copied={false} compact={false} locale="ko" onCopy={vi.fn()} />;

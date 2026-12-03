@@ -3,7 +3,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../shared/i18n/i18n';
 import ChatComposer from './ChatComposer';
-import { chatQueueCopy } from './chatQueueCopy';
+import { chatQueueCopy } from './copy/chatQueueCopy';
 
 const copy = chatQueueCopy.en;
 

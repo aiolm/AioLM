@@ -17,7 +17,7 @@ import {
   registerTask,
   removeTask,
 } from '../state/taskRegistry';
-import ActivityCenter from './ActivityCenter';
+import ActivityCenter from './centers/ActivityCenter';
 import DownloadsCenter from './DownloadsCenter';
 import { PanelFeedbackOutlet, PanelFeedbackProvider } from './PanelFeedback';
 

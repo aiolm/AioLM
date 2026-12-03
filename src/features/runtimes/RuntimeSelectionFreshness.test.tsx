@@ -7,8 +7,8 @@ import { testConfig } from '../../testing/appStore';
 import RuntimeSelectionLabel from '../../shared/ui/RuntimeSelectionLabel';
 import { publishInstalledRuntimes, resetInstalledRuntimes } from '../../shared/runtime/installedRuntimes';
 import { publishRuntimeCatalog } from '../../shared/api/providers';
-import ExternalRuntimeRegistration from './ExternalRuntimeRegistration';
-import ProviderEnvironments from './ProviderEnvironments';
+import ExternalRuntimeRegistration from './registration/ExternalRuntimeRegistration';
+import ProviderEnvironments from './registration/ProviderEnvironments';
 
 vi.mock('../../shared/api', async importOriginal => ({
   ...await importOriginal<typeof import('../../shared/api')>(),

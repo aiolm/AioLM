@@ -15,10 +15,10 @@ import { defined } from "../../testing/assertDefined";
 import { useSessionPolling } from "../../shared/hooks/useSessionPolling";
 import { captureProfile, defaultSettingsProfile, emptyProfileLibrary, materializeProfileApplication, profileTargetKey } from "../../shared/config/settingsProfiles";
 import { projectFromConfig, setActiveProjectId, writeProjects } from "../projects/projectStore";
-import { loadChatWorkspace, saveChatWorkspace } from "./chatHistory";
-import { createChatThread } from "./chatWorkspace";
+import { loadChatWorkspace, saveChatWorkspace } from "./history/chatHistory";
+import { createChatThread } from "./history/chatWorkspace";
 import type { ChatRetrySnapshot } from "../../shared/api/conversationTypes";
-import { chatQueueCopy } from "./chatQueueCopy";
+import { chatQueueCopy } from "./copy/chatQueueCopy";
 import { getTaskSnapshot, removeTask } from '../../shared/state/taskRegistry';
 
 vi.mock("../model-settings/ModelSettingsProvider", () => ({ useModelSettings: vi.fn(() => null) }));

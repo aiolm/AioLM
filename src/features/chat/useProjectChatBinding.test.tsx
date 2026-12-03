@@ -6,12 +6,12 @@ import { readDocumentBinding } from "../../shared/api/index";
 import type { Locale } from "../../shared/i18n/i18nCatalog";
 import { testConfig } from "../../testing/appStore";
 import { projectFromConfig, setActiveProjectId, writeProjects, type ProjectPreset } from "../projects/projectStore";
-import { createChatThread } from "./chatWorkspace";
+import { createChatThread } from "./history/chatWorkspace";
 import type { ChatWorkspace } from "../../shared/api/conversationTypes";
 import type { DocumentAttachment } from "../../shared/api/mediaTypes";
 import { useProjectChatBinding } from "./useProjectChatBinding";
-import { projectChatBindingCopy } from "./projectChatBindingCopy";
-import type { ChatPhase } from "./chatSendTypes";
+import { projectChatBindingCopy } from "./copy/projectChatBindingCopy";
+import type { ChatPhase } from "./send/chatSendTypes";
 
 vi.mock("../../shared/api/index", () => ({ readDocumentBinding: vi.fn() }));
 

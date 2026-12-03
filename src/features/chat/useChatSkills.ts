@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getChatPersonalization, PERSONALIZATION_CHANGED_EVENT, type ChatSkill } from "../../shared/api/personalization";
 import { isNativeRuntimeAvailable } from "../../shared/api/transport";
-import { isSafeSkillId } from "./chatPersonalization";
+import { isSafeSkillId } from "./context/chatPersonalization";
 
 /**
  * Composer state for the manual skill picker. The catalog shown here is only

@@ -2,7 +2,7 @@ import { intlLocales, type Locale } from "../../shared/i18n/i18nCatalog";
 import { translate } from "../../shared/i18n/i18nUnified";
 import type { ChatTextKey } from "../../shared/i18n/chatI18n";
 import type { ResponseMetrics as ResponseMetricsData } from "../../shared/lib/metrics";
-import { responseMetricUnavailableCopy } from "./responseMetricCopy";
+import { responseMetricUnavailableCopy } from "./copy/responseMetricCopy";
 
 interface ResponseMetricsProps {
   metrics: ResponseMetricsData;

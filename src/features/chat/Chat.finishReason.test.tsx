@@ -6,8 +6,8 @@ import { translate } from '../../shared/i18n/i18nUnified';
 import { defined } from '../../testing/assertDefined';
 import ChatComposer from './ChatComposer';
 import MessageBubble from './MessageBubble';
-import { loadChatWorkspace, saveChatWorkspace } from './chatHistory';
-import { defaultChatWorkspace } from './chatWorkspace';
+import { loadChatWorkspace, saveChatWorkspace } from './history/chatHistory';
+import { defaultChatWorkspace } from './history/chatWorkspace';
 
 it('keeps the output limit notice with the saved partial answer after reloading', () => {
   const workspace = defaultChatWorkspace(100);

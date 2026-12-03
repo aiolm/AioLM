@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
-import { CHAT_WORKSPACE_CLEAR_EVENT, isChatWorkspaceClearing, loadChatWorkspace, loadChatWorkspaceAsync, saveChatWorkspaceAsync } from "./chatHistory";
-import { createChatThread, mergeHydratedWorkspace, threadMatchesQuery, titleFromMessage } from "./chatWorkspace";
-import { isPristineThread } from "./chatHistorySchema";
+import { CHAT_WORKSPACE_CLEAR_EVENT, isChatWorkspaceClearing, loadChatWorkspace, loadChatWorkspaceAsync, saveChatWorkspaceAsync } from "./history/chatHistory";
+import { createChatThread, mergeHydratedWorkspace, threadMatchesQuery, titleFromMessage } from "./history/chatWorkspace";
+import { isPristineThread } from "./history/chatHistorySchema";
 import type { ChatHistoryMessage, ChatThread, ChatWorkspace, ChatWorkspaceClearDetail } from "../../shared/api/conversationTypes";
-import { removeDocumentVectorsForPaths } from "./documentIndex";
+import { removeDocumentVectorsForPaths } from "./context/documentIndex";
 import { shouldConfirmDestructive } from "../../shared/config/preferences";
 import { trackInitialRead } from "../../shared/ui/initialLayout";
-import { displayChatTitle, isGeneratedChatTitle } from './chatThreadTitle';
-import type { ChatPhase } from "./chatSendTypes";
+import { displayChatTitle, isGeneratedChatTitle } from './history/chatThreadTitle';
+import type { ChatPhase } from "./send/chatSendTypes";
 
 type Msg = ChatHistoryMessage;
 

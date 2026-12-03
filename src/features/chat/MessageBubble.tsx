@@ -1,8 +1,8 @@
 import ModelName from '../../shared/ui/ModelName';
-import MediaPreview from './MediaPreview';
+import MediaPreview from './media/MediaPreview';
 import { memo } from "react";
 import type { ChatHistoryMessage } from "../../shared/api/conversationTypes";
-import type { ChatPhase } from "./chatSendTypes";
+import type { ChatPhase } from "./send/chatSendTypes";
 import type { ChatTextKey } from "../../shared/i18n/chatI18n";
 import { translate } from "../../shared/i18n/i18nUnified";
 import { normalizeDisplayPath, normalizeDisplayText } from "../../shared/lib/displayPaths";
@@ -10,9 +10,9 @@ import ModelIcon from "../../shared/ui/ModelIcon";
 import Badge from "../../shared/ui/Badge";
 import StableLabel from "../../shared/ui/StableLabel";
 import type { Locale } from "../../shared/i18n/i18nCatalog";
-import ChatMarkdown from "./ChatMarkdown";
+import ChatMarkdown from "./markdown/ChatMarkdown";
 import ResponseMetrics from "./ResponseMetrics";
-import { chatReplyStateCopy } from "./chatRetryCopy";
+import { chatReplyStateCopy } from "./copy/chatRetryCopy";
 
 interface MessageBubbleProps {
   message: ChatHistoryMessage;

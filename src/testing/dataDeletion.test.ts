@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
-import { clearChatWorkspace, dropLegacyChatWorkspace, loadChatWorkspace, saveChatWorkspace } from "../features/chat/chatHistory";
+import { clearChatWorkspace, dropLegacyChatWorkspace, loadChatWorkspace, saveChatWorkspace } from "../features/chat/history/chatHistory";
 import type { ChatWorkspace } from "../shared/api/conversationTypes";
-import { indexRecordsForChunks, removeDocumentVectorsForPaths } from "../features/chat/documentIndex";
+import { indexRecordsForChunks, removeDocumentVectorsForPaths } from "../features/chat/context/documentIndex";
 import { defaultPreferences, savePreferences, shouldConfirmDestructive } from "../shared/config/preferences";
 import { defined } from './assertDefined';
 

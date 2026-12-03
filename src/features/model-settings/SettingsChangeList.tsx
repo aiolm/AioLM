@@ -7,11 +7,11 @@ import type { ReactNode } from 'react';
 import type { ServerOption } from '../../shared/config/serverOptions';
 import { normalizeDisplayPath } from '../../shared/lib/displayPaths';
 import { runtimeVersionLabel, useInstalledRuntimes } from '../../shared/runtime/installedRuntimes';
-import { profileControlCopy, profileFieldLabel } from './profileControlCopy';
+import { profileControlCopy, profileFieldLabel } from './copy/profileControlCopy';
 import { providerDisplayName, providerOf, type AppConfig } from '../../shared/api';
-import { useProfileRuntimeSchema } from './useProfileRuntimeSchema';
-import { profileSchemaCopy } from './profileSchemaCopy';
-import { profileValueMask } from './profileValueMask';
+import { useProfileRuntimeSchema } from './profiles/useProfileRuntimeSchema';
+import { profileSchemaCopy } from './copy/profileSchemaCopy';
+import { profileValueMask } from './profiles/profileValueMask';
 
 /** Renders a stored value the way the profile detail panel does, so the same
  *  value reads identically wherever it is shown. */

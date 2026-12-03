@@ -8,7 +8,7 @@ import { finishTask, updateTask } from '../../shared/state/taskRegistry';
 import { type ModelSettingsRequest } from '../../shared/state/modelSettingsContext';
 import { modelSettingsCopy } from '../../shared/i18n/modelSettingsCopy';
 import type { LaunchCancellation, ProfilePersistenceOptions, SettingsEditor } from './modelSettingsPersistence';
-import { appliedProfile, mergeProfileEditor, profileLibrary, profileTargetConfigPatch } from './profileEditor';
+import { appliedProfile, mergeProfileEditor, profileLibrary, profileTargetConfigPatch } from './profiles/profileEditor';
 interface LaunchOptions extends ProfilePersistenceOptions {
   owner: LaunchCancellation; capturedEditor: SettingsEditor; saved: api.AppConfig; application: ProfileApplication;
   target: ModelSettingsRequest['target']; id: string; status: api.ServerStatus | api.SessionStatus | undefined;

@@ -1,4 +1,4 @@
-import MediaPreview from './MediaPreview';
+import MediaPreview from './media/MediaPreview';
 import { normalizeDisplayText } from "../../shared/lib/displayPaths";
 import StableLabel from "../../shared/ui/StableLabel";
 import PanelFeedback from "../../shared/ui/PanelFeedback";
@@ -11,12 +11,12 @@ import type { DocumentAttachment, ImageAttachment } from "../../shared/api/media
 import type { ChatTextKey } from "../../shared/i18n/chatI18n";
 import type { Locale } from '../../shared/i18n/i18nCatalog';
 import type { ChatMcpTool } from "./useChatMcpTools";
-import type { PendingToolCall } from "./useChatSend";
-import type { ChatPhase, QueuedChatMessage } from "./chatSendTypes";
+import type { PendingToolCall } from "./send/useChatSend";
+import type { ChatPhase, QueuedChatMessage } from "./send/chatSendTypes";
 import type { ChatBusySubmit } from "../../shared/config/preferences";
-import { chatQueueCopy } from './chatQueueCopy';
+import { chatQueueCopy } from './copy/chatQueueCopy';
 import { useImeEnterGuard } from '../../shared/ui/useImeEnterGuard';
-import { chatMcpSelectionCopy, chatReplyStateCopy } from './chatRetryCopy';
+import { chatMcpSelectionCopy, chatReplyStateCopy } from './copy/chatRetryCopy';
 
 interface ChatComposerProps {
   dropTargetRef?: Ref<HTMLDivElement>;

@@ -2,8 +2,8 @@ import { render, screen } from '@testing-library/react';
 import { defined } from '../../testing/assertDefined';
 import { expect, it, vi } from 'vitest';
 import MessageBubble from './MessageBubble';
-import { loadChatWorkspace, saveChatWorkspace } from './chatHistory';
-import { defaultChatWorkspace } from './chatWorkspace';
+import { loadChatWorkspace, saveChatWorkspace } from './history/chatHistory';
+import { defaultChatWorkspace } from './history/chatWorkspace';
 import type { ChatHistoryMessage } from '../../shared/api/conversationTypes';
 
 function bubble(message: ChatHistoryMessage) {

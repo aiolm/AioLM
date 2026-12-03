@@ -4,7 +4,7 @@ import { chatText } from "../../shared/i18n/chatI18n";
 import type { ResponseMetrics as ResponseMetricsData } from "../../shared/lib/metrics";
 import MessageBubble from "./MessageBubble";
 import ResponseMetrics from "./ResponseMetrics";
-import { responseMetricUnavailableCopy } from "./responseMetricCopy";
+import { responseMetricUnavailableCopy } from "./copy/responseMetricCopy";
 
 const metrics: ResponseMetricsData = {
   pp: { tokens: 1536, durationMs: 800, tokensPerSecond: 1920 },

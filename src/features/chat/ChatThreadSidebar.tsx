@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { ChatThread } from "../../shared/api/conversationTypes";
 import type { ChatTextKey } from "../../shared/i18n/chatI18n";
-import { chatTitlePreview, displayChatTitle } from './chatThreadTitle';
+import { chatTitlePreview, displayChatTitle } from './history/chatThreadTitle';
 
 interface ChatThreadSidebarProps {
   open: boolean;

@@ -9,10 +9,10 @@ import { invoke } from '../../shared/api/transport';
 import { createTestStore } from '../../testing/appStore';
 import { defined } from '../../testing/assertDefined';
 import ChatPanel from '../chat/Chat';
-import { CHAT_WORKSPACE_KEY } from '../chat/chatHistory';
-import { createChatThread } from '../chat/chatWorkspace';
+import { CHAT_WORKSPACE_KEY } from '../chat/history/chatHistory';
+import { createChatThread } from '../chat/history/chatWorkspace';
 import type { ChatWorkspace } from '../../shared/api/conversationTypes';
-import { clearDocumentIndex } from '../chat/documentIndex';
+import { clearDocumentIndex } from '../chat/context/documentIndex';
 import SettingsPanel from './Settings';
 
 const cache = vi.hoisted(() => new Map<string, unknown>());
@@ -24,8 +24,8 @@ vi.mock('../../shared/storage/storageAdapter.ts', () => ({ storageAdapter: {
   remove: vi.fn(async (key: string) => { cache.delete(key); }),
 } }));
 vi.mock('../model-settings/ModelSettingsProvider', () => ({ useModelSettings: () => null }));
-vi.mock('../chat/documentIndex', async importOriginal => {
-  const original = await importOriginal<typeof import('../chat/documentIndex')>();
+vi.mock('../chat/context/documentIndex', async importOriginal => {
+  const original = await importOriginal<typeof import('../chat/context/documentIndex')>();
   return { ...original, clearDocumentIndex: vi.fn(original.clearDocumentIndex) };
 });
 vi.mock('../../shared/api/index', () => ({

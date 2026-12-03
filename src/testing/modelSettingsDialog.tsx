@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { I18nProvider, type Locale } from '../shared/i18n/i18n';
 import { testConfig } from './appStore';
 import { ModelSettingsDialog, type ModelSettingsDialogProps } from '../features/model-settings/ModelSettingsDialog';
-import { appliedProfile, mergeProfileEditor, profileLibraryConfigPatch } from '../features/model-settings/profileEditor';
+import { appliedProfile, mergeProfileEditor, profileLibraryConfigPatch } from '../features/model-settings/profiles/profileEditor';
 import { effectiveSchema } from './effectiveSchema';
 
 vi.mock('../shared/api', async importOriginal => ({

@@ -1,14 +1,14 @@
 import ModelName from '../../shared/ui/ModelName';
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import type { ChatThread } from "../../shared/api/conversationTypes";
-import type { ChatPhase } from "./chatSendTypes";
+import type { ChatPhase } from "./send/chatSendTypes";
 import type { ChatTextKey } from "../../shared/i18n/chatI18n";
 import { CustomSelect } from "../../shared/ui/CustomSelect";
 import { normalizeDisplayPath } from "../../shared/lib/displayPaths";
 import ModelIcon from "../../shared/ui/ModelIcon";
 import RuntimeSelectionLabel from '../../shared/ui/RuntimeSelectionLabel';
 import type { AppConfig } from '../../shared/api/types';
-import { chatTitlePreview, displayChatTitle, isGeneratedChatTitle } from './chatThreadTitle';
+import { chatTitlePreview, displayChatTitle, isGeneratedChatTitle } from './history/chatThreadTitle';
 
 interface ChatConversationHeaderProps {
   threadPanelOpen: boolean;

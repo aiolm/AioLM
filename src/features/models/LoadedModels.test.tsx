@@ -12,7 +12,7 @@ import { registerSessionActivityCancel, setSessionActivity } from "../../shared/
 import { useSessionPolling } from "../../shared/hooks/useSessionPolling";
 import LoadedModels, { type SessionPoll } from "./LoadedModels";
 import { getTaskSnapshot, removeTask } from "../../shared/state/taskRegistry";
-import { profileLibrary } from "../model-settings/profileEditor";
+import { profileLibrary } from "../model-settings/profiles/profileEditor";
 import { profileTargetKey } from "../../shared/config/settingsProfiles";
 import TaskStrip from "../../shared/ui/TaskStrip";
 import { defined } from "../../testing/assertDefined";

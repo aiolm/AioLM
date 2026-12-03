@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { ChatHistoryMessage } from '../../shared/api/conversationTypes';
-import type { ChatPhase } from './chatSendTypes';
+import type { ChatPhase } from './send/chatSendTypes';
 
 export function useChatScroll(viewMessages: ChatHistoryMessage[], visiblePhase: ChatPhase, atBottomRef: RefObject<boolean>, activeThreadId = '') {
   const scrollRef = useRef<HTMLDivElement>(null);

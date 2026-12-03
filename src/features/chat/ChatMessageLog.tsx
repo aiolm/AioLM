@@ -2,7 +2,7 @@ import StableLabel from "../../shared/ui/StableLabel";
 import { memo, useLayoutEffect, useMemo, useSyncExternalStore, type ComponentProps, type RefObject } from "react";
 import type * as api from "../../shared/api/types";
 import type { ChatHistoryMessage } from "../../shared/api/conversationTypes";
-import type { ChatPhase } from "./chatSendTypes";
+import type { ChatPhase } from "./send/chatSendTypes";
 import type { ChatTextKey } from "../../shared/i18n/chatI18n";
 import type { Locale } from "../../shared/i18n/i18nCatalog";
 import { normalizeDisplayText } from "../../shared/lib/displayPaths";
@@ -10,7 +10,7 @@ import MessageBubble from "./MessageBubble";
 import EmptyState from "../../shared/ui/EmptyState";
 import FeedbackBanner from "../../shared/ui/FeedbackBanner";
 import RuntimeFailureDetails from "../../shared/ui/RuntimeFailureDetails";
-import type { StreamingDraftStore } from "./streamingDraftStore";
+import type { StreamingDraftStore } from "./send/streamingDraftStore";
 import { modelActions } from "../../shared/i18n/modelActions";
 
 export interface ChatMessageLogRuntime {
