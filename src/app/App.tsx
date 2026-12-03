@@ -1,7 +1,4 @@
 import { useModelName } from '../shared/ui/ModelName';
-import ModelIcon from '../shared/ui/ModelIcon';
-import StableLabel from "../shared/ui/StableLabel";
-import { version } from '../../package.json';
 import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { applyTheme, persistThemeMode, subscribeToSystemTheme } from "../shared/config/theme";
 import "../styles/app.css";
@@ -16,34 +13,31 @@ import FeedbackBanner from "../shared/ui/FeedbackBanner";
 import ConfirmDialog from "../shared/ui/ConfirmDialog";
 import CommandPalette, { type CommandPaletteItem } from "../shared/ui/CommandPalette";
 import { commandPaletteCopy } from "../shared/i18n/commandPaletteCopy";
-import ActivityCenter from "../shared/ui/ActivityCenter";
-import DownloadsCenter from "../shared/ui/DownloadsCenter";
-import LaunchStatusCenter from "../shared/ui/LaunchStatusCenter";
 import TaskStrip from "../shared/ui/TaskStrip";
 import { TaskCancellationProvider } from "../shared/ui/TaskCancellation";
 import { getTaskSnapshot, type AppTask } from "../shared/state/taskRegistry";
 import { useModelDownloadTask } from "../shared/state/modelDownloadTask";
 import { useRuntimeProgressTask } from "../shared/state/runtimeProgressTask";
 import { PanelBoundary } from "../shared/ui/ErrorBoundary";
-import { AioMark } from "../shared/ui/AppIcons";
 import { navigationGroups, navigationText, type ViewId } from "./navigation";
+import AppHeader from "./AppHeader";
+import AppSidebar from "./AppSidebar";
+import { buildCommandPaletteItems, EMPTY_PALETTE_ITEMS } from "./buildCommandPaletteItems";
 import InitialSurface, { SurfaceLoading } from "../shared/ui/InitialSurface";
 import type { SetupChoices } from "../features/onboarding/Onboarding";
 import PanelFeedback, { ActivePanelContext, PanelFeedbackProvider, PanelFeedbackOutlet } from "../shared/ui/PanelFeedback";
 
 import { detectLocale, useI18n } from "../shared/i18n/i18n";
-import RuntimeSelectionLabel from '../shared/ui/RuntimeSelectionLabel';
 import { providerDisplayName, providerOf } from '../shared/api/providers';
 import { loadPreferences, resetPreferences, savePreferences, type AppPreferences } from "../shared/config/preferences";
 import { applyTypography } from "../shared/config/typography";
-import { normalizeDisplayPath, normalizeDisplayText } from "../shared/lib/displayPaths";
+import { normalizeDisplayText } from "../shared/lib/displayPaths";
 import { DraftGuardProvider } from '../shared/state/draftGuard';
 import { previewExecution } from '../shared/state/modelExecutionState';
 import { useExecutionStore } from '../features/models/useExecutionStore';
 import { executionText } from '../shared/i18n/executionI18n';
 import type { ExecutionSection } from '../features/models/ModelWorkspace';
 import { ModelSettingsProvider, useModelSettings, MANAGE_MODEL_RUNTIMES } from '../features/model-settings/ModelSettingsProvider';
-import { modelActions } from '../shared/i18n/modelActions';
 import AppUpdateNotice from '../features/updates/AppUpdateNotice';
 import { loadedModelPath } from '../shared/runtime/loadedModel';
 import RuntimeFailureDetails from '../shared/ui/RuntimeFailureDetails';
@@ -59,7 +53,6 @@ const RuntimesPanel = lazy(() => import("../features/runtimes/Runtimes"));
 const ProjectsPanel = lazy(() => import("../features/projects/Projects"));
 const SettingsPanel = lazy(() => import("../features/settings/Settings"));
 const navigationEntries = navigationGroups.flatMap(group => group.items);
-const EMPTY_PALETTE_ITEMS: CommandPaletteItem[] = [];
 
 function PanelLoading({ title }: { title: string }) {
   const { t } = useI18n();
@@ -149,7 +142,6 @@ function ReadyApp({ preferences, setPreferences, baseStore }: InitializedAppProp
 function AppShell({ preferences, setPreferences, store, selectModel }: { preferences: AppPreferences; setPreferences: React.Dispatch<React.SetStateAction<AppPreferences>>; store: ReturnType<typeof useAppStore>; selectModel: (path: string) => Promise<void> }) {
   const modelSettings = useModelSettings()!;
   const { t, locale, setLocale } = useI18n();
-  const modelCopy = modelActions(locale);
   const executionCopy = executionText[locale];
   const [executionSection, setExecutionSection] = useState<{ id: ExecutionSection; revision: number }>({ id: 'setup', revision: 0 });
   const [view, setView] = useState<ViewId>("chat");
@@ -394,98 +386,26 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   const isMacPlatform = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
   const paletteShortcut = isMacPlatform ? "⌘K" : "Ctrl K";
   const paletteItems: CommandPaletteItem[] = paletteOpen
-    ? [
-        ...navigationGroups.flatMap((group) =>
-          group.items.map((item) => ({
-            id: `view:${item.id}`,
-            label: labelFor(item.id),
-            group: "views" as const,
-            keywords: `${item.id} ${copy[group.id]}`,
-            shortcut: item.id === "settings" ? (isMacPlatform ? "⌘," : "Ctrl ,") : undefined,
-            current: view === item.id,
-            onSelect: () => { navigate(item.id); },
-          })),
-        ),
-        {
-          id: "action:new-chat",
-          label: paletteCopy.actionNewChat,
-          group: "actions",
-          keywords: "chat thread new conversation",
-          shortcut: isMacPlatform ? "⌘N" : "Ctrl N",
-          onSelect: () => {
-            const startNewChat = () => {
-              window.setTimeout(() => window.dispatchEvent(new CustomEvent("aiolm:chat-new-thread")), 0);
-            };
-            if (navigate("chat", startNewChat)) startNewChat();
-          },
-        },
-        {
-          id: "action:select-model",
-          label: paletteCopy.actionChooseModel,
-          group: "actions",
-          keywords: "model switch open",
-          onSelect: openModels,
-        },
-        {
-          id: "action:runtime-settings",
-          label: paletteCopy.actionManageRuntime,
-          group: "actions",
-          keywords: "runtime gpu backend settings",
-          onSelect: () => { modelSettings.open({ target: { kind: "default" }, section: "runtime" }); },
-        },
-        {
-          id: "action:open-tuning",
-          label: paletteCopy.actionOpenTuning,
-          group: "actions",
-          keywords: "tuning memory context threads",
-          onSelect: openTuning,
-        },
-        {
-          id: "action:open-profiles",
-          label: paletteCopy.actionOpenProfiles,
-          group: "actions",
-          keywords: "profiles presets",
-          onSelect: openProfiles,
-        },
-        {
-          id: "action:open-lora",
-          label: paletteCopy.actionOpenLora,
-          group: "actions",
-          keywords: "lora adapter projector mmproj draft",
-          onSelect: () => { navigate("lora"); },
-        },
-        {
-          id: "action:toggle-server",
-          label: serverActionLabel,
-          group: "actions",
-          keywords: "server start stop model run",
-          disabled: !store.cfg || isStoppingOrBusy,
-          onSelect: () => { void (isStopAction ? stopDefaultSession() : startDefaultSession()); },
-        },
-        {
-          id: "action:toggle-sidebar",
-          label: paletteCopy.actionToggleSidebar,
-          group: "actions",
-          keywords: "sidebar navigation rail collapse expand",
-          shortcut: isMacPlatform ? "⌘B" : "Ctrl B",
-          onSelect: () => { setSidebarCollapsed((current) => !current); },
-        },
-      ]
+    ? buildCommandPaletteItems({
+        view,
+        groupLabels: copy,
+        labelFor,
+        paletteCopy,
+        isMacPlatform,
+        canControlServer: Boolean(store.cfg) && !isStoppingOrBusy,
+        isStopAction,
+        serverActionLabel,
+        navigate,
+        openModels,
+        openRuntimeSettings: () => { modelSettings.open({ target: { kind: "default" }, section: "runtime" }); },
+        openTuning,
+        openProfiles,
+        startDefaultSession,
+        stopDefaultSession,
+        toggleSidebar: () => { setSidebarCollapsed((current) => !current); },
+      })
     : EMPTY_PALETTE_ITEMS;
 
-
-  const brand = <div className="aiolm-brand"><AioMark /><strong>AioLM</strong></div>;
-  // In the collapsed rail the labels stay in the accessibility tree (visually
-  // hidden by CSS) and surface as tooltips, so every destination keeps its name.
-  const navigation = (rail: boolean) => <nav aria-label={t("app.primary")} className="aiolm-navigation">
-    {navigationGroups.map(group => <section key={group.id} className="aiolm-nav-group" data-navigation-group={group.id}>
-      <h2>{copy[group.id]}</h2>
-      {group.items.map(item => <button key={item.id} type="button" data-view-target={item.id} aria-current={view === item.id ? "page" : undefined} className="app-nav-item aiolm-nav-link" title={rail ? labelFor(item.id) : undefined} onClick={() => navigate(item.id)}>
-        <svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={item.icon} /></svg><span>{labelFor(item.id)}</span>
-      </button>)}
-    </section>)}
-  </nav>;
-  const sidebarToggleLabel = sidebarCollapsed ? copy.expandSidebar : copy.collapseSidebar;
   const panel = (id: ViewId, children: React.ReactNode) => <section key={id} hidden={view !== id} aria-label={labelFor(id)} className="app-panel-host" data-view={id}>
     <ActivePanelContext.Provider value={view === id}>{visited.has(id) && <PanelBoundary label={t(navigationEntries.find(item => item.id === id)!.label)}><LazyPanel title={labelFor(id)}>{children}</LazyPanel></PanelBoundary>}</ActivePanelContext.Provider>
   </section>;
@@ -493,76 +413,50 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   // eslint-disable-next-line jsx-a11y/no-static-element-interactions
   return <PanelFeedbackProvider><div className={sidebarCollapsed ? "app-shell app-shell--rail" : "app-shell"} onKeyDown={event => { if (event.key !== "Escape" || event.defaultPrevented || !(event.target instanceof Element)) return; const details = event.target.closest<HTMLDetailsElement>("details[open]"); if (details) { event.preventDefault(); details.open = false; details.querySelector("summary")?.focus(); } }}>
     <a href="#main-content" className="app-skip-link">{t("app.skip")}</a>
-    <aside id="aiolm-sidebar" className="aiolm-sidebar">
-      <div className="aiolm-sidebar-heading">{brand}<button type="button" className="app-icon-button aiolm-sidebar-toggle" aria-label={sidebarToggleLabel} title={sidebarToggleLabel} aria-expanded={!sidebarCollapsed} aria-controls="aiolm-sidebar" onClick={() => setSidebarCollapsed(current => !current)}><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={sidebarCollapsed ? "M4 4h16v16H4V4Z M9 4v16M13 9l3 3-3 3" : "M4 4h16v16H4V4Z M9 4v16M16 9l-3 3 3 3"} /></svg></button></div>
-      {navigation(sidebarCollapsed)}
-      <div className="aiolm-sidebar-footer"><span className="aiolm-sidebar-footer__label">{copy.local}</span><span>v{version}</span></div>
-    </aside>
-    <dialog ref={menuRef} className="aiolm-drawer" aria-label={t("app.primary")} onCancel={event => { event.preventDefault(); setMenuOpen(false); }}>
-      <div className="aiolm-drawer-sheet"><div className="aiolm-drawer-heading">{brand}<button type="button" className="app-icon-button" aria-label={copy.closeMenu} onClick={() => setMenuOpen(false)}><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 3 9 9M9 3 3 9" /></svg></button></div>{navigation(false)}</div>
-    </dialog>
+    <AppSidebar
+      view={view}
+      labelFor={labelFor}
+      navigate={navigate}
+      sidebarCollapsed={sidebarCollapsed}
+      onToggleSidebar={() => setSidebarCollapsed(current => !current)}
+      menuRef={menuRef}
+      onCloseMenu={() => setMenuOpen(false)}
+    />
     <div className="app-main-column">
-      <header className="aiolm-header">
-        <div className="aiolm-heading"><button ref={menuButton} type="button" className="app-icon-button aiolm-menu-trigger" aria-label={copy.openMenu} aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}><svg aria-hidden="true" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7"><path d="M4 6h16M4 12h16M4 18h16" /></svg></button><span className="aiolm-location">{title}</span></div>
-        <div className="aiolm-runtime-context" role="group" aria-label={modelCopy.defaultScope}>
-          <LaunchStatusCenter
-            statusLabel={t(modelStatusKey(serverState))}
-            statusLabels={serverStatusLabels}
-            statusTone={serverState === 'running' ? 'success' : serverState === 'failed' || serverState === 'crashed' ? 'danger' : serverState === 'starting' || serverState === 'stopping' ? 'warning' : 'neutral'}
-            serverStarting={serverState === 'starting'}
-          />
-          <button type="button" className="app-button app-button--ghost aiolm-context-model" aria-label={liveModel ? `${modelCopy.choose}: ${liveModelName}` : modelCopy.choose} title={liveModel ? normalizeDisplayPath(liveModel) : modelCopy.choose} onClick={openModels}>{liveModel && <ModelIcon model={liveModel} />}<span className="aiolm-context-label">{liveModelName || modelCopy.choose}</span><svg aria-hidden="true" className="aiolm-context-chevron" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="m6 8 4 4 4-4" /></svg></button>
-          <button type="button" className="app-button app-button--ghost aiolm-context-runtime" aria-label={modelCopy.settings} title={liveModel ? backendLabel : modelCopy.settings} onClick={() => modelSettings.open({ target: { kind: 'default' }, section: 'runtime' })}><span className="aiolm-context-label"><RuntimeSelectionLabel config={runtimeConfig} separator=" · " /></span><svg aria-hidden="true" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></svg></button>
-          <button
-            type="button"
-            className="app-button app-button--secondary aiolm-context-action"
-            disabled={!store.cfg || isStoppingOrBusy}
-            onClick={() => void (isStopAction ? stopDefaultSession() : startDefaultSession())}
-          >
-            <StableLabel value={serverActionLabel} labels={[t("action.start"), t("action.stop"), t("status.working")]} />
-          </button>
-        </div>
-        <div className="aiolm-header-end">
-          <div className="aiolm-header-utilities">
-            <button
-              type="button"
-              className="app-button app-button--ghost app-button--sm aiolm-palette-trigger"
-              aria-haspopup="dialog"
-              aria-expanded={paletteOpen}
-              title={`${paletteCopy.trigger} (${paletteShortcut})`}
-              onClick={() => setPaletteOpen(true)}
-            >
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 24 24"
-                width="15"
-                height="15"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M21 21l-4.35-4.35" />
-                <circle cx="11" cy="11" r="7" />
-              </svg>
-              <span className="aiolm-palette-trigger__label">{paletteCopy.trigger}</span>
-              <kbd className="aiolm-kbd" aria-hidden="true">{paletteShortcut}</kbd>
-            </button>
-            <DownloadsCenter onConfigureModel={configureDownloadedModel} />
-            <ActivityCenter hasActivity={hasError || store.bootState === 'native-unavailable'} title={t("ui.taskStripTitle")} attentionMessage={t("error.attention")} globalError={hasError} globalAttentionKeys={errorText ? [errorText] : undefined}>
-              <PanelFeedback>
-                {store.bootState === "native-unavailable" && view !== "chat" && <FeedbackBanner tone="warning" title={t("native.unavailable")}>{t("native.message")}</FeedbackBanner>}
-                {hasError && store.bootState !== "native-unavailable" && <FeedbackBanner tone="error" title={t("error.attention")} onDismiss={dismissErrors}
-                  action={overrideKey ? { label: t("ui.verificationOverride"), disabled: overrideBusy, onClick: acceptOverride } : undefined}><RuntimeFailureDetails error={errorText} log={failureLog} /></FeedbackBanner>}
-                {overrideAccepted && !hasError && <FeedbackBanner tone="success" onDismiss={() => setOverrideAccepted(false)}>{t("ui.verificationOverrideDone")}</FeedbackBanner>}
-              </PanelFeedback>
-              <TaskStrip excludeKinds={["model-launch", "model-download"]} />
-              <PanelFeedbackOutlet />
-            </ActivityCenter>
-          </div>
-        </div>
-      </header>
+      <AppHeader
+        menuButtonRef={menuButton}
+        menuOpen={menuOpen}
+        onOpenMenu={() => setMenuOpen(true)}
+        title={title}
+        serverState={serverState}
+        serverStatusLabels={serverStatusLabels}
+        liveModel={liveModel}
+        liveModelName={liveModelName}
+        runtimeConfig={runtimeConfig}
+        backendLabel={backendLabel}
+        serverActionLabel={serverActionLabel}
+        canControlServer={Boolean(store.cfg) && !isStoppingOrBusy}
+        onOpenModels={openModels}
+        onOpenRuntimeSettings={() => modelSettings.open({ target: { kind: 'default' }, section: 'runtime' })}
+        onToggleServer={() => void (isStopAction ? stopDefaultSession() : startDefaultSession())}
+        paletteOpen={paletteOpen}
+        paletteTriggerLabel={paletteCopy.trigger}
+        paletteShortcut={paletteShortcut}
+        onOpenPalette={() => setPaletteOpen(true)}
+        onConfigureDownloadedModel={configureDownloadedModel}
+        activityHasAttention={hasError || store.bootState === 'native-unavailable'}
+        activityHasError={hasError}
+        activityErrorText={errorText}
+      >
+        <PanelFeedback>
+          {store.bootState === "native-unavailable" && view !== "chat" && <FeedbackBanner tone="warning" title={t("native.unavailable")}>{t("native.message")}</FeedbackBanner>}
+          {hasError && store.bootState !== "native-unavailable" && <FeedbackBanner tone="error" title={t("error.attention")} onDismiss={dismissErrors}
+            action={overrideKey ? { label: t("ui.verificationOverride"), disabled: overrideBusy, onClick: acceptOverride } : undefined}><RuntimeFailureDetails error={errorText} log={failureLog} /></FeedbackBanner>}
+          {overrideAccepted && !hasError && <FeedbackBanner tone="success" onDismiss={() => setOverrideAccepted(false)}>{t("ui.verificationOverrideDone")}</FeedbackBanner>}
+        </PanelFeedback>
+        <TaskStrip excludeKinds={["model-launch", "model-download"]} />
+        <PanelFeedbackOutlet />
+      </AppHeader>
       <div className="app-main-area">
         <AppUpdateNotice onOpenSettings={() => { const requestUpdate = () => setSettingsUpdateRequest(current => current + 1); if (navigate("settings", requestUpdate)) requestUpdate(); }} />
         <main id="main-content" className="app-main" tabIndex={-1}>

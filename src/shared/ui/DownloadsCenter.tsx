@@ -1,21 +1,15 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import type { PendingDownload, PendingRuntimeDownload } from "../api/types";
 import { shouldConfirmDestructive } from "../config/preferences";
 import { useI18n } from "../i18n/i18n";
-import { formatModelLabel, normalizeDisplayText } from "../lib/displayPaths";
-
-/** Model downloads name the model once, without split-part suffixes or local paths; other tasks keep their titles. */
-const taskName = (task: { kind: string; label: string }) =>
-  task.kind === "model-download" ? formatModelLabel(task.label) : normalizeDisplayText(task.label);
-import { formatBytes } from "../lib/units";
+import { formatModelLabel } from "../lib/displayPaths";
 import { isDownloadTaskActive } from "../state/modelDownloadTask";
 import {
   clearPendingDownloadsError,
   discardPendingDownload,
   dismissCompletedDownload,
   findActiveDownloadForPending,
-  pauseDownloadTask,
   refreshPendingDownloads,
-  resumePendingDownload,
   usePendingDownloadsStore,
 } from "../state/pendingDownloadsStore";
 import {
@@ -23,32 +17,17 @@ import {
   discardRuntimeDownload,
   findActiveDownloadForRuntimePending,
   refreshRuntimePendingDownloads,
-  resumeRuntimeDownload,
   useRuntimePendingStore,
 } from "../state/runtimePendingStore";
-import { dismissTask, useDownloadCenterTasks, type AppTask } from "../state/taskRegistry";
-import type { PendingDownload, PendingRuntimeDownload } from "../api/types";
-import { backendDisplayName } from "../runtime/runtimeBackends";
-import { formatRuntimeVersion } from "../runtime/runtimeUtils";
+import { dismissTask, useDownloadCenterTasks } from "../state/taskRegistry";
 import { activityCenterCopy } from "./activityCenterCopy";
 import ConfirmDialog from "./ConfirmDialog";
-import DiagnosticDetails, { isLongDiagnostic, summarizeDiagnostic } from "./DiagnosticDetails";
-import DismissButton from "./DismissButton";
+import DownloadActiveGroup from "./downloads/DownloadActiveGroup";
+import { formatRuntimeEntryName } from "./downloads/downloadFormatters";
+import DownloadHistoryGroups from "./downloads/DownloadHistoryGroups";
+import DownloadPausedGroup from "./downloads/DownloadPausedGroup";
 import FeedbackBanner from "./FeedbackBanner";
-import ProgressBar from "./ProgressBar";
-import StableLabel from "./StableLabel";
-import { formatTaskPhase, transferLabel } from "./TaskStrip";
 import { headerPopoverStyle, useExclusiveHeaderPopover, useHeaderPopoverPosition } from "./useHeaderPopoverPosition";
-
-function downloadTaskPercent(task: AppTask): number | undefined {
-  if (!task.total || task.total <= 0 || task.received === undefined) return undefined;
-  return Math.min(100, Math.max(0, (task.received / task.total) * 100));
-}
-
-function pendingPercent(entry: PendingDownload): number | undefined {
-  if (entry.total <= 0) return undefined;
-  return Math.min(100, Math.max(0, (entry.received / entry.total) * 100));
-}
 
 export default function DownloadsCenter({
   onConfigureModel,
@@ -78,10 +57,7 @@ export default function DownloadsCenter({
     void refreshRuntimePendingDownloads();
   }, []);
 
-  const active = useMemo(
-    () => downloads.filter(isDownloadTaskActive),
-    [downloads],
-  );
+  const active = useMemo(() => downloads.filter(isDownloadTaskActive), [downloads]);
   const failed = useMemo(
     () => downloads.filter((task) => task.state === "failed" || task.state === "crashed"),
     [downloads],
@@ -91,8 +67,7 @@ export default function DownloadsCenter({
     [downloads],
   );
 
-  // When any active model download finishes or pauses from elsewhere in the app,
-  // resync interrupted transfers so paused rows appear immediately.
+  // Resync interrupted transfers whenever any active model download finishes or pauses elsewhere.
   useEffect(() => {
     const nextIds = new Set(
       active.filter((task) => task.kind === "model-download").map((task) => task.id),
@@ -108,9 +83,7 @@ export default function DownloadsCenter({
     if (ended) void refreshPendingDownloads({ force: true });
   }, [active]);
 
-  // Engine installs share one task id; when the active one ends — installed,
-  // cancelled (which now keeps the bytes), or failed — the pending engine list
-  // is re-read so a resumable archive shows up as a paused row at once.
+  // Re-read pending engine archives when an active runtime install completes, cancels, or fails.
   useEffect(() => {
     const activeRuntime = active.some((task) => task.downloadKind === "runtime");
     if (previousRuntimeActiveKey.current && !activeRuntime) {
@@ -129,9 +102,6 @@ export default function DownloadsCenter({
     [pendingStore.entries, pendingStore.resumingIds, active],
   );
 
-  // Interrupted engine downloads live in their own store; a resume that is
-  // running (or about to register its task) hides its paused row, exactly as
-  // model transfers do.
   const runtimePaused = useMemo(
     () =>
       runtimePending.entries.filter(
@@ -141,13 +111,6 @@ export default function DownloadsCenter({
       ),
     [runtimePending.entries, runtimePending.resumingIds, active],
   );
-
-  const runtimeEntryName = (entry: PendingRuntimeDownload) => {
-    const backend = backendDisplayName(locale, entry.backend);
-    return entry.kind === "pr"
-      ? `llama.cpp · ${t("ui.runtimePrBuild", { pr: entry.build.replace(/^pr/, "") })} · ${backend}`
-      : `llama.cpp · ${backend} · ${formatRuntimeVersion(entry.build)}`;
-  };
 
   const visibleCompleted = useMemo(() => {
     const activeLabels = new Set(active.map((item) => item.label));
@@ -271,9 +234,7 @@ export default function DownloadsCenter({
     void discardRuntimeDownload(entry.id);
   };
 
-  // Clear-all is the list history wipe: failed and finished rows leave the
-  // popover, but live transfers and paused partial files keep their own
-  // per-row controls so nothing downloaded or in flight is touched.
+  // Clear-all drops failed and completed history without touching active or paused transfers.
   const clearableCount =
     failed.length + unmatchedCompletedTasks.length + visibleCompleted.length + (pendingStore.error ? 1 : 0) + (runtimePending.error ? 1 : 0);
   const clearAll = () => {
@@ -372,256 +333,31 @@ export default function DownloadsCenter({
               <p className="aiolm-header-popover__empty">{copy.emptyDownloads}</p>
             )}
 
-            {active.length > 0 && (
-              <div className="aiolm-center-group">
-                <h3 className="aiolm-center-group__title">{copy.activeSection}</h3>
-                {active.map((task) => {
-                  const pct = downloadTaskPercent(task);
-                  const transfer = transferLabel(task, (time) => t("ui.timeRemaining", { time }));
-                  const displayLabel = taskName(task);
-                  const meta = task.repoId || (task.detail ? normalizeDisplayText(task.detail) : "");
-                  const stopLabel = task.pausable ? t("ui.downloadPause") : t("common.cancel");
-                  return (
-                    <div
-                      key={task.id}
-                      className="aiolm-center-item"
-                      data-testid="download-center-active-row"
-                      data-task-id={task.id}
-                    >
-                      <div className="aiolm-center-item__top">
-                        <div className="aiolm-center-item__identity">
-                          <span className="aiolm-center-item__name" title={displayLabel}>
-                            {displayLabel}
-                          </span>
-                          {meta && (
-                            <span className="aiolm-center-item__meta">{meta}</span>
-                          )}
-                        </div>
-                        {task.cancel && (
-                          <button
-                            type="button"
-                            className="app-button app-button--secondary app-button--sm"
-                            disabled={task.state === "cancelling"}
-                            onClick={() => void pauseDownloadTask(task)}
-                          >
-                            <StableLabel
-                              value={task.state === "cancelling" ? t("ui.taskCancelling") : stopLabel}
-                              labels={[t("ui.taskCancelling"), stopLabel]}
-                            />
-                          </button>
-                        )}
-                      </div>
-                      <ProgressBar label={displayLabel} value={pct} />
-                      <div className="aiolm-center-item__foot">
-                        <span>{task.state === "cancelling" ? t("ui.taskCancelling") : formatTaskPhase(task.phase, t)}</span>
-                        {transfer && <span className="app-mono">{transfer}</span>}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {paused.length + runtimePaused.length > 0 && (
-              <div className="aiolm-center-group">
-                <h3 className="aiolm-center-group__title">{copy.pausedSection}</h3>
-                {paused.map((entry) => {
-                  const pct = pendingPercent(entry);
-                  const busy = pendingStore.discardingIds.has(entry.id) || pendingStore.resumingIds.has(entry.id);
-                  const name = formatModelLabel(entry.label || entry.repo_id);
-                  return (
-                    <div
-                      key={entry.id}
-                      className="aiolm-center-item"
-                      data-testid="download-center-paused-row"
-                      data-pending-id={entry.id}
-                    >
-                      <div className="aiolm-center-item__top">
-                        <div className="aiolm-center-item__identity">
-                          <span className="aiolm-center-item__name" title={name}>
-                            {name}
-                          </span>
-                          <span className="aiolm-center-item__meta">
-                            {entry.repo_id} · {formatBytes(entry.received)} / {formatBytes(entry.total)}
-                          </span>
-                        </div>
-                        <div className="aiolm-center-item__actions">
-                          <button
-                            type="button"
-                            className="app-button app-button--secondary app-button--sm"
-                            data-icon="download"
-                            disabled={busy}
-                            aria-label={`${t("ui.pendingResume")}: ${name}`}
-                            onClick={() => void resumePendingDownload(entry)}
-                          >
-                            {t("ui.pendingResume")}
-                          </button>
-                          <button
-                            type="button"
-                            className="app-button app-button--ghost app-button--sm"
-                            aria-label={`${t("ui.pendingDiscard")}: ${name}`}
-                            disabled={busy}
-                            onClick={() => requestDiscard(entry)}
-                          >
-                            {t("ui.pendingDiscard")}
-                          </button>
-                        </div>
-                      </div>
-                      {pct !== undefined && <ProgressBar label={name} value={pct} />}
-                    </div>
-                  );
-                })}
-                {runtimePaused.map((entry) => {
-                  const busy =
-                    runtimePending.discardingIds.has(entry.id) ||
-                    runtimePending.resumingIds.has(entry.id);
-                  const name = runtimeEntryName(entry);
-                  // The total only becomes known once response headers arrived
-                  // on some attempt; before that the honest line is how many
-                  // bytes are already staged.
-                  const bytes =
-                    entry.total > 0
-                      ? `${formatBytes(entry.received)} / ${formatBytes(entry.total)}`
-                      : formatBytes(entry.received);
-                  return (
-                    <div
-                      key={entry.id}
-                      className="aiolm-center-item"
-                      data-testid="download-center-paused-row"
-                      data-runtime-pending-id={entry.id}
-                    >
-                      <div className="aiolm-center-item__top">
-                        <div className="aiolm-center-item__identity">
-                          <span className="aiolm-center-item__name" title={name}>
-                            {name}
-                          </span>
-                          <span className="aiolm-center-item__meta">
-                            {normalizeDisplayText(entry.file_name)} · {bytes}
-                          </span>
-                        </div>
-                        <div className="aiolm-center-item__actions">
-                          <button
-                            type="button"
-                            className="app-button app-button--secondary app-button--sm"
-                            data-icon="download"
-                            disabled={busy}
-                            aria-label={`${t("ui.pendingResume")}: ${name}`}
-                            onClick={() => void resumeRuntimeDownload(entry, { label: name, locale })}
-                          >
-                            {t("ui.pendingResume")}
-                          </button>
-                          <button
-                            type="button"
-                            className="app-button app-button--ghost app-button--sm"
-                            aria-label={`${t("ui.pendingDiscard")}: ${name}`}
-                            disabled={busy}
-                            onClick={() => requestRuntimeDiscard(entry)}
-                          >
-                            {t("ui.pendingDiscard")}
-                          </button>
-                        </div>
-                      </div>
-                      {entry.total > 0 && (
-                        <ProgressBar
-                          label={name}
-                          value={Math.min(100, Math.max(0, (entry.received / entry.total) * 100))}
-                        />
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {failed.length > 0 && (
-              <div className="aiolm-center-group">
-                <h3 className="aiolm-center-group__title">{copy.failedSection}</h3>
-                {failed.map((task) => {
-                  const name = taskName(task);
-                  const detail = task.detail ? normalizeDisplayText(task.detail) : "";
-                  return (
-                    <div
-                      key={task.id}
-                      className="aiolm-center-item aiolm-center-item--error"
-                      data-testid="download-center-failed-row"
-                      role="alert"
-                    >
-                      <div className="aiolm-center-item__top">
-                        <span className="aiolm-center-item__name" title={name}>
-                          {name}
-                        </span>
-                        <DismissButton label={`${t("ui.taskDismiss")}: ${name}`} onClick={() => dismissTask(task.id)} />
-                      </div>
-                      {task.detail &&
-                        (isLongDiagnostic(task.detail) ? (
-                          <DiagnosticDetails
-                            summary={summarizeDiagnostic(task.detail)}
-                            detail={task.detail}
-                            id={`dl-fail-${task.id}`}
-                          />
-                        ) : (
-                          <p className="aiolm-center-item__error">{detail}</p>
-                        ))}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {(visibleCompleted.length > 0 || unmatchedCompletedTasks.length > 0) && (
-              <div className="aiolm-center-group">
-                <h3 className="aiolm-center-group__title">{copy.completedSection}</h3>
-                {visibleCompleted.map((record) => (
-                  <div
-                    key={record.id}
-                    className="aiolm-center-item"
-                    data-testid="download-center-completed-row"
-                  >
-                    <div className="aiolm-center-item__top">
-                      <div className="aiolm-center-item__identity">
-                        <span className="aiolm-center-item__name">
-                          {formatModelLabel(record.label)}
-                        </span>
-                        <span className="aiolm-center-item__meta">{record.repoId}</span>
-                      </div>
-                      <div className="aiolm-center-item__actions">
-                        {onConfigureModel && record.path && (
-                          <button
-                            type="button"
-                            className="app-button app-button--secondary app-button--sm"
-                            onClick={() => {
-                              setOpen(false);
-                              onConfigureModel({ path: record.path, projector: record.projector });
-                            }}
-                          >
-                            {copy.configureAction}
-                          </button>
-                        )}
-                        <DismissButton
-                          label={`${t("ui.taskDismiss")}: ${formatModelLabel(record.label)}`}
-                          onClick={() => dismissCompletedDownload(record.id)}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ))}
-                {unmatchedCompletedTasks.map((task) => {
-                  const name = taskName(task);
-                  return (
-                    <div
-                      key={task.id}
-                      className="aiolm-center-item"
-                      data-testid="download-center-completed-row"
-                    >
-                      <div className="aiolm-center-item__top">
-                        <span className="aiolm-center-item__name">{name}</span>
-                        <DismissButton label={`${t("ui.taskDismiss")}: ${name}`} onClick={() => dismissTask(task.id)} />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+            <DownloadActiveGroup active={active} title={copy.activeSection} t={t} />
+            <DownloadPausedGroup
+              paused={paused}
+              runtimePaused={runtimePaused}
+              discardingIds={pendingStore.discardingIds}
+              resumingIds={pendingStore.resumingIds}
+              runtimeDiscardingIds={runtimePending.discardingIds}
+              runtimeResumingIds={runtimePending.resumingIds}
+              title={copy.pausedSection}
+              locale={locale}
+              t={t}
+              onRequestDiscard={requestDiscard}
+              onRequestRuntimeDiscard={requestRuntimeDiscard}
+            />
+            <DownloadHistoryGroups
+              failed={failed}
+              visibleCompleted={visibleCompleted}
+              unmatchedCompletedTasks={unmatchedCompletedTasks}
+              failedSectionTitle={copy.failedSection}
+              completedSectionTitle={copy.completedSection}
+              configureActionLabel={copy.configureAction}
+              t={t}
+              onConfigureModel={onConfigureModel}
+              onClosePopover={() => setOpen(false)}
+            />
           </div>
         </section>
       )}
@@ -634,7 +370,7 @@ export default function DownloadsCenter({
             pendingDiscard?.kind === "hf"
               ? formatModelLabel(pendingDiscard.entry.label ?? "")
               : pendingDiscard
-                ? runtimeEntryName(pendingDiscard.entry)
+                ? formatRuntimeEntryName(pendingDiscard.entry, locale, t)
                 : "",
         })}
         confirmLabel={t("ui.pendingDiscard")}

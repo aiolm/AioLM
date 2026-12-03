@@ -13,34 +13,43 @@ import RuntimeFailureDetails from "../../shared/ui/RuntimeFailureDetails";
 import type { StreamingDraftStore } from "./streamingDraftStore";
 import { modelActions } from "../../shared/i18n/modelActions";
 
-interface ChatMessageLogProps {
-  scrollRef: RefObject<HTMLDivElement | null>;
-  onScrollAtBottomChange: (atBottom: boolean) => void;
+export interface ChatMessageLogRuntime {
   disabled: boolean;
   status: api.ServerStatus;
   model: string;
   serverOn: boolean;
   /** The selected session can answer chat; Retry stays unavailable otherwise. */
   canGenerate: boolean;
-  msgs: ChatHistoryMessage[];
+  starting: boolean;
+  onStart: () => void;
+  onOpenModels?: () => void;
+  onDiscoverModels?: () => void;
+  modelSettingsLabel?: string;
+}
+
+export interface ChatMessageLogMessages {
+  items: ChatHistoryMessage[];
   streamingDraftStore: StreamingDraftStore | null;
   onDraftRendered: () => void;
   phase: ChatPhase;
   copiedIndex: number | null;
-  compactMessages: boolean;
+  compact: boolean;
   /** Reasoning blocks start open instead of collapsed. */
   expandReasoning?: boolean;
-  locale: Locale;
+}
+
+export interface ChatMessageLogActions {
   onCopy: (index: number, text: string) => void;
   onEditMessage?: (index: number) => void;
   editDisabled?: boolean;
   onRegenerate?: () => void;
   onContinue?: () => void;
   regenerateDisabled?: boolean;
+}
+
+export interface ChatMessageLogRecovery {
   error: string | null;
   onDismissError?: () => void;
-  showScrollToBottom?: boolean;
-  onScrollToBottom?: () => void;
   canRetry: boolean;
   /** The last reply is unfinished and nothing is in flight or awaiting approval. */
   recoverable: boolean;
@@ -49,12 +58,19 @@ interface ChatMessageLogProps {
   /** Shown instead of Retry while the MCP tools the reply depends on are not offered. */
   retryToolsAction?: { notice: string; label: string; onClick: () => void; disabled: boolean } | null;
   onRetry: () => void;
+}
+
+export interface ChatMessageLogProps {
+  scrollRef: RefObject<HTMLDivElement | null>;
+  onScrollAtBottomChange: (atBottom: boolean) => void;
+  showScrollToBottom?: boolean;
+  onScrollToBottom?: () => void;
+  locale: Locale;
   ct: (key: ChatTextKey) => string;
-  onOpenModels?: () => void;
-  onDiscoverModels?: () => void;
-  modelSettingsLabel?: string;
-  onStart: () => void;
-  starting: boolean;
+  runtime: ChatMessageLogRuntime;
+  messages: ChatMessageLogMessages;
+  actions: ChatMessageLogActions;
+  recovery: ChatMessageLogRecovery;
 }
 
 /** Subscribing here keeps token updates out of the log and panel render paths. */
@@ -68,11 +84,56 @@ const StreamingMessageBubble = memo(function StreamingMessageBubble({
 });
 
 function ChatMessageLog({
-  scrollRef, onScrollAtBottomChange, disabled, status, model, serverOn, canGenerate, msgs, streamingDraftStore, onDraftRendered, phase,
-  copiedIndex, compactMessages, expandReasoning = false, locale, onCopy, onEditMessage, editDisabled = false, onRegenerate, onContinue, regenerateDisabled = false,
-  error, onDismissError, showScrollToBottom = false, onScrollToBottom, canRetry, recoverable, retryNotice, retryToolsAction, onRetry, ct,
-  onOpenModels, onDiscoverModels, modelSettingsLabel, onStart, starting,
+  scrollRef,
+  onScrollAtBottomChange,
+  showScrollToBottom = false,
+  onScrollToBottom,
+  locale,
+  ct,
+  runtime,
+  messages,
+  actions: messageActions,
+  recovery,
 }: ChatMessageLogProps) {
+  const {
+    disabled,
+    status,
+    model,
+    serverOn,
+    canGenerate,
+    starting,
+    onStart,
+    onOpenModels,
+    onDiscoverModels,
+    modelSettingsLabel,
+  } = runtime;
+  const {
+    items: msgs,
+    streamingDraftStore,
+    onDraftRendered,
+    phase,
+    copiedIndex,
+    compact: compactMessages,
+    expandReasoning = false,
+  } = messages;
+  const {
+    onCopy,
+    onEditMessage,
+    editDisabled = false,
+    onRegenerate,
+    onContinue,
+    regenerateDisabled = false,
+  } = messageActions;
+  const {
+    error,
+    onDismissError,
+    canRetry,
+    recoverable,
+    retryNotice,
+    retryToolsAction,
+    onRetry,
+  } = recovery;
+
   const isFailed = status.state === "failed" || status.state === "crashed";
   const isStarting = !serverOn && (starting || status.state === "starting");
   // The selected model's failure is shown once: inside the blocked view of an
@@ -81,104 +142,109 @@ function ChatMessageLog({
   const hasFailureDetails = isFailed && Boolean(status.error?.trim() || status.log_tail?.trim());
   const initialGuidance = showsEmptyState && !model && status.state === "stopped" && !starting && !!onDiscoverModels;
   const actions = modelActions(locale);
+
   return (
     <div className="chat-log-container">
-    <div
-      ref={scrollRef}
-      role="log"
-      aria-live="off"
-      aria-label={ct("conversation")}
-      onScroll={(event) => {
-        const element = event.currentTarget;
-        onScrollAtBottomChange(element.scrollTop + element.clientHeight >= element.scrollHeight - 80);
-      }}
-      className="chat-message-log"
-    >
-      <div className="chat-message-content">
-      {showsEmptyState && (
-        <div className="chat-blocked-state">
-          <EmptyState
-            icon={isFailed ? (
-              <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="10" cy="10" r="7" /><path d="M10 7v5M10 13.5h.01" strokeLinecap="round" /></svg>
-            ) : (
-              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4.5 5.5a1.6 1.6 0 0 1 1.6-1.6h7.8a1.6 1.6 0 0 1 1.6 1.6v5.4a1.6 1.6 0 0 1-1.6 1.6H8.3L5.8 14V12.5A1.6 1.6 0 0 1 4.5 11V5.5Z" /><path d="M7 7.2h6M7 9.7h3.5" /></svg>
-            )}
-            title={initialGuidance ? actions.choose : isFailed ? ct("requestFailed") : isStarting ? ct("startingServer") : !model ? modelSettingsLabel ?? ct("openModels") : serverOn ? ct("startingServer") : ct("modelReady")}
-            description={initialGuidance ? actions.noModelHint : isFailed ? ct("blockedFailedDescription") : isStarting ? ct("blockedStartingDescription") : !model ? ct("blockedNoModelDescription") : serverOn ? ct("blockedStartingDescription") : ct("blockedStoppedDescription")}
-          >
-          <div className="app-empty-actions">
-            {initialGuidance && <button type="button" className="app-button app-button--primary min-w-0 max-w-full" onClick={onDiscoverModels}>{actions.find}</button>}
-            {onOpenModels && <button type="button" className="app-button app-button--secondary min-w-0 max-w-full" data-icon="settings" onClick={onOpenModels} disabled={starting || isStarting}>{initialGuidance ? actions.choose : modelSettingsLabel ?? ct("openModels")}</button>}
-            {model && !serverOn && !isFailed && !isStarting && <button type="button" className="app-button app-button--primary" onClick={onStart} disabled={starting}><StableLabel value={ct("startServer")} labels={[ct("startingServer"), ct("startServer")]} /></button>}
-          </div>
-          {/* The failed launch's own error and log, read where the failure is shown. */}
-          {hasFailureDetails && <div className="chat-failure-details"><RuntimeFailureDetails error={status.error} log={status.log_tail} /></div>}
-          </EmptyState>
-        </div>
-      )}
-
-      {!disabled && msgs.length === 0 && (
-        <div className="chat-empty-conversation">
-          <EmptyState
-            icon={<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><path d="M4.5 5.5a1.6 1.6 0 0 1 1.6-1.6h7.8a1.6 1.6 0 0 1 1.6 1.6v5.4a1.6 1.6 0 0 1-1.6 1.6H8.3L5.8 14V12.5A1.6 1.6 0 0 1 4.5 11V5.5Z" /><path d="M7 7.2h6M7 9.7h3.5" strokeWidth="1.2" /></svg>}
-            title={ct("newConversationTitle")}
-            description={ct("newConversationDescription")}
-          />
-        </div>
-      )}
-
-      {/* Local preparation retains the previous reply; only show bubble progress
-          once the request has installed its new assistant placeholder. */}
-      {msgs.map((message, index) => {
-        const isLast = index === msgs.length - 1;
-        const bubbleProps = {
-          message, index, isLast,
-          phase: isLast && phase !== 'preparing' ? phase : 'idle' as const,
-          copied: copiedIndex === index, compact: compactMessages, expandReasoning, locale, onCopy,
-          onEditMessage, editDisabled,
-          onRegenerate: isLast ? onRegenerate : undefined,
-          onContinue: isLast ? onContinue : undefined,
-          regenerateDisabled,
-        };
-        return isLast && message.role === "assistant" && streamingDraftStore
-          ? <StreamingMessageBubble key={`${message.role}-${index}`} {...bubbleProps} store={streamingDraftStore} onDraftRendered={onDraftRendered} />
-          : <MessageBubble key={`${message.role}-${index}`} {...bubbleProps} />;
-      })}
-
-      {hasFailureDetails && !showsEmptyState && <FeedbackBanner tone="error" title={ct("requestFailed")}>
-        <RuntimeFailureDetails error={status.error} log={status.log_tail} />
-      </FeedbackBanner>}
-
-      {error && <FeedbackBanner tone="error" title={ct("requestFailed")} onDismiss={onDismissError}>
-        <div className="whitespace-pre-wrap break-words">{normalizeDisplayText(error)}</div>
-        {canRetry && <button type="button" data-icon="refresh" onClick={onRetry} disabled={!serverOn || !canGenerate || phase !== "idle"} className="app-button app-button--danger app-button--sm mt-2.5">{ct("retry")}</button>}
-      </FeedbackBanner>}
-      {!error && recoverable && canRetry && (
-        <button type="button" data-icon="refresh" onClick={onRetry} disabled={!serverOn || !canGenerate || phase !== "idle"} className="app-button app-button--secondary app-button--sm mt-2.5">{ct("retry")}</button>
-      )}
-      {!error && recoverable && !canRetry && retryNotice && <p role="status" className="mt-2.5 text-xs ui-color-muted">{retryNotice}</p>}
-      {recoverable && retryToolsAction && (
-        <div role="status" className="app-card app-card--muted app-card--tight mt-3 text-xs ui-color-muted">
-          <p>{retryToolsAction.notice}</p>
-          <button type="button" data-icon="refresh" onClick={retryToolsAction.onClick} disabled={retryToolsAction.disabled} className="app-button app-button--secondary app-button--sm mt-1.5">{retryToolsAction.label}</button>
-        </div>
-      )}
-      </div>
-    </div>
-    {showScrollToBottom && msgs.length > 0 && onScrollToBottom && (
-      <button
-        type="button"
-        onClick={onScrollToBottom}
-        className="chat-scroll-bottom app-button app-button--secondary app-button--sm"
-        aria-label={ct("scrollToBottom")}
-        title={ct("scrollToBottom")}
+      <div
+        ref={scrollRef}
+        role="log"
+        aria-live="off"
+        aria-label={ct("conversation")}
+        onScroll={(event) => {
+          const element = event.currentTarget;
+          onScrollAtBottomChange(element.scrollTop + element.clientHeight >= element.scrollHeight - 80);
+        }}
+        className="chat-message-log"
       >
-        <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M10 4v11M5.5 11.5 10 16l4.5-4.5" />
-        </svg>
-        <span>{ct("scrollToBottom")}</span>
-      </button>
-    )}
+        <div className="chat-message-content">
+          {showsEmptyState && (
+            <div className="chat-blocked-state">
+              <EmptyState
+                icon={isFailed ? (
+                  <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="10" cy="10" r="7" /><path d="M10 7v5M10 13.5h.01" strokeLinecap="round" /></svg>
+                ) : (
+                  <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4.5 5.5a1.6 1.6 0 0 1 1.6-1.6h7.8a1.6 1.6 0 0 1 1.6 1.6v5.4a1.6 1.6 0 0 1-1.6 1.6H8.3L5.8 14V12.5A1.6 1.6 0 0 1 4.5 11V5.5Z" /><path d="M7 7.2h6M7 9.7h3.5" /></svg>
+                )}
+                title={initialGuidance ? actions.choose : isFailed ? ct("requestFailed") : isStarting ? ct("startingServer") : !model ? modelSettingsLabel ?? ct("openModels") : serverOn ? ct("startingServer") : ct("modelReady")}
+                description={initialGuidance ? actions.noModelHint : isFailed ? ct("blockedFailedDescription") : isStarting ? ct("blockedStartingDescription") : !model ? ct("blockedNoModelDescription") : serverOn ? ct("blockedStartingDescription") : ct("blockedStoppedDescription")}
+              >
+                <div className="app-empty-actions">
+                  {initialGuidance && <button type="button" className="app-button app-button--primary min-w-0 max-w-full" onClick={onDiscoverModels}>{actions.find}</button>}
+                  {onOpenModels && <button type="button" className="app-button app-button--secondary min-w-0 max-w-full" data-icon="settings" onClick={onOpenModels} disabled={starting || isStarting}>{initialGuidance ? actions.choose : modelSettingsLabel ?? ct("openModels")}</button>}
+                  {model && !serverOn && !isFailed && !isStarting && <button type="button" className="app-button app-button--primary" onClick={onStart} disabled={starting}><StableLabel value={ct("startServer")} labels={[ct("startingServer"), ct("startServer")]} /></button>}
+                </div>
+                {/* The failed launch's own error and log, read where the failure is shown. */}
+                {hasFailureDetails && <div className="chat-failure-details"><RuntimeFailureDetails error={status.error} log={status.log_tail} /></div>}
+              </EmptyState>
+            </div>
+          )}
+
+          {!disabled && msgs.length === 0 && (
+            <div className="chat-empty-conversation">
+              <EmptyState
+                icon={<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><path d="M4.5 5.5a1.6 1.6 0 0 1 1.6-1.6h7.8a1.6 1.6 0 0 1 1.6 1.6v5.4a1.6 1.6 0 0 1-1.6 1.6H8.3L5.8 14V12.5A1.6 1.6 0 0 1 4.5 11V5.5Z" /><path d="M7 7.2h6M7 9.7h3.5" strokeWidth="1.2" /></svg>}
+                title={ct("newConversationTitle")}
+                description={ct("newConversationDescription")}
+              />
+            </div>
+          )}
+
+          {/* Local preparation retains the previous reply; only show bubble progress
+              once the request has installed its new assistant placeholder. */}
+          {msgs.map((message, index) => {
+            const isLast = index === msgs.length - 1;
+            const bubbleProps = {
+              message, index, isLast,
+              phase: isLast && phase !== 'preparing' ? phase : 'idle' as const,
+              copied: copiedIndex === index, compact: compactMessages, expandReasoning, locale, onCopy,
+              onEditMessage, editDisabled,
+              onRegenerate: isLast ? onRegenerate : undefined,
+              onContinue: isLast ? onContinue : undefined,
+              regenerateDisabled,
+            };
+            return isLast && message.role === "assistant" && streamingDraftStore
+              ? <StreamingMessageBubble key={`${message.role}-${index}`} {...bubbleProps} store={streamingDraftStore} onDraftRendered={onDraftRendered} />
+              : <MessageBubble key={`${message.role}-${index}`} {...bubbleProps} />;
+          })}
+
+          {hasFailureDetails && !showsEmptyState && (
+            <FeedbackBanner tone="error" title={ct("requestFailed")}>
+              <RuntimeFailureDetails error={status.error} log={status.log_tail} />
+            </FeedbackBanner>
+          )}
+
+          {error && (
+            <FeedbackBanner tone="error" title={ct("requestFailed")} onDismiss={onDismissError}>
+              <div className="whitespace-pre-wrap break-words">{normalizeDisplayText(error)}</div>
+              {canRetry && <button type="button" data-icon="refresh" onClick={onRetry} disabled={!serverOn || !canGenerate || phase !== "idle"} className="app-button app-button--danger app-button--sm mt-2.5">{ct("retry")}</button>}
+            </FeedbackBanner>
+          )}
+          {!error && recoverable && canRetry && (
+            <button type="button" data-icon="refresh" onClick={onRetry} disabled={!serverOn || !canGenerate || phase !== "idle"} className="app-button app-button--secondary app-button--sm mt-2.5">{ct("retry")}</button>
+          )}
+          {!error && recoverable && !canRetry && retryNotice && <p role="status" className="mt-2.5 text-xs ui-color-muted">{retryNotice}</p>}
+          {recoverable && retryToolsAction && (
+            <div role="status" className="app-card app-card--muted app-card--tight mt-3 text-xs ui-color-muted">
+              <p>{retryToolsAction.notice}</p>
+              <button type="button" data-icon="refresh" onClick={retryToolsAction.onClick} disabled={retryToolsAction.disabled} className="app-button app-button--secondary app-button--sm mt-1.5">{retryToolsAction.label}</button>
+            </div>
+          )}
+        </div>
+      </div>
+      {showScrollToBottom && msgs.length > 0 && onScrollToBottom && (
+        <button
+          type="button"
+          onClick={onScrollToBottom}
+          className="chat-scroll-bottom app-button app-button--secondary app-button--sm"
+          aria-label={ct("scrollToBottom")}
+          title={ct("scrollToBottom")}
+        >
+          <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M10 4v11M5.5 11.5 10 16l4.5-4.5" />
+          </svg>
+          <span>{ct("scrollToBottom")}</span>
+        </button>
+      )}
     </div>
   );
 }

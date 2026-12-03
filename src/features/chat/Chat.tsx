@@ -1,4 +1,5 @@
 import "./chat.css";
+import { useCallback, useMemo } from "react";
 import ConfirmDialog from "../../shared/ui/ConfirmDialog";
 import { CustomSelect } from '../../shared/ui/CustomSelect';
 import ChatThreadSidebar from "./ChatThreadSidebar";
@@ -63,6 +64,127 @@ export default function ChatPanel({ store, preferences, onOpenModels, onDiscover
   const ownerCopy = chatTurnOwnerCopy[locale];
   const pickerWarnings = useVisiblePersonalizationWarnings(skills.warnings);
   const turnWarnings = useVisiblePersonalizationWarnings(personalizationWarnings);
+  const handleStartSelectedSession = useCallback(() => {
+    void startSelectedSession();
+  }, [startSelectedSession]);
+  const handleDismissError = useMemo(
+    () => (viewingLiveThread ? () => setError(null) : undefined),
+    [viewingLiveThread, setError],
+  );
+  const handleRetry = useCallback(() => {
+    if (viewingLiveThread && recoverable && canRetry) void send(true);
+  }, [viewingLiveThread, recoverable, canRetry, send]);
+  const handleRestoreRetryTools = useCallback(() => {
+    void restoreRetryTools();
+  }, [restoreRetryTools]);
+  const canGenerate = chatSupported && generates;
+  const openModelsHandler = modelSettings || onOpenModels ? openModelSettings : undefined;
+  const discoverModelsHandler = selectedSessionId === "default" && !configuredModel ? onDiscoverModels : undefined;
+  const modelSettingsTitle = modelSettings ? modelSettingsCopy[locale].title : undefined;
+  const startingSelectedSession = store.busy || startingSession;
+  const retryToolsAction = useMemo(
+    () =>
+      viewingLiveThread && retryTools
+        ? {
+            notice: chatRetryToolsCopy[locale][retryTools.state].replace(
+              '{tools}',
+              retryTools.tools.map((tool) => `${tool.serverName} · ${tool.toolName}`).join(', '),
+            ),
+            label: chatRetryToolsCopy[locale].reload,
+            onClick: handleRestoreRetryTools,
+            disabled: loadingMcpTools,
+          }
+        : null,
+    [viewingLiveThread, retryTools, locale, handleRestoreRetryTools, loadingMcpTools],
+  );
+  const logRuntime = useMemo(
+    () => ({
+      disabled,
+      status: selectedStatus,
+      model,
+      serverOn,
+      canGenerate,
+      starting: startingSelectedSession,
+      onStart: handleStartSelectedSession,
+      onOpenModels: openModelsHandler,
+      onDiscoverModels: discoverModelsHandler,
+      modelSettingsLabel: modelSettingsTitle,
+    }),
+    [
+      disabled,
+      selectedStatus,
+      model,
+      serverOn,
+      canGenerate,
+      startingSelectedSession,
+      handleStartSelectedSession,
+      openModelsHandler,
+      discoverModelsHandler,
+      modelSettingsTitle,
+    ],
+  );
+  const logMessages = useMemo(
+    () => ({
+      items: viewMessages,
+      streamingDraftStore: viewingLiveThread ? streamingDraftStore : null,
+      onDraftRendered,
+      phase: visiblePhase,
+      copiedIndex: copied,
+      compact: preferences?.chat.compactMessages ?? false,
+      expandReasoning: preferences?.chat.expandReasoning ?? false,
+    }),
+    [
+      viewMessages,
+      viewingLiveThread,
+      streamingDraftStore,
+      onDraftRendered,
+      visiblePhase,
+      copied,
+      preferences?.chat.compactMessages,
+      preferences?.chat.expandReasoning,
+    ],
+  );
+  const logActions = useMemo(
+    () => ({
+      onCopy: copyMessage,
+      onEditMessage: viewingLiveThread ? editUserMessage : undefined,
+      editDisabled: !canEditMessages,
+      onRegenerate: viewingLiveThread ? regenerateLast : undefined,
+      onContinue: viewingLiveThread ? continueLast : undefined,
+      regenerateDisabled: !canRegenerate,
+    }),
+    [
+      copyMessage,
+      viewingLiveThread,
+      editUserMessage,
+      canEditMessages,
+      regenerateLast,
+      continueLast,
+      canRegenerate,
+    ],
+  );
+  const logRecovery = useMemo(
+    () => ({
+      error: visibleError,
+      onDismissError: handleDismissError,
+      canRetry: viewingLiveThread && canRetry,
+      recoverable,
+      retryNotice: viewingLiveThread && retryUnavailable ? chatRetryCopy[locale][retryUnavailable] : null,
+      retryToolsAction,
+      onRetry: handleRetry,
+    }),
+    [
+      visibleError,
+      handleDismissError,
+      viewingLiveThread,
+      canRetry,
+      recoverable,
+      retryUnavailable,
+      locale,
+      retryToolsAction,
+      handleRetry,
+    ],
+  );
 
   return (
     <div className="app-page-scroll chat-page">
@@ -151,43 +273,14 @@ export default function ChatPanel({ store, preferences, onOpenModels, onDiscover
           <ChatMessageLog
             scrollRef={scrollRef}
             onScrollAtBottomChange={onScrollAtBottomChange}
-            disabled={disabled}
-            status={selectedStatus}
-            model={model}
-            serverOn={serverOn}
-            canGenerate={chatSupported && generates}
-            msgs={viewMessages}
-            streamingDraftStore={viewingLiveThread ? streamingDraftStore : null}
-            onDraftRendered={onDraftRendered}
-            phase={visiblePhase}
-            copiedIndex={copied}
-            compactMessages={preferences?.chat.compactMessages ?? false}
-            expandReasoning={preferences?.chat.expandReasoning ?? false}
-            locale={locale}
-            onCopy={copyMessage}
-            onEditMessage={viewingLiveThread ? editUserMessage : undefined}
-            editDisabled={!canEditMessages}
-            onRegenerate={viewingLiveThread ? regenerateLast : undefined}
-            onContinue={viewingLiveThread ? continueLast : undefined}
-            regenerateDisabled={!canRegenerate}
-            error={visibleError}
-            onDismissError={viewingLiveThread ? () => setError(null) : undefined}
             showScrollToBottom={showScrollToBottom}
             onScrollToBottom={scrollToBottom}
-            canRetry={viewingLiveThread && canRetry}
-            recoverable={recoverable}
-            retryNotice={viewingLiveThread && retryUnavailable ? chatRetryCopy[locale][retryUnavailable] : null}
-            retryToolsAction={viewingLiveThread && retryTools ? {
-              notice: chatRetryToolsCopy[locale][retryTools.state].replace('{tools}', retryTools.tools.map(tool => `${tool.serverName} · ${tool.toolName}`).join(', ')),
-              label: chatRetryToolsCopy[locale].reload, onClick: () => void restoreRetryTools(), disabled: loadingMcpTools,
-            } : null}
-            onRetry={() => { if (viewingLiveThread && recoverable && canRetry) void send(true); }}
+            locale={locale}
             ct={ct}
-            onOpenModels={modelSettings || onOpenModels ? openModelSettings : undefined}
-            onDiscoverModels={selectedSessionId === "default" && !configuredModel ? onDiscoverModels : undefined}
-            modelSettingsLabel={modelSettings ? modelSettingsCopy[locale].title : undefined}
-            onStart={() => void startSelectedSession()}
-            starting={store.busy || startingSession}
+            runtime={logRuntime}
+            messages={logMessages}
+            actions={logActions}
+            recovery={logRecovery}
           />
 
           <PanelFeedback>
