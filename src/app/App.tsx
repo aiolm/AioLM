@@ -2,7 +2,7 @@ import { useModelName } from '../shared/ui/ModelName';
 import ModelIcon from '../shared/ui/ModelIcon';
 import StableLabel from "../shared/ui/StableLabel";
 import { version } from '../../package.json';
-import { lazy, startTransition, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { applyTheme, persistThemeMode, subscribeToSystemTheme } from "../shared/config/theme";
 import "../styles/app.css";
 
@@ -14,6 +14,8 @@ import { useAppStore } from "../shared/state/store";
 import EmptyState from "../shared/ui/EmptyState";
 import FeedbackBanner from "../shared/ui/FeedbackBanner";
 import ConfirmDialog from "../shared/ui/ConfirmDialog";
+import CommandPalette, { type CommandPaletteItem } from "../shared/ui/CommandPalette";
+import { commandPaletteCopy } from "../shared/i18n/commandPaletteCopy";
 import ActivityCenter from "../shared/ui/ActivityCenter";
 import DownloadsCenter from "../shared/ui/DownloadsCenter";
 import LaunchStatusCenter from "../shared/ui/LaunchStatusCenter";
@@ -57,6 +59,7 @@ const RuntimesPanel = lazy(() => import("../features/runtimes/Runtimes"));
 const ProjectsPanel = lazy(() => import("../features/projects/Projects"));
 const SettingsPanel = lazy(() => import("../features/settings/Settings"));
 const navigationEntries = navigationGroups.flatMap(group => group.items);
+const EMPTY_PALETTE_ITEMS: CommandPaletteItem[] = [];
 
 function PanelLoading({ title }: { title: string }) {
   const { t } = useI18n();
@@ -161,6 +164,10 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
     try { window.localStorage.setItem("aiolm.sidebarCollapsed", String(sidebarCollapsed)); } catch { /* ignore storage limits */ }
   }, [sidebarCollapsed]);
   const [settingsUpdateRequest, setSettingsUpdateRequest] = useState(0);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const paletteOpenRef = useRef(paletteOpen);
+  paletteOpenRef.current = paletteOpen;
+  const closePalette = useCallback(() => setPaletteOpen(false), []);
   const [pendingNavigation, setPendingNavigation] = useState<{ next: ViewId; task: string; afterConfirm?: () => void } | null>(null);
   const confirmedRuntimeEvents = useRef(new WeakSet<Event>());
   const menuRef = useRef<HTMLDialogElement>(null);
@@ -297,8 +304,19 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
-      if (document.querySelector("dialog[open]")) return;
       const key = event.key.toLowerCase();
+      if (key === "k") {
+        if (paletteOpenRef.current) {
+          event.preventDefault();
+          setPaletteOpen(false);
+          return;
+        }
+        if (document.querySelector("dialog[open]")) return;
+        event.preventDefault();
+        setPaletteOpen(true);
+        return;
+      }
+      if (document.querySelector("dialog[open]")) return;
       if (event.key === ",") {
         event.preventDefault();
         navigateRef.current("settings");
@@ -372,6 +390,88 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   const isStopAction = serverState === "running" || serverState === "starting";
   const isStoppingOrBusy = serverState === "stopping" || (serverBusy && !isStopAction);
   const serverActionLabel = isStopAction ? t("action.stop") : isStoppingOrBusy ? t("status.working") : t("action.start");
+  const paletteCopy = commandPaletteCopy[locale];
+  const isMacPlatform = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
+  const paletteShortcut = isMacPlatform ? "⌘K" : "Ctrl K";
+  const paletteItems: CommandPaletteItem[] = paletteOpen
+    ? [
+        ...navigationGroups.flatMap((group) =>
+          group.items.map((item) => ({
+            id: `view:${item.id}`,
+            label: labelFor(item.id),
+            group: "views" as const,
+            keywords: `${item.id} ${copy[group.id]}`,
+            shortcut: item.id === "settings" ? (isMacPlatform ? "⌘," : "Ctrl ,") : undefined,
+            current: view === item.id,
+            onSelect: () => { navigate(item.id); },
+          })),
+        ),
+        {
+          id: "action:new-chat",
+          label: paletteCopy.actionNewChat,
+          group: "actions",
+          keywords: "chat thread new conversation",
+          shortcut: isMacPlatform ? "⌘N" : "Ctrl N",
+          onSelect: () => {
+            const startNewChat = () => {
+              window.setTimeout(() => window.dispatchEvent(new CustomEvent("aiolm:chat-new-thread")), 0);
+            };
+            if (navigate("chat", startNewChat)) startNewChat();
+          },
+        },
+        {
+          id: "action:select-model",
+          label: paletteCopy.actionChooseModel,
+          group: "actions",
+          keywords: "model switch open",
+          onSelect: openModels,
+        },
+        {
+          id: "action:runtime-settings",
+          label: paletteCopy.actionManageRuntime,
+          group: "actions",
+          keywords: "runtime gpu backend settings",
+          onSelect: () => { modelSettings.open({ target: { kind: "default" }, section: "runtime" }); },
+        },
+        {
+          id: "action:open-tuning",
+          label: paletteCopy.actionOpenTuning,
+          group: "actions",
+          keywords: "tuning memory context threads",
+          onSelect: openTuning,
+        },
+        {
+          id: "action:open-profiles",
+          label: paletteCopy.actionOpenProfiles,
+          group: "actions",
+          keywords: "profiles presets",
+          onSelect: openProfiles,
+        },
+        {
+          id: "action:open-lora",
+          label: paletteCopy.actionOpenLora,
+          group: "actions",
+          keywords: "lora adapter projector mmproj draft",
+          onSelect: () => { navigate("lora"); },
+        },
+        {
+          id: "action:toggle-server",
+          label: serverActionLabel,
+          group: "actions",
+          keywords: "server start stop model run",
+          disabled: !store.cfg || isStoppingOrBusy,
+          onSelect: () => { void (isStopAction ? stopDefaultSession() : startDefaultSession()); },
+        },
+        {
+          id: "action:toggle-sidebar",
+          label: paletteCopy.actionToggleSidebar,
+          group: "actions",
+          keywords: "sidebar navigation rail collapse expand",
+          shortcut: isMacPlatform ? "⌘B" : "Ctrl B",
+          onSelect: () => { setSidebarCollapsed((current) => !current); },
+        },
+      ]
+    : EMPTY_PALETTE_ITEMS;
 
 
   const brand = <div className="aiolm-brand"><AioMark /><strong>AioLM</strong></div>;
@@ -424,6 +524,31 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
         </div>
         <div className="aiolm-header-end">
           <div className="aiolm-header-utilities">
+            <button
+              type="button"
+              className="app-button app-button--ghost app-button--sm aiolm-palette-trigger"
+              aria-haspopup="dialog"
+              aria-expanded={paletteOpen}
+              title={`${paletteCopy.trigger} (${paletteShortcut})`}
+              onClick={() => setPaletteOpen(true)}
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                width="15"
+                height="15"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M21 21l-4.35-4.35" />
+                <circle cx="11" cy="11" r="7" />
+              </svg>
+              <span className="aiolm-palette-trigger__label">{paletteCopy.trigger}</span>
+              <kbd className="aiolm-kbd" aria-hidden="true">{paletteShortcut}</kbd>
+            </button>
             <DownloadsCenter onConfigureModel={configureDownloadedModel} />
             <ActivityCenter hasActivity={hasError || store.bootState === 'native-unavailable'} title={t("ui.taskStripTitle")} attentionMessage={t("error.attention")} globalError={hasError} globalAttentionKeys={errorText ? [errorText] : undefined}>
               <PanelFeedback>
@@ -465,6 +590,11 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
         navigate(pendingNavigation.next, undefined, true);
         pendingNavigation.afterConfirm?.();
       }}
+    />
+    <CommandPalette
+      open={paletteOpen}
+      items={paletteItems}
+      onClose={closePalette}
     />
   </div></PanelFeedbackProvider>;
 }

@@ -771,6 +771,7 @@ describe("loaded model and saved session controls", () => {
       expect(cancelTurn).toHaveBeenCalledTimes(1);
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
+      await waitFor(() => expect(screen.getByRole("button", { name: "Unload" })).toBeEnabled());
       setSessionActivity("work", true);
       fireEvent.click(screen.getByRole("button", { name: "Unload" }));
       await waitFor(() => expect(mocked.sessionUnload).toHaveBeenCalledExactlyOnceWith("work"));

@@ -1,18 +1,25 @@
-/* Geometry and typography are independent of the semantic color palette. */
-:root, :root[data-theme="light"] {
+/* Geometry, elevation, motion, and typography tokens independent of semantic palette. */
+:root,
+:root[data-theme="light"] {
   color-scheme: light;
-  --ui-overlay: rgb(16 19 23 / 36%);
-  --ui-elev-1: none;
-  --ui-elev-menu: 0 8px 28px rgb(16 19 23 / 14%), 0 1px 3px rgb(16 19 23 / 10%);
-  --ui-elev-2: 0 16px 48px rgb(16 19 23 / 20%);
+  --ui-overlay: rgb(15 23 42 / 42%);
+  --ui-elev-1: 0 1px 2px rgb(15 23 42 / 5%), 0 1px 1px rgb(15 23 42 / 3%);
+  --ui-elev-bar: 0 1px 3px rgb(15 23 42 / 5%);
+  --ui-elev-menu: 0 10px 30px -4px rgb(15 23 42 / 12%), 0 4px 10px -2px rgb(15 23 42 / 6%);
+  --ui-elev-2: 0 20px 56px -12px rgb(15 23 42 / 22%), 0 4px 16px -4px rgb(15 23 42 / 8%);
   --ui-action-edge: none;
 }
+
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --ui-overlay: rgb(0 0 0 / 60%);
-  --ui-elev-menu: 0 8px 28px rgb(0 0 0 / 40%);
-  --ui-elev-2: 0 16px 48px rgb(0 0 0 / 50%);
+  --ui-overlay: rgb(2 6 23 / 68%);
+  --ui-elev-1: 0 1px 2px rgb(0 0 0 / 24%), inset 0 1px 0 rgb(255 255 255 / 3%);
+  --ui-elev-bar: 0 1px 3px rgb(0 0 0 / 28%);
+  --ui-elev-menu: 0 12px 32px -4px rgb(0 0 0 / 52%), 0 0 0 1px rgb(255 255 255 / 5%);
+  --ui-elev-2: 0 24px 64px -12px rgb(0 0 0 / 68%), 0 0 0 1px rgb(255 255 255 / 6%);
+  --ui-action-edge: none;
 }
+
 :root {
   --ui-radius-sm: 6px;
   --ui-radius-md: 8px;
@@ -21,16 +28,22 @@
   --ui-radius-pill: 999px;
   --ui-radius-control: 8px;
   --ui-radius-menu: 10px;
-  --ui-radius-panel: 12px;
+  --ui-radius-panel: 14px;
   --ui-radius-dialog: 16px;
+
   --ui-control: 36px;
   --ui-menu-row: 36px;
-  --ui-nav-row: 38px;
+  --ui-nav-row: 40px;
   --ui-page-padding: 16px;
   --ui-canvas-padding: 24px;
   --ui-row-space: 12px;
   --ui-control-pad-block: 6px;
   --ui-control-pad-inline: 12px;
+
+  --ui-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-duration-fast: 120ms;
+  --ui-duration-normal: 180ms;
+
   --ui-text: 14px;
   --ui-text-leading: 1.5;
   --ui-text-support: 12px;
@@ -39,6 +52,7 @@
   --ui-text-title: 24px;
   --ui-text-section: 18px;
   --ui-text-group: 14px;
+
   --ui-success: var(--tone-success-ink);
   --ui-warning: var(--tone-warning-ink);
   --ui-danger: var(--tone-error-ink);
@@ -52,6 +66,7 @@
   --ui-secondary-hover: var(--ui-input-hover);
   --font-chat-code: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
+
 :root[data-density="compact"] {
   --ui-control: 32px;
   --ui-menu-row: 32px;
@@ -59,8 +74,19 @@
   --ui-row-space: 8px;
   --ui-control-pad-block: 4px;
 }
-@media (max-width: 639px) { :root { --ui-canvas-padding: 16px; } }
+
+@media (max-width: 639px) {
+  :root {
+    --ui-canvas-padding: 16px;
+  }
+}
+
 /* Actual controls retain touch targets in both density preferences. */
 @media (pointer: coarse) {
-  :root, :root[data-density="compact"] { --ui-control: 44px; --ui-menu-row: 44px; --ui-nav-row: 44px; }
+  :root,
+  :root[data-density="compact"] {
+    --ui-control: 44px;
+    --ui-menu-row: 44px;
+    --ui-nav-row: 44px;
+  }
 }

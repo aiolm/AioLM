@@ -642,6 +642,29 @@ describe("Workspace navigation", () => {
     }
   });
 
+  it("opens, toggles, and navigates via the Ctrl+K command palette", async () => {
+    mount();
+    await screen.findByLabelText("Conversation draft");
+
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const dialog = await screen.findByRole("dialog", { name: "Command palette" });
+    const search = screen.getByRole("searchbox");
+
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    expect(dialog).not.toHaveAttribute("open");
+    expect(screen.queryByRole("searchbox", { name: /Jump to workspace/ })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const searchReopened = await screen.findByRole("searchbox", { name: /Jump to workspace/ });
+    expect(searchReopened).not.toBe(search);
+    fireEvent.change(searchReopened, { target: { value: "settings" } });
+    fireEvent.keyDown(searchReopened, { key: "Enter" });
+
+    expect(await screen.findByRole("tab", { name: "Appearance" }, { timeout: 5000 })).toBeVisible();
+    expect(screen.queryByRole("dialog", { name: "Command palette" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("searchbox", { name: /Jump to workspace/ })).not.toBeInTheDocument();
+  });
+
   it('keeps first-run settings untouched when the setup module fails and retries by reloading', async () => {
     // Use a fresh registry only after the real-wizard cases, so a rejected
     // import cannot poison their cached module or replace their real behavior.

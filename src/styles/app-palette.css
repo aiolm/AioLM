@@ -1,129 +1,149 @@
-/* Restore the original Orchid Periwinkle palette without changing workspace
-   geometry. Brand gradients belong to primary actions and navigation only. */
-:root, :root[data-theme="light"] {
-  --ui-bg: #F5F7FC;
+/* Indigo-Slate Studio palette with distinct surface depth, crisp 3-tier ink
+   hierarchy, and theme-appropriate indigo accents. Brand gradients belong to
+   primary actions and selected navigation only. */
+:root,
+:root[data-theme="light"] {
+  --ui-bg: #F8FAFC;
   --ui-surface: #FFFFFF;
   --ui-panel: #FFFFFF;
-  --ui-sidebar: #DFF3FE;
+  --ui-sidebar: #F1F5F9;
   --ui-panel-raised: #FFFFFF;
   --ui-menu-bg: #FFFFFF;
-  --ui-input: #F2F5FC;
-  --ui-field-fill: #F4F7FD;
-  --ui-surface-muted: #ECF2FB;
-  --ui-input-hover: #DDE6FF;
-  --ui-field-fill-hover: #F0F5FE;
-  --ui-nav-hover: #DDE6FF;
-  --ui-ink: #242424;
-  --ui-muted: #646464;
-  --ui-muted-deep: #646464;
-  --ui-faint: #646464;
-  --ui-border: #DFE6FA;
-  --ui-border-strong: #898989;
-  --ui-border-strongest: #646464;
-  --ui-accent: #4B5C94;
-  --ui-focus: #242424;
-  --ui-accent-solid: #7AB9F9;
-  --ui-accent-solid-hover: #7AB9F9;
-  --ui-accent-solid-active: #7AB9F9;
-  --ui-on-accent: #242424;
-  --ui-accent-soft: #F2FAFF;
-  --ui-accent-soft-hover: #BBE6FE;
-  --ui-border-accent: #A4ADCA;
-  --ui-nav-active: #BBE6FE;
-  --ui-row-hover: #F9FCFF;
-  --ui-rail-muted: #5E5E5E;
-  --ui-rail-gradient: linear-gradient(180deg in srgb, #DFF3FE, #E4F1FF, #E8EFFE);
-  --ui-selected-gradient: linear-gradient(108deg in srgb, #BFE6FD, #CBE0FE);
-  --ui-primary-hover-veil: rgb(0 0 0 / 8%);
-  --ui-primary-active-veil: rgb(0 0 0 / 14%);
-  --ui-action-ink: #3E4D82;
-  --ui-action-ink-hover: #3E4D82;
-  --ui-action-secondary-fill: #E2E9FC;
-  --ui-action-secondary-fill-hover: #D9E0FC;
-  --ui-publisher-fill: #F7E7F3;
-  --ui-secondary-ink: #242424;
-  --ui-support-color: #D875B8;
-  --tone-info-ink: #495989;
-  --tone-info-bg: #F2F6FE;
-  --tone-neutral-ink: #646464;
-  --tone-neutral-bg: #F2FAFF;
-  --tone-success-ink: #376459;
-  --tone-success-bg: #F1F8F3;
-  --tone-warning-ink: #76510C;
-  --tone-warning-bg: #FFF4DC;
-  --tone-error-ink: #9B3B34;
-  --tone-error-bg: #FCEEEF;
-  --tone-error-action-ink: #752622;
-  --tone-error-action-fill: #FAE2E4;
-  --tone-error-action-fill-hover: #F7D7DA;
-  --tone-warning-action-ink: #624207;
-  --tone-warning-action-fill: #FBE6BA;
-  --tone-warning-action-fill-hover: #F6DEAB;
-  --ui-danger-solid: #9B3B34;
-  --ui-danger-solid-hover: #8C322A;
+  --ui-input: #F1F5F9;
+  --ui-field-fill: #F8FAFC;
+  --ui-surface-muted: #EEF2F7;
+  --ui-input-hover: #E2E8F0;
+  --ui-field-fill-hover: #F1F5F9;
+  --ui-nav-hover: #E2E8F0;
+
+  --ui-ink: #0F172A;
+  --ui-muted: #475569;
+  --ui-muted-deep: #334155;
+  --ui-faint: #526071;
+
+  --ui-border: #E2E8F0;
+  --ui-border-strong: #94A3B8;
+  --ui-border-strongest: #64748B;
+
+  --ui-accent: #4338CA;
+  --ui-focus: #4F46E5;
+  --ui-accent-solid: #4F46E5;
+  --ui-accent-solid-hover: #4338CA;
+  --ui-accent-solid-active: #3730A3;
+  --ui-on-accent: #FFFFFF;
+  --ui-accent-soft: #EEF2FF;
+  --ui-accent-soft-hover: #E0E7FF;
+  --ui-border-accent: #A5B4FC;
+
+  --ui-nav-active: #E0E7FF;
+  --ui-row-hover: #F8FAFC;
+  --ui-rail-muted: #475569;
+  --ui-rail-gradient: linear-gradient(180deg in srgb, #F1F5F9, #EEF2F9);
+  --ui-selected-gradient: linear-gradient(108deg in srgb, #E0E7FF, #E8EDFF);
+  --ui-primary-gradient: linear-gradient(135deg in srgb, #4F46E5, #554CEB);
+  --ui-primary-hover-veil: rgb(0 0 0 / 6%);
+  --ui-primary-active-veil: rgb(0 0 0 / 12%);
+
+  --ui-action-ink: #4338CA;
+  --ui-action-ink-hover: #3730A3;
+  --ui-action-secondary-fill: #E8EEF7;
+  --ui-action-secondary-fill-hover: #DCE4F2;
+  --ui-publisher-fill: #F3E8FF;
+  --ui-secondary-ink: #1E293B;
+  --ui-support-color: #7C3AED;
+
+  --tone-info-ink: #3730A3;
+  --tone-info-bg: #EEF2FF;
+  --tone-neutral-ink: #475569;
+  --tone-neutral-bg: #F1F5F9;
+  --tone-success-ink: #047857;
+  --tone-success-bg: #ECFDF5;
+  --tone-warning-ink: #92400E;
+  --tone-warning-bg: #FFFBEB;
+  --tone-error-ink: #B91C1C;
+  --tone-error-bg: #FEF2F2;
+
+  --tone-error-action-ink: #991B1B;
+  --tone-error-action-fill: #FEE2E2;
+  --tone-error-action-fill-hover: #FECACA;
+  --tone-warning-action-ink: #78350F;
+  --tone-warning-action-fill: #FEF3C7;
+  --tone-warning-action-fill-hover: #FDE68A;
+  --ui-danger-solid: #B91C1C;
+  --ui-danger-solid-hover: #991B1B;
 }
+
 :root[data-theme="dark"] {
-  --ui-bg: #262B3A;
-  --ui-surface: #2E3547;
-  --ui-panel: #2E3547;
-  --ui-sidebar: #394768;
-  --ui-panel-raised: #333B50;
-  --ui-menu-bg: #333B50;
-  --ui-input: #363F56;
-  --ui-field-fill: #39425A;
-  --ui-surface-muted: #323B52;
-  --ui-input-hover: #434F77;
-  --ui-field-fill-hover: #4D566E;
-  --ui-nav-hover: #434F77;
-  --ui-ink: #F5F5F5;
-  --ui-muted: #D1D1D1;
-  --ui-muted-deep: #D1D1D1;
-  --ui-faint: #D1D1D1;
-  --ui-border: #4F5A7C;
-  --ui-border-strong: #A1A3A9;
-  --ui-border-strongest: #D1D1D1;
-  --ui-accent: #9BDFFF;
-  --ui-focus: #79D4FF;
-  --ui-accent-solid: #7AB9F9;
-  --ui-accent-solid-hover: #7AB9F9;
-  --ui-accent-solid-active: #7AB9F9;
-  --ui-on-accent: #242424;
-  --ui-accent-soft: #3F496D;
-  --ui-accent-soft-hover: #43578B;
-  --ui-border-accent: #6B90AA;
-  --ui-nav-active: #43578B;
-  --ui-row-hover: #3C445D;
-  --ui-rail-muted: #D3D3D3;
-  --ui-rail-gradient: linear-gradient(180deg in srgb, #3B4869, #394667);
-  --ui-selected-gradient: linear-gradient(180deg in srgb, #46598D, #44578B, #425589);
+  --ui-bg: #0B0F17;
+  --ui-surface: #131924;
+  --ui-panel: #131924;
+  --ui-sidebar: #0F141F;
+  --ui-panel-raised: #192130;
+  --ui-menu-bg: #192130;
+  --ui-input: #171F2E;
+  --ui-field-fill: #151C2A;
+  --ui-surface-muted: #1B2436;
+  --ui-input-hover: #232E45;
+  --ui-field-fill-hover: #1E283D;
+  --ui-nav-hover: #1D263A;
+
+  --ui-ink: #F1F5F9;
+  --ui-muted: #B4C0D4;
+  --ui-muted-deep: #CBD5E1;
+  --ui-faint: #8F9DB3;
+
+  --ui-border: #263147;
+  --ui-border-strong: #475569;
+  --ui-border-strongest: #94A3B8;
+
+  --ui-accent: #A5B4FC;
+  --ui-focus: #818CF8;
+  --ui-accent-solid: #829EFF;
+  --ui-accent-solid-hover: #9AB0FF;
+  --ui-accent-solid-active: #708CF8;
+  --ui-on-accent: #0B1020;
+  --ui-accent-soft: #1E2644;
+  --ui-accent-soft-hover: #273259;
+  --ui-border-accent: #4F5D99;
+
+  --ui-nav-active: #242E52;
+  --ui-row-hover: #182030;
+  --ui-rail-muted: #9BA8BE;
+  --ui-rail-gradient: linear-gradient(180deg in srgb, #101624, #0D121D);
+  --ui-selected-gradient: linear-gradient(108deg in srgb, #242E52, #2B3661);
+  --ui-primary-gradient: linear-gradient(135deg in srgb, #829EFF, #708CF8);
   --ui-primary-hover-veil: rgb(255 255 255 / 10%);
   --ui-primary-active-veil: rgb(255 255 255 / 18%);
-  --ui-action-ink: #B5E7FF;
-  --ui-action-ink-hover: #D0F0FF;
-  --ui-action-secondary-fill: #4F5A8B;
-  --ui-action-secondary-fill-hover: #565E8D;
-  --ui-publisher-fill: #434F6C;
-  --ui-secondary-ink: #ECBADC;
-  --ui-support-color: #ECBADC;
-  --tone-info-ink: #CDD8FA;
-  --tone-info-bg: #445270;
-  --tone-neutral-ink: #D1D1D1;
-  --tone-neutral-bg: #404965;
-  --tone-success-ink: #BEE2D8;
-  --tone-success-bg: #42584F;
-  --tone-warning-ink: #FFE2A3;
-  --tone-warning-bg: #615037;
-  --tone-error-ink: #FFC9C1;
-  --tone-error-bg: #644A4D;
-  --tone-error-action-ink: #FFF8F3;
-  --tone-error-action-fill: #7E5A5D;
-  --tone-error-action-fill-hover: #825F63;
-  --tone-warning-action-ink: #FFFEF8;
-  --tone-warning-action-fill: #766240;
-  --tone-warning-action-fill-hover: #7B6743;
-  --ui-danger-solid: #9B3B34;
-  --ui-danger-solid-hover: #8C322A;
+
+  --ui-action-ink: #A5B4FC;
+  --ui-action-ink-hover: #C7D2FE;
+  --ui-action-secondary-fill: #222C42;
+  --ui-action-secondary-fill-hover: #2B3752;
+  --ui-publisher-fill: #2B2342;
+  --ui-secondary-ink: #DDD6FE;
+  --ui-support-color: #C4B5FD;
+
+  --tone-info-ink: #C7D2FE;
+  --tone-info-bg: #1F294D;
+  --tone-neutral-ink: #CBD5E1;
+  --tone-neutral-bg: #1F283B;
+  --tone-success-ink: #A7F3D0;
+  --tone-success-bg: #13382D;
+  --tone-warning-ink: #FDE68A;
+  --tone-warning-bg: #3E2B12;
+  --tone-error-ink: #FECACA;
+  --tone-error-bg: #451C22;
+
+  --tone-error-action-ink: #FEE2E2;
+  --tone-error-action-fill: #5F262D;
+  --tone-error-action-fill-hover: #702D35;
+  --tone-warning-action-ink: #FEF3C7;
+  --tone-warning-action-fill: #523916;
+  --tone-warning-action-fill-hover: #63461B;
+  --ui-danger-solid: #B91C1C;
+  --ui-danger-solid-hover: #991B1B;
 }
+
 :root {
   --ui-primary-fill: var(--ui-accent-solid);
   --ui-primary-hover: var(--ui-accent-solid-hover);
@@ -132,7 +152,6 @@
   --ui-action-fill: var(--ui-accent-solid);
   --ui-action-hover: var(--ui-accent-solid-hover);
   --ui-action-active: var(--ui-accent-solid-active);
-  --ui-primary-gradient: linear-gradient(135deg in srgb, #73C6F1, #7AB9F9, #87AAFC);
   --ui-rail-ink: var(--ui-ink);
   --ui-rail-focus: var(--ui-focus);
   --ui-nav-active-ink: var(--ui-ink);
