@@ -33,7 +33,7 @@ fn app_config_fields_match_the_frontend_contract() {
         .insert("vllm".into(), "synthetic-runtime".into());
     let rust = serde_json::to_value(cfg).unwrap();
     let frontend: serde_json::Value =
-        serde_json::from_str(include_str!("../../tests/direct/app-config-keys.json")).unwrap();
+        serde_json::from_str(include_str!("../../../tests/direct/app-config-keys.json")).unwrap();
     let mut rust_keys = rust.as_object().unwrap().keys().collect::<Vec<_>>();
     let mut frontend_keys = frontend.as_object().unwrap().keys().collect::<Vec<_>>();
     rust_keys.sort();

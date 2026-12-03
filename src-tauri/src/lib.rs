@@ -1,18 +1,13 @@
 //! Backend modules, public client APIs and desktop application startup.
-mod app_origin;
 pub mod app_update;
-mod attachment_drop;
 pub mod backends;
 mod benchmark;
 pub mod branding;
-mod cancellation;
 mod commands;
 pub mod config;
 mod conversations;
-#[cfg(target_os = "linux")]
-mod desktop_notifications;
+mod desktop;
 mod discover;
-mod download_jobs;
 pub mod error;
 mod gateway;
 pub mod gguf;
@@ -20,36 +15,37 @@ pub mod gpu;
 pub mod hardware;
 mod hardware_memory;
 pub mod home;
-mod http_policy;
 mod inference_args;
-mod launch_jobs;
-#[cfg(any(target_os = "macos", test))]
-mod launch_path;
+mod jobs;
 mod launch_validation;
 mod mcp;
 pub mod media;
 pub mod model_names;
 pub mod models;
-mod native_confirm;
 pub mod performance_bench;
-pub mod performance_memory;
 mod personalization;
-mod process_output;
+mod platform;
 mod procutil;
 pub mod providers;
-mod relative_path;
 mod resource_estimate;
 pub mod runtime;
 pub mod server;
 pub mod session;
-#[cfg(windows)]
-mod startup;
 mod state;
-mod tray;
 pub mod tuning_defaults;
-pub(crate) mod verbatim_path;
 pub mod verify;
-pub mod window_appearance;
+
+#[cfg(target_os = "linux")]
+pub(crate) use desktop::desktop_notifications;
+#[cfg(windows)]
+use desktop::startup;
+pub use desktop::window_appearance;
+pub(crate) use desktop::{app_origin, attachment_drop, native_confirm, tray};
+pub(crate) use jobs::{cancellation, download_jobs, launch_jobs};
+pub use performance_bench::memory as performance_memory;
+#[cfg(target_os = "macos")]
+use platform::launch_path;
+pub(crate) use platform::{http_policy, process_output, relative_path, verbatim_path};
 
 pub use commands::models::{deletable_model_path, delete_owned_snapshot};
 pub use commands::providers::inspect_catalog as scan_model_catalog;
@@ -66,8 +62,11 @@ use tauri_plugin_autostart::ManagerExt;
 // Inspect the real frame, not the webview's user agent. A failed frame removal
 // keeps the native controls; macOS overlays retain AppKit's real traffic lights.
 #[tauri::command]
-fn window_chrome(window: tauri::WebviewWindow) -> Result<&'static str, String> {
-    if !window.is_decorated().map_err(|error| error.to_string())? {
+fn window_chrome(window: tauri::WebviewWindow) -> Result<&'static str, error::AppError> {
+    if !window
+        .is_decorated()
+        .map_err(|error| error::AppError::internal(error.to_string()))?
+    {
         return Ok("frameless");
     }
     #[cfg(target_os = "macos")]

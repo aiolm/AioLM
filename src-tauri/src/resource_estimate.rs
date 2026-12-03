@@ -2582,5 +2582,4 @@ fn estimate_memory(cfg: &AppConfig, env: &Environment) -> MemoryEstimate {
 }
 
 #[cfg(test)]
-#[path = "resource_estimate_tests.rs"]
 mod tests;

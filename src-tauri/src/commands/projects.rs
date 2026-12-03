@@ -4,11 +4,7 @@ use std::{io::Read, path::PathBuf};
 
 const MAX_PROJECT_BYTES: usize = 4 * 1024 * 1024;
 
-fn save_project_json(
-    contents: &str,
-    file_name: Option<&str>,
-    choose_path: impl FnOnce(&str) -> Option<PathBuf>,
-) -> Result<bool, AppError> {
+fn validate_project_export_contents(contents: &str) -> Result<(), AppError> {
     if contents.len() > MAX_PROJECT_BYTES {
         return Err(AppError::validation(
             "project export exceeds the 4 MiB limit",
@@ -17,7 +13,11 @@ fn save_project_json(
     serde_json::from_str::<serde_json::Value>(contents).map_err(|error| {
         AppError::validation(format!("project export is not valid JSON: {error}"))
     })?;
-    let name = file_name
+    Ok(())
+}
+
+fn suggested_project_file_name(file_name: Option<&str>) -> &str {
+    file_name
         .filter(|name| {
             !name.is_empty()
                 && !name
@@ -25,7 +25,16 @@ fn save_project_json(
                     .any(|c| c.is_control() || matches!(c, '/' | '\\' | ':'))
                 && name.to_ascii_lowercase().ends_with(".json")
         })
-        .unwrap_or("aiolm-project.json");
+        .unwrap_or("aiolm-project.json")
+}
+
+fn save_project_json(
+    contents: &str,
+    file_name: Option<&str>,
+    choose_path: impl FnOnce(&str) -> Option<PathBuf>,
+) -> Result<bool, AppError> {
+    validate_project_export_contents(contents)?;
+    let name = suggested_project_file_name(file_name);
     let Some(path) = choose_path(name) else {
         return Ok(false);
     };
@@ -70,24 +79,26 @@ fn read_project_json(
 
 #[tauri::command]
 pub(crate) async fn project_import_json() -> Result<Option<String>, AppError> {
-    tokio::task::spawn_blocking(|| {
-        read_project_json(|| {
-            rfd::FileDialog::new()
-                .add_filter("Project JSON", &["json"])
-                .pick_file()
-        })
-    })
-    .await
-    .map_err(|error| {
-        AppError::new(
-            if error.is_cancelled() {
-                ErrorKind::Cancelled
-            } else {
-                ErrorKind::Internal
-            },
-            format!("project import task failed: {error}"),
-        )
-    })?
+    let selected = rfd::AsyncFileDialog::new()
+        .add_filter("Project JSON", &["json"])
+        .pick_file()
+        .await
+        .map(|handle| handle.path().to_path_buf());
+    if selected.is_none() {
+        return Ok(None);
+    }
+    tokio::task::spawn_blocking(move || read_project_json(|| selected))
+        .await
+        .map_err(|error| {
+            AppError::new(
+                if error.is_cancelled() {
+                    ErrorKind::Cancelled
+                } else {
+                    ErrorKind::Internal
+                },
+                format!("project import task failed: {error}"),
+            )
+        })?
 }
 
 #[tauri::command]
@@ -95,13 +106,19 @@ pub(crate) async fn project_export_json(
     contents: String,
     file_name: Option<String>,
 ) -> Result<bool, AppError> {
+    validate_project_export_contents(&contents)?;
+    let suggested = suggested_project_file_name(file_name.as_deref()).to_owned();
+    let selected = rfd::AsyncFileDialog::new()
+        .set_file_name(&suggested)
+        .add_filter("Project JSON", &["json"])
+        .save_file()
+        .await
+        .map(|handle| handle.path().to_path_buf());
+    if selected.is_none() {
+        return Ok(false);
+    }
     tokio::task::spawn_blocking(move || {
-        save_project_json(&contents, file_name.as_deref(), |name| {
-            rfd::FileDialog::new()
-                .set_file_name(name)
-                .add_filter("Project JSON", &["json"])
-                .save_file()
-        })
+        save_project_json(&contents, file_name.as_deref(), |_| selected)
     })
     .await
     .map_err(|error| {

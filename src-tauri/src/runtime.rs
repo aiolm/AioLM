@@ -146,11 +146,9 @@ const CMAKE_BUILD_TIMEOUT: Duration = Duration::from_secs(3 * 60 * 60);
 pub const CATALOG_BACKENDS: &[&str] =
     &["rocm", "vulkan", "cuda", "sycl", "openvino", "cpu", "metal"];
 
-#[path = "runtime_archive.rs"]
 mod archive;
 
 #[cfg(target_os = "linux")]
-#[path = "runtime_elf.rs"]
 mod elf;
 
 /// Sidecar file recording what `llama-server --version` reported, so the UI can

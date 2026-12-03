@@ -6,14 +6,13 @@
 //! Requests use a five-minute, 8 MiB budget and runs have a 30-minute limit.
 //! Output is counted while streaming and never retained or preallocated.
 mod corpus;
+pub mod memory;
 mod protocol;
 
 use crate::benchmark::provenance::{ServingBenchmarkProvenance, ServingInput, ServingWorkload};
 use crate::providers::protocol::{EngineInfo, RequestDefaultsPolicy, ServingMemoryScope};
-use crate::{
-    config::AppConfig, error::AppError, gpu::ResolvedGpu, performance_memory::PeakMemorySampler,
-    server,
-};
+use crate::{config::AppConfig, error::AppError, gpu::ResolvedGpu, server};
+use memory::PeakMemorySampler;
 use futures_util::{stream::FuturesUnordered, StreamExt};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

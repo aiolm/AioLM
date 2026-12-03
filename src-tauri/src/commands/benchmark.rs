@@ -58,26 +58,28 @@ pub(crate) async fn benchmark_export_csv(
     contents: String,
     file_name: Option<String>,
 ) -> Result<bool, AppError> {
-    tokio::task::spawn_blocking(move || {
-        let file_name = benchmark::csv_export::suggested_file_name(file_name.as_deref());
-        benchmark::csv_export::save(&contents, || {
-            rfd::FileDialog::new()
-                .set_file_name(file_name)
-                .add_filter("CSV", &["csv"])
-                .save_file()
-        })
-    })
-    .await
-    .map_err(|error| {
-        AppError::new(
-            if error.is_cancelled() {
-                ErrorKind::Cancelled
-            } else {
-                ErrorKind::Internal
-            },
-            format!("The benchmark CSV export task failed: {error}"),
-        )
-    })?
+    let suggested = benchmark::csv_export::suggested_file_name(file_name.as_deref()).to_owned();
+    let selected = rfd::AsyncFileDialog::new()
+        .set_file_name(&suggested)
+        .add_filter("CSV", &["csv"])
+        .save_file()
+        .await
+        .map(|handle| handle.path().to_path_buf());
+    if selected.is_none() {
+        return Ok(false);
+    }
+    tokio::task::spawn_blocking(move || benchmark::csv_export::save(&contents, || selected))
+        .await
+        .map_err(|error| {
+            AppError::new(
+                if error.is_cancelled() {
+                    ErrorKind::Cancelled
+                } else {
+                    ErrorKind::Internal
+                },
+                format!("The benchmark CSV export task failed: {error}"),
+            )
+        })?
 }
 
 /// Save a finished benchmark XLSX workbook through a native save dialog. The
@@ -90,14 +92,19 @@ pub(crate) async fn benchmark_export_xlsx(
     contents: Vec<u8>,
     file_name: Option<String>,
 ) -> Result<bool, AppError> {
+    let suggested =
+        benchmark::csv_export::suggested_xlsx_file_name(file_name.as_deref()).to_owned();
+    let selected = rfd::AsyncFileDialog::new()
+        .set_file_name(&suggested)
+        .add_filter("Excel workbook", &["xlsx"])
+        .save_file()
+        .await
+        .map(|handle| handle.path().to_path_buf());
+    if selected.is_none() {
+        return Ok(false);
+    }
     tokio::task::spawn_blocking(move || {
-        let file_name = benchmark::csv_export::suggested_xlsx_file_name(file_name.as_deref());
-        benchmark::csv_export::save_xlsx(&contents, || {
-            rfd::FileDialog::new()
-                .set_file_name(file_name)
-                .add_filter("Excel workbook", &["xlsx"])
-                .save_file()
-        })
+        benchmark::csv_export::save_xlsx(&contents, || selected)
     })
     .await
     .map_err(|error| {

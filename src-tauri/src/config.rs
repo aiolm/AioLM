@@ -1409,5 +1409,4 @@ fn save_to_path(cfg: &AppConfig, path: &Path) -> Result<AppConfig, AppError> {
 }
 
 #[cfg(test)]
-#[path = "config_tests.rs"]
 mod tests;

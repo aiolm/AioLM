@@ -237,8 +237,8 @@ fn read_freeze_cancellable(
 ) -> Result<FreezeMap, AppError> {
     let script = format!(
         "{}\n{}",
-        include_str!("portable_source_probe.py"),
-        include_str!("portable_inventory.py")
+        include_str!("python/portable_source_probe.py"),
+        include_str!("python/portable_inventory.py")
     );
     let mut command = crate::procutil::std_command(python);
     command
@@ -1819,8 +1819,8 @@ pub async fn download_wheels(
     {
         let capture = format!(
             "{}\n{}",
-            include_str!("portable_source_probe.py"),
-            include_str!("portable_git_wheel.py")
+            include_str!("python/portable_source_probe.py"),
+            include_str!("python/portable_git_wheel.py")
         );
         run_logged(
             python,

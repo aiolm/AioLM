@@ -17,7 +17,7 @@ pub const REQUIREMENTS: &str =
 // downloadable assets are replaced later. Both digests are release API metadata.
 pub const CORE_WHEEL: &str = "https://github.com/vllm-project/vllm/releases/download/v0.30.0/vllm-0.30.0%2Bcpu-cp312-cp312-macosx_11_0_arm64.whl#sha256=fd9adfd566a8afa4ecbdf36b04bab10ebf43cd9ca18eca4b0a0bf2013b8de135";
 pub const PLUGIN_WHEEL: &str = "https://github.com/vllm-project/vllm-metal/releases/download/v0.30.0/vllm_metal-0.30.0-cp312-cp312-macosx_15_0_arm64.whl#sha256=3955de8b2c75b633ef889b70fa469a4db661a0c5bb2f78e36272d68b16da9353";
-pub const CONSTRAINTS: &str = include_str!("metal_constraints.txt");
+pub const CONSTRAINTS: &str = include_str!("python/metal_constraints.txt");
 
 pub fn eligible(os: &str, arch: &str, macos_version: &str) -> bool {
     os == "macos"

@@ -488,17 +488,17 @@ fn configure_server_help_output(command: &mut std::process::Command) {
         .env("PYTHONIOENCODING", "utf-8");
 }
 
-const VLLM_PROBE: &str = include_str!("vllm_probe.py");
+const VLLM_PROBE: &str = include_str!("python/vllm_probe.py");
 
-const MLX_VLM_PROBE: &str = include_str!("mlx_probe.py");
+const MLX_VLM_PROBE: &str = include_str!("python/mlx_probe.py");
 
 fn probe_script(provider: ProviderId) -> String {
     match provider {
         ProviderId::Vllm => format!(
             "{}\n{VLLM_PROBE}\n{}\n{}\nprint('AIOLM_PROBE=' + json.dumps(out))\n",
-            include_str!("portable_source_probe.py"),
-            include_str!("vllm_speech_capabilities.py"),
-            include_str!("metal_capabilities.py")
+            include_str!("python/portable_source_probe.py"),
+            include_str!("python/vllm_speech_capabilities.py"),
+            include_str!("python/metal_capabilities.py")
         ),
         _ => MLX_VLM_PROBE.into(),
     }

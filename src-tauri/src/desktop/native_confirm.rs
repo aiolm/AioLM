@@ -1,13 +1,13 @@
 //! Native approval dialogs owned by the requesting future.
 
 #[cfg(target_os = "linux")]
-#[path = "mcp/linux_approval.rs"]
+#[path = "../mcp/linux_approval.rs"]
 mod linux_approval;
 #[cfg(target_os = "macos")]
-#[path = "mcp/macos_approval.rs"]
+#[path = "../mcp/macos_approval.rs"]
 mod macos_approval;
 #[cfg(windows)]
-#[path = "mcp/native_approval.rs"]
+#[path = "../mcp/native_approval.rs"]
 pub(crate) mod native_approval;
 
 // A task-scoped dialog boundary keeps IPC regression tests headless without

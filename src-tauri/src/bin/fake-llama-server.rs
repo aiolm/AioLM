@@ -565,16 +565,16 @@ fn portable_inventory_fixture(arguments: &[String]) -> bool {
     let expected_source = if probe_shape {
         format!(
             "{}\n{}\n{}\n{}\nprint('AIOLM_PROBE=' + json.dumps(out))\n",
-            include_str!("../providers/portable_source_probe.py"),
-            include_str!("../providers/vllm_probe.py"),
-            include_str!("../providers/vllm_speech_capabilities.py"),
-            include_str!("../providers/metal_capabilities.py"),
+            include_str!("../providers/python/portable_source_probe.py"),
+            include_str!("../providers/python/vllm_probe.py"),
+            include_str!("../providers/python/vllm_speech_capabilities.py"),
+            include_str!("../providers/python/metal_capabilities.py"),
         )
     } else {
         format!(
             "{}\n{}",
-            include_str!("../providers/portable_source_probe.py"),
-            include_str!("../providers/portable_inventory.py"),
+            include_str!("../providers/python/portable_source_probe.py"),
+            include_str!("../providers/python/portable_inventory.py"),
         )
     };
     assert_eq!(

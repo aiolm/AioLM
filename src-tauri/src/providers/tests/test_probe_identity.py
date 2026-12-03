@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 
-PROVIDERS = Path(__file__).resolve().parents[1]
+PROVIDERS = Path(__file__).resolve().parents[1] / "python"
 
 
 def load_probe(filename):

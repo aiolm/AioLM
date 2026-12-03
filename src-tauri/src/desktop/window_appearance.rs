@@ -103,7 +103,7 @@ mod tests {
 pub async fn window_theme(
     window: tauri::WebviewWindow,
     theme: Option<WindowTheme>,
-) -> Result<(), String> {
+) -> Result<(), crate::error::AppError> {
     #[cfg(not(target_os = "linux"))]
     {
         window
@@ -111,7 +111,7 @@ pub async fn window_theme(
                 WindowTheme::Light => tauri::Theme::Light,
                 WindowTheme::Dark => tauri::Theme::Dark,
             }))
-            .map_err(|error| error.to_string())
+            .map_err(|error| crate::error::AppError::internal(error.to_string()))
     }
     #[cfg(target_os = "linux")]
     {
@@ -137,10 +137,19 @@ pub async fn window_theme(
                     let _ = reply.send(result);
                 });
             })
-            .map_err(|error| format!("could not schedule GTK window appearance: {error}"))?;
+            .map_err(|error| {
+                crate::error::AppError::internal(format!(
+                    "could not schedule GTK window appearance: {error}"
+                ))
+            })?;
         response
             .await
-            .map_err(|error| format!("GTK window appearance response was dropped: {error}"))?
+            .map_err(|error| {
+                crate::error::AppError::internal(format!(
+                    "GTK window appearance response was dropped: {error}"
+                ))
+            })?
+            .map_err(crate::error::AppError::from)
     }
 }
 

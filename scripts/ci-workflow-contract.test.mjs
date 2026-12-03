@@ -267,7 +267,7 @@ test("platform-independent frontend gates run once and native jobs consume their
   assert.match(checks, /cargo install cargo-audit --version \d+\.\d+\.\d+ --locked/);
   assert.match(checks, /cargo audit --file src-tauri\/Cargo\.lock/);
   assert.match(checks, /python3 -B -m unittest discover -s scripts\/runtime-adapters -p 'test_\*\.py'/);
-  assert.match(checks, /python3 -B src-tauri\/src\/providers\/portable_python_tests\.py/);
+  assert.match(checks, /python3 -B src-tauri\/src\/providers\/python\/portable_python_tests\.py/);
   const macSource = sources.ci.split("  macos-default:\n")[1];
   assert.ok(macSource);
   const mac = macSource.split("  native:\n")[0];
