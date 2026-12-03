@@ -64,6 +64,17 @@ test("i18n contracts", async () => {
   }
   assert.deepEqual(localeOptions.map((item) => item.value), ["ko", "en", "ja", "zh"]);
 
+  const placeholders = (text: string): string[] =>
+    [...text.matchAll(/\{([a-zA-Z0-9_]+)\}/g)].map((match) => match[1] ?? "").sort();
+
+  for (const locale of ["ko", "ja", "zh"] as const) {
+    for (const key of keys) assert.deepEqual(placeholders(messages[locale][key]), placeholders(messages.en[key]), `${locale}.messages.${key} placeholders mismatch`);
+    for (const key of chatKeys) assert.deepEqual(placeholders(chatText[locale][key]), placeholders(chatText.en[key]), `${locale}.chat.${key} placeholders mismatch`);
+    for (const key of panelKeys) assert.deepEqual(placeholders(panelText[locale][key]), placeholders(panelText.en[key]), `${locale}.panel.${key} placeholders mismatch`);
+    for (const key of uiKeys) assert.deepEqual(placeholders(uiText[locale][key]), placeholders(uiText.en[key]), `${locale}.ui.${key} placeholders mismatch`);
+    for (const key of extraKeys) assert.deepEqual(placeholders(extraText[locale][key]), placeholders(extraText.en[key]), `${locale}.extra.${key} placeholders mismatch`);
+  }
+
   // Unified accessor: every namespaced key must route to the same string its
   // catalog would return directly, for all four locales.
   for (const locale of locales) {
