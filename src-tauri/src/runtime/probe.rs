@@ -348,8 +348,121 @@ pub(super) fn classify_preflight(version: bool, help: bool, devices: bool) -> &'
     }
 }
 
+const PROBE_CACHE_TTL: Duration = Duration::from_secs(300);
+const MAX_PROBE_CACHE_ENTRIES: usize = 32;
+
+#[derive(Clone, Hash, PartialEq, Eq)]
+struct ProbeCacheKey {
+    backend: String,
+    build: String,
+    binary: PathBuf,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct ProbeFingerprint {
+    binary: Option<(u64, u128)>,
+    dir_signature: Vec<(OsString, bool, u64, u128)>,
+    dependency_ok: bool,
+    gpu_signature: String,
+}
+
+#[derive(Clone)]
+struct CachedProbe {
+    fingerprint: ProbeFingerprint,
+    bench_checked: bool,
+    bench_meta: Option<(u64, u128)>,
+    capabilities: RuntimeCapabilities,
+    probed_at: Instant,
+}
+
+static PROBE_CACHE: std::sync::LazyLock<Mutex<HashMap<ProbeCacheKey, CachedProbe>>> =
+    std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
+
+pub(super) fn invalidate_probe_cache_for_dir(dir: &Path) {
+    let target = dir.to_string_lossy();
+    if let Ok(mut cache) = PROBE_CACHE.lock() {
+        cache.retain(|key, _| {
+            key.binary.parent().is_none_or(|parent| {
+                !crate::verbatim_path::same_verbatim_stripped_path(
+                    &parent.to_string_lossy(),
+                    &target,
+                )
+            })
+        });
+    }
+}
+
+fn file_meta(path: &Path) -> Option<(u64, u128)> {
+    let metadata = fs::metadata(path).ok()?;
+    let modified = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
+        .map(|time| time.as_nanos())
+        .unwrap_or_default();
+    Some((metadata.len(), modified))
+}
+
+fn dir_signature(directory: Option<&Path>) -> Vec<(OsString, bool, u64, u128)> {
+    let Some(directory) = directory else {
+        return Vec::new();
+    };
+    let Ok(entries) = fs::read_dir(directory) else {
+        return Vec::new();
+    };
+    let mut items = entries
+        .flatten()
+        .filter_map(|entry| {
+            let metadata = fs::symlink_metadata(entry.path()).ok()?;
+            let is_dir = metadata.is_dir();
+            let len = if is_dir { 0 } else { metadata.len() };
+            let modified = metadata
+                .modified()
+                .ok()
+                .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
+                .map(|time| time.as_nanos())
+                .unwrap_or_default();
+            Some((entry.file_name(), is_dir, len, modified))
+        })
+        .collect::<Vec<_>>();
+    items.sort_by(|left, right| left.0.cmp(&right.0));
+    items
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn gpu_signature() -> String {
+    let mut entries = crate::hardware::detect_gpu_devices()
+        .into_iter()
+        .map(|gpu| {
+            format!(
+                "{}|{}|{}|{}",
+                gpu.stable_id,
+                gpu.name,
+                gpu.driver.unwrap_or_default(),
+                gpu.vram_mb.unwrap_or_default()
+            )
+        })
+        .collect::<Vec<_>>();
+    entries.sort();
+    entries.join(";")
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn gpu_signature() -> String {
+    String::new()
+}
+
+fn capture_fingerprint(binary: &Path, dependency_ok: bool) -> ProbeFingerprint {
+    ProbeFingerprint {
+        binary: file_meta(binary),
+        dir_signature: dir_signature(binary.parent()),
+        dependency_ok,
+        gpu_signature: gpu_signature(),
+    }
+}
+
 pub async fn probe(backend: &str, build: &str) -> Result<RuntimeCapabilities, AppError> {
-    probe_with_cancel(backend, build, None).await
+    probe_with_options(backend, build, None, true).await
 }
 
 pub async fn probe_cancellable(
@@ -357,13 +470,22 @@ pub async fn probe_cancellable(
     build: &str,
     cancel: &Arc<AtomicBool>,
 ) -> Result<RuntimeCapabilities, AppError> {
-    probe_with_cancel(backend, build, Some(cancel)).await
+    probe_with_options(backend, build, Some(cancel), true).await
 }
 
-async fn probe_with_cancel(
+pub(crate) async fn probe_for_launch(
     backend: &str,
     build: &str,
     cancel: Option<&Arc<AtomicBool>>,
+) -> Result<RuntimeCapabilities, AppError> {
+    probe_with_options(backend, build, cancel, false).await
+}
+
+async fn probe_with_options(
+    backend: &str,
+    build: &str,
+    cancel: Option<&Arc<AtomicBool>>,
+    include_bench: bool,
 ) -> Result<RuntimeCapabilities, AppError> {
     let cancelled = || cancel.is_some_and(|flag| flag.load(Ordering::Acquire));
     if cancelled() {
@@ -380,6 +502,13 @@ async fn probe_with_cancel(
         (backend.to_string(), build.to_string(), binary)
     };
     if !binary.is_file() {
+        if let Ok(mut cache) = PROBE_CACHE.lock() {
+            cache.remove(&ProbeCacheKey {
+                backend: resolved_backend.clone(),
+                build: resolved_build.clone(),
+                binary: binary.clone(),
+            });
+        }
         return Ok(RuntimeCapabilities {
             backend: resolved_backend,
             build: resolved_build,
@@ -411,87 +540,191 @@ async fn probe_with_cancel(
     } else {
         None
     };
-    let version = run_probe_with_cancel_and_environment(
-        &binary,
-        &["--version"],
-        PROBE_TIMEOUT,
-        cancel,
+    // llama-bench is optional and skipped on launch paths (`probe_for_launch`).
+    // When requested, an absent helper is not a problem and adds no diagnostic;
+    // a present helper runs alongside the server probes, and only a successful
+    // `--help` run reports it as available.
+    let bench_binary = if include_bench {
+        if backend.is_empty() && build.is_empty() {
+            which::which(bench_executable_name()).ok().or_else(|| {
+                binary
+                    .parent()
+                    .map(|parent| parent.join(bench_executable_name()))
+            })
+        } else {
+            Some(bench_bin_for(backend, build)?)
+        }
+    } else {
+        None
+    };
+    probe_binary(
+        ProbeTarget {
+            resolved_backend: &resolved_backend,
+            resolved_build: &resolved_build,
+            backfill_version: !backend.is_empty() && !build.is_empty(),
+            binary: &binary,
+            bench_binary: bench_binary.as_deref(),
+            dependency_error,
+            include_bench,
+        },
         &environment,
+        cancel,
     )
-    .await;
+    .await
+}
+
+pub(super) struct ProbeTarget<'a> {
+    pub resolved_backend: &'a str,
+    pub resolved_build: &'a str,
+    pub backfill_version: bool,
+    pub binary: &'a Path,
+    pub bench_binary: Option<&'a Path>,
+    pub dependency_error: Option<String>,
+    pub include_bench: bool,
+}
+
+async fn probe_binary(
+    target: ProbeTarget<'_>,
+    environment: &[(OsString, OsString)],
+    cancel: Option<&Arc<AtomicBool>>,
+) -> Result<RuntimeCapabilities, AppError> {
+    let env = environment.to_vec();
+    let cancel_owned = cancel.cloned();
+    probe_binary_with(target, cancel, move |path, args| {
+        let path = path.to_path_buf();
+        let env = env.clone();
+        let cancel_flag = cancel_owned.clone();
+        Box::pin(async move {
+            run_probe_with_cancel_and_environment(
+                &path,
+                args,
+                PROBE_TIMEOUT,
+                cancel_flag.as_ref(),
+                &env,
+            )
+            .await
+        })
+    })
+    .await
+}
+
+pub(super) async fn probe_binary_with<F>(
+    target: ProbeTarget<'_>,
+    cancel: Option<&Arc<AtomicBool>>,
+    run_cmd: F,
+) -> Result<RuntimeCapabilities, AppError>
+where
+    F: Fn(
+        &Path,
+        &'static [&'static str],
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ProbeCommand> + Send>>,
+{
+    let ProbeTarget {
+        resolved_backend,
+        resolved_build,
+        backfill_version,
+        binary,
+        bench_binary,
+        dependency_error,
+        include_bench,
+    } = target;
+    let cancelled = || cancel.is_some_and(|flag| flag.load(Ordering::Acquire));
     if cancelled() {
         return Err(AppError::cancelled("server start cancelled"));
     }
-    // Backfill the manifest for runtimes installed before it existed, so the
-    // list stops showing a bare build tag once the user probes them.
-    if version.success && !backend.is_empty() && !build.is_empty() {
-        if let (Some(parsed), Some(dir)) = (parse_runtime_version(&version.text), binary.parent()) {
-            if read_version_manifest(dir).as_ref() != Some(&parsed) {
-                write_version_manifest(dir, &parsed);
+    let key = ProbeCacheKey {
+        backend: resolved_backend.to_owned(),
+        build: resolved_build.to_owned(),
+        binary: binary.to_path_buf(),
+    };
+    let mut fingerprint = capture_fingerprint(binary, dependency_error.is_none());
+    let bench_meta = if include_bench {
+        bench_binary.and_then(file_meta)
+    } else {
+        None
+    };
+    if let Ok(cache) = PROBE_CACHE.lock() {
+        if let Some(entry) = cache.get(&key) {
+            if entry.probed_at.elapsed() <= PROBE_CACHE_TTL
+                && entry.fingerprint == fingerprint
+                && (!include_bench || (entry.bench_checked && entry.bench_meta == bench_meta))
+            {
+                return Ok(entry.capabilities.clone());
             }
         }
     }
-    let help = run_probe_with_cancel_and_environment(
-        &binary,
-        &["--help"],
-        PROBE_TIMEOUT,
-        cancel,
-        &environment,
-    )
-    .await;
-    if cancelled() {
-        return Err(AppError::cancelled("server start cancelled"));
-    }
-    let devices = run_probe_with_cancel_and_environment(
-        &binary,
-        &["--list-devices"],
-        PROBE_TIMEOUT,
-        cancel,
-        &environment,
-    )
-    .await;
-    if cancelled() {
-        return Err(AppError::cancelled("server start cancelled"));
-    }
-    // llama-bench is optional. An absent helper is not a problem and adds no
-    // diagnostic; a present helper is still executed, and only a successful
-    // `--help` run reports it as available. File existence alone never does.
-    let bench_binary = if backend.is_empty() && build.is_empty() {
-        which::which(bench_executable_name()).ok().or_else(|| {
-            binary
-                .parent()
-                .map(|parent| parent.join(bench_executable_name()))
-        })
-    } else {
-        Some(bench_bin_for(backend, build)?)
-    };
-    let bench = match bench_binary {
-        Some(path) if path.is_file() => {
-            run_probe_with_cancel_and_environment(
-                &path,
-                &["--help"],
-                PROBE_TIMEOUT,
-                cancel,
-                &environment,
-            )
-            .await
+
+    let bench_target = bench_binary
+        .filter(|_| include_bench)
+        .filter(|path| path.is_file());
+    let (version, help, devices, bench) = tokio::join!(
+        run_cmd(binary, &["--version"]),
+        run_cmd(binary, &["--help"]),
+        run_cmd(binary, &["--list-devices"]),
+        async {
+            match bench_target {
+                Some(path) => run_cmd(path, &["--help"]).await,
+                None => ProbeCommand {
+                    success: false,
+                    text: String::new(),
+                    diagnostic: None,
+                },
+            }
         }
-        _ => ProbeCommand {
-            success: false,
-            text: String::new(),
-            diagnostic: None,
-        },
-    };
+    );
     if cancelled() {
         return Err(AppError::cancelled("server start cancelled"));
     }
-    Ok(capabilities_from_probes(
-        resolved_backend,
-        resolved_build,
-        &binary,
+
+    // Backfill the manifest for runtimes installed before it existed, so the
+    // list stops showing a bare build tag once the user probes them.
+    let mut manifest_updated = false;
+    if backfill_version && version.success {
+        if let (Some(parsed), Some(dir)) = (parse_runtime_version(&version.text), binary.parent()) {
+            if read_version_manifest(dir).as_ref() != Some(&parsed) {
+                write_version_manifest(dir, &parsed);
+                manifest_updated = true;
+            }
+        }
+    }
+    if manifest_updated {
+        fingerprint.dir_signature = dir_signature(binary.parent());
+    }
+
+    let capabilities = capabilities_from_probes(
+        resolved_backend.to_owned(),
+        resolved_build.to_owned(),
+        binary,
         dependency_error,
         [version, help, devices, bench],
-    ))
+    );
+    if let Ok(mut cache) = PROBE_CACHE.lock() {
+        cache.retain(|_, entry| entry.probed_at.elapsed() <= PROBE_CACHE_TTL);
+        if capabilities.state == "available" {
+            if !cache.contains_key(&key) && cache.len() >= MAX_PROBE_CACHE_ENTRIES {
+                if let Some(oldest) = cache
+                    .iter()
+                    .min_by_key(|(_, entry)| entry.probed_at)
+                    .map(|(k, _)| k.clone())
+                {
+                    cache.remove(&oldest);
+                }
+            }
+            cache.insert(
+                key,
+                CachedProbe {
+                    fingerprint,
+                    bench_checked: include_bench,
+                    bench_meta: if include_bench { bench_meta } else { None },
+                    capabilities: capabilities.clone(),
+                    probed_at: Instant::now(),
+                },
+            );
+        } else {
+            cache.remove(&key);
+        }
+    }
+    Ok(capabilities)
 }
 
 pub(super) fn capabilities_from_probes(

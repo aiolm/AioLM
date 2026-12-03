@@ -1,7 +1,7 @@
 //! Named model session IPC.
 use super::server::{
-    acquire_launch_operation, ensure_no_active_requests, prepare_launch, start_on_target,
-    stop_models_for_replacement, stop_session_by_id,
+    acquire_launch_operation, ensure_no_active_requests, prepare_launch_for_operation,
+    start_on_target, stop_models_for_replacement, stop_session_by_id,
 };
 use crate::error::AppError;
 use crate::{config, server, session, state::AppState};
@@ -71,11 +71,14 @@ pub(super) async fn run_session_start(
     .filter(|value| !value.is_empty())
     .unwrap_or_else(|| id.clone());
 
-    let prepared = prepare_launch(
+    let prepared = prepare_launch_for_operation(
         state,
         cfg,
         persist.unwrap_or(id == session::DEFAULT_SESSION_ID),
         &launch_cancel,
+        serving
+            .as_ref()
+            .map(crate::launch_jobs::ServingLaunch::operation_id),
     )
     .await?;
     ensure_no_active_requests(state, &id, policy)?;

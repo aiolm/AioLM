@@ -335,7 +335,12 @@ pub(crate) async fn prepare_launch(
     if super::registry::prepare_automatic_launch(cfg, cancel.as_deref())? {
         return Ok(());
     }
-    refresh(cfg, cancel).await
+    match resolve(cfg).kind() {
+        RuntimeKind::Python => super::prepare_selected_python_runtime(cfg, cancel)
+            .await
+            .map(|_| ()),
+        _ => refresh(cfg, cancel).await,
+    }
 }
 
 #[derive(Clone, Copy)]

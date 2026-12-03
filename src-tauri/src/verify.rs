@@ -683,6 +683,45 @@ pub async fn ensure_verified(
     }
 }
 
+/// Refuse a llama.cpp GPU launch only when an explicit deep verification
+/// previously recorded a `Fail` for this exact runtime, placement, weights,
+/// and offload depth (unless overridden). Does not download the canary or
+/// run `llama-perplexity` automatically on launch.
+pub fn launch_refusal(
+    cfg: &AppConfig,
+    resolved: &ResolvedGpu,
+    hardware_fingerprint: &str,
+    runtime_devices: &[String],
+) -> Result<(), AppError> {
+    if !uses_accelerator(cfg, resolved) {
+        return Ok(());
+    }
+    let cache = load_cache()?;
+    // Fast exit before inspecting the runtime directory when no deep failure exists.
+    if !cache
+        .deep
+        .values()
+        .any(|record| record.verdict == Verdict::Fail)
+    {
+        return Ok(());
+    }
+    let key = cache_key(cfg, resolved, hardware_fingerprint, runtime_devices);
+    let deep = deep_key_from_canary_key(cfg, &key);
+    if cache
+        .overrides
+        .iter()
+        .any(|item| item == &deep || item == &key)
+    {
+        return Ok(());
+    }
+    if let Some(record) = cache.deep.get(&deep) {
+        if record.verdict == Verdict::Fail {
+            return Err(refusal(&deep, record));
+        }
+    }
+    Ok(())
+}
+
 fn refusal(key: &str, record: &Record) -> AppError {
     let measured = record
         .ratio
@@ -2028,5 +2067,98 @@ mod canary_cancel_public_flow_tests {
             "runtime lookup stays read-only"
         );
         assert!(!Path::new(&cfg.active_model).exists());
+    }
+
+    #[test]
+    fn launch_refusal_skips_automatic_canary_and_honors_deep_failures_and_overrides() {
+        run_child(
+            "verify::canary_cancel_public_flow_tests::isolated_public_launch_refusal_fixture",
+            "launch-refusal",
+        );
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn isolated_public_launch_refusal_fixture() {
+        let Ok(mode) = std::env::var(CHILD_MODE) else {
+            return;
+        };
+        assert_eq!(mode, "launch-refusal");
+        let home = PathBuf::from(std::env::var_os("AIOLM_HOME").expect("isolated home"));
+        assert_eq!(crate::home::aiolm_home(), home);
+
+        let model = home.join("synthetic-model.gguf");
+        fs::write(&model, b"synthetic metadata only").unwrap();
+        let cfg = AppConfig {
+            active_backend: "vulkan".into(),
+            active_build: "b424242".into(),
+            active_model: model.to_string_lossy().into_owned(),
+            ngl: 99,
+            ..Default::default()
+        };
+        let placement = ResolvedGpu {
+            device_flag: Some("Vulkan0".into()),
+            ..Default::default()
+        };
+        let placement_alt = ResolvedGpu {
+            device_flag: Some("Vulkan1".into()),
+            ..Default::default()
+        };
+        let devices = vec![
+            "Vulkan0: Synthetic GPU 0 (1024 MiB)".into(),
+            "Vulkan1: Synthetic GPU 1 (1024 MiB)".into(),
+        ];
+        let hardware = "synthetic-launch-refusal-hardware";
+
+        let observation = Observation::begin();
+        assert!(launch_refusal(&cfg, &placement, hardware, &devices).is_ok());
+        assert_eq!(observation.take_identity_requests(), 0);
+        assert_eq!(observation.count(), 0);
+        assert!(!home.join("verification.json").exists());
+        assert!(!home.join("verification").exists());
+
+        let key = cache_key(&cfg, &placement, hardware, &devices);
+        let deep = deep_key(&cfg, &placement, hardware, &devices);
+        let key_alt = cache_key(&cfg, &placement_alt, hardware, &devices);
+        let deep_alt = deep_key(&cfg, &placement_alt, hardware, &devices);
+        observation.take_identity_requests();
+
+        // Canary failures/unsupported records alone do not block or trigger measurement.
+        store(&key, record(Verdict::Fail, Some(25.0), "synthetic canary fail")).unwrap();
+        store(
+            &key_alt,
+            record(Verdict::Unsupported, None, "synthetic canary unsupported"),
+        )
+        .unwrap();
+        assert!(launch_refusal(&cfg, &placement, hardware, &devices).is_ok());
+        assert!(launch_refusal(&cfg, &placement_alt, hardware, &devices).is_ok());
+        assert_eq!(observation.take_identity_requests(), 0);
+        assert_eq!(observation.count(), 0);
+
+        // Stored deep failures refuse launch unless overridden by deep or canary key.
+        let deep_failure = record(Verdict::Fail, None, "synthetic deep failure");
+        store_deep(&deep, deep_failure.clone()).unwrap();
+        let err = launch_refusal(&cfg, &placement, hardware, &devices).unwrap_err();
+        assert_eq!(err.kind, crate::error::ErrorKind::Validation);
+        assert_eq!(err, refusal(&deep, &deep_failure));
+        assert_eq!(observation.count(), 0);
+
+        // Host-only launch still skips deep check without inspecting runtime files.
+        let mut host = cfg.clone();
+        host.ngl = 0;
+        observation.take_identity_requests();
+        assert!(launch_refusal(&host, &placement, hardware, &devices).is_ok());
+        assert_eq!(observation.take_identity_requests(), 0);
+
+        allow_override(&deep).unwrap();
+        assert!(launch_refusal(&cfg, &placement, hardware, &devices).is_ok());
+
+        let deep_alt_failure = record(Verdict::Fail, None, "synthetic alt deep failure");
+        store_deep(&deep_alt, deep_alt_failure.clone()).unwrap();
+        let alt_err = launch_refusal(&cfg, &placement_alt, hardware, &devices).unwrap_err();
+        assert_eq!(alt_err.kind, crate::error::ErrorKind::Validation);
+        assert_eq!(alt_err, refusal(&deep_alt, &deep_alt_failure));
+        allow_override(&key_alt).unwrap();
+        assert!(launch_refusal(&cfg, &placement_alt, hardware, &devices).is_ok());
+        assert_eq!(observation.count(), 0);
     }
 }

@@ -884,6 +884,11 @@ pub(super) fn copy_backend_runtime_dependencies_with_context(
     cancel: &Arc<AtomicBool>,
     context: DependencyPackagingContext,
 ) -> Result<(), AppError> {
+    if !matches!(backend, "cuda" | "rocm")
+        || backend_runtime_dependencies_complete(backend, destination)
+    {
+        return Ok(());
+    }
     copy_backend_runtime_dependencies_from_roots_with_context(
         backend,
         destination,
@@ -1056,6 +1061,9 @@ pub(super) fn copy_backend_runtime_dependencies_from_roots_with_context(
             "the ROCm SDK exposed runtime DLLs but no rocblas/hipblaslt kernel data; {suffix}"
         ))
         .with_code("rocm_sdk_data_missing"));
+    }
+    if found > 0 || found_data > 0 {
+        invalidate_probe_cache_for_dir(destination);
     }
     Ok(())
 }

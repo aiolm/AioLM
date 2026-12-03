@@ -81,6 +81,7 @@ pub use pending::PendingRuntimeDownload;
 pub use pending::PendingRuntimeFile;
 pub use probe::probe;
 pub use probe::probe_cancellable;
+pub(crate) use probe::probe_for_launch;
 pub use probe::run_runtime_tool;
 pub use toolchain::source_build_preflight;
 pub use toolchain::validate_source_build_backend;
@@ -696,6 +697,7 @@ pub fn uninstall(backend: &str, build: &str) -> Result<(), AppError> {
         fs::remove_dir_all(&dir)
             .map_err(|error| AppError::io("failed to remove runtime", &error))?;
     }
+    invalidate_probe_cache_for_dir(&dir);
     Ok(())
 }
 

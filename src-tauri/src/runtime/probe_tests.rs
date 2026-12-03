@@ -340,3 +340,128 @@ async fn a_cold_device_probe_can_finish_after_eight_seconds() {
     assert!(result.success, "{:?}", result.diagnostic);
     assert!(result.text.contains("Available devices:"));
 }
+
+#[tokio::test]
+async fn launch_probe_skips_bench_caches_healthy_runs_and_invalidates_on_changes() {
+    let root = test_directory("probe-cache");
+    let logs_dir = test_directory("probe-cache-logs");
+    fs::create_dir_all(&root).unwrap();
+    fs::create_dir_all(&logs_dir).unwrap();
+    let binary = root.join(server_executable_name());
+    let bench = root.join(bench_executable_name());
+    let server_calls = logs_dir.join("server-calls.log");
+    let bench_calls = logs_dir.join("bench-calls.log");
+    fs::write(&binary, b"synthetic server v1").unwrap();
+    fs::write(&bench, b"synthetic bench v1").unwrap();
+    let node = which::which("node").expect("Node test fixture");
+    let fail_flag = Arc::new(AtomicBool::new(false));
+    let run_fixture = |path: &Path, args: &'static [&'static str]| {
+        let is_bench = path == bench;
+        let arg = args.first().copied().unwrap_or_default().to_string();
+        let node = node.clone();
+        let log_path = if is_bench {
+            bench_calls.clone()
+        } else {
+            server_calls.clone()
+        };
+        let fail = fail_flag.load(Ordering::Acquire);
+        Box::pin(async move {
+            let script = if fail && !is_bench && arg == "--list-devices" {
+                "require('node:fs').appendFileSync(process.argv[1], process.argv[2] + '\\n'); process.exitCode = 1;"
+            } else if is_bench {
+                "require('node:fs').appendFileSync(process.argv[1], process.argv[2] + '\\n'); console.log('usage: llama-bench');"
+            } else {
+                "require('node:fs').appendFileSync(process.argv[1], process.argv[2] + '\\n'); console.log(process.argv[2] === '--version' ? 'version: 0.1.0 (build 123, commit abcdef)' : process.argv[2] === '--help' ? '--model FILE --ctx-size N' : 'Vulkan0: Synthetic GPU');"
+            };
+            let log = log_path.to_string_lossy().into_owned();
+            run_probe_with(&node, &["-e", script, &log, &arg], Duration::from_secs(5)).await
+        })
+            as std::pin::Pin<Box<dyn std::future::Future<Output = ProbeCommand> + Send>>
+    };
+    let line_count = |path: &Path| {
+        fs::read_to_string(path)
+            .unwrap_or_default()
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .count()
+    };
+
+    let target = |include_bench| ProbeTarget {
+        resolved_backend: "vulkan",
+        resolved_build: "b123",
+        backfill_version: true,
+        binary: &binary,
+        bench_binary: Some(&bench),
+        dependency_error: None,
+        include_bench,
+    };
+
+    // 1. Launch probe (`include_bench = false`) does not invoke llama-bench and caches.
+    let first = probe_binary_with(target(false), None, &run_fixture)
+        .await
+        .unwrap();
+    assert_eq!(first.state, "available");
+    assert!(!first.bench_available);
+    assert_eq!(line_count(&server_calls), 3);
+    assert_eq!(line_count(&bench_calls), 0);
+
+    // 2. Repeating the launch probe hits cache (even after version manifest backfill).
+    let second = probe_binary_with(target(false), None, &run_fixture)
+        .await
+        .unwrap();
+    assert_eq!(second.state, "available");
+    assert_eq!(line_count(&server_calls), 3);
+    assert_eq!(line_count(&bench_calls), 0);
+
+    // 3. Full probe (`include_bench = true`) misses and runs llama-bench.
+    let with_bench = probe_binary_with(target(true), None, &run_fixture)
+        .await
+        .unwrap();
+    assert_eq!(with_bench.state, "available");
+    assert!(with_bench.bench_available);
+    assert_eq!(line_count(&server_calls), 6);
+    assert_eq!(line_count(&bench_calls), 1);
+
+    // 4. Cached full probe also satisfies subsequent launch probes without re-probing.
+    let cached_launch = probe_binary_with(target(false), None, &run_fixture)
+        .await
+        .unwrap();
+    assert_eq!(cached_launch.state, "available");
+    assert_eq!(line_count(&server_calls), 6);
+    assert_eq!(line_count(&bench_calls), 1);
+
+    // 5. Explicit directory invalidation forces a fresh probe.
+    invalidate_probe_cache_for_dir(&root);
+    let after_invalidate = probe_binary_with(target(false), None, &run_fixture)
+        .await
+        .unwrap();
+    assert_eq!(after_invalidate.state, "available");
+    assert_eq!(line_count(&server_calls), 9);
+
+    // 6. Modifying binary metadata invalidates the cache.
+    fs::write(&binary, b"synthetic server v2 (longer payload)").unwrap();
+    let after_edit = probe_binary_with(target(false), None, &run_fixture)
+        .await
+        .unwrap();
+    assert_eq!(after_edit.state, "available");
+    assert_eq!(line_count(&server_calls), 12);
+
+    // 7. Failed preflight is never cached.
+    invalidate_probe_cache_for_dir(&root);
+    fail_flag.store(true, Ordering::Release);
+    let failed = probe_binary_with(target(false), None, &run_fixture)
+        .await
+        .unwrap();
+    assert_eq!(failed.state, "failed preflight");
+    assert_eq!(line_count(&server_calls), 15);
+    fail_flag.store(false, Ordering::Release);
+    let recovered = probe_binary_with(target(false), None, &run_fixture)
+        .await
+        .unwrap();
+    assert_eq!(recovered.state, "available");
+    assert_eq!(line_count(&server_calls), 18);
+
+    invalidate_probe_cache_for_dir(&root);
+    let _ = fs::remove_dir_all(root);
+    let _ = fs::remove_dir_all(logs_dir);
+}

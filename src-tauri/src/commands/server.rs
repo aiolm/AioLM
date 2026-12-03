@@ -1,7 +1,7 @@
 //! Model process IPC, shared session lifecycle operations and idle tracking.
 use crate::error::AppError;
 use crate::launch_jobs::ServingLaunch;
-use crate::launch_validation::validate_launch_config_with_cancel;
+use crate::launch_validation::{validate_launch_detailed, validate_start_config, ValidatedLaunch};
 use crate::{config, gpu, server, session, state::AppState, tuning_defaults};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -14,6 +14,7 @@ use uuid::Uuid;
 pub(super) struct PreparedLaunch {
     pub cfg: config::AppConfig,
     gpu: gpu::ResolvedGpu,
+    capabilities: Option<crate::runtime::RuntimeCapabilities>,
 }
 
 /// A dropped readiness future must not leave a model loading on a session.
@@ -47,26 +48,74 @@ impl Drop for LaunchGuard {
     }
 }
 
+fn take_matching_handoff(
+    state: &AppState,
+    operation_id: Option<&str>,
+    cfg: &mut config::AppConfig,
+) -> Result<Option<ValidatedLaunch>, AppError> {
+    let Some(id) = operation_id else {
+        return Ok(None);
+    };
+    let Some(handoff) = state.launch_jobs.take_handoff(id) else {
+        return Ok(None);
+    };
+    cfg.normalize();
+    if config::execution::snapshot(cfg) != handoff.execution {
+        return Ok(None);
+    }
+    validate_start_config(cfg)?;
+    if crate::providers::provider_of(cfg) != crate::providers::ProviderId::Llama {
+        if let Some(refusal) = crate::verify::engine::launch_refusal(cfg) {
+            return Err(refusal);
+        }
+    }
+    Ok(Some(ValidatedLaunch {
+        gpu: handoff.gpu,
+        capabilities: handoff.capabilities,
+    }))
+}
+
 /// Complete validation and optional persistence before stopping any session.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(super) async fn prepare_launch(
+    state: &AppState,
+    cfg: config::AppConfig,
+    persist: bool,
+    launch_cancel: &Arc<AtomicBool>,
+) -> Result<PreparedLaunch, AppError> {
+    prepare_launch_for_operation(state, cfg, persist, launch_cancel, None).await
+}
+
+pub(super) async fn prepare_launch_for_operation(
     state: &AppState,
     mut cfg: config::AppConfig,
     persist: bool,
     launch_cancel: &Arc<AtomicBool>,
+    operation_id: Option<&str>,
 ) -> Result<PreparedLaunch, AppError> {
     ensure_launch_allowed(state, launch_cancel)?;
     // Probes and dependency repair stop with their own cancellation messages.
     // Normalize a failed owned launch before post-success admission checks;
     // unrelated busy/exit state must not turn its cancellation into an alert.
-    let gpu = validate_launch_config_with_cancel(&mut cfg, Some(launch_cancel))
-        .await
-        .map_err(|error| {
-            if launch_cancel.load(Ordering::Acquire) {
+    let validated = match take_matching_handoff(state, operation_id, &mut cfg) {
+        Ok(Some(validated)) => validated,
+        Ok(None) => validate_launch_detailed(&mut cfg, Some(launch_cancel), true)
+            .await
+            .map_err(|error| {
+                if launch_cancel.load(Ordering::Acquire) {
+                    AppError::cancelled("server start cancelled")
+                } else {
+                    error
+                }
+            })?,
+        Err(error) => {
+            return Err(if launch_cancel.load(Ordering::Acquire) {
                 AppError::cancelled("server start cancelled")
             } else {
                 error
-            }
-        })?;
+            });
+        }
+    };
     ensure_launch_allowed(state, launch_cancel)?;
     if persist {
         let _config_write = state.config_write.lock().await;
@@ -76,7 +125,11 @@ pub(super) async fn prepare_launch(
             &config::execution::merge_launch(&latest, &cfg).map_err(AppError::validation)?,
         )?;
     }
-    Ok(PreparedLaunch { cfg, gpu })
+    Ok(PreparedLaunch {
+        cfg,
+        gpu: validated.gpu,
+        capabilities: validated.capabilities,
+    })
 }
 
 fn ensure_launch_allowed(state: &AppState, launch_cancel: &AtomicBool) -> Result<(), AppError> {
@@ -205,6 +258,7 @@ pub(super) async fn start_on_target(
     let PreparedLaunch {
         cfg: saved,
         gpu: resolved_gpu,
+        capabilities,
     } = prepared;
     let (launch_generation, worker_cfg, teardown) = {
         let mut server = target
@@ -255,7 +309,11 @@ pub(super) async fn start_on_target(
         }
     }
     let api_key = format!("lb-{}", Uuid::new_v4().simple());
-    let engine = crate::providers::execution::probed_info(&worker_cfg).await?;
+    let engine = crate::providers::execution::probed_info_with_capabilities(
+        &worker_cfg,
+        capabilities.as_ref(),
+    )
+    .await?;
     ensure_launch_allowed(state, launch_cancel)?;
     let server::SpawnedServer {
         child,
@@ -452,7 +510,14 @@ pub(super) async fn run_start_server(
         session::DEFAULT_SESSION_ID,
         cfg.stop_existing_sessions_on_load,
     )?;
-    let prepared = prepare_launch(state, cfg, persist.unwrap_or(true), &launch_cancel).await?;
+    let prepared = prepare_launch_for_operation(
+        state,
+        cfg,
+        persist.unwrap_or(true),
+        &launch_cancel,
+        serving.as_ref().map(ServingLaunch::operation_id),
+    )
+    .await?;
     ensure_no_active_requests(
         state,
         session::DEFAULT_SESSION_ID,
@@ -1022,6 +1087,7 @@ mod tests {
                 ..Default::default()
             },
             gpu: gpu::ResolvedGpu::default(),
+            capabilities: None,
         };
         // This token was registered after unload's initial cancellation. The
         // retained target itself must reject the late request before spawning.
@@ -1363,6 +1429,7 @@ mod tests {
         let prepared = PreparedLaunch {
             cfg: config::AppConfig::default(),
             gpu: gpu::ResolvedGpu::default(),
+            capabilities: None,
         };
         let result = start_on_target(
             &state,
@@ -1511,6 +1578,117 @@ mod tests {
         model.end_frontend_request();
         assert_eq!(model.frontend_active_requests, 0);
         assert_eq!(model.active_requests, 1);
+    }
+
+    #[tokio::test]
+    async fn matching_preflight_handoff_reuses_gpu_and_capabilities_without_reprobing() {
+        let root = std::env::temp_dir().join(format!("aiolm-handoff-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let model = root.join("model.gguf");
+        std::fs::write(&model, b"synthetic model").unwrap();
+        let cfg = config::AppConfig {
+            active_backend: "vulkan".into(),
+            active_build: "b999999".into(),
+            active_model: model.to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        let state = AppState::default();
+        let expected_gpu = gpu::ResolvedGpu {
+            device_flag: Some("Vulkan0".into()),
+            ..Default::default()
+        };
+        let expected_caps = crate::runtime::RuntimeCapabilities {
+            backend: "vulkan".into(),
+            build: "b999999".into(),
+            executable: "llama-server".into(),
+            state: "available".into(),
+            version: "test".into(),
+            flags: vec!["--model".into()],
+            server_help: "--model FILE".into(),
+            supports_dflash: false,
+            devices: vec!["Vulkan0: Synthetic".into()],
+            diagnostics: vec![],
+            bench_available: false,
+        };
+        let mut normalized = cfg.clone();
+        normalized.normalize();
+        state
+            .launch_jobs
+            .store_handoff(
+                "handoff-match",
+                crate::launch_jobs::PreflightHandoff {
+                    execution: config::execution::snapshot(&normalized),
+                    gpu: expected_gpu.clone(),
+                    capabilities: Some(expected_caps.clone()),
+                    completed_at: std::time::Instant::now(),
+                },
+            )
+            .unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let prepared = prepare_launch_for_operation(
+            &state,
+            cfg.clone(),
+            false,
+            &cancel,
+            Some("handoff-match"),
+        )
+        .await
+        .expect("matching handoff succeeds without invoking a missing runtime binary");
+        assert_eq!(prepared.gpu, expected_gpu);
+        assert_eq!(
+            prepared.capabilities.as_ref().map(|caps| &caps.devices),
+            Some(&expected_caps.devices)
+        );
+        // Consumed once, so a second start without a new preflight falls back to runtime probe.
+        let fallback_error = prepare_launch_for_operation(
+            &state,
+            cfg.clone(),
+            false,
+            &cancel,
+            Some("handoff-match"),
+        )
+        .await
+        .err()
+        .expect("consumed handoff must fall back to full runtime validation");
+        assert!(
+            fallback_error.message.contains("failed preflight")
+                || fallback_error.message.contains("not installed"),
+            "{fallback_error}"
+        );
+
+        // Mismatched execution settings invalidate the handoff and fall back to validation.
+        state
+            .launch_jobs
+            .store_handoff(
+                "handoff-mismatch",
+                crate::launch_jobs::PreflightHandoff {
+                    execution: config::execution::snapshot(&normalized),
+                    gpu: expected_gpu,
+                    capabilities: Some(expected_caps),
+                    completed_at: std::time::Instant::now(),
+                },
+            )
+            .unwrap();
+        let mut changed = cfg;
+        changed.ctx_size = 8192;
+        let mismatch_error = prepare_launch_for_operation(
+            &state,
+            changed,
+            false,
+            &cancel,
+            Some("handoff-mismatch"),
+        )
+        .await
+        .err()
+        .expect("mismatched config must not reuse handoff");
+        assert!(
+            mismatch_error.message.contains("failed preflight")
+                || mismatch_error.message.contains("not installed"),
+            "{mismatch_error}"
+        );
+        assert!(state.launch_jobs.take_handoff("handoff-mismatch").is_none());
+
+        let _ = std::fs::remove_dir_all(root);
     }
 }
 

@@ -101,6 +101,13 @@ pub fn compatibility(
 }
 
 pub async fn probed_info(cfg: &AppConfig) -> Result<EngineInfo, String> {
+    probed_info_with_capabilities(cfg, None).await
+}
+
+pub(crate) async fn probed_info_with_capabilities(
+    cfg: &AppConfig,
+    capabilities: Option<&crate::runtime::RuntimeCapabilities>,
+) -> Result<EngineInfo, String> {
     let mut info = info(cfg)?;
     if info.provider != ProviderId::Llama {
         return Ok(info);
@@ -108,7 +115,21 @@ pub async fn probed_info(cfg: &AppConfig) -> Result<EngineInfo, String> {
     let args = super::adapter::native_arguments(cfg, "", &crate::gpu::ResolvedGpu::default())?;
     let mode = llama_mode(&args, None)?;
     if info.modalities.image || mode.is_none() {
-        let probe = crate::runtime::probe(&cfg.active_backend, &cfg.active_build).await?;
+        let owned_probe;
+        let probe = match capabilities
+            .filter(|probe| probe.backend == cfg.active_backend && probe.build == cfg.active_build)
+        {
+            Some(probe) => probe,
+            None => {
+                owned_probe = crate::runtime::probe_for_launch(
+                    &cfg.active_backend,
+                    &cfg.active_build,
+                    None,
+                )
+                .await?;
+                &owned_probe
+            }
+        };
         if let Some(version) = crate::runtime::parse_runtime_version(&probe.version) {
             if let Some(metadata) = &mut info.serving_metadata {
                 metadata.runtime = native_public_engine(&version);

@@ -362,7 +362,7 @@ pub(crate) async fn rt_uninstall(
 /// backend being left, so callers apply this before they overwrite it.
 async fn realign_gpu_placement(cfg: &mut config::AppConfig, backend: &str, devices: &[String]) {
     if cfg.active_backend != backend && !cfg.gpu.is_empty() {
-        let previous = match runtime::probe(&cfg.active_backend, &cfg.active_build).await {
+        let previous = match runtime::probe_for_launch(&cfg.active_backend, &cfg.active_build, None).await {
             Ok(previous) => previous.devices,
             Err(_) => Vec::new(),
         };
@@ -396,7 +396,7 @@ pub(crate) async fn realign_saved_gpu_placement(
     if !needs_saved_gpu_realignment(previous, cfg) {
         return;
     }
-    let Ok(capabilities) = runtime::probe(&cfg.active_backend, &cfg.active_build).await else {
+    let Ok(capabilities) = runtime::probe_for_launch(&cfg.active_backend, &cfg.active_build, None).await else {
         return;
     };
     let (backend, build) = (cfg.active_backend.clone(), cfg.active_build.clone());

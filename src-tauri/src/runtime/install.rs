@@ -927,6 +927,7 @@ where
     if had_old {
         let _ = cleanup_backup(&backup);
     }
+    invalidate_probe_cache_for_dir(destination);
     Ok(())
 }
 

@@ -60,6 +60,11 @@ pub(crate) fn validate_start_config(cfg: &mut config::AppConfig) -> Result<(), A
     Ok(())
 }
 
+pub(crate) struct ValidatedLaunch {
+    pub gpu: gpu::ResolvedGpu,
+    pub capabilities: Option<runtime::RuntimeCapabilities>,
+}
+
 pub async fn validate_launch_config(
     cfg: &mut config::AppConfig,
 ) -> Result<gpu::ResolvedGpu, AppError> {
@@ -116,6 +121,16 @@ pub(crate) async fn validate_launch(
     cancel: Option<&Arc<AtomicBool>>,
     repair: bool,
 ) -> Result<gpu::ResolvedGpu, AppError> {
+    validate_launch_detailed(cfg, cancel, repair)
+        .await
+        .map(|validated| validated.gpu)
+}
+
+pub(crate) async fn validate_launch_detailed(
+    cfg: &mut config::AppConfig,
+    cancel: Option<&Arc<AtomicBool>>,
+    repair: bool,
+) -> Result<ValidatedLaunch, AppError> {
     cfg.normalize();
     cfg.validate().map_err(AppError::validation)?;
     if let Err(error) = prepare_and_validate_start(cfg, cancel).await {
@@ -140,7 +155,10 @@ pub(crate) async fn validate_launch(
         if let Some(refusal) = crate::verify::engine::launch_refusal(cfg) {
             return Err(refusal);
         }
-        return Ok(gpu::ResolvedGpu::default());
+        return Ok(ValidatedLaunch {
+            gpu: gpu::ResolvedGpu::default(),
+            capabilities: None,
+        });
     }
     if repair {
         let repair_cancel = cancel
@@ -149,12 +167,8 @@ pub(crate) async fn validate_launch(
         runtime::repair_runtime_dependencies(&cfg.active_backend, &cfg.active_build, repair_cancel)
             .await?;
     }
-    let capabilities = match cancel {
-        Some(cancel) => {
-            runtime::probe_cancellable(&cfg.active_backend, &cfg.active_build, cancel).await?
-        }
-        None => runtime::probe(&cfg.active_backend, &cfg.active_build).await?,
-    };
+    let capabilities =
+        runtime::probe_for_launch(&cfg.active_backend, &cfg.active_build, cancel).await?;
     validate_runtime_adapter_capabilities(cfg, &capabilities)?;
     gpu::validate_safe_auto_placement(&cfg.gpu, &cfg.active_backend, &capabilities.devices)
         .map_err(AppError::validation)?;
@@ -166,18 +180,15 @@ pub(crate) async fn validate_launch(
         &capabilities.devices,
     )
     .map_err(AppError::validation)?;
-    // Nothing above this point has checked that the runtime computes correct
-    // results here; it has only checked that it can start. Do that last, once
-    // the exact device placement is known.
-    crate::verify::ensure_verified(
-        cfg,
-        &resolved,
-        &profile.fingerprint,
-        &capabilities.devices,
-        cancel,
-    )
-    .await?;
-    Ok(resolved)
+    // Check only whether an explicit deep verification previously recorded a
+    // failure for this exact runtime, placement, weights, and offload depth,
+    // matching `verify::engine::launch_refusal` for non-Llama engines without
+    // automatically running a canary on launch.
+    crate::verify::launch_refusal(cfg, &resolved, &profile.fingerprint, &capabilities.devices)?;
+    Ok(ValidatedLaunch {
+        gpu: resolved,
+        capabilities: Some(capabilities),
+    })
 }
 
 fn validate_adapter_file(path: &str, label: &str, extensions: &[&str]) -> Result<(), AppError> {

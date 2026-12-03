@@ -16,13 +16,13 @@
 use super::{metal_env, ProviderId};
 use crate::error::{AppError, ErrorKind};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 
 pub(crate) const MANIFEST: &str = "aiolm-provider-runtime.json";
 pub(crate) const MANIFEST_FORMAT: u32 = 1;
@@ -31,6 +31,134 @@ const PROBE_OUTPUT_CAP: usize = 1024 * 1024;
 const HELP_DIAGNOSTIC_CHARS: usize = 1024;
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(3 * 60 * 60);
 const MAX_ID_LEN: usize = 64;
+const LAUNCH_PROBE_CACHE_TTL: Duration = Duration::from_secs(300);
+const MAX_LAUNCH_PROBE_CACHE_ENTRIES: usize = 32;
+
+#[derive(Clone, PartialEq, Eq)]
+struct LaunchProbeSignature {
+    manifest_path: PathBuf,
+    manifest_meta: (u64, u128),
+    python_path: PathBuf,
+    python_meta: (u64, u128),
+    probed_at: Instant,
+}
+
+static LAUNCH_PROBE_CACHE: LazyLock<Mutex<HashMap<(ProviderId, String), LaunchProbeSignature>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn launch_file_meta(path: &Path) -> Option<(u64, u128)> {
+    let metadata = fs::metadata(path).ok()?;
+    if !metadata.is_file() {
+        return None;
+    }
+    let modified = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(SystemTime::UNIX_EPOCH).ok())
+        .map(|time| time.as_nanos())
+        .unwrap_or_default();
+    Some((metadata.len(), modified))
+}
+
+pub(crate) fn invalidate_launch_probe_cache(provider: ProviderId, id: &str) {
+    if let Ok(mut cache) = LAUNCH_PROBE_CACHE.lock() {
+        cache.remove(&(provider, id.to_owned()));
+    }
+}
+
+pub(crate) fn is_launch_probe_fresh(provider: ProviderId, id: &str) -> bool {
+    let Ok(dir) = runtime_dir(provider, id) else {
+        return false;
+    };
+    let manifest_path = dir.join(MANIFEST);
+    let Some(manifest_meta) = launch_file_meta(&manifest_path) else {
+        invalidate_launch_probe_cache(provider, id);
+        return false;
+    };
+    let (python_path, expected_python_meta) = {
+        let Ok(cache) = LAUNCH_PROBE_CACHE.lock() else {
+            return false;
+        };
+        let Some(entry) = cache.get(&(provider, id.to_owned())) else {
+            return false;
+        };
+        if entry.probed_at.elapsed() > LAUNCH_PROBE_CACHE_TTL
+            || entry.manifest_path != manifest_path
+            || entry.manifest_meta != manifest_meta
+        {
+            return false;
+        }
+        (entry.python_path.clone(), entry.python_meta)
+    };
+    if launch_file_meta(&python_path) != Some(expected_python_meta) {
+        invalidate_launch_probe_cache(provider, id);
+        return false;
+    }
+    let Ok(manifest) = read(provider, id) else {
+        invalidate_launch_probe_cache(provider, id);
+        return false;
+    };
+    let healthy = Path::new(&manifest.python) == python_path
+        && manifest
+            .probe
+            .as_ref()
+            .is_some_and(|probe| !probe.version.trim().is_empty() && probe.errors.is_empty());
+    if !healthy {
+        invalidate_launch_probe_cache(provider, id);
+    }
+    healthy
+}
+
+pub(crate) fn record_launch_probe_fresh(
+    provider: ProviderId,
+    id: &str,
+    manifest: &PythonRuntimeManifest,
+) {
+    let healthy = manifest
+        .probe
+        .as_ref()
+        .is_some_and(|probe| !probe.version.trim().is_empty() && probe.errors.is_empty());
+    if !healthy {
+        invalidate_launch_probe_cache(provider, id);
+        return;
+    }
+    let Ok(dir) = runtime_dir(provider, id) else {
+        return;
+    };
+    let manifest_path = dir.join(MANIFEST);
+    let Some(manifest_meta) = launch_file_meta(&manifest_path) else {
+        invalidate_launch_probe_cache(provider, id);
+        return;
+    };
+    let python_path = PathBuf::from(&manifest.python);
+    let Some(python_meta) = launch_file_meta(&python_path) else {
+        invalidate_launch_probe_cache(provider, id);
+        return;
+    };
+    if let Ok(mut cache) = LAUNCH_PROBE_CACHE.lock() {
+        cache.retain(|_, entry| entry.probed_at.elapsed() <= LAUNCH_PROBE_CACHE_TTL);
+        let key = (provider, id.to_owned());
+        if !cache.contains_key(&key) && cache.len() >= MAX_LAUNCH_PROBE_CACHE_ENTRIES {
+            if let Some(oldest) = cache
+                .iter()
+                .min_by_key(|(_, entry)| entry.probed_at)
+                .map(|(k, _)| k.clone())
+            {
+                cache.remove(&oldest);
+            }
+        }
+        cache.insert(
+            key,
+            LaunchProbeSignature {
+                manifest_path,
+                manifest_meta,
+                python_path,
+                python_meta,
+                probed_at: Instant::now(),
+            },
+        );
+    }
+}
 
 pub const VLLM_PINNED_VERSION: &str = "0.31.0";
 pub const MLX_VLM_PINNED_VERSION: &str = "0.7.6";
@@ -279,6 +407,7 @@ pub fn read(provider: ProviderId, id: &str) -> Result<PythonRuntimeManifest, App
 }
 
 fn write(manifest: &PythonRuntimeManifest, dir: &Path) -> Result<(), AppError> {
+    invalidate_launch_probe_cache(manifest.provider, &manifest.id);
     fs::create_dir_all(dir)
         .map_err(|error| format!("failed to create {}: {error}", dir.display()))?;
     let bytes = serde_json::to_vec_pretty(manifest).map_err(|error| error.to_string())?;
@@ -739,6 +868,7 @@ pub fn remove(provider: ProviderId, id: &str) -> Result<(), AppError> {
 }
 
 fn remove_registration_at(manifest: &PythonRuntimeManifest, dir: &Path) -> Result<(), AppError> {
+    invalidate_launch_probe_cache(manifest.provider, &manifest.id);
     match manifest.kind {
         InstallationKind::Managed => fs::remove_dir_all(dir).map_err(|error| {
             AppError::new(
@@ -2422,5 +2552,102 @@ mod tests {
         );
         assert_eq!(cancelled.natural_completion_lines, 0, "{cancelled:#?}");
         Ok(())
+    }
+
+    #[test]
+    fn launch_probe_cache_tracks_healthy_manifests_and_invalidates_on_edits_or_removal() {
+        const WORKER_ENV: &str = "AIOLM_PYTHON_LAUNCH_CACHE_WORKER";
+        struct TempHome(PathBuf);
+        impl Drop for TempHome {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let home = TempHome(
+            std::env::temp_dir().join(format!("aiolm-py-cache-{}", uuid::Uuid::new_v4())),
+        );
+        fs::create_dir_all(&home.0).unwrap();
+        let output = crate::procutil::std_command(
+            std::env::current_exe().expect("current test executable"),
+        )
+        .args([
+            "--exact",
+            "providers::python_env::tests::isolated_python_launch_cache_worker",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env("AIOLM_HOME", &home.0)
+        .env(WORKER_ENV, "1")
+        .output()
+        .expect("spawn python launch cache worker");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            output.status.success(),
+            "worker failed ({:?}):\nstdout:\n{stdout}\nstderr:\n{stderr}",
+            output.status
+        );
+        assert!(
+            stdout.contains("test result: ok. 1 passed"),
+            "worker did not run exact test:\n{stdout}"
+        );
+    }
+
+    #[test]
+    fn isolated_python_launch_cache_worker() {
+        if std::env::var_os("AIOLM_PYTHON_LAUNCH_CACHE_WORKER").is_none() {
+            return;
+        }
+        let home = PathBuf::from(std::env::var_os("AIOLM_HOME").expect("isolated AIOLM_HOME"));
+        assert_eq!(crate::home::aiolm_home(), home);
+
+        let id = "managed-0-31-0";
+        let python = home.join("fake-python.exe");
+        fs::write(&python, b"python v1").unwrap();
+        let dir = runtime_dir(ProviderId::Vllm, id).unwrap();
+        let mut manifest = PythonRuntimeManifest {
+            format: MANIFEST_FORMAT,
+            provider: ProviderId::Vllm,
+            id: id.into(),
+            kind: InstallationKind::Managed,
+            python: python.to_string_lossy().into_owned(),
+            requested_version: Some("0.31.0".into()),
+            probe: Some(ProbeRecord {
+                version: "0.31.0".into(),
+                ..Default::default()
+            }),
+        };
+        write(&manifest, &dir).unwrap();
+        assert!(!is_launch_probe_fresh(ProviderId::Vllm, id));
+
+        record_launch_probe_fresh(ProviderId::Vllm, id, &manifest);
+        assert!(is_launch_probe_fresh(ProviderId::Vllm, id));
+
+        // Modifying the interpreter binary invalidates the cache.
+        fs::write(&python, b"python v2 (changed size)").unwrap();
+        assert!(!is_launch_probe_fresh(ProviderId::Vllm, id));
+
+        record_launch_probe_fresh(ProviderId::Vllm, id, &manifest);
+        assert!(is_launch_probe_fresh(ProviderId::Vllm, id));
+
+        // Rewriting the manifest invalidates the cache, and unhealthy probes are not cached.
+        manifest
+            .probe
+            .as_mut()
+            .unwrap()
+            .errors
+            .push("missing package".into());
+        write(&manifest, &dir).unwrap();
+        assert!(!is_launch_probe_fresh(ProviderId::Vllm, id));
+        record_launch_probe_fresh(ProviderId::Vllm, id, &manifest);
+        assert!(!is_launch_probe_fresh(ProviderId::Vllm, id));
+
+        // Healthy again, then removed.
+        manifest.probe.as_mut().unwrap().errors.clear();
+        write(&manifest, &dir).unwrap();
+        record_launch_probe_fresh(ProviderId::Vllm, id, &manifest);
+        assert!(is_launch_probe_fresh(ProviderId::Vllm, id));
+        remove_registration_at(&manifest, &dir).unwrap();
+        assert!(!is_launch_probe_fresh(ProviderId::Vllm, id));
     }
 }

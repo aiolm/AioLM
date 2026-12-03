@@ -497,7 +497,45 @@ pub async fn refresh_selected_python_runtime(
         )));
     }
     python_env::reprobe_cancellable(provider, &cfg.active_runtime, cancel).await?;
-    resolve_python_runtime(cfg)
+    let manifest = resolve_python_runtime(cfg)?;
+    python_env::record_launch_probe_fresh(provider, &cfg.active_runtime, &manifest);
+    Ok(manifest)
+}
+
+pub(crate) async fn prepare_selected_python_runtime(
+    cfg: &crate::config::AppConfig,
+    cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+) -> Result<python_env::PythonRuntimeManifest, crate::error::AppError> {
+    if cancel
+        .as_ref()
+        .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire))
+    {
+        return Err(crate::error::AppError::cancelled(
+            "runtime installation cancelled",
+        ));
+    }
+    let provider = provider_of(cfg);
+    if !provider.is_python() {
+        return Err(crate::error::AppError::validation(
+            "the selected provider does not use a Python runtime",
+        ));
+    }
+    let availability = provider.availability();
+    if !availability.supported {
+        return Err(crate::error::AppError::unavailable(availability.detail));
+    }
+    if cfg.active_runtime.trim().is_empty() {
+        return Err(crate::error::AppError::validation(format!(
+            "select a {} runtime before starting the server",
+            provider.server()
+        )));
+    }
+    if python_env::is_launch_probe_fresh(provider, &cfg.active_runtime) {
+        if let Ok(manifest) = resolve_python_runtime(cfg) {
+            return Ok(manifest);
+        }
+    }
+    refresh_selected_python_runtime(cfg, cancel).await
 }
 
 #[cfg(test)]

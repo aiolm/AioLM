@@ -1,7 +1,7 @@
 //! Launch preflight ownership and explicit model verification commands.
 //! Typed cancellation and admission errors cross IPC without changing diagnostic text.
 use crate::error::AppError;
-use crate::launch_validation::{validate_launch, validate_start_config};
+use crate::launch_validation::{validate_launch_detailed, validate_start_config};
 use crate::{config, gpu, hardware, runtime, state::AppState};
 use std::sync::atomic::Ordering;
 use tauri::State;
@@ -20,19 +20,30 @@ async fn run_launch_preflight(
     mut cfg: config::AppConfig,
     operation_id: Option<String>,
 ) -> Result<config::AppConfig, AppError> {
-    let job = state
-        .launch_jobs
-        .begin(operation_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string()))?;
+    let has_operation_id = operation_id.is_some();
+    let op_id = operation_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let job = state.launch_jobs.begin(op_id.clone())?;
     if state.exiting.load(Ordering::Acquire) || job.cancel.load(Ordering::Acquire) {
         return Err(AppError::cancelled("server start cancelled"));
     }
-    let result = validate_launch(&mut cfg, Some(&job.cancel), false).await;
+    let result = validate_launch_detailed(&mut cfg, Some(&job.cancel), false).await;
     // A cancellation racing a successful probe must not publish settings for
     // the caller to save or use to replace a running model.
     if state.exiting.load(Ordering::Acquire) || job.cancel.load(Ordering::Acquire) {
         return Err(AppError::cancelled("server start cancelled"));
     }
-    result?;
+    let validated = result?;
+    if has_operation_id {
+        state.launch_jobs.store_handoff(
+            &op_id,
+            crate::launch_jobs::PreflightHandoff {
+                execution: config::execution::snapshot(&cfg),
+                gpu: validated.gpu,
+                capabilities: validated.capabilities,
+                completed_at: std::time::Instant::now(),
+            },
+        )?;
+    }
     Ok(cfg)
 }
 
@@ -67,11 +78,9 @@ pub(crate) async fn allow_verification_override(key: String) -> Result<(), AppEr
 /// Score the selected model's own weights on the selected devices against the
 /// host, and store the verdict.
 ///
-/// Opt-in on purpose. The launch gate uses a tiny canary because it has to be
-/// cheap enough to run before every unverified start; that canary cannot reach
-/// an architecture-specific kernel, and it is not the user's quantization. This
-/// closes that gap for one model at the cost of streaming it twice, which takes
-/// minutes rather than seconds, so nothing calls it automatically.
+/// Opt-in on purpose: streaming the user's weights twice can take minutes
+/// rather than seconds, so nothing calls it automatically. Stored failures
+/// still block matching launches unless overridden.
 #[tauri::command]
 pub(crate) async fn verify_model_deeply(
     state: State<'_, AppState>,
@@ -89,7 +98,7 @@ pub(crate) async fn verify_model_deeply(
         return crate::verify::engine::run_deep(&cfg, state.verify_cancel.clone()).await;
     }
     validate_start_config(&mut cfg)?;
-    let capabilities = runtime::probe(&cfg.active_backend, &cfg.active_build).await?;
+    let capabilities = runtime::probe_for_launch(&cfg.active_backend, &cfg.active_build, None).await?;
     let profile = hardware::detect();
     let resolved = gpu::resolve_with_runtime_devices(
         &cfg.gpu,

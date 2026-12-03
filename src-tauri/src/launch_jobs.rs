@@ -5,6 +5,17 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
 };
+use std::time::{Duration, Instant};
+
+const PREFLIGHT_HANDOFF_TTL: Duration = Duration::from_secs(30);
+const MAX_PREFLIGHT_HANDOFFS: usize = 32;
+
+pub(crate) struct PreflightHandoff {
+    pub execution: crate::config::execution::ExecutionSettings,
+    pub gpu: crate::gpu::ResolvedGpu,
+    pub capabilities: Option<crate::runtime::RuntimeCapabilities>,
+    pub completed_at: Instant,
+}
 
 #[derive(Default)]
 struct Jobs {
@@ -14,6 +25,8 @@ struct Jobs {
     serving: HashMap<String, Arc<AtomicBool>>,
     cancelled_serving: HashSet<String>,
     cancelled_serving_order: VecDeque<String>,
+    handoffs: HashMap<String, PreflightHandoff>,
+    handoff_order: VecDeque<String>,
 }
 
 #[derive(Default)]
@@ -42,6 +55,18 @@ fn validate(id: &str) -> Result<(), AppError> {
     Ok(())
 }
 
+fn purge_expired_handoffs(jobs: &mut Jobs) {
+    jobs.handoffs
+        .retain(|_, handoff| handoff.completed_at.elapsed() <= PREFLIGHT_HANDOFF_TTL);
+    jobs.handoff_order
+        .retain(|id| jobs.handoffs.contains_key(id));
+}
+
+fn remove_handoff(jobs: &mut Jobs, id: &str) -> Option<PreflightHandoff> {
+    jobs.handoff_order.retain(|entry| entry != id);
+    jobs.handoffs.remove(id)
+}
+
 impl LaunchJobs {
     pub(crate) fn begin(self: &Arc<Self>, id: String) -> Result<PreflightJob, AppError> {
         validate(&id)?;
@@ -54,6 +79,7 @@ impl LaunchJobs {
                 "launch preflight is already active or too many preflights are running",
             ));
         }
+        remove_handoff(&mut jobs, &id);
         let cancel = Arc::new(AtomicBool::new(jobs.cancelled.remove(&id)));
         jobs.order.retain(|entry| entry != &id);
         jobs.active.insert(id.clone(), cancel.clone());
@@ -64,12 +90,52 @@ impl LaunchJobs {
         })
     }
 
+    pub(crate) fn store_handoff(
+        &self,
+        id: &str,
+        handoff: PreflightHandoff,
+    ) -> Result<(), AppError> {
+        validate(id)?;
+        let mut jobs = self
+            .0
+            .lock()
+            .map_err(|_| "launch preflight lock was poisoned")?;
+        if jobs.cancelled.contains(id)
+            || jobs.cancelled_serving.contains(id)
+            || jobs
+                .active
+                .get(id)
+                .is_some_and(|cancel| cancel.load(Ordering::Acquire))
+        {
+            return Ok(());
+        }
+        purge_expired_handoffs(&mut jobs);
+        remove_handoff(&mut jobs, id);
+        while jobs.handoffs.len() >= MAX_PREFLIGHT_HANDOFFS {
+            let Some(oldest) = jobs.handoff_order.pop_front() else {
+                break;
+            };
+            jobs.handoffs.remove(&oldest);
+        }
+        jobs.handoff_order.push_back(id.to_owned());
+        jobs.handoffs.insert(id.to_owned(), handoff);
+        Ok(())
+    }
+
+    pub(crate) fn take_handoff(&self, id: &str) -> Option<PreflightHandoff> {
+        validate(id).ok()?;
+        let mut jobs = self.0.lock().ok()?;
+        let handoff = remove_handoff(&mut jobs, id)?;
+        (handoff.completed_at.elapsed() <= PREFLIGHT_HANDOFF_TTL).then_some(handoff)
+    }
+
     pub(crate) fn cancel(&self, id: &str) -> Result<(), AppError> {
         validate(id)?;
         let mut jobs = self
             .0
             .lock()
             .map_err(|_| "launch preflight lock was poisoned")?;
+        remove_handoff(&mut jobs, id);
         if let Some(cancel) = jobs.active.get(id) {
             cancel.store(true, Ordering::Release);
         } else if jobs.cancelled.insert(id.to_owned()) {
@@ -128,13 +194,15 @@ impl LaunchJobs {
     }
 
     pub(crate) fn cancel_all(&self) {
-        if let Ok(jobs) = self.0.lock() {
+        if let Ok(mut jobs) = self.0.lock() {
             for cancel in jobs.active.values() {
                 cancel.store(true, Ordering::Release);
             }
             for cancel in jobs.serving.values() {
                 cancel.store(true, Ordering::Release);
             }
+            jobs.handoffs.clear();
+            jobs.handoff_order.clear();
         }
     }
 }
@@ -229,5 +297,67 @@ mod tests {
         let state = jobs.0.lock().unwrap();
         assert_eq!(state.cancelled_serving.len(), 256);
         assert!(state.serving.is_empty());
+    }
+
+    fn synthetic_handoff(age: Duration) -> PreflightHandoff {
+        PreflightHandoff {
+            execution: crate::config::execution::snapshot(&crate::config::AppConfig::default()),
+            gpu: crate::gpu::ResolvedGpu::default(),
+            capabilities: None,
+            completed_at: Instant::now() - age,
+        }
+    }
+
+    #[test]
+    fn handoffs_are_one_shot_and_cleared_by_cancellation() {
+        let jobs = Arc::new(LaunchJobs::default());
+        let preflight = jobs.begin("op-1".into()).unwrap();
+        jobs.store_handoff("op-1", synthetic_handoff(Duration::ZERO))
+            .unwrap();
+        drop(preflight);
+        assert!(jobs.take_handoff("op-1").is_some());
+        assert!(jobs.take_handoff("op-1").is_none());
+
+        jobs.store_handoff("op-2", synthetic_handoff(Duration::ZERO))
+            .unwrap();
+        jobs.cancel("op-2").unwrap();
+        assert!(jobs.take_handoff("op-2").is_none());
+        jobs.store_handoff("op-2", synthetic_handoff(Duration::ZERO))
+            .unwrap();
+        assert!(jobs.take_handoff("op-2").is_none());
+
+        jobs.store_handoff("op-3", synthetic_handoff(Duration::ZERO))
+            .unwrap();
+        jobs.cancel_operation("op-3").unwrap();
+        assert!(jobs.take_handoff("op-3").is_none());
+        jobs.store_handoff("op-3", synthetic_handoff(Duration::ZERO))
+            .unwrap();
+        assert!(jobs.take_handoff("op-3").is_none());
+
+        jobs.store_handoff("op-4", synthetic_handoff(Duration::ZERO))
+            .unwrap();
+        jobs.cancel_all();
+        assert!(jobs.take_handoff("op-4").is_none());
+    }
+
+    #[test]
+    fn handoffs_expire_and_stay_bounded() {
+        let jobs = LaunchJobs::default();
+        jobs.store_handoff(
+            "expired",
+            synthetic_handoff(PREFLIGHT_HANDOFF_TTL + Duration::from_secs(1)),
+        )
+        .unwrap();
+        assert!(jobs.take_handoff("expired").is_none());
+
+        for index in 0..(MAX_PREFLIGHT_HANDOFFS + 8) {
+            jobs.store_handoff(&format!("op-{index}"), synthetic_handoff(Duration::ZERO))
+                .unwrap();
+        }
+        assert_eq!(jobs.0.lock().unwrap().handoffs.len(), MAX_PREFLIGHT_HANDOFFS);
+        assert!(jobs.take_handoff("op-0").is_none());
+        assert!(jobs
+            .take_handoff(&format!("op-{}", MAX_PREFLIGHT_HANDOFFS + 7))
+            .is_some());
     }
 }
