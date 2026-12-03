@@ -1,7 +1,14 @@
 import { createContext, useContext } from 'react';
-import type { AppConfig, ServerStatus, SessionDefinition, SessionStatus } from '../../shared/api/types';
-import type { ProfileApplication } from '../../shared/config/settingsProfiles';
-import type { ModelProfile } from './profileEditor';
+import type { AppConfig, ServerStatus, SessionDefinition, SessionStatus } from '../api/types';
+import type { ProfileApplication } from '../config/settingsProfiles';
+
+/** The request-level settings one chat send runs with, read from the profile
+ * applied to its target. */
+export type ModelProfile = {
+  runtime_defaults?: string[];
+  id: string; name: string; temperature: number; top_p: number; top_k: number; reasoning_effort: string;
+  chat_options: AppConfig["chat_options"]; system_prompt: string; stop_strings: string[];
+};
 
 export const MANAGE_MODEL_RUNTIMES = 'aiolm:manage-model-runtimes';
 export type ExecutionTarget = { kind: 'default' } | { kind: 'session'; sessionId: string } | { kind: 'benchmark' | 'project'; id: string };

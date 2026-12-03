@@ -4,7 +4,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import type { AppStore } from '../../shared/state/store';
 import type { AppConfig } from '../../shared/api/types';
 import type { ConfigPatch } from '../../shared/state/configSaveQueue';
-import { MODEL_EXECUTION_KEY, rememberExecution, restoreExecution } from './modelExecutionState';
+import { MODEL_EXECUTION_KEY, rememberExecution, restoreExecution } from '../../shared/state/modelExecutionState';
 import { executionChanges } from '../../shared/config/executionSettings';
 import {
   emptyProfileLibrary, materializeProfileApplication, saveSettingsProfile,
@@ -54,24 +54,8 @@ function applicationPatch(current: AppConfig, patch: Partial<AppConfig>): Partia
   return { ...patch, settings_profiles: library };
 }
 
-/** Keys of a plain object or array whose own properties are all enumerable string keys. */
-function dataKeys(value: object): string[] | undefined {
-  const array = Array.isArray(value);
-  const prototype: unknown = Object.getPrototypeOf(value);
-  if (array ? prototype !== Array.prototype : prototype !== Object.prototype && prototype !== null) return undefined;
-  const keys = Object.keys(value);
-  return Reflect.ownKeys(value).length === keys.length + (array ? 1 : 0) ? keys : undefined;
-}
-
-/** Equal configuration data, keeping key order, array length, and undefined and absent fields distinct. */
-export function sameData(left: unknown, right: unknown): boolean {
-  if (typeof left !== 'object' || left === null || typeof right !== 'object' || right === null) return Object.is(left, right);
-  const keys = dataKeys(left);
-  const other = dataKeys(right);
-  if (!keys || !other || Array.isArray(left) !== Array.isArray(right) || (Array.isArray(left) && left.length !== (right as unknown[]).length)) return false;
-  return keys.length === other.length && keys.every((key, index) => key === other[index]
-    && sameData((left as Record<string, unknown>)[key], (right as Record<string, unknown>)[key]));
-}
+import { sameData } from '../../shared/lib/equality';
+export { sameData };
 
 /** All screens persist model settings through the same serialized native config queue. */
 export function useExecutionStore(base: AppStore) {

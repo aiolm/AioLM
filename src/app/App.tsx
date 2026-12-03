@@ -2,7 +2,7 @@ import { useModelName } from '../shared/ui/ModelName';
 import ModelIcon from '../shared/ui/ModelIcon';
 import StableLabel from "../shared/ui/StableLabel";
 import { version } from '../../package.json';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, startTransition, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { applyTheme, persistThemeMode, subscribeToSystemTheme } from "../shared/config/theme";
 import "../styles/app.css";
 
@@ -36,7 +36,7 @@ import { loadPreferences, resetPreferences, savePreferences, type AppPreferences
 import { applyTypography } from "../shared/config/typography";
 import { normalizeDisplayPath, normalizeDisplayText } from "../shared/lib/displayPaths";
 import { DraftGuardProvider } from '../shared/state/draftGuard';
-import { previewExecution } from '../features/models/modelExecutionState';
+import { previewExecution } from '../shared/state/modelExecutionState';
 import { useExecutionStore } from '../features/models/useExecutionStore';
 import { executionText } from '../shared/i18n/executionI18n';
 import type { ExecutionSection } from '../features/models/ModelWorkspace';
@@ -44,7 +44,7 @@ import { ModelSettingsProvider, useModelSettings, MANAGE_MODEL_RUNTIMES } from '
 import { modelActions } from '../shared/i18n/modelActions';
 import AppUpdateNotice from '../features/updates/AppUpdateNotice';
 import { loadedModelPath } from '../shared/runtime/loadedModel';
-import RuntimeFailureDetails from '../features/models/RuntimeFailureDetails';
+import RuntimeFailureDetails from '../shared/ui/RuntimeFailureDetails';
 
 const ChatPanel = lazy(() => import("../features/chat/Chat"));
 const DiscoverPanel = lazy(() => import("../features/discover/Discover"));
@@ -271,11 +271,13 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
       setPendingNavigation({ next, task: blocking.label, afterConfirm });
       return false;
     }
-    if (executionTarget) setExecutionSection(current => ({ id: executionTarget, revision: current.revision + 1 }));
     window.dispatchEvent(new Event("aiolm:navigate"));
-    setVisited(current => current.has(next) ? current : new Set([...current, next]));
-    setView(next);
     setMenuOpen(false);
+    startTransition(() => {
+      if (executionTarget) setExecutionSection(current => ({ id: executionTarget, revision: current.revision + 1 }));
+      setVisited(current => current.has(next) ? current : new Set([...current, next]));
+      setView(next);
+    });
     return true;
   };
   const navigateRef = useRef(navigate); navigateRef.current = navigate;

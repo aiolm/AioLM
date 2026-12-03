@@ -76,15 +76,19 @@ pub(crate) struct DeviceReport {
 /// handful of registry reads, so it is recomputed per call rather than cached
 /// into staleness when a GPU or driver changes.
 #[tauri::command]
-pub(crate) fn device_profile() -> DeviceReport {
-    let profile = hardware::detect();
-    let mut backends = backends::recommend(&profile);
-    runtime::annotate_backend_prerequisites(&mut backends);
-    DeviceReport {
-        profile,
-        backends,
-        system_memory_bytes: crate::hardware_memory::system_memory_bytes(),
-    }
+pub(crate) async fn device_profile() -> Result<DeviceReport, AppError> {
+    tokio::task::spawn_blocking(|| {
+        let profile = hardware::detect();
+        let mut backends = backends::recommend(&profile);
+        runtime::annotate_backend_prerequisites(&mut backends);
+        DeviceReport {
+            profile,
+            backends,
+            system_memory_bytes: crate::hardware_memory::system_memory_bytes(),
+        }
+    })
+    .await
+    .map_err(AppError::from)
 }
 
 #[tauri::command]
@@ -200,16 +204,14 @@ pub(crate) async fn rt_export(
     }
     runtime::validate_runtime_identifiers(&backend, &build)?;
     let suggested_name = format!("aiolm-runtime-{backend}-{build}.zip");
-    let path = tokio::task::spawn_blocking(move || {
-        rfd::FileDialog::new()
-            .set_title("Export aiolm runtime bundle")
-            .set_file_name(&suggested_name)
-            .add_filter("aiolm runtime bundle", &["zip"])
-            .save_file()
-    })
-    .await
-    .map_err(|error| format!("runtime export picker failed: {error}"))?
-    .ok_or_else(|| AppError::cancelled("runtime export cancelled"))?;
+    let path = rfd::AsyncFileDialog::new()
+        .set_title("Export aiolm runtime bundle")
+        .set_file_name(&suggested_name)
+        .add_filter("aiolm runtime bundle", &["zip"])
+        .save_file()
+        .await
+        .map(|handle| handle.path().to_path_buf())
+        .ok_or_else(|| AppError::cancelled("runtime export cancelled"))?;
     state.runtime_cancel.store(false, Ordering::Release);
     let cancel = state.runtime_cancel.clone();
     let progress_build = build.clone();
@@ -249,15 +251,13 @@ pub(crate) async fn rt_import(
             return Err(AppError::busy("stop the server before importing a runtime"));
         }
     }
-    let path = tokio::task::spawn_blocking(|| {
-        rfd::FileDialog::new()
-            .set_title("Import aiolm runtime bundle")
-            .add_filter("aiolm runtime bundle", &["zip"])
-            .pick_file()
-    })
-    .await
-    .map_err(|error| format!("runtime import picker failed: {error}"))?
-    .ok_or_else(|| AppError::cancelled("runtime import cancelled"))?;
+    let path = rfd::AsyncFileDialog::new()
+        .set_title("Import aiolm runtime bundle")
+        .add_filter("aiolm runtime bundle", &["zip"])
+        .pick_file()
+        .await
+        .map(|handle| handle.path().to_path_buf())
+        .ok_or_else(|| AppError::cancelled("runtime import cancelled"))?;
     state.runtime_cancel.store(false, Ordering::Release);
     let cancel = state.runtime_cancel.clone();
     let progress_app = app.clone();

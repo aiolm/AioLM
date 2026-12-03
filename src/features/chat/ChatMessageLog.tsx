@@ -9,7 +9,7 @@ import { normalizeDisplayText } from "../../shared/lib/displayPaths";
 import MessageBubble from "./MessageBubble";
 import EmptyState from "../../shared/ui/EmptyState";
 import FeedbackBanner from "../../shared/ui/FeedbackBanner";
-import RuntimeFailureDetails from "../models/RuntimeFailureDetails";
+import RuntimeFailureDetails from "../../shared/ui/RuntimeFailureDetails";
 import type { StreamingDraftStore } from "./streamingDraftStore";
 import { modelActions } from "../../shared/i18n/modelActions";
 

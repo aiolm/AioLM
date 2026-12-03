@@ -2,7 +2,7 @@ import { cfg, mount, numeric, openOptions } from '../../testing/modelSettingsDia
 import { defined } from '../../testing/assertDefined';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { rememberExecution } from '../models/modelExecutionState';
+import { rememberExecution } from '../../shared/state/modelExecutionState';
 import { captureProfile, emptyProfileLibrary, materializeProfileApplication, profileTargetKey } from '../../shared/config/settingsProfiles';
 import * as api from '../../shared/api';
 import { appliedProfile, SettingsDeliveryError } from './profileEditor';

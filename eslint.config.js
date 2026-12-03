@@ -161,4 +161,64 @@ export default [
       }],
     },
   },
+  {
+    files: ["src/features/runtimes/**/*.{ts,tsx}"],
+    ignores: ["**/*.test.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [
+          { group: ["**/app/**", "**/testing/**"], message: "Features receive application callbacks through props and use shared contracts instead of importing the app shell." },
+          { group: ["../model-settings", "../model-settings/**"], message: "Break runtimes -> model-settings cycle; use shared contracts/i18n instead." },
+        ],
+      }],
+    },
+  },
+  {
+    files: ["src/features/models/**/*.{ts,tsx}"],
+    ignores: ["**/*.test.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [
+          { group: ["**/app/**", "**/testing/**"], message: "Features receive application callbacks through props and use shared contracts instead of importing the app shell." },
+          { group: ["../chat", "../chat/**", "../discover", "../discover/**"], message: "Keep models independent of chat and discover; use shared modules instead." },
+        ],
+      }],
+    },
+  },
+  {
+    files: ["src/features/chat/**/*.{ts,tsx}"],
+    ignores: ["**/*.test.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [
+          { group: ["**/app/**", "**/testing/**"], message: "Features receive application callbacks through props and use shared contracts instead of importing the app shell." },
+          { group: ["../models", "../models/**"], message: "Keep chat independent of models; use shared UI/runtime modules instead." },
+        ],
+      }],
+    },
+  },
+  {
+    files: ["src/features/discover/**/*.{ts,tsx}"],
+    ignores: ["**/*.test.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [
+          { group: ["**/app/**", "**/testing/**"], message: "Features receive application callbacks through props and use shared contracts instead of importing the app shell." },
+          { group: ["../models", "../models/**"], message: "Keep discover independent of models; use shared state/lib modules instead." },
+        ],
+      }],
+    },
+  },
+  {
+    files: ["src/features/model-settings/**/*.{ts,tsx}"],
+    ignores: ["**/*.test.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        patterns: [
+          { group: ["**/app/**", "**/testing/**"], message: "Features receive application callbacks through props and use shared contracts instead of importing the app shell." },
+          { group: ["../models", "../models/**"], message: "Keep model-settings independent of models; use shared state/config modules instead." },
+        ],
+      }],
+    },
+  },
 ];

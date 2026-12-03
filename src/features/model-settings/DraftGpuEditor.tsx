@@ -6,7 +6,7 @@ import { CustomSelect } from '../../shared/ui/CustomSelect';
 import FeedbackBanner from '../../shared/ui/FeedbackBanner';
 import { normalizeDisplayText } from '../../shared/lib/displayPaths';
 import { formatMebibytes } from '../../shared/lib/units';
-import { modelSettingsCopy } from './modelSettingsCopy';
+import { modelSettingsCopy } from '../../shared/i18n/modelSettingsCopy';
 import { modelSettingsHelp } from './modelSettingsHelp';
 import { controlChoiceCopy } from '../../shared/i18n/controlChoiceCopy';
 import { executionText } from '../../shared/i18n/executionI18n';

@@ -1,3 +1,4 @@
+import "./chat.css";
 import ConfirmDialog from "../../shared/ui/ConfirmDialog";
 import { CustomSelect } from '../../shared/ui/CustomSelect';
 import ChatThreadSidebar from "./ChatThreadSidebar";
@@ -5,7 +6,7 @@ import ChatConversationHeader from "./ChatConversationHeader";
 import ChatMessageLog from "./ChatMessageLog";
 import ChatComposer from "./ChatComposer";
 import { providerCopy } from '../../shared/i18n/providerCopy';
-import { modelSettingsCopy } from "../model-settings/modelSettingsCopy";
+import { modelSettingsCopy } from "../../shared/i18n/modelSettingsCopy";
 import { formatModelLabel, isModelFilePath, normalizeDisplayPath } from "../../shared/lib/displayPaths";
 import { chatRetryCopy, chatRetryToolsCopy } from "./chatRetryCopy";
 import ChatSkillPicker from "./ChatSkillPicker";

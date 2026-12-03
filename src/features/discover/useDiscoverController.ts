@@ -6,7 +6,7 @@ import { modelActions } from '../../shared/i18n/modelActions';
 import { useDraftGuard } from '../../shared/state/draftGuard';
 import { refreshHfTokenStatus, useHfTokenStatus } from '../../shared/state/hfTokenStore';
 import { useModelSettings } from '../model-settings/ModelSettingsProvider';
-import { previewExecution } from '../models/modelExecutionState';
+import { previewExecution } from '../../shared/state/modelExecutionState';
 import type { DiscoverProps, DownloadedChoice, DownloadNotice } from './discoverControllerTypes';
 import { discoverTokenCopy } from './discoverTokenCopy';
 import { isHfAuthError } from './discoverUtils';

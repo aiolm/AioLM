@@ -552,19 +552,22 @@ fn model_binding_uses_file(path: &Path, candidate: &Path) -> bool {
 }
 
 #[tauri::command]
-pub(crate) fn pick_models_dir() -> Result<Option<String>, AppError> {
-    Ok(rfd::FileDialog::new()
+pub(crate) async fn pick_models_dir() -> Result<Option<String>, AppError> {
+    Ok(rfd::AsyncFileDialog::new()
         .set_title("Choose a GGUF models directory")
         .pick_folder()
-        .map(|path| path.to_string_lossy().into_owned()))
+        .await
+        .map(|handle| handle.path().to_string_lossy().into_owned()))
 }
 
 #[tauri::command]
-pub(crate) fn pick_lora_adapter() -> Result<Option<String>, AppError> {
-    Ok(rfd::FileDialog::new()
+pub(crate) async fn pick_lora_adapter() -> Result<Option<String>, AppError> {
+    Ok(rfd::AsyncFileDialog::new()
         .set_title("Choose a LoRA adapter GGUF")
         .add_filter("GGUF adapter", &["gguf"])
         .pick_file()
+        .await
+        .map(|handle| handle.path().to_path_buf())
         .filter(|path| {
             path.extension()
                 .and_then(|value| value.to_str())

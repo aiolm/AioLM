@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useI18n } from '../../shared/i18n/i18n';
-import { settingsFlowCopy } from './settingsFlowCopy';
+import { settingsFlowCopy } from '../../shared/i18n/settingsFlowCopy';
 
 export type SettingsStep = 'runtime' | 'profile' | 'options';
 

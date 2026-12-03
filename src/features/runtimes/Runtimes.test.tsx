@@ -7,7 +7,7 @@ import * as api from "../../shared/api/index";
 import type { AppStore } from "../../shared/state/store";
 import { notifySessionStatusChanged } from "../../shared/runtime/sessionUtils";
 import { withSessionTransition } from "../../shared/state/sessionTransitions";
-import { modelSettingsCopy } from "../model-settings/modelSettingsCopy";
+import { modelSettingsCopy } from "../../shared/i18n/modelSettingsCopy";
 import * as runtimeHelp from "../../shared/api/runtimeHelp";
 import * as runtimeAuto from "../../shared/api/runtimeAuto";
 import { notifyRuntimeInventoryChanged } from "../../shared/runtime/runtimeInventoryEvents";

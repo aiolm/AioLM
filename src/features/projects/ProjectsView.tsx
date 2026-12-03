@@ -10,7 +10,7 @@ import Badge from "../../shared/ui/Badge";
 import ConfirmDialog from "../../shared/ui/ConfirmDialog";
 import { normalizeDisplayPath, normalizeDisplayText } from "../../shared/lib/displayPaths";
 import * as api from "../../shared/api/index";
-import { modelSettingsCopy } from '../model-settings/modelSettingsCopy';
+import { modelSettingsCopy } from '../../shared/i18n/modelSettingsCopy';
 import RuntimeSelectionLabel from '../../shared/ui/RuntimeSelectionLabel';
 import { providerOf } from '../../shared/api/providers';
 import { providerCopy } from '../../shared/i18n/providerCopy';

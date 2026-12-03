@@ -11,7 +11,7 @@ import { ModelSettingsProvider } from '../model-settings/ModelSettingsProvider';
 // Load the real lazy module before the first DOM query; transform cost belongs
 // to test setup, while the production provider still opens its real dialog.
 import '../model-settings/ModelSettingsDialog';
-import { MODEL_EXECUTION_KEY, rememberExecution } from './modelExecutionState';
+import { MODEL_EXECUTION_KEY, rememberExecution } from '../../shared/state/modelExecutionState';
 import ModelWorkspace from './ModelWorkspace';
 
 // Only native boundaries are replaced. Workspace, settings provider, dialog,

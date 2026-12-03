@@ -5,8 +5,8 @@ import { isLifecycleCancellation } from '../../shared/lib/serverLifecycle';
 import { notifySessionStatusChanged, sessionConfig } from '../../shared/runtime/sessionUtils';
 import { anySessionActivity, sessionHasActivity } from '../../shared/state/sessionActivity';
 import { finishTask, updateTask } from '../../shared/state/taskRegistry';
-import { type ModelSettingsRequest } from './modelSettingsContext';
-import { modelSettingsCopy } from './modelSettingsCopy';
+import { type ModelSettingsRequest } from '../../shared/state/modelSettingsContext';
+import { modelSettingsCopy } from '../../shared/i18n/modelSettingsCopy';
 import type { LaunchCancellation, ProfilePersistenceOptions, SettingsEditor } from './modelSettingsPersistence';
 import { appliedProfile, mergeProfileEditor, profileLibrary, profileTargetConfigPatch } from './profileEditor';
 interface LaunchOptions extends ProfilePersistenceOptions {

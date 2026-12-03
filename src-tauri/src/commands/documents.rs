@@ -81,14 +81,12 @@ fn select_picked_image(state: &AppState, path: PathBuf) -> Result<String, AppErr
 
 #[tauri::command]
 pub(crate) async fn pick_image(state: State<'_, AppState>) -> Result<Option<String>, AppError> {
-    let path = tokio::task::spawn_blocking(|| {
-        rfd::FileDialog::new()
-            .set_title("Choose an image for vision chat")
-            .add_filter("Images", IMAGE_EXTENSIONS)
-            .pick_file()
-    })
-    .await
-    .map_err(|error| format!("image picker task failed: {error}"))?;
+    let path = rfd::AsyncFileDialog::new()
+        .set_title("Choose an image for vision chat")
+        .add_filter("Images", IMAGE_EXTENSIONS)
+        .pick_file()
+        .await
+        .map(|handle| handle.path().to_path_buf());
     path.map(|chosen| select_picked_image(&state, chosen))
         .transpose()
 }
@@ -146,21 +144,19 @@ pub(crate) async fn pick_attachment(
     state: State<'_, AppState>,
 ) -> Result<Option<String>, AppError> {
     clear_attachment_selection(&state)?;
-    let path = tokio::task::spawn_blocking(|| {
-        let extensions: Vec<&str> = crate::media::EXTENSIONS
-            .iter()
-            .chain(DOCUMENT_EXTENSIONS)
-            .copied()
-            .collect();
-        rfd::FileDialog::new()
-            .set_title("Choose an attachment for chat")
-            .add_filter("Images and documents", &extensions)
-            .add_filter("Images", IMAGE_EXTENSIONS)
-            .add_filter("Documents", DOCUMENT_EXTENSIONS)
-            .pick_file()
-    })
-    .await
-    .map_err(|error| format!("attachment picker task failed: {error}"))?;
+    let extensions: Vec<&str> = crate::media::EXTENSIONS
+        .iter()
+        .chain(DOCUMENT_EXTENSIONS)
+        .copied()
+        .collect();
+    let path = rfd::AsyncFileDialog::new()
+        .set_title("Choose an attachment for chat")
+        .add_filter("Images and documents", &extensions)
+        .add_filter("Images", IMAGE_EXTENSIONS)
+        .add_filter("Documents", DOCUMENT_EXTENSIONS)
+        .pick_file()
+        .await
+        .map(|handle| handle.path().to_path_buf());
     let selected = path
         .map(|path| grant_selected_attachment(&state, &path))
         .transpose()?;
@@ -400,14 +396,12 @@ fn select_picked_document(
 
 #[tauri::command]
 pub(crate) async fn pick_document(state: State<'_, AppState>) -> Result<Option<String>, AppError> {
-    let path = tokio::task::spawn_blocking(|| {
-        rfd::FileDialog::new()
-            .set_title("Choose a document for offline chat")
-            .add_filter("Documents", DOCUMENT_EXTENSIONS)
-            .pick_file()
-    })
-    .await
-    .map_err(|error| format!("document picker task failed: {error}"))?;
+    let path = rfd::AsyncFileDialog::new()
+        .set_title("Choose a document for offline chat")
+        .add_filter("Documents", DOCUMENT_EXTENSIONS)
+        .pick_file()
+        .await
+        .map(|handle| handle.path().to_path_buf());
     let chosen = path
         .map(|chosen| {
             select_picked_document(&state, chosen, |path| {

@@ -3,7 +3,7 @@ import type { AppConfig } from '../../shared/api/types';
 import { useI18n } from '../../shared/i18n/i18n';
 import { parseChatOptions } from '../../shared/config/tuningValidation';
 import { getOptionOccurrences, managedServerOption, replaceServerOption, serverArgsFromText, serverArgsToText, serverOptionChoices, serverOptionMatches, type ServerOption } from '../../shared/config/serverOptions';
-import { modelSettingsCopy } from './modelSettingsCopy';
+import { modelSettingsCopy } from '../../shared/i18n/modelSettingsCopy';
 import type { DraftPatch } from './DraftTuningEditor';
 import { advancedOptionDescription, advancedSettingsHelp } from './advancedSettingsHelp';
 import { serverDefaultInfo, type DefaultValueInfo } from '../../shared/config/defaultValueDisplay';

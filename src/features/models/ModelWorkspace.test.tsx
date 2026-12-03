@@ -4,7 +4,7 @@ import { I18nProvider } from '../../shared/i18n/i18n';
 import { createTestStore } from '../../testing/appStore';
 import * as api from '../../shared/api/index';
 import { useModelSettings, type ModelSettingsContext } from '../model-settings/ModelSettingsProvider';
-import { rememberExecution, MODEL_EXECUTION_KEY } from './modelExecutionState';
+import { rememberExecution, MODEL_EXECUTION_KEY } from '../../shared/state/modelExecutionState';
 import ModelWorkspace from './ModelWorkspace';
 import { notifySessionStatusChanged } from '../../shared/runtime/sessionUtils';
 

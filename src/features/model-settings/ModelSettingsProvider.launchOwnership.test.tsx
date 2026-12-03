@@ -5,7 +5,7 @@ import { IpcError } from '../../shared/api/ipcError';
 import type { AppConfig } from '../../shared/api/types';
 import type { ConfigPatch } from '../../shared/state/configSaveQueue';
 import { I18nProvider } from '../../shared/i18n/i18n';
-import { modelSettingsCopy } from './modelSettingsCopy';
+import { modelSettingsCopy } from '../../shared/i18n/modelSettingsCopy';
 import { createTestStore } from '../../testing/appStore';
 import { defined } from '../../testing/assertDefined';
 import { ModelSettingsProvider, useModelSettings } from './ModelSettingsProvider';

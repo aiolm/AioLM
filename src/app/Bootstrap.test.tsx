@@ -163,4 +163,12 @@ describe("Bootstrap migration boundary", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Corrupt preferences cache");
     expect(screen.getByRole("heading", { name: "AioLM could not start" })).toBeInTheDocument();
   });
+
+  it("mounts without waiting on an unresolved font load promise", async () => {
+    const pendingFont = deferred();
+    loadFont.mockReturnValueOnce(pendingFont.promise);
+    await renderBootstrap();
+    expect(await screen.findByRole("main")).toHaveTextContent("Application ready");
+    expect(loadFont).toHaveBeenCalledWith('14px "Pretendard Variable"');
+  });
 });

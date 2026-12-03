@@ -50,6 +50,7 @@
   --ui-bg-elevated: var(--ui-surface-muted);
   --ui-bg-elevated-strong: var(--ui-border);
   --ui-secondary-hover: var(--ui-input-hover);
+  --font-chat-code: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 :root[data-density="compact"] {
   --ui-control: 32px;

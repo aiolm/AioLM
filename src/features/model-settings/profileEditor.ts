@@ -7,13 +7,8 @@ import { ensureProfileAssignments } from '../../shared/config/profileAssignments
 import { executionChanges, executionConfig, settingsForSession } from '../../shared/config/executionSettings';
 import { sessionConfig } from '../../shared/runtime/sessionUtils';
 
-/** The request-level settings one chat send runs with, read from the profile
- * applied to its target. */
-export type ModelProfile = {
-  runtime_defaults?: string[];
-  id: string; name: string; temperature: number; top_p: number; top_k: number; reasoning_effort: string;
-  chat_options: AppConfig["chat_options"]; system_prompt: string; stop_strings: string[];
-};
+import type { ModelProfile } from '../../shared/state/modelSettingsContext';
+export type { ModelProfile };
 
 export function requestProfileFromApplication(application?: ProfileApplication | null): ModelProfile | null {
   if (!application) return null;

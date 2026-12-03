@@ -1,3 +1,4 @@
+import "./settings.css";
 import { normalizeDisplayText } from "../../shared/lib/displayPaths";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import ConfirmDialog from "../../shared/ui/ConfirmDialog";

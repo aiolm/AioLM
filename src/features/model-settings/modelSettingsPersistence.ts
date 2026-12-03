@@ -12,8 +12,8 @@ import { notifySessionStatusChanged, sessionConfig } from '../../shared/runtime/
 import { anySessionActivity, sessionHasActivity } from '../../shared/state/sessionActivity';
 import type { AppStore } from '../../shared/state/store';
 import { finishTask, getTaskSnapshot, registerTask, removeTask, updateTask } from '../../shared/state/taskRegistry';
-import { type ModelSettingsRequest } from './modelSettingsContext';
-import { modelSettingsCopy } from './modelSettingsCopy';
+import { type ModelSettingsRequest } from '../../shared/state/modelSettingsContext';
+import { modelSettingsCopy } from '../../shared/i18n/modelSettingsCopy';
 import { launchModelSettings } from './modelSettingsLaunch';
 import { appliedProfile, mergeProfileEditor, profileLibrary, profileLibraryConfigPatch, profileTargetConfigPatch, SettingsDeliveryError, type ProfileCommitResult, type ProfileEditorResult } from './profileEditor';
 import { applyProfile } from './profileWorkspaceState';

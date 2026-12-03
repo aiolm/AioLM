@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../api/index";
 import { IpcError, isIpcErrorKind } from "../api/ipcError";
 import { createConfigSaveQueue, type ConfigPatch } from "./configSaveQueue";
+import { sameJsonValue } from "../lib/equality";
 import { classifyLifecycleError, isLifecycleCancellation, lifecycleErrorMessage, nextPollDelay, shouldAutoStart, shouldPoll, withTimeout } from "../lib/serverLifecycle";
 import { cancelSessionActivity, hasPendingSessionActivityRelease, waitSessionActivityRelease } from "./sessionActivity";
 import { normalizeAppConfig, normalizeConfigPatch } from "./storeConfig";
@@ -72,7 +73,7 @@ function sameServerStatus(left: api.ServerStatus, right: api.ServerStatus): bool
   return keys.length === Object.keys(right).length && keys.every((key) => {
     if (key === "memory") return shallowEqual(left.memory, right.memory);
     if (key === "lifecycle") return shallowEqual(left.lifecycle, right.lifecycle);
-    if (key === 'execution' || key === 'engine') return JSON.stringify(left[key]) === JSON.stringify(right[key]);
+    if (key === 'execution' || key === 'engine') return sameJsonValue(left[key], right[key]);
     return Object.is(left[key], right[key]);
   });
 }
@@ -201,10 +202,11 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
       if ((!cfgOverride || cfgOverride === startOperation.current.config) && (!options?.operationId || options.operationId === startOperation.current.operationId)) return startOperation.current.promise;
       throw new Error("A different model launch is already in progress.");
     }
-    if (operationInFlight.current || status.state === "starting" || status.state === "stopping") throw new Error("A model operation is already in progress.");
-    if (status.state === "running" && !replaceRunning) {
+    const currentStatus = statusRef.current;
+    if (operationInFlight.current || currentStatus.state === "starting" || currentStatus.state === "stopping") throw new Error("A model operation is already in progress.");
+    if (currentStatus.state === "running" && !replaceRunning) {
       if (options?.operationId) throw new Error("A model is already running. Stop or replace it before starting another model.");
-      return status.url ?? "";
+      return currentStatus.url ?? "";
     }
     const current = cfgOverride ?? cfgRef.current;
     if (!current) throw new Error("Configuration is still loading.");
@@ -240,7 +242,7 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
     })();
     startOperation.current = { config: current, promise: operation, generation, operationId };
     return operation;
-  }, [refreshStatus, status.state, status.url]);
+  }, [refreshStatus]);
 
   const stop = useCallback(async (operationId?: string) => {
     if (!api.isNativeRuntimeAvailable()) {
@@ -266,9 +268,9 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
       await refreshStatus();
       return;
     }
-    const cancellingStart = startOperation.current !== null || (operationInFlight.current && status.state === "starting");
-    if ((operationInFlight.current && !cancellingStart) || status.state === "stopping" || (status.state === "stopped" && !cancellingStart)) return;
     const previousStatus = statusRef.current;
+    const cancellingStart = startOperation.current !== null || (operationInFlight.current && previousStatus.state === "starting");
+    if ((operationInFlight.current && !cancellingStart) || previousStatus.state === "stopping" || (previousStatus.state === "stopped" && !cancellingStart)) return;
     startOperation.current = null;
     setBusy(true); setActionError(null); setStatus((current) => ({ ...current, state: "stopping" })); operationInFlight.current = true; statusGeneration.current += 1;
     const generation = statusGeneration.current;
@@ -295,7 +297,7 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
         if (generation === statusGeneration.current) setBusy(false);
       }
     }
-  }, [refreshStatus, status.state]);
+  }, [refreshStatus]);
 
   const clearActionError = useCallback(() => setActionError(null), []);
   const getConfig = useCallback(() => cfgRef.current, []);
@@ -340,5 +342,11 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
     void start(cfg ?? undefined).catch(() => undefined);
   }, [options.autoStart, cfg, status.state, busy, start]);
 
-  return { cfg, status, busy, bootError, bootState, actionError, statusPollError, getConfig, getConfigRevision, loadConfig, refreshStatus, updateConfig, start, stop, clearActionError, clearErrors };
+  return useMemo(() => ({
+    cfg, status, busy, bootError, bootState, actionError, statusPollError,
+    getConfig, getConfigRevision, loadConfig, refreshStatus, updateConfig, start, stop, clearActionError, clearErrors,
+  }), [
+    cfg, status, busy, bootError, bootState, actionError, statusPollError,
+    getConfig, getConfigRevision, loadConfig, refreshStatus, updateConfig, start, stop, clearActionError, clearErrors,
+  ]);
 }

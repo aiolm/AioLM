@@ -6,7 +6,7 @@ import type { ConfigPatch } from '../../shared/state/configSaveQueue';
 import { createTestStore } from '../../testing/appStore';
 import { defined } from '../../testing/assertDefined';
 import { useExecutionStore } from './useExecutionStore';
-import { MODEL_EXECUTION_KEY, restoreExecution } from './modelExecutionState';
+import { MODEL_EXECUTION_KEY, restoreExecution } from '../../shared/state/modelExecutionState';
 import { captureProfile, defaultSettingsProfile, emptyProfileLibrary, ensureProfileLibrary, materializeProfileApplication, profileTargetKey } from '../../shared/config/settingsProfiles';
 import { emptyGpuPlacement } from '../../shared/runtime/sessionUtils';
 

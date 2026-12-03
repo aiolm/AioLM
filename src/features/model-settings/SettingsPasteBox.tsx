@@ -4,7 +4,7 @@ import { useI18n } from '../../shared/i18n/i18n';
 import FeedbackBanner from '../../shared/ui/FeedbackBanner';
 import type { ServerOption } from '../../shared/config/serverOptions';
 import { parseSettingsText, type RejectedSetting } from './settingsImport';
-import { modelSettingsCopy } from './modelSettingsCopy';
+import { modelSettingsCopy } from '../../shared/i18n/modelSettingsCopy';
 import type { DraftPatch } from './DraftTuningEditor';
 
 function rejectionText(entry: RejectedSetting, copy: (typeof modelSettingsCopy)['en']): string {

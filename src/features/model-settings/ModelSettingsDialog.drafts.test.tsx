@@ -5,7 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { useState } from 'react';
 import { I18nProvider } from '../../shared/i18n/i18n';
 import { ModelSettingsDialog, type ModelSettingsDialogProps } from './ModelSettingsDialog';
-import { rememberExecution } from '../models/modelExecutionState';
+import { rememberExecution } from '../../shared/state/modelExecutionState';
 import { captureProfile, emptyProfileLibrary, materializeProfileApplication, profileTargetKey } from '../../shared/config/settingsProfiles';
 import * as api from '../../shared/api';
 import { appliedProfile, mergeProfileEditor } from './profileEditor';

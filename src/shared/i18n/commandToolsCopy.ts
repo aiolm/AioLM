@@ -1,4 +1,4 @@
-import type { Locale } from '../../shared/i18n/i18n';
+import type { Locale } from './i18n';
 
 /** Wording for pasting a launch command in and copying the previewed one out. */
 export const commandToolsCopy = {
@@ -72,7 +72,7 @@ export const commandToolsCopy = {
     kindEngineHint: '直接运行推理引擎的命令，使用此配置的端口。AioLM 通过自身的辅助程序启动此引擎，并为引擎另行分配内部端口。',
     kindAiolmHint: 'AioLM 实际运行的命令。辅助程序接收引擎命令并启动引擎。',
     recordedKindEngineHint: '本次基准测试中直接运行推理引擎的命令。AioLM 通过自身的辅助程序启动了此引擎，并为引擎另行分配了内部端口。',
-    recordedKindAiolmHint: '本次基准测试中 AioLM 实际运行的命令。辅助程序接收引擎命令并启动了引擎。',
+    recordedKindAiolmHint: '本次基准测试中 AioLM 实际运行的命令。辅助程序接收引擎命令并启动引擎。',
     recordedPortHint: '{port} 是未记录的端口位置。基准测试期间，引擎使用辅助程序每次启动时选择的内部端口运行，因此无法得知其值。自行运行前请将 {port} 替换为要使用的端口号。',
     multiline: '每个选项单独一行',
     syntaxDetected: '已根据粘贴的命令设置语法：',

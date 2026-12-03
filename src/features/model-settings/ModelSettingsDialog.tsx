@@ -18,7 +18,7 @@ import RuntimeSelectionLabel from '../../shared/ui/RuntimeSelectionLabel';
 import StableLabel from '../../shared/ui/StableLabel';
 import TabNav from '../../shared/ui/TabNav';
 import './model-settings.css';
-import { modelSettingsCopy } from './modelSettingsCopy';
+import { modelSettingsCopy } from '../../shared/i18n/modelSettingsCopy';
 import ModelSettingsEditors from './ModelSettingsEditors';
 import ModelSettingsModelPicker from './ModelSettingsModelPicker';
 import { profileFieldLabel } from './profileControlCopy';

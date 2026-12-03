@@ -10,7 +10,7 @@ import { controlChoiceCopy } from '../../shared/i18n/controlChoiceCopy';
 import { advancedSettingsHelp } from './advancedSettingsHelp';
 import { serverOptionDescription } from '../../shared/i18n/serverOptionDescriptions';
 import type { AppConfig } from '../../shared/api/types';
-import { modelSettingsCopy } from './modelSettingsCopy';
+import { modelSettingsCopy } from '../../shared/i18n/modelSettingsCopy';
 
 const options = [
   describeServerOption('--repeat-penalty N', 'Penalize repeated tokens.')!,

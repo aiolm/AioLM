@@ -1,5 +1,5 @@
-import DiagnosticDetails, { isLongDiagnostic, summarizeDiagnostic } from '../../shared/ui/DiagnosticDetails';
-import { normalizeDisplayText } from '../../shared/lib/displayPaths';
+import DiagnosticDetails, { isLongDiagnostic, summarizeDiagnostic } from './DiagnosticDetails';
+import { normalizeDisplayText } from '../lib/displayPaths';
 
 /**
  * A model failure shown where it happened: the error stays the readable

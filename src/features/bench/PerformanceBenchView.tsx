@@ -22,7 +22,7 @@ import { formatBytes, formatCpuCores } from '../../shared/lib/units';
 import BenchmarkExplorerActions from './BenchmarkExplorerActions';
 import PanelFeedback, { ActivePanelContext } from '../../shared/ui/PanelFeedback';
 import CommandLineViewer from '../../shared/ui/CommandLineViewer';
-import { commandToolsCopy } from '../model-settings/commandToolsCopy';
+import { commandToolsCopy } from '../../shared/i18n/commandToolsCopy';
 import type { usePerformanceBench } from './usePerformanceBench';
 import { largestPassedConditionGrid, sameConditionGrid } from './benchmarkPassedGrid';
 import { CONCURRENCIES, CORPORA, OUTPUT_TOKENS, PROMPT_BYTES, TASK_ID, formatInputSize } from './performanceBenchConfig';

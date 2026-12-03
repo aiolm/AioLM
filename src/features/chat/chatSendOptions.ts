@@ -5,7 +5,7 @@ import type { AppStore } from "../../shared/state/store";
 import type { AppPreferences } from "../../shared/config/preferences";
 import type { ChatHistoryMessage as Msg, ChatThread } from "../../shared/api/conversationTypes";
 import type { DocumentAttachment, ImageAttachment } from "../../shared/api/mediaTypes";
-import type { ModelProfile } from "../model-settings/profileEditor";
+import type { ModelProfile } from "../../shared/state/modelSettingsContext";
 import type { ChatMcpTool } from "./useChatMcpTools";
 import type { ChatPhase, QueuedChatMessage } from "./chatSendTypes";
 import type { MediaPreprocessingOptions } from "./mediaPreprocessing";

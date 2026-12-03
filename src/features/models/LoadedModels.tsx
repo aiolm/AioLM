@@ -18,8 +18,8 @@ import StableLabel from "../../shared/ui/StableLabel";
 import StatusBadge from "../../shared/ui/StatusBadge";
 import Switch from "../../shared/ui/Switch";
 import { LocalTaskCancelButton } from "../../shared/ui/TaskCancellation";
-import { modelSettingsCopy } from "../model-settings/modelSettingsCopy";
-import RuntimeFailureDetails from './RuntimeFailureDetails';
+import { modelSettingsCopy } from "../../shared/i18n/modelSettingsCopy";
+import RuntimeFailureDetails from '../../shared/ui/RuntimeFailureDetails';
 import "./loaded-models.css";
 import { useLoadedModelsController, type LoadedModelsProps } from "./useLoadedModelsController";
 /** One delivery from the library's shared detailed session subscription. */

@@ -11,7 +11,7 @@ import { resetPendingDownloadsStoreForTests } from "../../shared/state/pendingDo
 import DownloadsCenter from "../../shared/ui/DownloadsCenter";
 import DiscoverPanel from "./Discover";
 import { useModelSettings, type ModelSettingsContext } from "../model-settings/ModelSettingsProvider";
-import { rememberExecution } from '../models/modelExecutionState';
+import { rememberExecution } from '../../shared/state/modelExecutionState';
 
 import { MODEL_CATALOG_CHANGED } from "../model-settings/useModelCatalog";
 import { modelDownloadTaskId, useModelDownloadTask } from "../../shared/state/modelDownloadTask";

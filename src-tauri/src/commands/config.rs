@@ -6,15 +6,19 @@ use tauri::State;
 use tauri_plugin_autostart::ManagerExt;
 
 #[tauri::command]
-pub(crate) fn get_config() -> Result<config::AppConfig, AppError> {
-    let cfg = config::load_result()?;
-    // The frontend reads the configuration before it scans or downloads
-    // anything, so this is the last point at which the default model folder can
-    // be put in place ahead of both. Best effort only: a folder that cannot be
-    // created must not stop the application from loading, and `list_models`
-    // reports the same failure where the user is looking for the folder.
-    let _ = config::ensure_default_models_dir(&cfg);
-    Ok(cfg)
+pub(crate) async fn get_config() -> Result<config::AppConfig, AppError> {
+    tokio::task::spawn_blocking(|| {
+        let cfg = config::load_result()?;
+        // The frontend reads the configuration before it scans or downloads
+        // anything, so this is the last point at which the default model folder can
+        // be put in place ahead of both. Best effort only: a folder that cannot be
+        // created must not stop the application from loading, and `list_models`
+        // reports the same failure where the user is looking for the folder.
+        let _ = config::ensure_default_models_dir(&cfg);
+        Ok(cfg)
+    })
+    .await
+    .map_err(AppError::from)?
 }
 
 #[tauri::command]
@@ -67,7 +71,7 @@ fn isolated_launch_at_login_result(enabled: bool) -> Result<bool, AppError> {
 }
 
 #[tauri::command]
-pub(crate) fn migration_paths(
+pub(crate) async fn migration_paths(
     app: tauri::AppHandle,
 ) -> Result<Vec<branding::MigratedPath>, AppError> {
     if should_skip_migration_paths(
@@ -76,7 +80,9 @@ pub(crate) fn migration_paths(
     ) {
         return Ok(Vec::new());
     }
-    Ok(branding::managed_paths())
+    tokio::task::spawn_blocking(branding::managed_paths)
+        .await
+        .map_err(AppError::from)
 }
 
 /// Whether AioLM starts when the user signs in. The operating system's own

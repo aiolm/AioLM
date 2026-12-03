@@ -9,7 +9,7 @@ import { useSessionPolling } from '../../shared/hooks/useSessionPolling';
 import FeedbackBanner from '../../shared/ui/FeedbackBanner';
 import PanelFeedback from '../../shared/ui/PanelFeedback';
 import { useModelSettings } from '../model-settings/ModelSettingsProvider';
-import { previewExecution } from './modelExecutionState';
+import { previewExecution } from '../../shared/state/modelExecutionState';
 import ModelsPanel from './Models';
 import LoadedModels, { type SessionPoll } from './LoadedModels';
 

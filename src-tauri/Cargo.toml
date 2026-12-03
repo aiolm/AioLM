@@ -179,3 +179,8 @@ tokio = { version = "1", features = ["signal"] }
 # The version matches Cargo.lock; release already optimizes this dependency.
 [profile.dev.package."sha2:0.10.9"]
 opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

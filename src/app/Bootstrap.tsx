@@ -63,17 +63,25 @@ export default function Bootstrap() {
       await migrateBrowserStorage(paths);
       phase = "startup";
 
-      const [{ default: App }, { default: ErrorBoundary }, { I18nProvider, detectLocale, loadLocale }, { loadPreferences }, { applyTheme }, { applyTypography }] = await Promise.all([
+      if (typeof document !== "undefined" && document.fonts?.load) {
+        void document.fonts.load('14px "Pretendard Variable"').catch(() => undefined);
+      }
+
+      const [{ default: App }, { default: ErrorBoundary }, { preferences, i18nModule }, { applyTheme }, { applyTypography }] = await Promise.all([
         import("./App"),
         import("../shared/ui/ErrorBoundary"),
-        import("../shared/i18n/i18n"),
-        import("../shared/config/preferences"),
+        Promise.all([
+          import("../shared/i18n/i18n"),
+          import("../shared/config/preferences"),
+        ]).then(async ([i18nMod, { loadPreferences }]) => {
+          const prefs = loadPreferences(i18nMod.detectLocale?.());
+          await i18nMod.loadLocale(prefs.locale);
+          return { preferences: prefs, i18nModule: i18nMod };
+        }),
         import("../shared/config/theme"),
         import("../shared/config/typography"),
-        document.fonts.load('14px "Pretendard Variable"').catch(() => undefined),
       ]);
-      const preferences = loadPreferences(detectLocale?.());
-      await loadLocale(preferences.locale);
+      const { I18nProvider } = i18nModule;
       applyTheme(preferences.theme);
       if (preferences.appearance && preferences.chat) applyTypography(document.documentElement, preferences);
       document.documentElement.lang = preferences.locale;

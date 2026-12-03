@@ -1,3 +1,4 @@
+import './runtimes.css';
 import ExternalRuntimeRegistration from './ExternalRuntimeRegistration';
 import PanelFeedback from "../../shared/ui/PanelFeedback";
 import StableLabel from "../../shared/ui/StableLabel";
@@ -27,10 +28,10 @@ import { providerCatalog, providerRuntimes } from '../../shared/api/index';
 import { isExternalProvider, providerDisplayName, type ProviderDescription, type RuntimeInstance } from '../../shared/api/providers';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ProviderId } from '../../shared/api/providers';
-import { modelSettingsCopy } from '../model-settings/modelSettingsCopy';
+import { modelSettingsCopy } from '../../shared/i18n/modelSettingsCopy';
 import { notifyRuntimeInventoryChanged, useRuntimeInventoryRevision } from '../../shared/runtime/runtimeInventoryEvents';
-import { useModelSettings } from '../model-settings/modelSettingsContext';
-import { settingsFlowCopy } from '../model-settings/settingsFlowCopy';
+import { useModelSettings } from '../../shared/state/modelSettingsContext';
+import { settingsFlowCopy } from '../../shared/i18n/settingsFlowCopy';
 import { runtimeAutoCopy } from '../../shared/i18n/runtimeAutoCopy';
 import { isServerBusy } from '../../shared/lib/serverLifecycle';
 import { sessionStatusLabel } from '../../shared/runtime/sessionUtils';

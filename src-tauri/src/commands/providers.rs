@@ -226,16 +226,14 @@ pub(crate) async fn provider_portable_export(
     // `export_bundle` after the destination is picked, so one code path owns
     // validation, wheel gathering, sealing and staging cleanup.
     let suggested = format!("aiolm-{}-{}-portable.zip", provider.as_str(), runtime_id,);
-    let output = tokio::task::spawn_blocking(move || {
-        rfd::FileDialog::new()
-            .set_title("Export portable Python runtime bundle")
-            .set_file_name(&suggested)
-            .add_filter("portable runtime bundle", &["zip"])
-            .save_file()
-    })
-    .await
-    .map_err(|error| AppError::internal(format!("portable export picker failed: {error}")))?
-    .ok_or_else(|| AppError::cancelled("portable runtime export cancelled"))?;
+    let output = rfd::AsyncFileDialog::new()
+        .set_title("Export portable Python runtime bundle")
+        .set_file_name(&suggested)
+        .add_filter("portable runtime bundle", &["zip"])
+        .save_file()
+        .await
+        .map(|handle| handle.path().to_path_buf())
+        .ok_or_else(|| AppError::cancelled("portable runtime export cancelled"))?;
     state.runtime_cancel.store(false, Ordering::Release);
     let cancel = state.runtime_cancel.clone();
     let progress_app = app.clone();
@@ -286,15 +284,13 @@ pub(crate) async fn provider_portable_import(
             ));
         }
     }
-    let path = tokio::task::spawn_blocking(|| {
-        rfd::FileDialog::new()
-            .set_title("Import portable Python runtime bundle")
-            .add_filter("portable runtime bundle", &["zip"])
-            .pick_file()
-    })
-    .await
-    .map_err(|error| AppError::internal(format!("portable import picker failed: {error}")))?
-    .ok_or_else(|| AppError::cancelled("portable runtime import cancelled"))?;
+    let path = rfd::AsyncFileDialog::new()
+        .set_title("Import portable Python runtime bundle")
+        .add_filter("portable runtime bundle", &["zip"])
+        .pick_file()
+        .await
+        .map(|handle| handle.path().to_path_buf())
+        .ok_or_else(|| AppError::cancelled("portable runtime import cancelled"))?;
     state.runtime_cancel.store(false, Ordering::Release);
     let cancel = state.runtime_cancel.clone();
     let mut throttle = ProviderProgressThrottle::new(PROVIDER_PROGRESS_INTERVAL);

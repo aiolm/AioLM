@@ -14,12 +14,12 @@ import { notifySessionStatusChanged, sessionConfig } from '../../shared/runtime/
 import { cancelSessionActivity, hasPendingSessionActivityRelease, waitSessionActivityRelease } from '../../shared/state/sessionActivity';
 import type { AppStore } from '../../shared/state/store';
 import FeedbackBanner from '../../shared/ui/FeedbackBanner';
-import { modelSettingsContext as Context,MANAGE_MODEL_RUNTIMES,type ModelSettingsRequest } from './modelSettingsContext';
+import { modelSettingsContext as Context,MANAGE_MODEL_RUNTIMES,type ModelProfile,type ModelSettingsRequest } from '../../shared/state/modelSettingsContext';
 import { assignedTarget,createProfilePersistence,type LaunchCancellation,type SettingsEditor } from './modelSettingsPersistence';
-import { appliedProfile,profileLibrary,requestProfileFromApplication,type ModelProfile } from './profileEditor';
+import { appliedProfile,profileLibrary,requestProfileFromApplication } from './profileEditor';
 
-export { MANAGE_MODEL_RUNTIMES,useModelSettings } from './modelSettingsContext';
-export type { ExecutionTarget,ModelSettingsContext,ModelSettingsRequest } from './modelSettingsContext';
+export { MANAGE_MODEL_RUNTIMES,useModelSettings } from '../../shared/state/modelSettingsContext';
+export type { ExecutionTarget,ModelSettingsContext,ModelSettingsRequest } from '../../shared/state/modelSettingsContext';
 
 const ModelSettingsDialog = lazy(() => import('./ModelSettingsDialog'));
 // Only these session fields reach the editor. Poll deliveries that differ in

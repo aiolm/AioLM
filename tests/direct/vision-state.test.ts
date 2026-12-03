@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { test } from "vitest";
-import { projectorChangeAllowed } from "../../src/features/chat/visionState.ts";
+import { projectorChangeAllowed } from "../../src/shared/runtime/visionState.ts";
 
 test("vision state contracts", async () => {
   if (!projectorChangeAllowed("stopped")) throw new Error("stopped server should allow projector changes");

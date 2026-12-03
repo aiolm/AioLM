@@ -681,17 +681,12 @@ pub(crate) async fn benchmark_sharing_recovery_export(
     })
     .await?;
     ensure_live(&state, &submission_id, &live)?;
-    let path = tokio::task::spawn_blocking({
-        let submission_id = submission_id.clone();
-        move || {
-            rfd::FileDialog::new()
-                .set_file_name(default_recovery_name(&submission_id))
-                .add_filter("Text", &["txt"])
-                .save_file()
-        }
-    })
-    .await
-    .map_err(|_| join_error())?;
+    let path = rfd::AsyncFileDialog::new()
+        .set_file_name(default_recovery_name(&submission_id))
+        .add_filter("Text", &["txt"])
+        .save_file()
+        .await
+        .map(|handle| handle.path().to_path_buf());
     let Some(path) = path else { return Ok(false) };
     // The dialog may have outlived a cancel or measurement start: never
     // write a stale backup.
@@ -806,14 +801,12 @@ pub(crate) async fn benchmark_sharing_recovery_import(
     guard::ensure_idle(&state).map_err(|_| SharingError::measurement_active())?;
     let dialog_epoch = permits::epoch();
     let (_, origin) = service_origin()?;
-    let path = tokio::task::spawn_blocking(|| {
-        rfd::FileDialog::new()
-            .add_filter("Text", &["txt"])
-            .add_filter("All files", &["*"])
-            .pick_file()
-    })
-    .await
-    .map_err(|_| join_error())?;
+    let path = rfd::AsyncFileDialog::new()
+        .add_filter("Text", &["txt"])
+        .add_filter("All files", &["*"])
+        .pick_file()
+        .await
+        .map(|handle| handle.path().to_path_buf());
     let Some(path) = path else { return Ok(None) };
     let benchmarks = benchmarks_root()?;
     // Vault and registry writes are privileged: re-check liveness after the

@@ -22,7 +22,7 @@ import CommandLineViewer, { type CommandLineKind } from '../../shared/ui/Command
 import Badge from '../../shared/ui/Badge';
 import FeedbackBanner from '../../shared/ui/FeedbackBanner';
 import RuntimeSelectionLabel from '../../shared/ui/RuntimeSelectionLabel';
-import { commandToolsCopy } from '../model-settings/commandToolsCopy';
+import { commandToolsCopy } from '../../shared/i18n/commandToolsCopy';
 import RuntimeProfileValues from '../model-settings/RuntimeProfileValues';
 import { useProfileRuntimeSchema } from '../model-settings/useProfileRuntimeSchema';
 import { maskPreview } from '../runtimes/optionPresentation';

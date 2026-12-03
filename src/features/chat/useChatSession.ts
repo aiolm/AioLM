@@ -7,7 +7,7 @@ import { isServerRunning } from '../../shared/lib/serverLifecycle';
 import { sessionConfig, sessionDefinitionFromStatus, sessionPort } from '../../shared/runtime/sessionUtils';
 import { loadedModelPath } from '../../shared/runtime/loadedModel';
 import { useSessionPolling } from '../../shared/hooks/useSessionPolling';
-import type { ModelSettingsContext } from '../model-settings/modelSettingsContext';
+import type { ModelSettingsContext } from '../../shared/state/modelSettingsContext';
 import { embeddingSessions, selectEmbeddingSession } from './embeddingTarget';
 
 export interface ChatSessionOptions {

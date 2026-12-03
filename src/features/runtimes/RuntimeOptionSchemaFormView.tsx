@@ -5,7 +5,7 @@ import { CustomSelect } from '../../shared/ui/CustomSelect';
 import { OccurrenceOrder } from './OccurrenceOrder';
 import { formatCommandLine, hostCommandLineSyntax } from '../../shared/lib/commandLine';
 import CopyTextButton from '../../shared/ui/CopyTextButton';
-import { commandToolsCopy } from '../model-settings/commandToolsCopy';
+import { commandToolsCopy } from '../../shared/i18n/commandToolsCopy';
 import { useI18n } from '../../shared/i18n/i18n';
 import { SchemaOptionField } from './SchemaOptionField';
 import { needsWideCard } from './SchemaOptionValueInput';
