@@ -11,7 +11,7 @@ import { errorMessage } from '../../shared/api/errors';
 import { normalizeDisplayText } from '../../shared/lib/displayPaths';
 import { loadedModelPath } from '../../shared/runtime/loadedModel';
 import { notifySessionStatusChanged, sessionConfig } from '../../shared/runtime/sessionUtils';
-import { sessionHasActivity } from '../../shared/state/sessionActivity';
+import { cancelSessionActivity, hasPendingSessionActivityRelease, waitSessionActivityRelease } from '../../shared/state/sessionActivity';
 import type { AppStore } from '../../shared/state/store';
 import FeedbackBanner from '../../shared/ui/FeedbackBanner';
 import { modelSettingsContext as Context,MANAGE_MODEL_RUNTIMES,type ModelSettingsRequest } from './modelSettingsContext';
@@ -191,12 +191,13 @@ export function ModelSettingsProvider({ store, children }: { store: AppStore; ch
   // somewhere to stop from without closing the settings first.
   const stopTarget = () => {
     if (stoppingTargetRef.current !== null) return;
-    if (sessionHasActivity(id)) {
-      setError(copy.activity);
-      return;
-    }
     stoppingTargetRef.current = id;
-    void (id === 'default' ? latest.current.stop() : api.sessionStop(id))
+    cancelSessionActivity(id);
+    void (id === 'default'
+      ? latest.current.stop()
+      : hasPendingSessionActivityRelease(id)
+        ? waitSessionActivityRelease(id).then(() => api.sessionStop(id))
+        : api.sessionStop(id))
       .then(() => { notifySessionStatusChanged(); })
       .catch(cause => setError(errorMessage(cause)))
       .finally(() => { stoppingTargetRef.current = null; });

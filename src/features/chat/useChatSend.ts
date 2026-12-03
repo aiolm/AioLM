@@ -9,7 +9,7 @@ import { retryTools } from "./chatRetryTools";
 import { appliedProfile, requestProfileFromApplication } from "../model-settings/profileEditor";
 import type { FailedRequest, QueuedChatMessage } from "./chatSendTypes";
 import { createStreamDeltaHandler, resolveDetectedToolCall, sameDocuments, sameImages } from "./chatSendHelpers";
-import { setSessionActivity, trackSessionActivityRelease } from "../../shared/state/sessionActivity";
+import { registerSessionActivityCancel, setSessionActivity, trackSessionActivityRelease } from "../../shared/state/sessionActivity";
 import { notifyCompletion } from "../../shared/lib/notifications";
 import { chatPersonalizationText, type ChatPersonalizationTextKey } from "../../shared/i18n/chatPersonalizationText";
 import { translate } from "../../shared/i18n/i18nUnified";
@@ -57,7 +57,7 @@ export function useChatSend({
   const historyConversionCacheRef = useRef<HistoryConversionCache | null>(null);
   if (historyConversionCacheRef.current === null) historyConversionCacheRef.current = createHistoryConversionCache();
   const turnRef = useRef<ChatTurnSnapshot | null>(null);
-  const activityRef = useRef<{ sessionId: string; started: boolean } | null>(null);
+  const activityRef = useRef<{ sessionId: string; started: boolean; unregister?: () => void } | null>(null);
   const endNativeActivity = (id: string) => {
     trackSessionActivityRelease(id, api.serverActivity("end", id).catch(() => undefined));
   };
@@ -65,6 +65,7 @@ export function useChatSend({
     const activity = activityRef.current;
     activityRef.current = null;
     if (!activity) return;
+    activity.unregister?.();
     setSessionActivity(activity.sessionId, false);
     if (activity.started) endNativeActivity(activity.sessionId);
   };
@@ -73,6 +74,30 @@ export function useChatSend({
     releaseActivity, setAborting, setPhase, setMsgs, setError, locale,
     sendFollowup: history => send(false, history),
   });
+  const cancelActiveTurnRef = useRef<() => void>(() => {});
+  cancelActiveTurnRef.current = () => {
+    if (ctrlRef.current) {
+      setAborting(true);
+      ctrlRef.current.abort();
+      return;
+    }
+    if (!activityRef.current) return;
+    setPendingToolCall(null);
+    turnRef.current = null;
+    failedRef.current = null;
+    toolRoundsRef.current = 0;
+    skillReadsRef.current = 0;
+    setMsgs((current) => {
+      const last = current[current.length - 1];
+      if (last?.role !== "assistant") return current;
+      if (!last.content && !last.reasoning) return current.slice(0, -1);
+      const next = current.slice();
+      next[next.length - 1] = { ...last, interrupted: true };
+      return next;
+    });
+    setPhase("idle");
+    releaseActivity();
+  };
   // MCP follow-up sends carry no documents of their own, so this tracks whether the
   // turn's original message hit the search limit and keeps that warning visible
   // across follow-up rounds until a new user message (or thread switch) resets it.
@@ -86,6 +111,7 @@ export function useChatSend({
       const activity = activityRef.current;
       activityRef.current = null;
       if (activity) {
+        activity.unregister?.();
         setSessionActivity(activity.sessionId, false);
         if (activity.started) endNativeActivity(activity.sessionId);
       }
@@ -130,6 +156,7 @@ export function useChatSend({
       const activity = activityRef.current;
       activityRef.current = null;
       if (activity) {
+        activity.unregister?.();
         setSessionActivity(activity.sessionId, false);
         if (activity.started) endNativeActivity(activity.sessionId);
       }
@@ -281,13 +308,17 @@ export function useChatSend({
     const sentDocuments = documents;
     try {
       if (!activityRef.current) {
-        const activity = { sessionId: turn.sessionId, started: false };
+        const activity: { sessionId: string; started: boolean; unregister?: () => void } = { sessionId: turn.sessionId, started: false };
         activityRef.current = activity;
         setSessionActivity(turn.sessionId, true);
+        activity.unregister = registerSessionActivityCancel(turn.sessionId, () => cancelActiveTurnRef.current());
         await api.serverActivity("start", turn.sessionId);
         activity.started = true;
         // An unmount can release the frontend lock while native wake-up is pending.
-        if (activityRef.current !== activity) endNativeActivity(turn.sessionId);
+        if (activityRef.current !== activity) {
+          activity.unregister?.();
+          endNativeActivity(turn.sessionId);
+        }
       }
       controller.signal.throwIfAborted();
 

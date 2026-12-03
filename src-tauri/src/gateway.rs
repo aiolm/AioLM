@@ -530,15 +530,38 @@ async fn client_left(client: &TcpStream) {
     }
 }
 
-/// Wait for `work` unless the client goes away first. Abandoning the wait
-/// drops the upstream request, and the caller's lease ends with the handler, so
-/// a cancelled request never keeps its model pinned - not while the model is
-/// still processing the prompt, and not between streamed chunks.
-async fn unless_client_leaves<F: std::future::Future>(
+fn model_unloaded_error() -> ApiError {
+    ApiError::new(
+        503,
+        "model_unloaded",
+        "the model was unloaded before the response finished",
+    )
+}
+
+/// Wait for `work` unless the client disconnects first or the model is
+/// manually unloaded before response headers are written.
+async fn unless_client_or_unloaded<F: std::future::Future>(
     client: &TcpStream,
+    lease: &Lease,
+    work: F,
+) -> Result<F::Output, Failure> {
+    tokio::select! {
+        biased;
+        _ = lease.wait_cancelled() => Err(model_unloaded_error().into()),
+        output = work => Ok(output),
+        _ = client_left(client) => Err(Failure::Connection),
+    }
+}
+
+/// Wait for streamed chunks unless the client disconnects or the model unloads.
+async fn unless_stream_ended<F: std::future::Future>(
+    client: &TcpStream,
+    lease: &Lease,
     work: F,
 ) -> Result<F::Output, String> {
     tokio::select! {
+        biased;
+        _ = lease.wait_cancelled() => Err("the model was unloaded before the response finished".into()),
         output = work => Ok(output),
         _ = client_left(client) => Err("the client disconnected before the response finished".into()),
     }
@@ -749,8 +772,9 @@ async fn proxy_openai(
         .models
         .acquire(requested_model(&parsed)?)
         .map_err(RouteError::into_api_error)?;
-    let response = unless_client_leaves(
+    let response = unless_client_or_unloaded(
         stream,
+        &lease,
         upstream_post(&lease, endpoint)
             .header("Content-Type", "application/json")
             .json({
@@ -761,7 +785,7 @@ async fn proxy_openai(
     )
     .await?
     .map_err(upstream_failure)?;
-    relay_openai_response(stream, response).await
+    relay_openai_response(stream, &lease, response).await
 }
 
 async fn proxy_audio(
@@ -799,8 +823,9 @@ async fn proxy_audio(
     let body = form
         .encode()
         .map_err(|error| ApiError::new(400, "invalid_audio_form", error))?;
-    let response = unless_client_leaves(
+    let response = unless_client_or_unloaded(
         stream,
+        &lease,
         upstream_post(&lease, endpoint)
             .header("Content-Type", form.content_type())
             .body(body)
@@ -808,10 +833,14 @@ async fn proxy_audio(
     )
     .await?
     .map_err(upstream_failure)?;
-    relay_openai_response(stream, response).await
+    relay_openai_response(stream, &lease, response).await
 }
 
-async fn relay_openai_response(stream: &mut TcpStream, response: reqwest::Response) -> Handled {
+async fn relay_openai_response(
+    stream: &mut TcpStream,
+    lease: &Lease,
+    response: reqwest::Response,
+) -> Handled {
     let status = response.status().as_u16();
     let content_type = response
         .headers()
@@ -828,7 +857,7 @@ async fn relay_openai_response(stream: &mut TcpStream, response: reqwest::Respon
         .to_string();
     write_stream_head(stream, status, &content_type, response.content_length()).await?;
     let mut body = response.bytes_stream();
-    while let Some(chunk) = unless_client_leaves(stream, body.next()).await? {
+    while let Some(chunk) = unless_stream_ended(stream, lease, body.next()).await? {
         let chunk = chunk
             .map_err(|error| format!("upstream response read failed: {}", error.without_url()))?;
         stream
@@ -936,6 +965,8 @@ pub(crate) async fn transcribe_audio(
         return Err(AppError::cancelled("media preparation cancelled"));
     }
     tokio::select! {
+        biased;
+        _ = lease.wait_cancelled() => Err(AppError::cancelled("model unloaded")),
         result = work => result,
         _ = cancelled => Err(AppError::cancelled("media preparation cancelled")),
         _ = tokio::time::sleep(Duration::from_secs(600)) => Err(AppError::timeout("transcription did not finish within ten minutes")),
@@ -976,12 +1007,14 @@ async fn send_chat_with_stream_options_fallback(
         let send_future = request_builder.send();
         let response = if let Some(rx) = cancel_rx.as_deref_mut() {
             tokio::select! {
+                biased;
+                _ = lease.wait_cancelled() => return Ok(Err(Cancelled)),
                 result = send_future => result.map_err(upstream_failure)?,
                 _ = client_left(stream) => return Err(Failure::Connection),
                 _ = wait_cancelled(rx) => return Ok(Err(Cancelled)),
             }
         } else {
-            unless_client_leaves(stream, send_future)
+            unless_client_or_unloaded(stream, lease, send_future)
                 .await?
                 .map_err(upstream_failure)?
         };
@@ -1048,9 +1081,9 @@ async fn handle_messages(stream: &mut TcpStream, ctx: &Ctx, request: Request) ->
         return Ok(());
     }
     if stream_requested {
-        stream_response(stream, response, &body).await?;
+        stream_response(stream, &lease, response, &body).await?;
     } else {
-        let value = unless_client_leaves(stream, bounded_upstream_json(response))
+        let value = unless_client_or_unloaded(stream, &lease, bounded_upstream_json(response))
             .await?
             .map_err(|message| ApiError::new(502, "bad_upstream_response", message))?;
         write_json_response(stream, 200, openai_to_anthropic(&value)).await?;
@@ -1279,6 +1312,7 @@ async fn handle_responses(stream: &mut TcpStream, ctx: &Ctx, request: Request) -
     if stream_requested {
         stream_responses(
             stream,
+            &lease,
             response,
             &body,
             response_id,
@@ -1293,6 +1327,15 @@ async fn handle_responses(stream: &mut TcpStream, ctx: &Ctx, request: Request) -
     } else {
         let value = tokio::select! {
             biased;
+            _ = lease.wait_cancelled() => {
+                write_json_response(
+                    stream,
+                    200,
+                    response_value(&response_id, model, "", Vec::new(), empty_response_usage(), "cancelled"),
+                )
+                .await?;
+                return Ok(());
+            }
             _ = wait_cancelled(&mut cancel_rx) => {
                 write_json_response(
                     stream,
@@ -1310,7 +1353,7 @@ async fn handle_responses(stream: &mut TcpStream, ctx: &Ctx, request: Request) -
         let completed = {
             let mut store = responses.lock().await;
             active_guard.disarm();
-            if *cancel_rx.borrow() {
+            if *cancel_rx.borrow() || lease.is_cancelled() {
                 drop(store);
                 write_json_response(
                     stream,
@@ -1768,6 +1811,7 @@ fn send_cancelled_sse<'a>(
 #[allow(clippy::too_many_arguments)]
 async fn stream_responses(
     stream: &mut TcpStream,
+    lease: &Lease,
     response: reqwest::Response,
     request: &Value,
     response_id: String,
@@ -1805,6 +1849,10 @@ async fn stream_responses(
     loop {
         let next = tokio::select! {
             biased;
+            _ = lease.wait_cancelled() => {
+                drop(body_stream);
+                return send_cancelled_sse(stream, &mut state, &response_id, model).await;
+            }
             _ = wait_cancelled(&mut cancel_rx) => {
                 drop(body_stream);
                 return send_cancelled_sse(stream, &mut state, &response_id, model).await;
@@ -1832,7 +1880,7 @@ async fn stream_responses(
         }
     }
     if let Some(value) = parse_sse_value(&pending) {
-        if !*cancel_rx.borrow() {
+        if !*cancel_rx.borrow() && !lease.is_cancelled() {
             write_events(stream, state.apply(&value)).await?;
         }
     }
@@ -1841,7 +1889,7 @@ async fn stream_responses(
     let (finish_events, completed) = {
         let mut store = responses.lock().await;
         active_guard.disarm();
-        if *cancel_rx.borrow() {
+        if *cancel_rx.borrow() || lease.is_cancelled() {
             drop(store);
             return send_cancelled_sse(stream, &mut state, &response_id, model).await;
         }
@@ -2058,6 +2106,7 @@ impl ResponseStreamState {
 
 async fn stream_response(
     stream: &mut TcpStream,
+    lease: &Lease,
     response: reqwest::Response,
     request: &Value,
 ) -> Result<(), String> {
@@ -2069,7 +2118,7 @@ async fn stream_response(
     let mut pending_cursor = 0;
     let mut pending_scan_from = 0;
     let mut body_stream = response.bytes_stream();
-    while let Some(chunk) = unless_client_leaves(stream, body_stream.next()).await? {
+    while let Some(chunk) = unless_stream_ended(stream, lease, body_stream.next()).await? {
         let chunk = chunk.map_err(|error| format!("upstream SSE read failed: {error}"))?;
         pending.extend_from_slice(&chunk);
         if pending.len() > MAX_STREAM_PENDING_BYTES {

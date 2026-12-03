@@ -4,10 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../../shared/api/index';
 import { createTestStore } from '../../testing/appStore';
 import { defined } from '../../testing/assertDefined';
-import { sessionHasActivity, waitSessionActivityRelease } from '../../shared/state/sessionActivity';
+import { cancelSessionActivity, sessionHasActivity, waitSessionActivityRelease } from '../../shared/state/sessionActivity';
 import type { ChatHistoryMessage } from '../../shared/api/conversationTypes'
 import type { DocumentAttachment, ImageAttachment } from '../../shared/api/mediaTypes'
 import { useChatSend } from './useChatSend';
+import type { ChatMcpTool } from './useChatMcpTools';
 import type { ChatPhase } from './chatSendTypes';
 
 vi.mock('../../shared/api/index', () => ({
@@ -16,7 +17,11 @@ vi.mock('../../shared/api/index', () => ({
 vi.mock('./documentIndex', () => ({ loadDocumentVectors: vi.fn(async () => null), saveDocumentVectors: vi.fn(async () => undefined) }));
 vi.mock('../../shared/lib/notifications', () => ({ notifyCompletion: vi.fn(async () => undefined) }));
 
-function setup(initialDocuments: DocumentAttachment[] = []) {
+function setup(
+  initialDocuments: DocumentAttachment[] = [],
+  mcpDefinitions: api.ChatToolDefinition[] = [],
+  mcpEntryByFunctionName: Map<string, ChatMcpTool> = new Map(),
+) {
   const store = createTestStore();
   return renderHook(() => {
     const [msgs, setMsgs] = useState<ChatHistoryMessage[]>([]);
@@ -30,7 +35,7 @@ function setup(initialDocuments: DocumentAttachment[] = []) {
       baseUrl: 'http://127.0.0.1:8080', apiKey: 'test-key', model: 'model.gguf',
       activeThread: undefined, msgs, setMsgs, input, setInput, phase, setPhase,
       attachments, setAttachments, documents, setDocuments, atBottomRef,
-      mcpDefinitions: [], mcpEntryByFunctionName: new Map(),
+      mcpDefinitions, mcpEntryByFunctionName,
     });
     return { ...send, msgs, setMsgs, phase, documents, input, setInput, attachments, setAttachments };
   });
@@ -175,5 +180,66 @@ describe('chat turn lifecycle', () => {
     expect(abortSignal?.aborted).toBe(true);
     expect(sessionHasActivity('lifecycle-session')).toBe(false);
     expect(api.serverActivity).toHaveBeenLastCalledWith('end', 'lifecycle-session');
+  });
+
+  it('cancelSessionActivity cleanly interrupts an active stream on manual model unload', async () => {
+    let abortSignal: AbortSignal | undefined;
+    vi.mocked(api.chatStream).mockImplementationOnce((_url, _key, _model, _history, _sampling, onDelta, signal) => {
+      abortSignal = signal;
+      onDelta({ content: 'Partial answer' });
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+      });
+    });
+    const { result } = setup();
+    let sending!: Promise<void>;
+    act(() => { sending = result.current.send(); });
+    await waitFor(() => expect(api.chatStream).toHaveBeenCalledOnce());
+    expect(sessionHasActivity('lifecycle-session')).toBe(true);
+
+    await act(async () => {
+      expect(cancelSessionActivity('lifecycle-session')).toBe(true);
+      await sending;
+    });
+
+    expect(abortSignal?.aborted).toBe(true);
+    expect(result.current.error).toBeNull();
+    expect(result.current.phase).toBe('idle');
+    expect(sessionHasActivity('lifecycle-session')).toBe(false);
+    expect(api.serverActivity).toHaveBeenLastCalledWith('end', 'lifecycle-session');
+    expect(result.current.msgs.at(-1)).toMatchObject({ role: 'assistant', content: 'Partial answer', interrupted: true, failed: false });
+  });
+
+  it('cancelSessionActivity clears pending MCP tool approval and releases session activity', async () => {
+    const mcpDefinitions: api.ChatToolDefinition[] = [
+      { type: 'function', function: { name: 'mcp_demo', description: 'Demo', parameters: { type: 'object', properties: {} } } },
+    ];
+    const mcpEntryByFunctionName = new Map<string, ChatMcpTool>([[
+      'mcp_demo',
+      {
+        serverId: 'srv-1',
+        serverName: 'Demo server',
+        tool: { name: 'demo', description: 'Demo', input_schema: { type: 'object', properties: {} } },
+      },
+    ]]);
+    vi.mocked(api.chatStream).mockImplementationOnce(async (_url, _key, _model, _history, _sampling, onDelta) => {
+      onDelta({ tool_calls: [{ index: 0, id: 'call-1', name: 'mcp_demo', arguments: '{}' }] });
+      return '';
+    });
+
+    const { result } = setup([], mcpDefinitions, mcpEntryByFunctionName);
+    await act(async () => { await result.current.send(); });
+    expect(result.current.pendingToolCall).not.toBeNull();
+    expect(sessionHasActivity('lifecycle-session')).toBe(true);
+
+    act(() => {
+      expect(cancelSessionActivity('lifecycle-session')).toBe(true);
+    });
+
+    expect(result.current.pendingToolCall).toBeNull();
+    expect(result.current.phase).toBe('idle');
+    expect(sessionHasActivity('lifecycle-session')).toBe(false);
+    expect(api.serverActivity).toHaveBeenLastCalledWith('end', 'lifecycle-session');
+    expect(result.current.msgs.at(-1)).toMatchObject({ role: 'user', content: 'Original question' });
   });
 });

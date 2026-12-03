@@ -8,7 +8,7 @@ import type { AppStore } from "../../shared/state/store";
 import { defaultPreferences, savePreferences } from "../../shared/config/preferences";
 import { SESSION_STATUS_CHANGED_EVENT } from "../../shared/runtime/sessionUtils";
 import { useModelSettings, type ModelSettingsContext } from "../model-settings/ModelSettingsProvider";
-import { setSessionActivity } from "../../shared/state/sessionActivity";
+import { registerSessionActivityCancel, setSessionActivity } from "../../shared/state/sessionActivity";
 import { useSessionPolling } from "../../shared/hooks/useSessionPolling";
 import LoadedModels, { type SessionPoll } from "./LoadedModels";
 import { getTaskSnapshot, removeTask } from "../../shared/state/taskRegistry";
@@ -754,5 +754,31 @@ describe("loaded model and saved session controls", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
     expect(screen.queryByRole("dialog", { name: "Remove saved session?" })).not.toBeInTheDocument();
     await waitFor(() => expect(store.cfg!.sessions).toEqual([]));
+  });
+
+  it("cancels an active session response before stopping or unloading the session", async () => {
+    mocked.sessionList.mockResolvedValue([{ id: "work", name: "Work session", state: "running", model: definition.models.primary_model, port: 8091 }]);
+    mocked.sessionStop.mockResolvedValue(undefined);
+    mocked.sessionUnload.mockResolvedValue(undefined);
+    const cancelTurn = vi.fn(() => setSessionActivity("work", false));
+    const unregister = registerSessionActivityCancel("work", cancelTurn);
+    try {
+      renderPanel();
+      await selectWork();
+      setSessionActivity("work", true);
+      fireEvent.click(savedRow().getByRole("button", { name: "Stop session" }));
+      await waitFor(() => expect(mocked.sessionStop).toHaveBeenCalledExactlyOnceWith("work"));
+      expect(cancelTurn).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+      setSessionActivity("work", true);
+      fireEvent.click(screen.getByRole("button", { name: "Unload" }));
+      await waitFor(() => expect(mocked.sessionUnload).toHaveBeenCalledExactlyOnceWith("work"));
+      expect(cancelTurn).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    } finally {
+      unregister();
+      setSessionActivity("work", false);
+    }
   });
 });

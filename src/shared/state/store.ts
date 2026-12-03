@@ -3,7 +3,7 @@ import * as api from "../api/index";
 import { IpcError, isIpcErrorKind } from "../api/ipcError";
 import { createConfigSaveQueue, type ConfigPatch } from "./configSaveQueue";
 import { classifyLifecycleError, isLifecycleCancellation, lifecycleErrorMessage, nextPollDelay, shouldAutoStart, shouldPoll, withTimeout } from "../lib/serverLifecycle";
-import { hasPendingSessionActivityRelease, waitSessionActivityRelease } from "./sessionActivity";
+import { cancelSessionActivity, hasPendingSessionActivityRelease, waitSessionActivityRelease } from "./sessionActivity";
 import { normalizeAppConfig, normalizeConfigPatch } from "./storeConfig";
 import { withManualOverrides } from "../config/tuningDefaults";
 import { migrateProfileLibrary } from "../config/profileMigration";
@@ -273,6 +273,7 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
     setBusy(true); setActionError(null); setStatus((current) => ({ ...current, state: "stopping" })); operationInFlight.current = true; statusGeneration.current += 1;
     const generation = statusGeneration.current;
     try {
+      cancelSessionActivity("default");
       if (hasPendingSessionActivityRelease("default")) await waitSessionActivityRelease("default");
       await withTimeout(api.stopServer(), STOP_TIMEOUT_MS, "Model unload timed out after 20 seconds.");
       if (generation === statusGeneration.current) setStatus({ state: "stopped" });

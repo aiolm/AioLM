@@ -1,11 +1,35 @@
 const active = new Set<string>();
 const pendingReleases = new Map<string, Set<Promise<void>>>();
+const cancelHandlers = new Map<string, Set<() => void>>();
 
 export function setSessionActivity(id: string, busy: boolean): void {
   if (busy) active.add(id); else active.delete(id);
 }
 export function sessionHasActivity(id: string): boolean { return active.has(id); }
 export function anySessionActivity(): boolean { return active.size > 0; }
+
+/** Register a callback that cancels the active turn for `id` on manual model unload. */
+export function registerSessionActivityCancel(id: string, cancel: () => void): () => void {
+  let handlers = cancelHandlers.get(id);
+  if (!handlers) {
+    handlers = new Set();
+    cancelHandlers.set(id, handlers);
+  }
+  handlers.add(cancel);
+  return () => {
+    const current = cancelHandlers.get(id);
+    current?.delete(cancel);
+    if (current && current.size === 0) cancelHandlers.delete(id);
+  };
+}
+
+/** Cancel any active frontend turn registered for `id` before unloading the model. */
+export function cancelSessionActivity(id: string): boolean {
+  const handlers = cancelHandlers.get(id);
+  if (!handlers || handlers.size === 0) return false;
+  for (const cancel of [...handlers]) cancel();
+  return true;
+}
 
 /** Track an in-flight native `serverActivity("end")` call so model unload waits for it before checking `active_requests`. */
 export function trackSessionActivityRelease(id: string, release: Promise<unknown>): void {

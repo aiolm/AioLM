@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as api from "../api/index";
 import { IpcError } from "../api/ipcError";
-import { trackSessionActivityRelease } from "./sessionActivity";
+import { registerSessionActivityCancel, trackSessionActivityRelease } from "./sessionActivity";
 import { useAppStore } from "./store";
 import { useExecutionStore } from "../../features/models/useExecutionStore";
 import { testConfig } from "../../testing/appStore";
@@ -687,4 +687,35 @@ it('keeps the model running when unload is refused by the active-response guard'
   expect(result.current.status.state).toBe("running");
   expect(result.current.status.error).toBeUndefined();
   expect(result.current.actionError).toBe("모델 언로드 실패: 진행 중인 응답을 완료하거나 중지한 후 다시 시도하세요. (finish or stop the active response before unloading this model)");
+});
+
+it('cancels an active frontend turn before calling stopServer on manual unload', async () => {
+  vi.mocked(api.serverStatus).mockResolvedValueOnce({ state: "running", url: "http://localhost:8080/v1", model: "model.gguf" });
+  vi.mocked(api.stopServer).mockResolvedValue(undefined);
+  const { result } = renderHook(() => useAppStore({ pollIntervalMs: 60_000 }));
+  await waitFor(() => expect(result.current.status.state).toBe("running"));
+
+  const pendingRelease = deferred<void>();
+  const cancelTurn = vi.fn(() => {
+    trackSessionActivityRelease("default", pendingRelease.promise);
+  });
+  const unregister = registerSessionActivityCancel("default", cancelTurn);
+  try {
+    let stopping!: Promise<void>;
+    await act(async () => {
+      stopping = result.current.stop();
+      await Promise.resolve();
+    });
+    expect(cancelTurn).toHaveBeenCalledOnce();
+    expect(api.stopServer).not.toHaveBeenCalled();
+
+    await act(async () => {
+      pendingRelease.resolve();
+      await stopping;
+    });
+    expect(api.stopServer).toHaveBeenCalledOnce();
+    expect(result.current.status.state).toBe("stopped");
+  } finally {
+    unregister();
+  }
 });

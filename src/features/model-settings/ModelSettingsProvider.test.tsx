@@ -8,7 +8,7 @@ import type { preflightLaunch } from '../../shared/api';
 import type { AppStore } from '../../shared/state/store';
 import { executionConfig, executionSettings, settingsForSession } from '../../shared/config/executionSettings';
 import { sessionConfig, notifySessionStatusChanged, SESSION_STATUS_CHANGED_EVENT } from '../../shared/runtime/sessionUtils';
-import { setSessionActivity } from '../../shared/state/sessionActivity';
+import { registerSessionActivityCancel, setSessionActivity } from '../../shared/state/sessionActivity';
 import type { ModelSettingsDialogProps } from './ModelSettingsDialog';
 import { ModelSettingsProvider, useModelSettings, type ModelSettingsContext, type ModelSettingsRequest } from './ModelSettingsProvider';
 import { applySettingsProfile, captureProfile, deleteSettingsProfile, emptyProfileLibrary, ensureProfileLibrary, materializeProfileApplication, profileSettingsSnapshot, profileTargetKey, setDefaultSettingsProfile } from '../../shared/config/settingsProfiles';
@@ -1566,26 +1566,25 @@ describe('post-save profile removal snapshots', () => {
     expect(store.start).not.toHaveBeenCalled(); expect(mocks.applyRequestSettings).not.toHaveBeenCalled();
   });
 
-  it('guards onStop on active response, deduplicates concurrent stops, emits status refresh, and formats errorMessage', async () => {
+  it('cancels an active response on onStop, deduplicates concurrent stops, emits status refresh, and formats errorMessage', async () => {
     const store = createTestStore({ sessions: [namedSession()] });
     const events: Event[] = [];
     const listener = (event: Event) => events.push(event);
     window.addEventListener(SESSION_STATUS_CHANGED_EVENT, listener);
+    const cancelTurn = vi.fn(() => setSessionActivity('work', false));
+    const unregister = registerSessionActivityCancel('work', cancelTurn);
     try {
       setSessionActivity('work', true);
       const sessionDialog = await open(store, { target: { kind: 'session', sessionId: 'work' } });
-      act(() => sessionDialog.onStop!());
-      expect(mocks.sessionStop).not.toHaveBeenCalled();
-      expect(screen.getByRole('alert')).toHaveTextContent('Stop the current response before changing its model.');
-
-      setSessionActivity('work', false);
       let finishStop!: () => void;
       mocks.sessionStop.mockImplementationOnce(() => new Promise<void>(resolve => { finishStop = resolve; }));
       act(() => {
         sessionDialog.onStop!();
         sessionDialog.onStop!();
       });
+      expect(cancelTurn).toHaveBeenCalledTimes(1);
       expect(mocks.sessionStop).toHaveBeenCalledTimes(1);
+      expect(mocks.sessionStop).toHaveBeenCalledWith('work');
       await act(async () => finishStop());
       expect(events).toHaveLength(1);
 
@@ -1597,6 +1596,8 @@ describe('post-save profile removal snapshots', () => {
       expect(alert).toHaveTextContent('Synthetic stop failure');
       expect(alert).not.toHaveTextContent('Error: Synthetic stop failure');
     } finally {
+      unregister();
+      setSessionActivity('work', false);
       window.removeEventListener(SESSION_STATUS_CHANGED_EVENT, listener);
     }
   });

@@ -16,7 +16,7 @@ import {
   sessionDefinitionFromStatus,
   sessionPort
 } from "../../shared/runtime/sessionUtils";
-import { hasPendingSessionActivityRelease, sessionHasActivity, waitSessionActivityRelease } from "../../shared/state/sessionActivity";
+import { cancelSessionActivity, hasPendingSessionActivityRelease, sessionHasActivity, waitSessionActivityRelease } from "../../shared/state/sessionActivity";
 import type { AppStore } from "../../shared/state/store";
 import { getTaskSnapshot, subscribeTasks, updateTask } from "../../shared/state/taskRegistry";
 import { useModelSettings } from "../model-settings/ModelSettingsProvider";
@@ -230,14 +230,11 @@ export function useLoadedModelsController({ store, poll, refresh }: LoadedModels
 
   const load = (definition: api.SessionDefinition) => loadSession(definition, { store, cfg, t, stopExisting, editing, hasUnsavedChanges, currentEdit, currentSelection, currentLoad, setBusyId, setLoadingId, setNotice, setFailure, updateStatus, setEditing, refresh });
   const stop = async (id: string, unload = false) => {
-    if (sessionHasActivity(id)) {
-      setFailure(t("ui.sessionActiveResponseUnload"));
-      return;
-    }
     setBusyId(id);
     setNotice(null);
     setFailure(null);
     try {
+      cancelSessionActivity(id);
       if (hasPendingSessionActivityRelease(id)) await waitSessionActivityRelease(id);
       if (unload) await api.sessionUnload(id);
       else await api.sessionStop(id);

@@ -481,6 +481,7 @@ fn stop_target(
     server: &mut server::ServerState,
     err: &Arc<server::ErrBuf>,
 ) -> Option<server::Teardown> {
+    server.cancel_active_requests();
     server.lifecycle = server::Lifecycle::Stopping;
     let teardown = server.take_child_clearing(err);
     server.cancel_launch();
@@ -549,6 +550,8 @@ pub(super) fn cancel_launch_operation(
                 server::Lifecycle::Starting | server::Lifecycle::Ready
             )
         {
+            // Launch cancellation must still spare an already-ready model serving a response;
+            // explicit manual unload/stop uses stop_session_by_id to cancel active requests.
             ensure_can_unload(&model)?;
             stop_target(&mut model, err)
         } else {
@@ -582,7 +585,6 @@ pub(super) async fn stop_session_by_id(state: &AppState, id: &str) -> Result<(),
         let mut model = target
             .lock()
             .map_err(|_| "server state lock was poisoned".to_string())?;
-        ensure_can_unload(&model)?;
         stop_target(&mut model, err)
     };
     drop(teardown);
@@ -1122,28 +1124,29 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn manual_unload_rejects_active_responses_in_default_and_named_models() {
+    async fn manual_unload_cancels_active_responses_in_default_and_named_models() {
         let state = AppState::default();
         let named = state.sessions.get_or_create("named", "Named").unwrap();
+        let mut receivers = Vec::new();
         for target in [&state.server, &named.state] {
             let mut model = target.lock().unwrap();
             model.lifecycle = server::Lifecycle::Ready;
             model.model = "synthetic.gguf".into();
             model.begin_request();
+            model.begin_frontend_request();
+            receivers.push(model.subscribe_request_cancel());
         }
-        for (id, target) in [("default", &state.server), ("named", &named.state)] {
-            let error = stop_session_by_id(&state, id).await.unwrap_err();
-            assert_eq!(error.kind, crate::error::ErrorKind::Busy);
-            assert!(error.message.contains("active response"));
-            {
-                let mut model = target.lock().unwrap();
-                assert_eq!(model.lifecycle, server::Lifecycle::Ready);
-                assert_eq!(model.model, "synthetic.gguf");
-                assert_eq!(model.active_requests, 1);
-                model.end_request();
-            }
+        for ((id, target), rx) in [("default", &state.server), ("named", &named.state)]
+            .into_iter()
+            .zip(receivers)
+        {
             stop_session_by_id(&state, id).await.unwrap();
-            assert_eq!(target.lock().unwrap().lifecycle, server::Lifecycle::Stopped);
+            assert!(*rx.borrow(), "unload must signal cancellation on {id}");
+            let model = target.lock().unwrap();
+            assert_eq!(model.lifecycle, server::Lifecycle::Stopped);
+            assert!(model.model.is_empty());
+            assert_eq!(model.active_requests, 0);
+            assert_eq!(model.frontend_active_requests, 0);
         }
     }
 
@@ -1484,11 +1487,12 @@ mod tests {
                 assert_eq!(model.frontend_active_requests, 0);
                 assert_eq!(model.active_requests, 1);
             }
-            let err = stop_session_by_id(&state, id).await.unwrap_err();
+            let err = ensure_no_active_requests(&state, id, false).unwrap_err();
             assert_eq!(err.kind, crate::error::ErrorKind::Busy);
             assert!(err.message.contains("active response"));
 
             target.lock().unwrap().end_request();
+            ensure_no_active_requests(&state, id, false).unwrap();
             stop_session_by_id(&state, id).await.unwrap();
             assert_eq!(target.lock().unwrap().lifecycle, server::Lifecycle::Stopped);
         }

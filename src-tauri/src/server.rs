@@ -417,6 +417,7 @@ pub struct ServerState {
     /// Ownership lasts exactly as long as this target's native generation.
     launch_operation: Option<(String, u64)>,
     teardown: Vec<Arc<tokio::sync::Semaphore>>,
+    request_cancel: tokio::sync::watch::Sender<bool>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -552,6 +553,7 @@ impl ServerState {
             launch_generation: 0,
             launch_operation: None,
             teardown: Vec::new(),
+            request_cancel: tokio::sync::watch::channel(false).0,
         }
     }
 }
@@ -564,6 +566,7 @@ impl Default for ServerState {
 
 impl ServerState {
     pub fn begin_launch(&mut self) -> u64 {
+        self.cancel_active_requests();
         self.launch_operation = None;
         self.execution = None;
         self.engine = None;
@@ -664,6 +667,15 @@ impl ServerState {
 
     pub fn auto_unload_due(&self, idle_seconds: i64) -> bool {
         idle_seconds > 0 && self.active_requests == 0 && self.idle_seconds() >= idle_seconds as u64
+    }
+
+    pub fn subscribe_request_cancel(&self) -> tokio::sync::watch::Receiver<bool> {
+        self.request_cancel.subscribe()
+    }
+
+    pub fn cancel_active_requests(&mut self) {
+        let _ = self.request_cancel.send(true);
+        self.request_cancel = tokio::sync::watch::channel(false).0;
     }
 }
 

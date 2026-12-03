@@ -3,7 +3,7 @@ import { modelActions } from '../../shared/i18n/modelActions';
 import { providerCopy } from '../../shared/i18n/providerCopy';
 import { formatModelLabel, normalizeDisplayPath,normalizeDisplayText } from "../../shared/lib/displayPaths";
 import { isServerRunning, lifecycleErrorMessage } from "../../shared/lib/serverLifecycle";
-import { hasPendingSessionActivityRelease, waitSessionActivityRelease } from "../../shared/state/sessionActivity";
+import { cancelSessionActivity, hasPendingSessionActivityRelease, waitSessionActivityRelease } from "../../shared/state/sessionActivity";
 import { formatMebibytes } from '../../shared/lib/units';
 import { runSetupGapMessage } from '../../shared/runtime/runReadiness';
 import Badge from "../../shared/ui/Badge";
@@ -97,7 +97,7 @@ export default function ModelsPanel(props: ModelsPanelProps) {
             </details>
           </div>
           <div className="models-header-actions flex min-w-0 w-full flex-wrap items-center gap-2 lg:ml-auto lg:w-auto lg:justify-end" data-testid="models-header-actions">
-            {serverRunning && <button type="button" onClick={() => void (async () => { if (hasPendingSessionActivityRelease("default")) await waitSessionActivityRelease("default"); await api.unloadModel(); })().then(() => notify(t("ui.unloadedOk"))).catch((error) => notify(lifecycleErrorMessage("stop", error, locale)))} disabled={store.busy} className="app-button app-button--secondary app-button--sm">{t("ui.unloadModel")}</button>}
+            {serverRunning && <button type="button" onClick={() => void (async () => { cancelSessionActivity("default"); if (hasPendingSessionActivityRelease("default")) await waitSessionActivityRelease("default"); await api.unloadModel(); })().then(() => notify(t("ui.unloadedOk"))).catch((error) => notify(lifecycleErrorMessage("stop", error, locale)))} disabled={store.busy} className="app-button app-button--secondary app-button--sm">{t("ui.unloadModel")}</button>}
           </div>
         </div>
       </div>}

@@ -5,6 +5,7 @@ import type { AppStore } from '../../shared/state/store';
 import { finishTask, registerTask, updateTask, useTasks } from '../../shared/state/taskRegistry';
 import { useI18n } from '../../shared/i18n/i18n';
 import { isServerBusy } from '../../shared/lib/serverLifecycle';
+import { cancelSessionActivity, hasPendingSessionActivityRelease, waitSessionActivityRelease } from '../../shared/state/sessionActivity';
 import { normalizeDisplayText } from '../../shared/lib/displayPaths';
 import type { PerformanceBenchmarkRecord } from '../../shared/api/benchmarkHistory';
 import { readPerformanceHistory, summarizeServingPoints } from './performanceRecords';
@@ -205,7 +206,14 @@ export function usePerformanceBench({ store, active = true }: { store: AppStore;
   const stopSessions = async () => {
     if (stoppingSessions) return;
     setStoppingSessions(true);
-    try { for (const session of blockingSessions) await api.sessionStop(session.id); await refreshSessions(); }
+    try {
+      for (const session of blockingSessions) {
+        cancelSessionActivity(session.id);
+        if (hasPendingSessionActivityRelease(session.id)) await waitSessionActivityRelease(session.id);
+        await api.sessionStop(session.id);
+      }
+      await refreshSessions();
+    }
     catch (cause) { setError(normalizeDisplayText(String(cause))); }
     finally { setStoppingSessions(false); }
   };

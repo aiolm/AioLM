@@ -814,7 +814,7 @@ async fn an_sse_stream_is_relayed_as_it_arrives_and_pins_its_model_until_it_ends
     {
         let state = api.default.lock().unwrap();
         assert_eq!(state.active_requests, 1);
-        // The condition the model lifecycle uses to refuse unload and replacement.
+        // The condition the model lifecycle uses to refuse replacement.
         assert!(state.lifecycle.blocks_resource_change() && state.active_requests > 0);
     }
 
@@ -3087,4 +3087,87 @@ async fn cancelled_streaming_response_never_stores_completed_after_cancel_return
         "cancelled response must not emit response.completed: {body}"
     );
     assert_eq!(api.get(&path).send().await.unwrap().status(), 404);
+}
+
+#[tokio::test]
+async fn manual_unload_cancels_inflight_pre_header_and_streaming_gateway_requests() {
+    fn unload_and_cancel(target: &Arc<Mutex<ServerState>>) {
+        let mut state = target.lock().unwrap();
+        state.cancel_active_requests();
+        state.lifecycle = Lifecycle::Stopped;
+        state.url.clear();
+        state.api_key.clear();
+        state.model.clear();
+        state.active_requests = 0;
+        state.frontend_active_requests = 0;
+    }
+
+    let api = TestApi::start().await;
+    let head_gate = Arc::new(Notify::new());
+    let held_head = head_gate.clone();
+    let head_upstream = Upstream::spawn(move |_| {
+        Reply::json(
+            200,
+            json!({"choices":[{"message":{"role":"assistant","content":"late"}}]}),
+        )
+        .after(held_head.clone())
+    })
+    .await;
+    api.load_default(&head_upstream, "worker-head", "m.gguf");
+    let pre_header_request = tokio::spawn(
+        api.post(
+            "/v1/chat/completions",
+            &json!({"model":"m.gguf","messages":[{"role":"user","content":"hi"}]}),
+        )
+        .send(),
+    );
+    eventually(|| head_upstream.count() == 1 && api.active() == 1).await;
+
+    unload_and_cancel(&api.default);
+    let pre_header_response = tokio::time::timeout(WAIT, pre_header_request)
+        .await
+        .expect("pre-header request must fail promptly when unloaded")
+        .unwrap()
+        .unwrap();
+    assert_eq!(pre_header_response.status(), 503);
+    let body = pre_header_response.text().await.unwrap();
+    assert!(body.contains("model_unloaded"), "{body}");
+    head_gate.notify_one();
+    eventually(|| api.active() == 0).await;
+
+    let (stream_upstream, _never_released) = gated_stream("partial", "tail").await;
+    api.load_default(&stream_upstream, "worker-stream", "m.gguf");
+    let mut stream_response = api
+        .post(
+            "/v1/chat/completions",
+            &json!({"model":"m.gguf","stream":true,"messages":[]}),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stream_response.status(), 200);
+    assert!(next_chunk(&mut stream_response)
+        .await
+        .unwrap()
+        .contains("partial"));
+    assert_eq!(api.active(), 1);
+
+    unload_and_cancel(&api.default);
+    let mut seen = String::new();
+    let ended = tokio::time::timeout(WAIT, async {
+        while let Ok(Some(chunk)) = stream_response.chunk().await {
+            seen.push_str(&String::from_utf8_lossy(&chunk));
+        }
+    })
+    .await;
+    assert!(
+        ended.is_ok(),
+        "streaming response must close immediately on unload"
+    );
+    assert!(
+        !seen.contains("[DONE]"),
+        "stream must not complete after unload: {seen}"
+    );
+    eventually(|| api.active() == 0).await;
+    assert_eq!(api.model_ids().await, Vec::<String>::new());
 }

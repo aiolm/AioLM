@@ -308,15 +308,16 @@ impl Catalog {
 
 /// One in-flight external request against one model process.
 ///
-/// Holding a lease counts as an active request on the session, which is what
-/// keeps auto-unload and model replacement away until the response (or the
-/// whole stream) is finished. Dropping it - including when the connection
-/// task is aborted because the API stopped - releases the count.
+/// Holding a lease counts as an active request on the session, which keeps
+/// idle auto-unload and model replacement away while active. Manual unload
+/// signals `cancel` so in-flight gateway waits abort immediately and dropping
+/// the lease releases the count without mutating a replacement launch.
 pub(super) struct Lease {
     target: Arc<Mutex<ServerState>>,
     upstream: String,
     key: String,
     engine: Option<crate::providers::protocol::EngineInfo>,
+    cancel: tokio::sync::watch::Receiver<bool>,
 }
 
 impl Lease {
@@ -328,13 +329,24 @@ impl Lease {
         if state.lifecycle != Lifecycle::Ready || state.api_key != candidate.key {
             return None;
         }
+        let cancel = state.subscribe_request_cancel();
         state.begin_request();
         Some(Self {
             target: candidate.target.clone(),
             upstream: candidate.url.clone(),
             key: candidate.key.clone(),
             engine: state.engine.clone(),
+            cancel,
         })
+    }
+
+    pub(super) async fn wait_cancelled(&self) {
+        let mut rx = self.cancel.clone();
+        let _ = rx.wait_for(|cancelled| *cancelled).await;
+    }
+
+    pub(super) fn is_cancelled(&self) -> bool {
+        *self.cancel.borrow()
     }
 
     /// Base URL of the model process, ending in `/v1`.

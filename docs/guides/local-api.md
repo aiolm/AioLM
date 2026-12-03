@@ -99,8 +99,7 @@ still needs the API key, unless no key is saved.
 - Loading or replacing a model does not start or stop the API listener.
 - Unloading a model frees its process resources and removes it from the API's
   loaded-model list. The listener and its API key stay available.
-- Model replacement and manual unload are rejected while that model is serving
-  an active response. Finish or cancel the response first.
+- Manual unload cancels any active responses on that model and unloads it immediately. Model replacement still waits for active responses to finish or be stopped first.
 - The model library shows a model as running only once its server is ready.
   Starting and stopping still prevent deletion of the model files.
 - Idle model unloading considers both internal chat and requests through the
