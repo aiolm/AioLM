@@ -17,7 +17,7 @@ import { publicModelSource } from '../../shared/contracts/benchmark/publicBenchm
 import { benchmarkCopy } from './benchmarkCopy';
 import { useModelSettings } from '../model-settings/ModelSettingsProvider';
 import { executionChanges, executionConfig } from '../../shared/config/executionSettings';
-import { materializeProfileApplication, profileTargetKey, RUNTIME_SELECTION_KEYS, type ProfileApplication } from '../../shared/config/settingsProfiles';
+import { materializeProfileApplication, profileSettingsSnapshot, profileTargetKey, RUNTIME_SELECTION_KEYS, settingsEqual, type ProfileApplication } from '../../shared/config/settingsProfiles';
 import { resolveProfileForExecution } from '../../shared/config/profileAssignments';
 import { appliedProfile, profileLibrary } from '../model-settings/profileEditor';
 import { applyProfile } from '../model-settings/profileWorkspaceState';
@@ -33,7 +33,7 @@ import { usePerformanceConditions } from './usePerformanceConditions';
 type Copy = ReturnType<typeof benchmarkCopy>;
 
 type RuntimeSelection = Partial<Pick<api.AppConfig, typeof RUNTIME_SELECTION_KEYS[number]>>;
-type BenchmarkTargetSelection = { runtime?: RuntimeSelection; application?: ProfileApplication };
+type BenchmarkTargetSelection = { runtime?: RuntimeSelection; application?: ProfileApplication; temporary?: boolean };
 
 function runtimeSelection(cfg: api.AppConfig): RuntimeSelection {
   const next: RuntimeSelection = {};
@@ -46,10 +46,12 @@ function benchmarkTarget(current: api.AppConfig, saved?: Partial<BenchmarkTarget
   const application = saved?.application ?? appliedProfile(scoped);
   const base = application ? { ...executionConfig(scoped, application.settings), ...(saved?.runtime ?? {}), active_model: application.model } : scoped;
   const resolved = resolveProfileForExecution(base, profileLibrary(scoped), application);
-  const config = applyProfile(base, resolved.profile);
+  const profileConfig = applyProfile(base, resolved.profile);
+  const temporary = Boolean(saved?.temporary && saved.application && !settingsEqual(profileSettingsSnapshot(base), profileSettingsSnapshot(profileConfig)));
+  const config = temporary ? { ...base } : profileConfig;
   const next = materializeProfileApplication(config, resolved.application.system_prompt, resolved.profile);
   config.settings_profiles = { ...resolved.library, applied: { ...resolved.library.applied, [profileTargetKey(config.active_model, 'default', providerOf(config))]: next } };
-  return { config, application: next };
+  return { config, application: next, temporary };
 }
 
 function progressLabel(phase: api.PerformanceBenchmarkProgress["phase"] | undefined, copy: Copy): string {
@@ -123,7 +125,7 @@ export function usePerformanceBench({ store, active = true }: { store: AppStore;
   const { promptBytes, setPromptBytes, concurrencies, setConcurrencies,
     corpus, setCorpus, valid, total, admission, setAdmissionRevision, toggle } = usePerformanceConditions(targetConfig, active, busy);
   const model = targetConfig?.active_model ?? "";
-  const targetDiffers = !!defaultTarget && !!target && (defaultTarget.application.profile_id !== target.application.profile_id
+  const targetDiffers = !!defaultTarget && !!target && (target.temporary || defaultTarget.application.profile_id !== target.application.profile_id
     || Object.keys(executionChanges(defaultTarget.config, target.config)).length > 0);
   const displayedTarget = busy && runTarget ? runTarget : target;
   const displayedModel = { model: displayedTarget?.config.active_model ?? '', backend: displayedTarget?.config.active_backend ?? '', build: displayedTarget?.config.active_build ?? '' };
@@ -193,10 +195,11 @@ export function usePerformanceBench({ store, active = true }: { store: AppStore;
     const current = store.getConfig?.() ?? store.cfg;
     if (busy || !current) return;
     const selected = benchmarkTarget(current, targetSelection);
-    modelSettings?.open({ target: { kind: 'benchmark', id: TASK_ID }, config: selected.config, application: selected.application, section,
-      onApply: (cfg, application) => {
+    modelSettings?.open({ target: { kind: 'benchmark', id: TASK_ID }, config: selected.config, application: selected.application, section, temporary: selected.temporary,
+      onApply: (cfg, application, meta) => {
         const runtime = runtimeSelection(cfg);
-        setTargetSelection({ runtime, application: benchmarkTarget(cfg, { runtime, application }).application });
+        const temporary = !!meta?.temporary;
+        setTargetSelection({ runtime, application: temporary && application ? structuredClone(application) : benchmarkTarget(cfg, { runtime, application }).application, temporary });
       } });
   };
   const stopSessions = async () => {

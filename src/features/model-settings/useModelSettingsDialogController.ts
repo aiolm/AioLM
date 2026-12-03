@@ -29,7 +29,7 @@ import { useProfileEditor } from './useProfileEditor';
 import { useProfileRuntimeSchema } from './useProfileRuntimeSchema';
 import { useSelectedModelMetadata } from './useSelectedModelMetadata';
 const normalizeSection = (section = 'model') => ({ setup: 'runtime', gpu: 'runtime', lora: 'adapters', server: 'tuning', options: 'advanced', escape: 'advanced' }[section] ?? section);
-export function useModelSettingsDialogController({ open, initialConfig, targetLabel, mode, initialSection, onApply, onProfileCommit, onReloadProfile, onClose, onManageRuntimes,
+export function useModelSettingsDialogController({ open, initialConfig, baselineConfig, targetLabel, mode, initialSection, onApply, onProfileCommit, onReloadProfile, onClose, onManageRuntimes,
   busy = false, startPending = false, liveState, liveConfig, initialApplication, liveApplication, sessionId = 'default', executionNotice, onCancelStart, onStop, requireModelSelection = false, preflightState }: ModelSettingsDialogProps) {
   const { t, locale } = useI18n();
   const copy = modelSettingsCopy[locale];
@@ -38,9 +38,9 @@ export function useModelSettingsDialogController({ open, initialConfig, targetLa
   const profileCopy = profileStatusCopy[locale];
   const id = useId();
   const saved = useRef<api.AppConfig | null>(null);
-  if (saved.current === null) saved.current = structuredClone(initialConfig);
-  const initial = useRef({ ...saved.current, ...(requireModelSelection ? { active_model: '' } : {}) });
-  const [baseline, setBaseline] = useState(() => executionSettings(initial.current));
+  if (saved.current === null) saved.current = structuredClone(baselineConfig ?? initialConfig);
+  const initial = useRef({ ...structuredClone(initialConfig), ...(requireModelSelection ? { active_model: '' } : {}) });
+  const [baseline, setBaseline] = useState(() => executionSettings(baselineConfig ? (saved.current ?? initialConfig) : initial.current));
   const [settings, setSettings] = useState<ExecutionSettings>(() => executionSettings(initial.current));
   const cfg = useMemo(() => executionConfig(initialConfig, settings), [initialConfig, settings]);
   const provider = api.providerOf(cfg);
@@ -94,7 +94,8 @@ export function useModelSettingsDialogController({ open, initialConfig, targetLa
   const closingStart = (starting || startPending) && (preflightState === 'checking' || preflightState === 'loading' || liveState === 'starting');
   const benchmark = mode === 'benchmark';
   const savedApplication = useMemo(() => initialApplication ?? appliedProfile(initialConfig, sessionId), [initialApplication, initialConfig, sessionId]);
-  const profiles = useProfileEditor(initialConfig, cfg, savedApplication, benchmark, entry => profileDisplayName(entry, locale));
+  const profiles = useProfileEditor(initialConfig, cfg, savedApplication, benchmark, entry => profileDisplayName(entry, locale), baselineConfig ? saved.current : undefined);
+  const initialPrompt = useRef(profiles.systemPrompt);
   const runtimeSelection = llama ? cfg.active_backend && cfg.active_build ? `${cfg.active_backend}:${cfg.active_build}` : '' : cfg.active_runtime ?? '';
   const runtimeKey = JSON.stringify([provider, runtimeSelection]);
   const { dialog, heading, body, scroller, startButton, cancelFocus, flowHeading, tabOrientation, showSection, setFlow, profilePreview, setProfilePreview, canProfile, canOptions, step, navigateStep, continueStep, onDialogKeyDown, onDialogFocus } = useModelSettingsDialogSurface({ open, disabled, initialSection, runtimeSelection, runtimeKey, profileId: profiles.selected.id, profileDirty, setSection });
@@ -117,7 +118,8 @@ export function useModelSettingsDialogController({ open, initialConfig, targetLa
     if (event.key !== 'Enter') return;
     event.preventDefault(); chooseModel(enteredPath);
   });
-  const dirty = valuesDirty || invalid.size > 0 || profileDirty || profiles.working || enteredPath !== cfg.active_model;
+  const promptDirty = profiles.systemPrompt !== initialPrompt.current;
+  const dirty = valuesDirty || invalid.size > 0 || profileDirty || promptDirty || enteredPath !== cfg.active_model;
   const liveMatches = running && !!liveConfig && cfg.active_model === liveConfig.active_model && settingsEqual(settings, executionSettings(liveConfig)) && profiles.systemPrompt === (liveApplication?.system_prompt ?? '');
   // Default protection is a property of the library, not of an individual row.
   // Normalize once when it changes; typing an option must not clone every
@@ -201,6 +203,7 @@ export function useModelSettingsDialogController({ open, initialConfig, targetLa
     initial.current = structuredClone(applyTarget ? config : { ...config, active_model: initial.current.active_model,
       ...Object.fromEntries(RUNTIME_SELECTION_KEYS.map(key => [key, initial.current[key]])) });
     saved.current = structuredClone(initial.current);
+    initialPrompt.current = application.system_prompt;
     setSettings(executionSettings(config)); setBaseline(executionSettings(config)); setPathDraft(normalizeDisplayPath(config.active_model));
     profiles.acceptSaved(config, application); setInvalid(new Set()); setProfileDirty(false); setEditorRevision(value => value + 1);
     setFlow(previous => previous.step === 'options' ? { ...previous, profile: application.profile_id ?? profiles.selected.id } : previous);
@@ -256,14 +259,14 @@ export function useModelSettingsDialogController({ open, initialConfig, targetLa
     if (profiles.working || invalid.size > 0 || pathPending) { pendingCancel.current = resolve; setPending(() => select); }
     else select();
   });
-  const apply = async (intent: 'save' | 'start') => {
-    if (disabled || applyLock.current || providerOptionsPending || invalid.size || profileDirty || pathPending || intent === 'start' && !cfg.active_model.trim()) return;
+  const apply = async (intent: 'save' | 'start' | 'apply') => {
+    if (disabled || applyLock.current || providerOptionsPending || invalid.size || profileDirty || pathPending || (intent === 'start' || intent === 'apply') && !cfg.active_model.trim()) return;
     if (intent === 'save') {
       await commitProfile(() => ({ config: structuredClone(latest.current), edit: profiles.result(), applyTarget: true })).catch(() => undefined);
       return;
     }
-    applyLock.current = true; setApplying(true); setStarting(true); setError('');
-    try { await onApply(structuredClone(latest.current), intent, profiles.result()); setBaseline(executionSettings(latest.current)); }
+    applyLock.current = true; setApplying(true); if (intent === 'start') setStarting(true); setError('');
+    try { await onApply(structuredClone(latest.current), intent, profiles.result()); if (intent === 'start') setBaseline(executionSettings(latest.current)); }
     catch (cause) {
       if (cause instanceof SettingsDeliveryError) {
         saved.current = structuredClone(cause.saved); initial.current = structuredClone(cause.saved);
@@ -272,7 +275,7 @@ export function useModelSettingsDialogController({ open, initialConfig, targetLa
         setError(profileCopy.savedFailure + cause.message);
       } else setError(isLifecycleCancellation(cause) ? '' : String(cause));
     }
-    finally { applyLock.current = false; setApplying(false); setStarting(false); }
+    finally { applyLock.current = false; setApplying(false); if (intent === 'start') setStarting(false); }
   };
   // Starting rewrites the profile before the model loads, so with something to
   // save it first opens the same review the save button does; with nothing to

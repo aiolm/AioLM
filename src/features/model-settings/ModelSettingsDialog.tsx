@@ -33,10 +33,10 @@ import SettingsProfileControl from './SettingsProfileControl';
 import { useModelSettingsDialogController } from './useModelSettingsDialogController';
 import { ProfileRuntimeSchemaContext } from './useProfileRuntimeSchema';
 export interface ModelSettingsDialogProps {
-  open: boolean; initialConfig: api.AppConfig; targetLabel: string;
+  open: boolean; initialConfig: api.AppConfig; baselineConfig?: api.AppConfig; targetLabel: string;
   mode: 'default' | 'session' | 'benchmark' | 'project'; initialSection?: string;
   /** The owner closes this editor after durable save and launch acceptance. */
-  onApply: (cfg: api.AppConfig, intent: 'save' | 'start', profiles: ProfileEditorResult) => Promise<void>;
+  onApply: (cfg: api.AppConfig, intent: 'save' | 'start' | 'apply', profiles: ProfileEditorResult) => Promise<void>;
   onProfileCommit: (cfg: api.AppConfig, edit: ProfileEditorResult, applyTarget: boolean) => Promise<ProfileCommitResult>;
   onReloadProfile: (draft: api.AppConfig) => Promise<ProfileCommitResult>;
   onClose: () => void; onManageRuntimes?: () => void;
@@ -138,6 +138,9 @@ export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
             {step === 'options' && !benchmark && mode !== 'project' && (live
               ? <button type="button" className="app-button app-button--danger" disabled={disabled || liveState === 'stopping' || !onStop} onClick={() => onStop?.()}><StableLabel value={liveState === 'stopping' ? t('status.working') : t('action.stop')} labels={[t('action.stop'), t('status.working')]} /></button>
               : <button type="button" ref={startButton} className="app-button app-button--primary" disabled={disabled || providerOptionsPending || invalid.size > 0 || profileDirty || pathPending || !cfg.active_model.trim() || !runtimeSelected || incomplete || compatibilityBlocked || (!llama && catalog.loading) || !runtimeKnown || runtimeMissing} onClick={requestStart}>{startText}</button>)}
+            {step === 'options' && benchmark && (
+              <button type="button" className="app-button app-button--primary" disabled={disabled || providerOptionsPending || invalid.size > 0 || profileDirty || pathPending || !cfg.active_model.trim() || !runtimeSelected || incomplete || compatibilityBlocked} onClick={() => void apply('apply')}>{copy.applyBenchmark}</button>
+            )}
             {disabled && onCancelStart && <button type="button" className="app-button app-button--secondary" data-icon="close" disabled={preflightState === 'cancelling'} onClick={event => { cancelFocus.current = document.activeElement === event.currentTarget; onCancelStart(); }}>{copy.cancel}</button>}
           </div>
         </footer>

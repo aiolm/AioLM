@@ -104,15 +104,20 @@ export function ModelSettingsProvider({ store, children }: { store: AppStore; ch
       } else reference = appliedProfile({ ...cfg, active_model: initial.active_model }, id);
     }
     const assigned = assignedTarget(initial, reference, id);
-    initial = assigned.config;
-    if (target.kind === 'default') {
-      const library = initial.settings_profiles!;
-      const key = profileTargetKey(initial.active_model, id, providerOf(initial));
-      // Keep the resolved identity and prompt when the editor repairs this new
-      // target, rather than creating an anonymous recovery profile alongside it.
-      if (!library.applied[key]) initial = { ...initial, settings_profiles: { ...library, applied: { ...library.applied, [key]: assigned.application } } };
+    if (target.kind === 'benchmark' && request.temporary) {
+      base = assigned.config;
+      initial = { ...executionConfig(assigned.config, executionSettings(initial)), settings_profiles: assigned.config.settings_profiles };
+    } else {
+      initial = assigned.config;
+      if (target.kind === 'default') {
+        const library = initial.settings_profiles!;
+        const key = profileTargetKey(initial.active_model, id, providerOf(initial));
+        // Keep the resolved identity and prompt when the editor repairs this new
+        // target, rather than creating an anonymous recovery profile alongside it.
+        if (!library.applied[key]) initial = { ...initial, settings_profiles: { ...library, applied: { ...library.applied, [key]: assigned.application } } };
+      }
+      if (external) base = assigned.config;
     }
-    if (external) base = assigned.config;
     request = { ...request, application: assigned.application, systemPrompt: assigned.application.system_prompt };
     setEditor({ request, base: structuredClone(base), baseDefinition: definition ? structuredClone(definition) : undefined, initial: structuredClone(initial), key: ++counter.current,
       existingSession: !!definition && !!cfg.sessions?.some(item => item.id === definition.id) });
@@ -201,7 +206,7 @@ export function ModelSettingsProvider({ store, children }: { store: AppStore; ch
   return <Context.Provider value={contextValue}>
     {children}
     {error && <div className="fixed inset-x-4 bottom-4 z-[60] mx-auto max-w-xl"><FeedbackBanner tone="error" onDismiss={() => setError('')}>{normalizeDisplayText(error)}</FeedbackBanner></div>}
-    {editor && <Suspense fallback={<div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--ui-overlay)]" role="status"><div className="app-card">{copy.loading}</div></div>}><ModelSettingsDialog key={editor.key} open={!suspended} initialConfig={editor.initial} targetLabel={targetLabel} mode={editor.request.target.kind}
+    {editor && <Suspense fallback={<div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--ui-overlay)]" role="status"><div className="app-card">{copy.loading}</div></div>}><ModelSettingsDialog key={editor.key} open={!suspended} initialConfig={editor.initial} baselineConfig={editor.request.target.kind === 'benchmark' && editor.request.temporary ? editor.base : undefined} targetLabel={targetLabel} mode={editor.request.target.kind}
       requireModelSelection={editor.request.target.kind === 'default' && !editor.request.config && !editor.initial.active_model.trim() && !['running', 'starting', 'stopping'].includes(store.status.state)}
       initialSection={editor.request.section} busy={busy} startPending={busy && startInFlight.current} liveState={liveState} liveConfig={store.cfg && liveStatus?.execution ? executionConfig(store.cfg, liveStatus.execution) : undefined} onApply={apply} onClose={() => {
         if (lock.current) return;

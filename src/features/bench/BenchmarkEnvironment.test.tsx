@@ -275,4 +275,24 @@ describe('benchmark execution environment', () => {
     expect(term('Context tokens')).toHaveTextContent('Automatic');
     expect(term('Server request capacity')).toHaveTextContent('Automatic');
   });
+
+  it('shows a benchmark override badge only when temporary overrides differ from the profile', async () => {
+    const application = materializeProfileApplication(cfg, '', { id: 'example-profile', name: 'Example profile', scope: 'global', revision: 1, settings: {} });
+    const rendered = render(
+      <I18nProvider initialLocale="en">
+        <BenchmarkEnvironment config={cfg} application={application} temporary={false} device={device} runtimes={[]} active busy={false} />
+      </I18nProvider>,
+    );
+    expect(term('Profile')).toHaveTextContent('Example profile');
+    expect(within(term('Profile') as HTMLElement).queryByText('Benchmark override')).not.toBeInTheDocument();
+
+    rendered.rerender(
+      <I18nProvider initialLocale="en">
+        <BenchmarkEnvironment config={cfg} application={application} temporary device={device} runtimes={[]} active busy={false} />
+      </I18nProvider>,
+    );
+    expect(term('Profile')).toHaveTextContent('Example profile');
+    expect(within(term('Profile') as HTMLElement).getByText('Benchmark override')).toBeVisible();
+    await waitFor(() => expect(rtProbe).toHaveBeenCalled());
+  });
 });

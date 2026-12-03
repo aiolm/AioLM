@@ -57,9 +57,11 @@ effective arguments and metric explanations start collapsed; public review and
 owned-result management follow the result. Opening a review does not publish it.
 
 Stop active model sessions. Open the benchmark's independent settings draft to
-choose its model, runtime and launch profile. Cancel discards draft changes;
-applying changes only this benchmark target, not normal chat defaults. Context,
-parallel capacity, cache, GPU and thinking launch settings remain as configured.
+choose its model, runtime and launch profile. **Apply to benchmark** applies
+the edited launch settings only to this benchmark target without changing normal
+chat defaults or saved profiles, while **Save profile** updates a saved profile
+explicitly and **Cancel** discards unapplied edits. Context, parallel capacity,
+cache, GPU and thinking launch settings remain as configured.
 Client request concurrency is distinct from server capacity. Common benchmark
 request fields are read-only in the profile editor, while stale request
 options can be explicitly cleared.
@@ -76,8 +78,8 @@ Choose exact input UTF-8 byte sizes, client concurrencies and corpus.
 Input sizes and concurrencies are always-visible checkbox chips. Input choices
 are 1K, 4K, 8K, 16K, 32K, 64K, 128K, 256K and 1M UTF-8 bytes (K=1024, M=1024K), and the
 benchmark page labels input sizes in K/M; concurrency choices are 1, 2, 4 and 8. Defaults are
-4K/16K input bytes, concurrencies
-1/2/4 and Python code. No measured-workload warmup is sent. Optional streamed token usage is requested
+1K/4K input bytes, concurrencies
+1/2 and Python code. No measured-workload warmup is sent. Optional streamed token usage is requested
 when supported; valid unsolicited reports are preserved too.
 
 Every new run requests **at most 128 output tokens** and measures each
@@ -85,11 +87,13 @@ input/concurrency point once (`repetitions: 1`). Neither value is a setup contro
 the setup shows the output cap as a read-only fact. The local
 `max_output_tokens` field is the request limit, not an exact output target.
 Model context is not enlarged
-automatically: prompt plus output must fit the model's context allocation,
-including each parallel slot's share. When a supported llama.cpp configuration
-uses a smaller context (such as the 4,096-token app default shared across
-automatic parallel slots) than the selected concurrent workload needs, the
-setup displays a non-blocking warning and links to context tuning.
+automatically: prompt plus output must fit the target engine's context and
+capacity allocation across active slots. If a run fails or stops with partial
+results, completed rows remain available below, the engine's sanitized runtime
+error is surfaced directly, and recovery actions let you open benchmark-only
+launch settings (for managed engines) or narrow the setup grid to the largest
+passed subset of `(input_bytes, concurrency)` pairs without modifying saved
+chat profiles.
 
 The shared cap range is 1–128. Desktop runs require cap 128, one repetition
 and concurrency at most 8. Public comparison uses the same single method and

@@ -10,6 +10,7 @@ const en = {
   context: 'Context tokens', parallel: 'Server request capacity',
   profileHint: 'Launch settings stay as selected. Request-target profile values are preserved but the common benchmark request decides the actual request.',
   hostHint: 'Hardware below belongs to the AioLM host, not necessarily the engine or container. The completed result records observed identity and memory attribution.',
+  temporaryOverride: 'Benchmark override',
 };
 type Copy = { [K in keyof typeof en]: string };
 const ko: Copy = {
@@ -22,6 +23,7 @@ const ko: Copy = {
   context: '컨텍스트 토큰', parallel: '서버 요청 수용량',
   profileHint: '선택한 실행 설정을 유지합니다. 요청 대상 프로필 값은 보존하되 실제 요청은 공통 벤치마크가 결정합니다.',
   hostHint: '아래 하드웨어는 AioLM 호스트이며 엔진·컨테이너의 실제 자원과 다를 수 있습니다. 관측한 식별 정보와 메모리 범위는 완료 결과에 기록합니다.',
+  temporaryOverride: '벤치마크 임시 수정',
 };
 const ja: Copy = {
   title: '実行環境', profile: 'プロファイル', runtime: 'ランタイム', gpu: '選択GPU',
@@ -33,6 +35,7 @@ const ja: Copy = {
   context: 'コンテキストトークン', parallel: 'サーバーのリクエスト容量',
   profileHint: '選択した起動設定を保持します。リクエスト対象のプロファイル値は保存したまま、実際のリクエストは共通ベンチマークが決定します。',
   hostHint: '以下はAioLMホストのハードウェアで、エンジン・コンテナへの割当とは限りません。観測した識別情報とメモリ範囲は完了結果に記録します。',
+  temporaryOverride: 'ベンチマーク一時変更',
 };
 const zh: Copy = {
   title: '运行环境', profile: '配置方案', runtime: '运行时', gpu: '所选GPU',
@@ -44,5 +47,6 @@ const zh: Copy = {
   context: '上下文令牌', parallel: '服务器请求容量',
   profileHint: '保持所选启动设置。保留配置中的请求目标值，但实际请求由通用基准测试决定。',
   hostHint: '下方硬件属于 AioLM 主机，不一定是引擎或容器的实际资源。完成结果会记录观测到的身份和内存归属。',
+  temporaryOverride: '基准测试临时覆盖',
 };
 export const benchmarkEnvironmentCopy: Record<Locale, Copy> = { en, ko, ja, zh };

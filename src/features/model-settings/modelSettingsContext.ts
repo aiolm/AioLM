@@ -12,7 +12,8 @@ export interface ModelSettingsRequest {
   section?: string;
   systemPrompt?: string;
   application?: ProfileApplication;
-  onApply?: (cfg: AppConfig, application?: ProfileApplication) => Promise<void> | void;
+  temporary?: boolean;
+  onApply?: (cfg: AppConfig, application?: ProfileApplication, options?: { temporary?: boolean }) => Promise<void> | void;
 }
 export interface ModelSettingsContext {
   open: (request: ModelSettingsRequest) => void;

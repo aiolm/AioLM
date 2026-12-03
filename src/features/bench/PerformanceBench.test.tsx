@@ -484,6 +484,7 @@ describe("Performance benchmark workflow", () => {
     expect(screen.queryByRole('combobox', { name: 'Repetitions' })).not.toBeInTheDocument();
     const concurrency = within(screen.getByRole('group', { name: 'Concurrent requests' })).getAllByRole('checkbox');
     expect(concurrency.map(box => box.closest('label')?.textContent)).toEqual(['1×', '2×', '4×', '8×']);
+    fireEvent.click(screen.getByRole('checkbox', { name: '4×' }));
     fireEvent.click(screen.getByRole('checkbox', { name: '8×' }));
     fireEvent.click(screen.getByRole('checkbox', { name: '1×' }));
     fireEvent.click(screen.getByRole('checkbox', { name: '1×' }));
@@ -509,8 +510,8 @@ describe("Performance benchmark workflow", () => {
     const { rerender } = renderPanel();
     const inputs = within(screen.getByRole("group", { name: "Input UTF-8 bytes" })).getAllByRole("checkbox");
     expect(inputs.map(box => box.closest("label")?.textContent)).toEqual(["1K", "4K", "8K", "16K", "32K", "64K", "128K", "256K", "1M"]);
+    fireEvent.click(screen.getByRole("checkbox", { name: "1K" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "4K" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "16K" }));
     expect(screen.getByRole("button", { name: "Run benchmark" })).toBeDisabled();
     fireEvent.click(screen.getByRole("checkbox", { name: "4K" }));
     rerender(<I18nProvider initialLocale="en"><BenchPanel store={{ ...store, status: { state: "running" } }} /></I18nProvider>);
@@ -1031,25 +1032,108 @@ describe("Performance benchmark workflow", () => {
     expect(screen.getByRole('button', { name: 'Run benchmark' })).toBeDisabled();
   });
 
-  it('warns before benchmarking when llama.cpp context is smaller than concurrent slots and surfaces context hint on overflow failure', async () => {
+  it('does not show engine-specific pre-run context warnings and applies temporary benchmark overrides cleanly', async () => {
     const open = vi.fn<ModelSettingsContext['open']>();
     vi.mocked(useModelSettings).mockReturnValue({
       open, suspended: false, resume: vi.fn(), getRequestConfig: (_id, value) => value, getRequestProfile: () => null,
     } satisfies ModelSettingsContext);
-    const { config: narrow } = assignedConfig({ ctx_size: 4096, parallel: 0, runtime_defaults: ['ctx_size', 'parallel'] });
-    const narrowStore = { ...store, cfg: narrow };
-    mocked.runPerformanceBench.mockImplementationOnce(async (_cfg, request) => ({
-      ...result(request.run_id, [], 'failed'),
-      message: 'point b16384/c4/o128, repetition 1: runtime returned a completion error: Context size has been exceeded.',
-    }));
+    const { config: narrow, application, profile } = assignedConfig({ ctx_size: 4096, parallel: 0, runtime_defaults: ['ctx_size', 'parallel'] });
+    const savedSnapshot = structuredClone(narrow);
+    store = { ...store, cfg: narrow };
 
-    renderPanel(narrowStore);
-    expect(await screen.findByText(/Configured context \(4,096 tokens, shared across up to 4 concurrent slots in automatic mode\)/)).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Adjust context settings' }));
+    renderPanel();
+    fireEvent.click(screen.getByRole('checkbox', { name: '16K' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '4×' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run benchmark' })).toBeEnabled());
+    expect(screen.queryByRole('button', { name: 'Adjust context settings' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Model settings' }));
+    const openReq = defined(open.mock.calls[0])[0];
+    expect(openReq.temporary).toBe(false);
+    const temporaryCfg = { ...defined(openReq.config), ctx_size: 32768, runtime_defaults: ['parallel'] };
+    const temporaryApp = materializeProfileApplication(temporaryCfg, application.system_prompt, profile);
+    await act(async () => openReq.onApply?.(temporaryCfg, temporaryApp, { temporary: true }));
+
+    expect(store.updateConfig).not.toHaveBeenCalled();
+    expect(store.cfg).toEqual(savedSnapshot);
+    const environment = screen.getByRole('region', { name: 'Execution environment' });
+    expect(within(environment).getByText('Benchmark override')).toBeVisible();
+    expect(within(environment).getByText('Context tokens').nextElementSibling).toHaveTextContent('32768');
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run benchmark' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Run benchmark' }));
+    await waitFor(() => expect(mocked.runPerformanceBench).toHaveBeenCalledOnce());
+    expect(defined(mocked.runPerformanceBench.mock.calls[0])[0]).toMatchObject({ ctx_size: 32768 });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Model settings' }));
+    const reopened = defined(open.mock.calls[1])[0];
+    expect(reopened.temporary).toBe(true);
+    expect(reopened.config).toMatchObject({ ctx_size: 32768 });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use default execution settings' }));
+    expect(within(environment).queryByText('Benchmark override')).not.toBeInTheDocument();
+  });
+
+  it('offers engine-neutral partial recovery for managed and attached targets', async () => {
+    const open = vi.fn<ModelSettingsContext['open']>();
+    vi.mocked(useModelSettings).mockReturnValue({
+      open, suspended: false, resume: vi.fn(), getRequestConfig: (_id, value) => value, getRequestProfile: () => null,
+    } satisfies ModelSettingsContext);
+
+    const partialRows = [
+      row({ id: '4096/1/1', input_bytes: 4096, concurrency: 1 }),
+      row({ id: '4096/2/1', input_bytes: 4096, concurrency: 2 }),
+      row({ id: '4096/4/1', input_bytes: 4096, concurrency: 4 }),
+      row({ id: '16384/1/1', input_bytes: 16384, concurrency: 1 }),
+    ];
+    mocked.runPerformanceBench.mockImplementationOnce(async (_cfg, request) => {
+      const base = result(request.run_id, partialRows, 'partial');
+      return {
+        ...base,
+        message: 'point b16384/c2/o128, repetition 1: runtime returned a completion error: Context size has been exceeded.',
+        provenance: {
+          ...base.provenance!,
+          execution: { ...base.provenance!.execution, topology: 'owned' },
+        },
+      };
+    }).mockImplementationOnce(async (_cfg, request) => {
+      const base = result(request.run_id, partialRows, 'partial');
+      return {
+        ...base,
+        message: 'point b16384/c2/o128, repetition 1: upstream server error',
+        provenance: {
+          ...base.provenance!,
+          execution: { ...base.provenance!.execution, topology: 'attached' },
+        },
+      };
+    });
+
+    renderPanel();
+    fireEvent.click(screen.getByRole('checkbox', { name: '1K' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '16K' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: '4×' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run benchmark' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Run benchmark' }));
+
+    expect(await screen.findByText(/runtime returned a completion error: Context size has been exceeded\./)).toBeVisible();
+    const launchSettingsBtn = screen.getByRole('button', { name: 'Benchmark launch settings' });
+    fireEvent.click(launchSettingsBtn);
     expect(open).toHaveBeenCalledWith(expect.objectContaining({ section: 'tuning' }));
 
+    const selectPassedBtn = screen.getByRole('button', { name: 'Select passed conditions (3)' });
+    fireEvent.click(selectPassedBtn);
+    expect(screen.getByRole('checkbox', { name: '4K' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: '16K' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: '1×' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: '2×' })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: '4×' })).toBeChecked();
+    expect(screen.queryByRole('button', { name: 'Select passed conditions (3)' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: '16K' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run benchmark' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: 'Run benchmark' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Context size has been exceeded.');
-    expect(screen.getByText(/The inference runtime exceeded its allocated KV\/context size during concurrent serving/)).toBeVisible();
+    expect(await screen.findByText(/upstream server error/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Benchmark launch settings' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Select passed conditions (3)' })).toBeVisible();
   });
 });

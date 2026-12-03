@@ -24,7 +24,7 @@ import PanelFeedback, { ActivePanelContext } from '../../shared/ui/PanelFeedback
 import CommandLineViewer from '../../shared/ui/CommandLineViewer';
 import { commandToolsCopy } from '../model-settings/commandToolsCopy';
 import type { usePerformanceBench } from './usePerformanceBench';
-import { benchmarkContextAdvisory, formatBenchmarkContextAdvisory, isBenchmarkContextExceededMessage } from './benchmarkContextGuard';
+import { largestPassedConditionGrid, sameConditionGrid } from './benchmarkPassedGrid';
 import { CONCURRENCIES, CORPORA, OUTPUT_TOKENS, PROMPT_BYTES, TASK_ID, formatInputSize } from './performanceBenchConfig';
 
 /**
@@ -61,12 +61,10 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
     exportResults, deleteSelectedHistory,
     importDefaultTarget,
   } = controller;
-  const contextAdvisory = !setupGaps.length && !busy && valid && admission?.status === 'supported'
-    ? benchmarkContextAdvisory(displayedTarget?.config, promptBytes, concurrencies)
-    : null;
-  const contextFailure =
-    (Boolean(selectedRecord) && isBenchmarkContextExceededMessage(visibleResult?.message))
-    || isBenchmarkContextExceededMessage(error);
+  const failedOrPartial = !busy && !!selectedRecord && (visibleResult?.status === 'failed' || visibleResult?.status === 'partial');
+  const passedGrid = failedOrPartial && visibleResult ? largestPassedConditionGrid(visibleResult.rows, PROMPT_BYTES, CONCURRENCIES) : null;
+  const canSelectPassed = !!passedGrid && !sameConditionGrid(promptBytes, concurrencies, passedGrid);
+  const canEditLaunchSettings = failedOrPartial && !!modelSettings && visibleResult?.provenance?.execution.topology !== 'attached';
   return <div className="app-page-scroll performance-page">
     <header className="app-page-header performance-heading">
       <div><h1 className="app-page-title">{copy.title}</h1><p className="app-page-description">{copy.description}</p></div>
@@ -95,10 +93,6 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
     {blockingSessions.length > 0 && !busy && <FeedbackBanner tone="warning" className="performance-notice" action={{ label: modelCopy.stopSessions, disabled: stoppingSessions, onClick: () => void stopSessions() }}>{`${modelCopy.sessionsHint} ${blockingSessions.map(session => normalizeDisplayText(session.name || session.id)).join(', ')}`}</FeedbackBanner>}
     {sessionsError && <FeedbackBanner tone="error" className="performance-notice" action={{ label: modelCopy.retry, onClick: () => void refreshSessions().catch(() => undefined) }}>{modelCopy.sessionsError}</FeedbackBanner>}
     {otherBenchmark && <FeedbackBanner tone="warning" className="performance-notice">{copy.activeElsewhere}</FeedbackBanner>}
-    {contextAdvisory && <FeedbackBanner tone="warning" className="performance-notice"
-      action={modelSettings ? { label: copy.adjustContext, onClick: () => editModel('tuning') } : undefined}>
-      {formatBenchmarkContextAdvisory(contextAdvisory, copy)}
-    </FeedbackBanner>}
     <div className="performance-workspace">
       <div className="performance-setup-column">
         <h2 id="performance-setup-title" className="performance-section-title">{copy.setupTitle}</h2>
@@ -114,7 +108,7 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
             </div>}
           </div>
           {displayedTarget && <div className="performance-setup-section">
-            <BenchmarkEnvironment config={displayedTarget.config} application={displayedTarget.application} device={device} runtimes={installedRuntimes} active={active} busy={busy || otherBenchmark} onRuntimeVerified={() => setAdmissionRevision(value => value + 1)} />
+            <BenchmarkEnvironment config={displayedTarget.config} application={displayedTarget.application} temporary={displayedTarget.temporary} device={device} runtimes={installedRuntimes} active={active} busy={busy || otherBenchmark} onRuntimeVerified={() => setAdmissionRevision(value => value + 1)} />
           </div>}
           <div className="performance-setup-section"><fieldset disabled={busy} className="performance-fields">
             <legend className="performance-column-title">{copy.conditions}</legend>
@@ -178,9 +172,12 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
             {visibleResult?.message && <p>{normalizeDisplayText(visibleResult.message)}</p>}
           </div>}
           {error && <FeedbackBanner tone="error" className="performance-notice performance-error">{normalizeDisplayText(error)}</FeedbackBanner>}
-          {contextFailure && <FeedbackBanner tone="warning" className="performance-notice"
-            action={!busy && modelSettings ? { label: copy.adjustContext, onClick: () => editModel('tuning') } : undefined}>
-            {copy.contextExceededHint}
+          {failedOrPartial && (canEditLaunchSettings || canSelectPassed) && <FeedbackBanner tone="warning" className="performance-notice">
+            <p>{visibleResult?.status === 'partial' ? copy.recoveryPartial : copy.recoveryFailed}</p>
+            <div className="performance-actions">
+              {canEditLaunchSettings && <button type="button" className="app-button app-button--secondary app-button--sm" onClick={() => editModel('tuning')}>{copy.recoveryLaunchSettings}</button>}
+              {canSelectPassed && passedGrid && <button type="button" className="app-button app-button--secondary app-button--sm" onClick={() => { setPromptBytes(passedGrid.promptBytes); setConcurrencies(passedGrid.concurrencies); }}>{copy.recoverySelectPassed.replace('{count}', String(passedGrid.cellCount))}</button>}
+            </div>
           </FeedbackBanner>}
           {storageError && !selectedHistory && <FeedbackBanner tone="warning" className="performance-notice">{copy.storageError}</FeedbackBanner>}
           {historyError && <FeedbackBanner tone="error" className="performance-notice" action={{ label: modelCopy.retry, disabled: busy || historyLoading || deleting, onClick: () => void loadHistory() }}>{copy.historyError}</FeedbackBanner>}

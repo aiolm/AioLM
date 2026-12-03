@@ -544,4 +544,47 @@ describe('model settings editor', { timeout: 45000 }, () => {
     expect(onProfileCommit).toHaveBeenCalledTimes(2);
     expect(onApply).not.toHaveBeenCalled(); expect(onClose).not.toHaveBeenCalled();
   });
+
+  it('applies benchmark edits immediately without saving the profile and diffs reopened overrides against baselineConfig', async () => {
+    const source = captureProfile(cfg, 'Selected profile', 'global', 'Saved prompt');
+    const application = materializeProfileApplication(cfg, 'Saved prompt', source);
+    const withProfile: api.AppConfig = {
+      ...cfg,
+      ctx_size: 4096,
+      settings_profiles: { ...emptyProfileLibrary(), entries: [source], applied: { [profileTargetKey(cfg.active_model)]: application } },
+    };
+    const first = mount({ mode: 'benchmark', initialSection: 'tuning', initialConfig: withProfile, initialApplication: application });
+    fireEvent.change(numeric('ctx_size'), { target: { value: '16384' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply to benchmark' }));
+    await waitFor(() => expect(first.onApply).toHaveBeenCalledOnce());
+    expect(first.onApply).toHaveBeenCalledWith(expect.objectContaining({ ctx_size: 16384 }), 'apply', expect.any(Object));
+    expect(first.onProfileCommit).not.toHaveBeenCalled();
+    cleanup();
+
+    const reopened = mount({
+      mode: 'benchmark',
+      initialSection: 'tuning',
+      initialConfig: { ...withProfile, ctx_size: 16384 },
+      baselineConfig: withProfile,
+      initialApplication: application,
+    });
+    expect(numeric('ctx_size')).toHaveValue(16384);
+    expect(screen.getByRole('heading', { name: 'Selected profile · Editing' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).not.toBeInTheDocument();
+    expect(reopened.onClose).toHaveBeenCalledOnce();
+    cleanup();
+
+    mount({
+      mode: 'benchmark',
+      initialSection: 'tuning',
+      initialConfig: { ...withProfile, ctx_size: 16384 },
+      baselineConfig: withProfile,
+      initialApplication: application,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
+    const confirm = screen.getByRole('dialog', { name: 'Save these changes to “Selected profile”?' });
+    expect(confirm).not.toHaveTextContent('Nothing in this profile would change.');
+    expect(confirm).toHaveTextContent('16384');
+  });
 });

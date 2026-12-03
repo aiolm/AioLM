@@ -57,23 +57,6 @@ fn extract_json_error_detail(value: &Value) -> Option<String> {
     }
 }
 
-fn is_context_size_error(detail: &str) -> bool {
-    let lower = detail.to_ascii_lowercase();
-    lower.contains("context size has been exceeded")
-        || lower.contains("exceeds the available context size")
-        || lower.contains("exceed_context_size_error")
-        || lower.contains("maximum context length")
-}
-
-fn stream_error(message: String) -> AppError {
-    let error = AppError::unavailable(message);
-    if is_context_size_error(&error.message) {
-        error.with_code("benchmark_context_exceeded")
-    } else {
-        error
-    }
-}
-
 /// Bounded per-request wall time and streamed byte budget. The 64 KiB line
 /// and event limits of the SSE framer apply regardless of the budget.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -383,7 +366,7 @@ pub(super) async fn request_outcome(
                     }
                     _ => None,
                 };
-            return Err(stream_error(match detail {
+            return Err(AppError::unavailable(match detail {
                 Some(detail) => format!("benchmark HTTP {status}: {detail}"),
                 None => format!("benchmark HTTP {status}"),
             }));
@@ -409,14 +392,17 @@ pub(super) async fn request_outcome(
             .await
             .map_err(|error| request_error("benchmark stream failed", error))?
         {
-            if stream.push(&chunk, Instant::now()).map_err(stream_error)? {
+            if stream
+                .push(&chunk, Instant::now())
+                .map_err(AppError::unavailable)?
+            {
                 break;
             }
         }
         stream
             .complete(started)
             .map(RequestOutcome::Complete)
-            .map_err(stream_error)
+            .map_err(AppError::unavailable)
     };
     tokio::select! {
         biased;
@@ -997,7 +983,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn sse_and_http_errors_surface_runtime_detail_and_tag_context_overflow() {
+    async fn sse_and_http_errors_surface_runtime_detail() {
         let context_sse = event(json!({
             "error": {
                 "code": 500,
@@ -1017,7 +1003,7 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(error.kind, ErrorKind::Unavailable);
-        assert_eq!(error.code, Some("benchmark_context_exceeded"));
+        assert_eq!(error.code, None);
         assert_eq!(
             error.message,
             "runtime returned a completion error: Context size has been exceeded."
@@ -1044,7 +1030,7 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(error.kind, ErrorKind::Unavailable);
-        assert_eq!(error.code, Some("benchmark_context_exceeded"));
+        assert_eq!(error.code, None);
         assert!(error.message.contains("7684 tokens"));
         assert!(error.message.contains("benchmark HTTP 400"));
         fixture.abort();

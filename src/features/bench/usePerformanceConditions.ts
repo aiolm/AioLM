@@ -4,8 +4,8 @@ import { CORPORA, OUTPUT_TOKENS, REPETITIONS } from './performanceBenchConfig';
 
 /** Serving workload selection and the admission tied to its exact configuration. */
 export function usePerformanceConditions(targetConfig: api.AppConfig | null, active: boolean, busy: boolean) {
-  const [promptBytes, setPromptBytes] = useState([4096, 16384]);
-  const [concurrencies, setConcurrencies] = useState([1, 2, 4]);
+  const [promptBytes, setPromptBytes] = useState([1024, 4096]);
+  const [concurrencies, setConcurrencies] = useState([1, 2]);
   const [corpus, setCorpus] = useState<(typeof CORPORA)[number]>("code_python");
   const [admissionReply, setAdmissionReply] = useState<{ key: string; value: api.PerformanceBenchmarkAdmission } | null>(null);
   const [admissionRevision, setAdmissionRevision] = useState(0);

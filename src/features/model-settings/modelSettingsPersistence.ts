@@ -4,7 +4,7 @@ import { IpcError } from '../../shared/api/ipcError';
 import { providerOf } from '../../shared/api/providers';
 import { executionConfig, ExecutionConflictError, executionSettings, mergeExecutionChanges, serverSettingsChanged } from '../../shared/config/executionSettings';
 import { applyDefaultProfile, resolveProfileApplicationOrDefault, resolveProfileForExecution } from '../../shared/config/profileAssignments';
-import { ensureProfileLibrary, materializeProfileApplication, profileSettingsSnapshot, profileTargetKey, RUNTIME_SELECTION_KEYS, type ProfileApplication } from '../../shared/config/settingsProfiles';
+import { defaultSettingsProfileEntry, ensureProfileLibrary, materializeProfileApplication, profileSettingsSnapshot, profileTargetKey, RUNTIME_SELECTION_KEYS, settingsEqual, type ProfileApplication } from '../../shared/config/settingsProfiles';
 import type { Locale } from '../../shared/i18n/i18n';
 import { modelDisplayName } from '../../shared/lib/displayPaths';
 import { isLifecycleCancellation } from '../../shared/lib/serverLifecycle';
@@ -95,7 +95,7 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
     rebase(target.kind === 'project' || target.kind === 'benchmark' ? savedTarget(current, editor.base) : result);
     return structuredClone(result);
   };
-  const persist = async (draft: api.AppConfig, intent: 'save' | 'start', profile: ProfileEditorResult, close: boolean, applyTarget = true): Promise<ProfileCommitResult> => {
+  const persist = async (draft: api.AppConfig, intent: 'save' | 'start' | 'apply', profile: ProfileEditorResult, close: boolean, applyTarget = true): Promise<ProfileCommitResult> => {
     if (!editor || lock.current) throw new Error(copy.busy);
     draft = structuredClone(draft); profile = structuredClone(profile);
     const capturedEditor = editor;
@@ -174,6 +174,20 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
         persisted = result.config; application = result.application;
         rebase(externalResult ?? result);
         if (externalResult && externalApplication?.profile_id && removed.has(externalApplication.profile_id)) await capturedEditor.request.onApply?.(externalResult.config, externalResult.application);
+        return structuredClone(result);
+      }
+      if (intent === 'apply' && target.kind === 'benchmark') {
+        const provider = providerOf(draft);
+        const library = ensureProfileLibrary(profileLibrary(current), provider);
+        const entry = library.entries.find(item => item.id === profile.application.profile_id && (item.provider ?? 'llama.cpp') === provider)
+          ?? defaultSettingsProfileEntry(library, provider);
+        const profileConfig = applyProfile(draft, entry);
+        const temporary = !settingsEqual(profileSettingsSnapshot(draft), profileSettingsSnapshot(profileConfig));
+        application = materializeProfileApplication(draft, entry.system_prompt ?? '', entry);
+        const resultConfig = { ...executionConfig(current, executionSettings(draft)), settings_profiles: current.settings_profiles };
+        const result = { config: resultConfig, application };
+        await capturedEditor.request.onApply?.(resultConfig, application, { temporary });
+        if (close) setEditor(currentEditor => currentEditor?.key === capturedEditor.key ? null : currentEditor);
         return structuredClone(result);
       }
       if (!profile.saveMode) {
@@ -297,8 +311,8 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
       if (owner && !handedOff) setLaunching(current => current?.id === owner.id ? null : current);
     }
   };
-  const apply = async (draft: api.AppConfig, intent: 'save' | 'start', profile: ProfileEditorResult) => {
-    await persist(draft, intent, { ...profile, saveMode: editor?.request.target.kind === 'benchmark' ? 'benchmark' : 'all' }, true);
+  const apply = async (draft: api.AppConfig, intent: 'save' | 'start' | 'apply', profile: ProfileEditorResult) => {
+    await persist(draft, intent, intent === 'apply' ? profile : { ...profile, saveMode: editor?.request.target.kind === 'benchmark' ? 'benchmark' : 'all' }, true);
   };
   const commitProfile = (draft: api.AppConfig, profile: ProfileEditorResult, applyTarget: boolean) => persist(draft, 'save', profile, false, applyTarget);
   return { apply, commitProfile, reloadProfile };

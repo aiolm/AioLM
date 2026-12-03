@@ -9,12 +9,12 @@ import { applyProfile, profileForChoice, newProfile, overwriteWorkingProfile, ty
 
 /** Preview belongs to the view; mutations are prepared here and adopted only after persistence succeeds. */
 export function useProfileEditor(initial: AppConfig, cfg: AppConfig, initialApplication: ProfileApplication | undefined, benchmark: boolean,
-  displayName: (profile: SettingsProfile) => string = profile => profile.name) {
+  displayName: (profile: SettingsProfile) => string = profile => profile.name, savedBaseline?: AppConfig) {
   const [resolved] = useState(() => resolveProfileApplicationOrDefault(cfg, profileLibrary(initial),
     initialApplication && profileTargetKey(initialApplication.model) === profileTargetKey(cfg.active_model) ? initialApplication : undefined));
   const [library, setLibrary] = useState(resolved.library);
   const original = useRef(resolved.application);
-  const savedSettings = useRef(cfg);
+  const savedSettings = useRef(savedBaseline ?? cfg);
   const [systemPrompt, setPrompt] = useState(resolved.application.system_prompt);
   // Profiles own option values; selecting another runtime does not edit them.
   const working = !settingsEqual(profileSettingsSnapshot(cfg), profileSettingsSnapshot(savedSettings.current)) || systemPrompt !== original.current.system_prompt;

@@ -60,7 +60,7 @@ function editorResult(dialog: ModelSettingsDialogProps, cfg: AppConfig, profileI
   return { baseRevision: library.revision, library, application: materializeProfileApplication(cfg, profile?.system_prompt ?? '', profile) };
 }
 
-function apply(dialog: ModelSettingsDialogProps, cfg: AppConfig, intent: 'save' | 'start', profileId = 'profile-old') {
+function apply(dialog: ModelSettingsDialogProps, cfg: AppConfig, intent: 'save' | 'start' | 'apply', profileId = 'profile-old') {
   return dialog.onApply(cfg, intent, editorResult(dialog, cfg, profileId));
 }
 
@@ -1493,6 +1493,56 @@ describe('post-save profile removal snapshots', () => {
     expect(onApply).toHaveBeenCalledOnce();
     expect(store.start).not.toHaveBeenCalled(); expect(mocks.applyRequestSettings).not.toHaveBeenCalled();
     expect(screen.getByTestId('settings-dialog')).toBeInTheDocument();
+  });
+
+  it('applies temporary benchmark overrides across built-in and external engines without mutating saved profiles', async () => {
+    const store = createTestStore({ ctx_size: 4096 });
+    const previous = structuredClone(store.cfg!.settings_profiles);
+    const onApply = vi.fn<NonNullable<ModelSettingsRequest['onApply']>>();
+    const dialog = await open(store, { target: { kind: 'benchmark', id: 'perf' }, onApply });
+    const tempBuiltIn = { ...dialog.initialConfig, ctx_size: 32768, ngl: 12 };
+    await act(async () => { await apply(dialog, tempBuiltIn, 'apply'); });
+
+    expect(store.updateConfig).not.toHaveBeenCalled();
+    expect(store.cfg?.ctx_size).toBe(4096);
+    expect(store.cfg?.settings_profiles).toEqual(previous);
+    const firstCall = defined(onApply.mock.calls[0]);
+    expect(firstCall[0]).toMatchObject({ ctx_size: 32768, ngl: 12 });
+    expect(firstCall[1]).toMatchObject({ profile_id: 'profile-old', settings: { ctx_size: 32768, ngl: 12 } });
+    expect(firstCall[2]).toEqual({ temporary: true });
+    expect(screen.queryByTestId('settings-dialog')).not.toBeInTheDocument();
+
+    const reopened = await open(store, {
+      target: { kind: 'benchmark', id: 'perf' },
+      config: firstCall[0],
+      application: firstCall[1],
+      temporary: true,
+      onApply,
+    });
+    expect(reopened.initialConfig).toMatchObject({ ctx_size: 32768, ngl: 12 });
+    expect(reopened.baselineConfig).toMatchObject({ ctx_size: 4096 });
+
+    const tempExternal: AppConfig = {
+      ...reopened.initialConfig,
+      active_provider: 'vllm',
+      active_runtime: 'vllm-rt',
+      active_model: 'Qwen/Qwen2.5-7B',
+      provider_options: { vllm: { max_model_len: 16384 } },
+    };
+    const externalProfile = ensureProfileLibrary(store.cfg!.settings_profiles!, 'vllm').entries.find(entry => entry.provider === 'vllm')!;
+    await act(async () => {
+      await reopened.onApply(tempExternal, 'apply', {
+        baseRevision: store.cfg!.settings_profiles!.revision,
+        library: ensureProfileLibrary(store.cfg!.settings_profiles!, 'vllm'),
+        application: materializeProfileApplication(tempExternal, '', externalProfile),
+      });
+    });
+    expect(store.updateConfig).not.toHaveBeenCalled();
+    expect(store.cfg?.settings_profiles).toEqual(previous);
+    const secondCall = defined(onApply.mock.calls[1]);
+    expect(secondCall[0]).toMatchObject({ active_provider: 'vllm', active_runtime: 'vllm-rt', provider_options: { vllm: { max_model_len: 16384 } } });
+    expect(secondCall[1]).toMatchObject({ provider: 'vllm', settings: { provider_options: { vllm: { max_model_len: 16384 } } } });
+    expect(secondCall[2]).toEqual({ temporary: true });
   });
 
   it('leaves metadata, callbacks and request state unchanged when the library save rejects, then releases the lock', async () => {

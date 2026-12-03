@@ -19,6 +19,7 @@ import { benchmarkEnvironmentCopy } from './benchmarkEnvironmentCopy';
 import { providerOf, providerDisplayName, providerCommandPreview, type CommandPreview } from '../../shared/api/providers';
 import { providerCopy } from '../../shared/i18n/providerCopy';
 import CommandLineViewer, { type CommandLineKind } from '../../shared/ui/CommandLineViewer';
+import Badge from '../../shared/ui/Badge';
 import FeedbackBanner from '../../shared/ui/FeedbackBanner';
 import RuntimeSelectionLabel from '../../shared/ui/RuntimeSelectionLabel';
 import { commandToolsCopy } from '../model-settings/commandToolsCopy';
@@ -27,8 +28,8 @@ import { useProfileRuntimeSchema } from '../model-settings/useProfileRuntimeSche
 import { maskPreview } from '../runtimes/optionPresentation';
 import { sensitiveEntryTokenStrings } from '../runtimes/sensitiveEntryTokens';
 
-export function BenchmarkEnvironment({ config, application, device, runtimes, active, busy, onRuntimeVerified }: {
-  config: AppConfig; application: ProfileApplication; device: DeviceReport | null;
+export function BenchmarkEnvironment({ config, application, temporary = false, device, runtimes, active, busy, onRuntimeVerified }: {
+  config: AppConfig; application: ProfileApplication; temporary?: boolean; device: DeviceReport | null;
   runtimes: readonly InstalledRuntime[]; active: boolean; busy: boolean;
   onRuntimeVerified?: () => void;
 }) {
@@ -138,7 +139,7 @@ export function BenchmarkEnvironment({ config, application, device, runtimes, ac
   return <section className="performance-environment" aria-labelledby={`${id}-title`}>
     <h3 id={`${id}-title`} className="performance-column-title">{copy.title}</h3>
     <dl className="performance-environment-overview">
-      <div><dt>{copy.profile}</dt><dd>{normalizeDisplayText(profileName)}</dd></div>
+      <div><dt>{copy.profile}</dt><dd className="performance-environment-profile"><span>{normalizeDisplayText(profileName)}</span>{temporary && <Badge tone="info">{copy.temporaryOverride}</Badge>}</dd></div>
       <div><dt>{providerCopy[locale].engine}</dt><dd>{providerDisplayName(provider)}</dd></div>
       <div><dt>{copy.runtime}</dt><dd>{llama ? config.active_backend ? `${config.active_backend} · ${runtimeVersionLabel(runtimes, config.active_backend, config.active_build)}` : copy.unknown : <RuntimeSelectionLabel config={config} />}</dd></div>
     </dl>
