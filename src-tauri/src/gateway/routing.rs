@@ -314,10 +314,22 @@ impl Catalog {
 /// the lease releases the count without mutating a replacement launch.
 pub(super) struct Lease {
     target: Arc<Mutex<ServerState>>,
+    session_id: String,
+    model_id: String,
     upstream: String,
     key: String,
     engine: Option<crate::providers::protocol::EngineInfo>,
     cancel: tokio::sync::watch::Receiver<bool>,
+}
+
+impl Lease {
+    pub(super) fn session_id(&self) -> &str {
+        &self.session_id
+    }
+
+    pub(super) fn model_id(&self) -> &str {
+        &self.model_id
+    }
 }
 
 impl Lease {
@@ -333,6 +345,8 @@ impl Lease {
         state.begin_request();
         Some(Self {
             target: candidate.target.clone(),
+            session_id: candidate.session_id.clone(),
+            model_id: candidate.advertised.clone(),
             upstream: candidate.url.clone(),
             key: candidate.key.clone(),
             engine: state.engine.clone(),

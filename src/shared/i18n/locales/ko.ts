@@ -7,6 +7,7 @@ export default {
     "app.skip": "작업 공간으로 건너뛰기",
     "app.primary": "기본 탐색",
     "app.settings": "설정",
+    "tab.dashboard": "대시보드",
     "tab.chat": "채팅",
     "tab.models": "모델",
     "tab.tuning": "튜닝",

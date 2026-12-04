@@ -97,6 +97,7 @@ pub(super) async fn run_session_start(
         let err = state.err.clone();
         start_on_target(
             state,
+            &id,
             &target,
             &err,
             prepared,
@@ -121,6 +122,7 @@ pub(super) async fn run_session_start(
         .map_err(|_| "session name lock was poisoned".to_string())? = name.clone();
     start_on_target(
         state,
+        &id,
         &entry.state,
         &entry.err,
         prepared,
@@ -172,6 +174,7 @@ pub(crate) async fn session_unload(
     stop_session_by_id(&state, id).await?;
     if id != session::DEFAULT_SESSION_ID {
         state.sessions.forget(id);
+        state.telemetry.remove_session(id);
     }
     Ok(())
 }

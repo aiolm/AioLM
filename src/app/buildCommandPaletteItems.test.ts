@@ -159,6 +159,15 @@ describe("buildCommandPaletteItems", () => {
 
     expect(items.some((item) => /toggle sidebar/i.test(item.label))).toBe(false);
 
+    const dashboardView = items.find((item) => item.id === "view:dashboard");
+    expect(dashboardView).toMatchObject({
+      label: "Dashboard",
+      group: "views",
+    });
+    expect(dashboardView?.keywords).toContain("telemetry");
+    dashboardView?.onSelect();
+    expect(opts.navigate).toHaveBeenCalledWith("dashboard");
+
     const reduceMotion = items.find((item) => item.id === "setting:reduce-motion");
     expect(reduceMotion).toMatchObject({
       label: "Reduce motion",

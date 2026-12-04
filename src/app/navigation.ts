@@ -6,6 +6,7 @@ type GroupId = 'workspace' | 'execution' | 'integrations' | 'tools';
 interface NavigationItem { id: ViewId; label: UnifiedKey; icon: string }
 export const navigationGroups: { id: GroupId; items: NavigationItem[] }[] = [
  { id: 'workspace', items: [
+  { id: 'dashboard', label: 'tab.dashboard', icon: 'M3 3h8v8H3V3Z M13 3h8v5h-8V3Z M13 10h8v11h-8V10Z M3 13h8v8H3v-8Z' },
   { id: 'chat', label: 'tab.chat', icon: 'M5 4h14v12H9l-4 4V4Z M9 8h6M9 12h4' },
   { id: 'projects', label: 'section.projects', icon: 'M3 7h7l2-3h9v16H3V7Z M3 9h18' },
  ] },

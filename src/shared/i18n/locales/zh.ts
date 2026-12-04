@@ -7,6 +7,7 @@ export default {
     "app.skip": "跳转到工作区",
     "app.primary": "主导航",
     "app.settings": "设置",
+    "tab.dashboard": "仪表盘",
     "tab.chat": "聊天",
     "tab.models": "模型",
     "tab.tuning": "调优",

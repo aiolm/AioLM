@@ -29,6 +29,7 @@ pub(super) async fn handle_messages(stream: &mut TcpStream, ctx: &Ctx, request: 
         .models
         .acquire(requested_model(&body)?)
         .map_err(RouteError::into_api_error)?;
+    let mut tap = GatewayTelemetryTap::new(ctx.telemetry.as_ref(), &lease, "/v1/messages");
     let Ok(response) = send_chat_with_stream_options_fallback(
         stream,
         &lease,
@@ -42,17 +43,20 @@ pub(super) async fn handle_messages(stream: &mut TcpStream, ctx: &Ctx, request: 
     };
     if !response.status().is_success() {
         let status = response.status().as_u16();
+        tap.record_upstream_error(status);
         let text = bounded_upstream_text(response).await;
         write_json_response(stream, status, json!({"type":"error","error":{"type":"api_error","message":text.chars().take(2000).collect::<String>()}})).await?;
         return Ok(());
     }
     if stream_requested {
-        stream_response(stream, &lease, response, &body).await?;
+        stream_response(stream, &lease, response, &body, &mut tap).await?;
     } else {
         let value = unless_client_or_unloaded(stream, &lease, bounded_upstream_json(response))
             .await?
             .map_err(|message| ApiError::new(502, "bad_upstream_response", message))?;
+        tap.observe_value(&value);
         write_json_response(stream, 200, openai_to_anthropic(&value)).await?;
+        tap.finish();
     }
     Ok(())
 }
@@ -62,6 +66,7 @@ async fn stream_response(
     lease: &Lease,
     response: reqwest::Response,
     request: &Value,
+    tap: &mut GatewayTelemetryTap,
 ) -> Result<(), String> {
     write_stream_head(stream, 200, "text/event-stream", None).await?;
     let message_id = format!("msg_{}", uuid::Uuid::new_v4().simple());
@@ -80,6 +85,7 @@ async fn stream_response(
         while let Some(line) = take_sse_line(&pending, &mut pending_cursor, &mut pending_scan_from)
         {
             if let Some(value) = parse_sse_value(line) {
+                tap.observe_value(&value);
                 write_events(stream, parser.apply(&value)).await?;
             }
         }
@@ -90,9 +96,13 @@ async fn stream_response(
         }
     }
     if let Some(value) = parse_sse_value(&pending) {
+        tap.observe_value(&value);
         write_events(stream, parser.apply(&value)).await?;
     }
     write_events(stream, parser.finish()).await?;
+    if !lease.is_cancelled() {
+        tap.finish();
+    }
     stream
         .shutdown()
         .await

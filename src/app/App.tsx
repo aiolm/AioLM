@@ -44,6 +44,7 @@ import AppUpdateNotice from '../features/updates/AppUpdateNotice';
 import { loadedModelPath } from '../shared/runtime/loadedModel';
 import RuntimeFailureDetails from '../shared/ui/RuntimeFailureDetails';
 
+const DashboardPanel = lazy(() => import("../features/dashboard/Dashboard"));
 const ChatPanel = lazy(() => import("../features/chat/Chat"));
 const DiscoverPanel = lazy(() => import("../features/discover/Discover"));
 const DeveloperPanel = lazy(() => import("../features/developer/Developer"));
@@ -146,13 +147,13 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   const { t, locale, setLocale } = useI18n();
   const executionCopy = executionText[locale];
   const [executionSection, setExecutionSection] = useState<{ id: ExecutionSection; revision: number }>({ id: 'setup', revision: 0 });
-  const [view, setView] = useState<ViewId>("chat");
+  const [view, setView] = useState<ViewId>("dashboard");
   const [runtimeEngineRequest, setRuntimeEngineRequest] = useState<{ provider?: api.ProviderId; revision: number }>();
   const [chatThreadRequest, setChatThreadRequest] = useState<{ id: string; revision: number } | null>(null);
   const [projectRequest, setProjectRequest] = useState<{ id: string; revision: number } | null>(null);
   const [mcpServerRequest, setMcpServerRequest] = useState<{ id: string; revision: number } | null>(null);
   const [settingsNavigationRequest, setSettingsNavigationRequest] = useState<SettingsNavigationRequest | null>(null);
-  const [visited, setVisited] = useState<Set<ViewId>>(() => new Set(["chat"]));
+  const [visited, setVisited] = useState<Set<ViewId>>(() => new Set(["dashboard"]));
   const [menuOpen, setMenuOpen] = useState(false);
   // Desktop-only rail state (defaults collapsed and floats on hover/focus); mobile drawer always shows full labels.
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
@@ -497,7 +498,7 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
         activityErrorText={errorText}
       >
         <PanelFeedback>
-          {store.bootState === "native-unavailable" && view !== "chat" && <FeedbackBanner tone="warning" title={t("native.unavailable")}>{t("native.message")}</FeedbackBanner>}
+          {store.bootState === "native-unavailable" && view !== "chat" && view !== "dashboard" && <FeedbackBanner tone="warning" title={t("native.unavailable")}>{t("native.message")}</FeedbackBanner>}
           {hasError && store.bootState !== "native-unavailable" && <FeedbackBanner tone="error" title={t("error.attention")} onDismiss={dismissErrors}
             action={overrideKey ? { label: t("ui.verificationOverride"), disabled: overrideBusy, onClick: acceptOverride } : undefined}><RuntimeFailureDetails error={errorText} log={failureLog} /></FeedbackBanner>}
           {overrideAccepted && !hasError && <FeedbackBanner tone="success" onDismiss={() => setOverrideAccepted(false)}>{t("ui.verificationOverrideDone")}</FeedbackBanner>}
@@ -508,6 +509,7 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
       <div className="app-main-area">
         <AppUpdateNotice onOpenSettings={() => { const requestUpdate = () => setSettingsUpdateRequest(current => current + 1); if (navigate("settings", requestUpdate)) requestUpdate(); }} />
         <main id="main-content" className="app-main" tabIndex={-1}>
+          {panel("dashboard", store.bootState === "native-unavailable" ? <div className="app-page-scroll app-runtime-empty"><h1 className="sr-only">{labelFor("dashboard")}</h1><EmptyState title={t("native.unavailable")} description={t("native.message")} /></div> : <DashboardPanel store={store} active={view === "dashboard"} onOpenModels={openModels} onOpenDefaultSettings={() => modelSettings.open({ target: { kind: "default" }, section: "model" })} onOpenSessionSettings={openSessionSettings} onNavigate={navigate} />)}
           {panel("chat", store.bootState === "native-unavailable" ? <div className="app-page-scroll app-runtime-empty"><h1 className="sr-only">{labelFor("chat")}</h1><EmptyState title={t("native.unavailable")} description={t("native.message")} /></div> : <ChatPanel store={store} preferences={preferences} active={view === "chat"} threadRequest={chatThreadRequest} onOpenModels={openModels} onDiscoverModels={() => { navigate('discover'); }} />)}
           {panel("projects", store.cfg ? <ProjectsPanel store={store} projectRequest={projectRequest} onOpenTuning={openTuning} /> : store.bootState === "native-unavailable" ? <div className="app-page-scroll app-runtime-empty"><h1 className="sr-only">{labelFor("projects")}</h1><EmptyState title={t("native.unavailable")} description={t("native.message")} /></div> : <PanelLoading title={labelFor("projects")} />)}
           {panel("models", <ModelWorkspace store={store} active={view === 'models'} section={executionSection} onNavigate={navigate} onSelectModel={selectModel} />)}

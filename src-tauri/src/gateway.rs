@@ -334,14 +334,25 @@ struct Ctx {
     api_key: ApiKey,
     responses: Arc<tokio::sync::Mutex<ResponseStore>>,
     active_responses: Arc<std::sync::Mutex<HashMap<String, watch::Sender<bool>>>>,
+    telemetry: Option<Arc<crate::telemetry::TelemetryHub>>,
 }
 
 /// Bind `127.0.0.1:port` (`0` picks a free port) and serve until stopped.
 /// `api_key` is what clients must present; it is never logged.
+#[cfg(test)]
 pub async fn start(
     models: ModelSource,
     api_key: impl Into<ApiKey>,
     port: u16,
+) -> Result<GatewayHandle, AppError> {
+    start_with_telemetry(models, api_key, port, None).await
+}
+
+pub async fn start_with_telemetry(
+    models: ModelSource,
+    api_key: impl Into<ApiKey>,
+    port: u16,
+    telemetry: Option<Arc<crate::telemetry::TelemetryHub>>,
 ) -> Result<GatewayHandle, AppError> {
     let listener = TcpListener::bind(("127.0.0.1", port))
         .await
@@ -362,6 +373,7 @@ pub async fn start(
         api_key: api_key.into(),
         responses: Arc::new(tokio::sync::Mutex::new(ResponseStore::default())),
         active_responses: Arc::new(std::sync::Mutex::new(HashMap::new())),
+        telemetry,
     });
     let task = tokio::spawn(run(listener, ctx, Arc::clone(&shutdown)));
     Ok(GatewayHandle {
@@ -784,6 +796,7 @@ async fn proxy_openai(
         .models
         .acquire(requested_model(&parsed)?)
         .map_err(RouteError::into_api_error)?;
+    let tap = GatewayTelemetryTap::new(ctx.telemetry.as_ref(), &lease, endpoint);
     let response = unless_client_or_unloaded(
         stream,
         &lease,
@@ -797,7 +810,7 @@ async fn proxy_openai(
     )
     .await?
     .map_err(upstream_failure)?;
-    relay_openai_response(stream, &lease, response).await
+    relay_openai_response(stream, &lease, response, tap).await
 }
 
 async fn proxy_audio(
@@ -818,6 +831,7 @@ async fn proxy_audio(
         .models
         .acquire(requested_model(&fields)?)
         .map_err(RouteError::into_api_error)?;
+    let tap = GatewayTelemetryTap::new(ctx.telemetry.as_ref(), &lease, endpoint);
     lease.adapt(endpoint, &mut fields)?;
     let fields = match fields {
         Value::Object(fields) => fields,
@@ -845,13 +859,321 @@ async fn proxy_audio(
     )
     .await?
     .map_err(upstream_failure)?;
-    relay_openai_response(stream, &lease, response).await
+    relay_openai_response(stream, &lease, response, tap).await
+}
+
+const MAX_SSE_TAP_SCRATCH_BYTES: usize = 64 * 1024;
+const MAX_JSON_TAP_BYTES: usize = 512 * 1024;
+const TELEMETRY_LIVE_INTERVAL: Duration = Duration::from_millis(250);
+
+fn normalize_gateway_endpoint(endpoint: &str) -> String {
+    let trimmed = endpoint.trim();
+    if trimmed.is_empty() {
+        "/v1".to_owned()
+    } else if trimmed.starts_with('/') {
+        trimmed.to_owned()
+    } else {
+        format!("/v1/{trimmed}")
+    }
+}
+
+fn value_has_token_delta(value: &Value) -> bool {
+    let Some(choices) = value.get("choices").and_then(Value::as_array) else {
+        return false;
+    };
+    choices.iter().any(|choice| {
+        let has_delta = choice.get("delta").and_then(Value::as_object).is_some_and(|delta| {
+            delta
+                .get("content")
+                .and_then(Value::as_str)
+                .is_some_and(|text| !text.is_empty())
+                || delta
+                    .get("reasoning_content")
+                    .and_then(Value::as_str)
+                    .is_some_and(|text| !text.is_empty())
+                || delta
+                    .get("reasoning")
+                    .and_then(Value::as_str)
+                    .is_some_and(|text| !text.is_empty())
+                || delta
+                    .get("tool_calls")
+                    .and_then(Value::as_array)
+                    .is_some_and(|calls| !calls.is_empty())
+        });
+        let has_text = choice
+            .get("text")
+            .and_then(Value::as_str)
+            .is_some_and(|text| !text.is_empty());
+        has_delta || has_text
+    })
+}
+
+struct GatewayTelemetryTap {
+    telemetry: Option<Arc<crate::telemetry::TelemetryHub>>,
+    session_id: String,
+    model_id: String,
+    endpoint: String,
+    started_at: std::time::Instant,
+    first_token_ms: Option<f64>,
+    last_live_report_at: Option<std::time::Instant>,
+    prompt_tps: Option<f64>,
+    decode_tps: Option<f64>,
+    prompt_tokens: Option<u64>,
+    decode_tokens: Option<u64>,
+    sse_pending: Vec<u8>,
+    sse_cursor: usize,
+    sse_scan_from: usize,
+    sse_drop_until_newline: bool,
+    json_buf: Vec<u8>,
+    json_overflowed: bool,
+    finished: bool,
+}
+
+impl GatewayTelemetryTap {
+    fn new(
+        telemetry: Option<&Arc<crate::telemetry::TelemetryHub>>,
+        lease: &Lease,
+        endpoint: &str,
+    ) -> Self {
+        Self::for_session(
+            telemetry.cloned(),
+            lease.session_id().to_owned(),
+            lease.model_id().to_owned(),
+            endpoint,
+        )
+    }
+
+    fn for_session(
+        telemetry: Option<Arc<crate::telemetry::TelemetryHub>>,
+        session_id: String,
+        model_id: String,
+        endpoint: &str,
+    ) -> Self {
+        Self {
+            telemetry,
+            session_id,
+            model_id,
+            endpoint: normalize_gateway_endpoint(endpoint),
+            started_at: std::time::Instant::now(),
+            first_token_ms: None,
+            last_live_report_at: None,
+            prompt_tps: None,
+            decode_tps: None,
+            prompt_tokens: None,
+            decode_tokens: None,
+            sse_pending: Vec::new(),
+            sse_cursor: 0,
+            sse_scan_from: 0,
+            sse_drop_until_newline: false,
+            json_buf: Vec::new(),
+            json_overflowed: false,
+            finished: false,
+        }
+    }
+
+    fn observe_value(&mut self, value: &Value) {
+        if self.finished {
+            return;
+        }
+        let elapsed_ms = self.started_at.elapsed().as_secs_f64() * 1000.0;
+        if self.first_token_ms.is_none()
+            && (value_has_token_delta(value) || value.get("timings").is_some())
+        {
+            self.first_token_ms = Some(elapsed_ms.max(0.0));
+        }
+        let extracted = crate::telemetry::throughput::extract_timings_from_json(
+            value,
+            Some(elapsed_ms),
+            self.first_token_ms,
+        );
+        if extracted.prompt_tps.is_some() {
+            self.prompt_tps = extracted.prompt_tps;
+        }
+        if extracted.decode_tps.is_some() {
+            self.decode_tps = extracted.decode_tps;
+        }
+        if extracted.prompt_tokens.is_some() {
+            self.prompt_tokens = extracted.prompt_tokens;
+        }
+        if extracted.decode_tokens.is_some() {
+            self.decode_tokens = extracted.decode_tokens;
+        }
+
+        let Some(telemetry) = self.telemetry.as_ref() else {
+            return;
+        };
+        if self.prompt_tps.is_none() && self.decode_tps.is_none() {
+            return;
+        }
+        let now = std::time::Instant::now();
+        let due = self
+            .last_live_report_at
+            .is_none_or(|prev| now.duration_since(prev) >= TELEMETRY_LIVE_INTERVAL);
+        if due {
+            self.last_live_report_at = Some(now);
+            telemetry.record_inference(crate::telemetry::throughput::InferenceReport {
+                session_id: self.session_id.clone(),
+                source: "api".to_owned(),
+                phase: "live".to_owned(),
+                prompt_tps: self.prompt_tps,
+                decode_tps: self.decode_tps,
+                prompt_tokens: self.prompt_tokens,
+                decode_tokens: self.decode_tokens,
+                ttft_ms: self.first_token_ms,
+            });
+        }
+    }
+
+    fn observe_sse_bytes(&mut self, chunk: &[u8]) {
+        if self.finished || self.telemetry.is_none() {
+            return;
+        }
+        let mut rest = chunk;
+        while !rest.is_empty() {
+            if self.sse_drop_until_newline {
+                if let Some(pos) = rest.iter().position(|&b| b == b'\n') {
+                    rest = &rest[pos + 1..];
+                    self.sse_drop_until_newline = false;
+                    continue;
+                }
+                return;
+            }
+            let unread = self.sse_pending.len().saturating_sub(self.sse_cursor);
+            let avail = MAX_SSE_TAP_SCRATCH_BYTES.saturating_sub(unread);
+            if avail == 0 {
+                self.sse_pending.clear();
+                self.sse_cursor = 0;
+                self.sse_scan_from = 0;
+                self.sse_drop_until_newline = true;
+                continue;
+            }
+            let take = rest.len().min(avail);
+            self.sse_pending.extend_from_slice(&rest[..take]);
+            rest = &rest[take..];
+
+            let mut values = Vec::new();
+            while let Some(line) = take_sse_line(
+                &self.sse_pending,
+                &mut self.sse_cursor,
+                &mut self.sse_scan_from,
+            ) {
+                if let Some(value) = parse_sse_value(line) {
+                    values.push(value);
+                }
+            }
+            if self.sse_cursor > 0
+                && (self.sse_cursor == self.sse_pending.len() || self.sse_cursor >= 4096)
+            {
+                self.sse_pending.drain(..self.sse_cursor);
+                self.sse_scan_from = self.sse_scan_from.saturating_sub(self.sse_cursor);
+                self.sse_cursor = 0;
+            }
+            for value in values {
+                self.observe_value(&value);
+            }
+            if self.sse_pending.len().saturating_sub(self.sse_cursor) >= MAX_SSE_TAP_SCRATCH_BYTES
+            {
+                self.sse_pending.clear();
+                self.sse_cursor = 0;
+                self.sse_scan_from = 0;
+                self.sse_drop_until_newline = true;
+            }
+        }
+    }
+
+    fn flush_sse(&mut self) {
+        if self.finished || self.telemetry.is_none() {
+            return;
+        }
+        if !self.sse_drop_until_newline && self.sse_cursor < self.sse_pending.len() {
+            if let Some(value) = parse_sse_value(&self.sse_pending[self.sse_cursor..]) {
+                self.observe_value(&value);
+            }
+        }
+        self.sse_pending.clear();
+        self.sse_cursor = 0;
+        self.sse_scan_from = 0;
+        self.sse_drop_until_newline = false;
+    }
+
+    fn observe_json_bytes(&mut self, chunk: &[u8]) {
+        if self.finished || self.telemetry.is_none() || self.json_overflowed {
+            return;
+        }
+        if self.json_buf.len().saturating_add(chunk.len()) > MAX_JSON_TAP_BYTES {
+            self.json_buf.clear();
+            self.json_buf.shrink_to_fit();
+            self.json_overflowed = true;
+            return;
+        }
+        self.json_buf.extend_from_slice(chunk);
+    }
+
+    fn finish_json(&mut self) {
+        if !self.finished
+            && self.telemetry.is_some()
+            && !self.json_overflowed
+            && !self.json_buf.is_empty()
+        {
+            if let Ok(value) = serde_json::from_slice::<Value>(&self.json_buf) {
+                self.observe_value(&value);
+            }
+        }
+        self.json_buf.clear();
+        self.finish();
+    }
+
+    fn record_upstream_error(&mut self, status: u16) {
+        if self.finished {
+            return;
+        }
+        self.finished = true;
+        let Some(telemetry) = self.telemetry.as_ref() else {
+            return;
+        };
+        telemetry.record_event(
+            "error",
+            "api",
+            Some(&self.session_id),
+            format!("API {} · {} · HTTP {status}", self.endpoint, self.model_id),
+        );
+    }
+
+    fn finish(&mut self) {
+        if self.finished {
+            return;
+        }
+        self.finished = true;
+        let Some(telemetry) = self.telemetry.as_ref() else {
+            return;
+        };
+        telemetry.record_inference(crate::telemetry::throughput::InferenceReport {
+            session_id: self.session_id.clone(),
+            source: "api".to_owned(),
+            phase: "complete".to_owned(),
+            prompt_tps: self.prompt_tps,
+            decode_tps: self.decode_tps,
+            prompt_tokens: self.prompt_tokens,
+            decode_tokens: self.decode_tokens,
+            ttft_ms: self.first_token_ms,
+        });
+        let elapsed_ms = self.started_at.elapsed().as_millis();
+        let mut detail = format!("API {} · {} · {elapsed_ms}ms", self.endpoint, self.model_id);
+        if let Some(tokens) = self.decode_tokens {
+            detail.push_str(&format!(" · {tokens} tok"));
+        }
+        if let Some(tg) = self.decode_tps {
+            detail.push_str(&format!(" ({tg:.1} tok/s)"));
+        }
+        telemetry.record_event("info", "api", Some(&self.session_id), detail);
+    }
 }
 
 async fn relay_openai_response(
     stream: &mut TcpStream,
     lease: &Lease,
     response: reqwest::Response,
+    mut tap: GatewayTelemetryTap,
 ) -> Handled {
     let status = response.status().as_u16();
     let content_type = response
@@ -867,15 +1189,38 @@ async fn relay_openai_response(
         })
         .unwrap_or("application/json")
         .to_string();
+    let content_type_lower = content_type.to_ascii_lowercase();
+    let is_sse = status < 400 && content_type_lower.contains("text/event-stream");
+    let tap_json = status < 400
+        && !is_sse
+        && (content_type_lower.is_empty() || content_type_lower.contains("json"));
+    if status >= 400 {
+        tap.record_upstream_error(status);
+    }
     write_stream_head(stream, status, &content_type, response.content_length()).await?;
     let mut body = response.bytes_stream();
     while let Some(chunk) = unless_stream_ended(stream, lease, body.next()).await? {
         let chunk = chunk
             .map_err(|error| format!("upstream response read failed: {}", error.without_url()))?;
+        if is_sse {
+            tap.observe_sse_bytes(&chunk);
+        } else if tap_json {
+            tap.observe_json_bytes(&chunk);
+        }
         stream
             .write_all(&chunk)
             .await
             .map_err(|error| format!("gateway response write failed: {error}"))?;
+    }
+    if status < 400 && !lease.is_cancelled() {
+        if is_sse {
+            tap.flush_sse();
+            tap.finish();
+        } else if tap_json {
+            tap.finish_json();
+        } else {
+            tap.finish();
+        }
     }
     stream
         .shutdown()
@@ -1056,6 +1401,71 @@ async fn write_events(stream: &mut TcpStream, events: Vec<Value>) -> Result<(), 
         write_event(stream, &kind, event).await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod telemetry_tap_tests {
+    use super::*;
+
+    #[test]
+    fn gateway_telemetry_tap_records_sse_and_events() {
+        let telemetry = Arc::new(crate::telemetry::TelemetryHub::default());
+        let mut tap = GatewayTelemetryTap::for_session(
+            Some(telemetry.clone()),
+            "default".to_owned(),
+            "qwen-test".to_owned(),
+            "chat/completions",
+        );
+
+        tap.observe_sse_bytes(
+            b"data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\n",
+        );
+        tap.observe_sse_bytes(
+            b"data: {\"choices\":[],\"timings\":{\"prompt_n\":32,\"prompt_per_second\":320.0,\"predicted_n\":16,\"predicted_per_second\":64.0}}\n\n",
+        );
+        tap.observe_sse_bytes(b"data: [DONE]\n\n");
+        tap.flush_sse();
+        tap.finish();
+
+        let (stats, history) = telemetry.throughput.aggregate(&["default".to_owned()]);
+        assert_eq!(stats.completed_requests, 1);
+        assert_eq!(stats.total_prompt_tokens, 32);
+        assert_eq!(stats.total_decode_tokens, 16);
+        assert_eq!(stats.last_pp_tps, Some(320.0));
+        assert_eq!(stats.last_tg_tps, Some(64.0));
+        assert!(history.iter().any(|point| point.source == "api" && point.phase == "complete"));
+
+        let events = telemetry.events.list(None, None);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].category, "api");
+        assert_eq!(events[0].level, "info");
+        assert!(events[0].message.contains("/v1/chat/completions"));
+        assert!(events[0].message.contains("qwen-test"));
+    }
+
+    #[test]
+    fn gateway_telemetry_tap_bounds_oversized_sse_lines() {
+        let telemetry = Arc::new(crate::telemetry::TelemetryHub::default());
+        let mut tap = GatewayTelemetryTap::for_session(
+            Some(telemetry.clone()),
+            "default".to_owned(),
+            "embed-model".to_owned(),
+            "embeddings",
+        );
+        let huge = vec![b'x'; MAX_SSE_TAP_SCRATCH_BYTES + 2048];
+        tap.observe_sse_bytes(&huge);
+        assert!(tap.sse_pending.len() <= MAX_SSE_TAP_SCRATCH_BYTES);
+        tap.observe_sse_bytes(
+            b"\ndata: {\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":4},\"timings\":{\"prompt_n\":12,\"prompt_per_second\":240.0,\"predicted_n\":4,\"predicted_per_second\":40.0}}\n\n",
+        );
+        tap.flush_sse();
+        tap.finish();
+
+        let (stats, _) = telemetry.throughput.aggregate(&["default".to_owned()]);
+        assert_eq!(stats.completed_requests, 1);
+        assert_eq!(stats.total_prompt_tokens, 12);
+        assert_eq!(stats.total_decode_tokens, 4);
+    }
 }
 
 #[cfg(test)]

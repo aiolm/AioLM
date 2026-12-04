@@ -4,6 +4,7 @@ export default {
     "app.skip": "Skip to workspace",
     "app.primary": "Primary navigation",
     "app.settings": "Settings",
+    "tab.dashboard": "Dashboard",
     "tab.chat": "Chat",
     "tab.models": "Models",
     "tab.tuning": "Tuning",

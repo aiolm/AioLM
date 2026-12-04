@@ -7,6 +7,7 @@ export default {
     "app.skip": "ワークスペースへ移動",
     "app.primary": "メインナビゲーション",
     "app.settings": "設定",
+    "tab.dashboard": "ダッシュボード",
     "tab.chat": "チャット",
     "tab.models": "モデル",
     "tab.tuning": "チューニング",

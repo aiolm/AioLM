@@ -32,6 +32,7 @@ pub mod runtime;
 pub mod server;
 pub mod session;
 mod state;
+pub(crate) mod telemetry;
 pub mod tuning_defaults;
 pub mod verify;
 
@@ -386,6 +387,12 @@ pub fn run() {
             commands::server::server_activity,
             commands::server::apply_request_settings,
             commands::server::server_status,
+            commands::telemetry::dashboard_snapshot,
+            commands::telemetry::telemetry_events,
+            commands::telemetry::telemetry_clear_events,
+            commands::telemetry::telemetry_terminal_lines,
+            commands::telemetry::telemetry_clear_terminal,
+            commands::telemetry::telemetry_record_inference,
             commands::benchmark::run_performance_bench,
             commands::benchmark::performance_bench_admission,
             commands::benchmark::bench_cancel,

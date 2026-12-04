@@ -182,6 +182,7 @@ pub(super) async fn handle_responses(stream: &mut TcpStream, ctx: &Ctx, request:
         .models
         .acquire(requested_model(&body)?)
         .map_err(RouteError::into_api_error)?;
+    let mut tap = GatewayTelemetryTap::new(ctx.telemetry.as_ref(), &lease, "/v1/responses");
     let (cancel_tx, mut cancel_rx) = watch::channel(false);
     let mut active_guard =
         ActiveResponseGuard::register(&ctx.active_responses, &response_id, cancel_tx);
@@ -214,6 +215,7 @@ pub(super) async fn handle_responses(stream: &mut TcpStream, ctx: &Ctx, request:
     };
     if !response.status().is_success() {
         let status = response.status().as_u16();
+        tap.record_upstream_error(status);
         let text = bounded_upstream_text(response).await;
         write_json_response(stream, status, json!({"error":{"type":"api_error","message":text.chars().take(2000).collect::<String>()}})).await?;
         return Ok(());
@@ -231,6 +233,7 @@ pub(super) async fn handle_responses(stream: &mut TcpStream, ctx: &Ctx, request:
             store_response,
             cancel_rx,
             &mut active_guard,
+            &mut tap,
         )
         .await?;
     } else {
@@ -279,6 +282,7 @@ pub(super) async fn handle_responses(stream: &mut TcpStream, ctx: &Ctx, request:
                 .await?;
                 return Ok(());
             }
+            tap.observe_value(&value);
             let completed = openai_to_responses(&value, &body, &response_id);
             if store_response {
                 let assistant = openai_assistant_message(&value);
@@ -288,6 +292,7 @@ pub(super) async fn handle_responses(stream: &mut TcpStream, ctx: &Ctx, request:
             completed
         };
         write_json_response(stream, 200, completed).await?;
+        tap.finish();
     }
     Ok(())
 }
@@ -730,6 +735,7 @@ async fn stream_responses(
     store_response: bool,
     mut cancel_rx: watch::Receiver<bool>,
     active_guard: &mut ActiveResponseGuard,
+    tap: &mut GatewayTelemetryTap,
 ) -> Result<(), String> {
     write_stream_head(stream, 200, "text/event-stream", None).await?;
     let model = request
@@ -779,6 +785,7 @@ async fn stream_responses(
         while let Some(line) = take_sse_line(&pending, &mut pending_cursor, &mut pending_scan_from)
         {
             if let Some(value) = parse_sse_value(line) {
+                tap.observe_value(&value);
                 write_events(stream, state.apply(&value)).await?;
             }
         }
@@ -790,6 +797,7 @@ async fn stream_responses(
     }
     if let Some(value) = parse_sse_value(&pending) {
         if !*cancel_rx.borrow() && !lease.is_cancelled() {
+            tap.observe_value(&value);
             write_events(stream, state.apply(&value)).await?;
         }
     }
@@ -821,6 +829,7 @@ async fn stream_responses(
     write_events(stream, finish_events).await?;
     let event = state.event(json!({"type":"response.completed","response":completed}));
     write_events(stream, vec![event]).await?;
+    tap.finish();
     stream
         .shutdown()
         .await

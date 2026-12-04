@@ -409,6 +409,7 @@ pub struct ServerState {
     pub lifecycle: Lifecycle,
     pub last_error: Option<String>,
     pub last_activity_at: Instant,
+    ready_since: Option<Instant>,
     pub active_requests: u32,
     pub frontend_active_requests: u32,
     /// A forgotten named session cannot accept a launch through an older Arc.
@@ -547,6 +548,7 @@ impl ServerState {
             lifecycle: Lifecycle::Stopped,
             last_error: None,
             last_activity_at: Instant::now(),
+            ready_since: None,
             active_requests: 0,
             frontend_active_requests: 0,
             retired: false,
@@ -574,6 +576,7 @@ impl ServerState {
         self.frontend_active_requests = 0;
         self.launch_generation = self.launch_generation.wrapping_add(1);
         self.lifecycle = Lifecycle::Starting;
+        self.ready_since = None;
         self.launch_generation
     }
 
@@ -582,6 +585,26 @@ impl ServerState {
         self.execution = None;
         self.launch_generation = self.launch_generation.wrapping_add(1);
         self.lifecycle = Lifecycle::Stopped;
+        self.ready_since = None;
+    }
+
+    pub fn mark_ready(&mut self) {
+        self.lifecycle = Lifecycle::Ready;
+        self.ready_since = Some(Instant::now());
+        self.touch_activity();
+    }
+
+    pub(crate) fn uptime_seconds(&self) -> Option<u64> {
+        (self.lifecycle == Lifecycle::Ready)
+            .then_some(self.ready_since)
+            .flatten()
+            .map(|since| since.elapsed().as_secs())
+    }
+
+    pub(crate) fn process_identity(&self) -> Option<(u32, Option<crate::procutil::ProcessHandle>)> {
+        self.child
+            .as_ref()
+            .map(|child| (child.id(), child.process_handle()))
     }
 
     pub fn is_current_launch(&self, generation: u64) -> bool {
@@ -619,6 +642,7 @@ impl ServerState {
         self.lifecycle = Lifecycle::Starting;
         self.last_error = None;
         self.last_activity_at = Instant::now();
+        self.ready_since = None;
         self.active_requests = 0;
         self.frontend_active_requests = 0;
     }
@@ -679,12 +703,15 @@ impl ServerState {
     }
 }
 
+pub type TerminalChunkSink = Arc<dyn Fn(bool, &str) + Send + Sync>;
+
 /// Independent bounded output tails: a wrapper traceback on stderr must not
 /// erase a core error on stdout. Each stream retains at most 4 KiB.
 pub struct ErrBuf {
     inner: Mutex<OutputBuffer>,
     stdout: Mutex<OutputBuffer>,
     secret: Mutex<String>,
+    terminal_sink: Mutex<Option<TerminalChunkSink>>,
 }
 
 const CAP: usize = 4096;
@@ -695,6 +722,7 @@ impl Default for ErrBuf {
             inner: Mutex::new(OutputBuffer::new(CAP, Retain::Tail)),
             stdout: Mutex::new(OutputBuffer::new(CAP, Retain::Tail)),
             secret: Mutex::new(String::new()),
+            terminal_sink: Mutex::new(None),
         }
     }
 }
@@ -712,11 +740,37 @@ impl ErrBuf {
         }
     }
 
-    pub fn push(&self, chunk: &[u8]) {
-        let Ok(mut guard) = self.inner.lock() else {
+    pub(crate) fn set_terminal_sink(&self, sink: Option<TerminalChunkSink>) {
+        if let Ok(mut guard) = self.terminal_sink.lock() {
+            *guard = sink;
+        }
+    }
+
+    fn forward_to_terminal(&self, is_stdout: bool, chunk: &[u8]) {
+        let sink = self
+            .terminal_sink
+            .lock()
+            .ok()
+            .and_then(|guard| guard.clone());
+        let Some(sink) = sink else {
             return;
         };
-        guard.push(chunk);
+        let secret = self
+            .secret
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default();
+        let text = String::from_utf8_lossy(chunk);
+        let cleaned = strip_ansi(&redact_text(&text, &secret));
+        let cleaned = redact_text(&cleaned, &strip_ansi(&secret));
+        sink(is_stdout, &cleaned);
+    }
+
+    pub fn push(&self, chunk: &[u8]) {
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.push(chunk);
+        }
+        self.forward_to_terminal(false, chunk);
     }
 
     pub fn tail(&self) -> String {
@@ -765,6 +819,7 @@ impl ErrBuf {
         if let Ok(mut guard) = self.stdout.lock() {
             guard.push(chunk);
         }
+        self.forward_to_terminal(true, chunk);
     }
 }
 
@@ -949,6 +1004,7 @@ pub fn reap_if_exited(state: &mut ServerState, err: &Arc<ErrBuf>) -> Option<Tear
                 state.redaction_secret.clear();
                 state.mmproj.clear();
                 state.lifecycle = Lifecycle::Crashed;
+                state.ready_since = None;
                 state.active_requests = 0;
                 state.frontend_active_requests = 0;
                 state.execution = None;
@@ -968,6 +1024,7 @@ pub fn reap_if_exited(state: &mut ServerState, err: &Arc<ErrBuf>) -> Option<Tear
     state.redaction_secret.clear();
     state.mmproj.clear();
     state.lifecycle = Lifecycle::Crashed;
+    state.ready_since = None;
     state.active_requests = 0;
     state.frontend_active_requests = 0;
     state.execution = None;

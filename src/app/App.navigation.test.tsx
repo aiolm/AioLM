@@ -29,8 +29,9 @@ vi.mock("../features/onboarding/Onboarding", async importOriginal => {
   return importOriginal<typeof import("../features/onboarding/Onboarding")>();
 });
 vi.mock("../shared/state/store", () => ({ useAppStore: () => store }));
-let chatRenders = 0;
-vi.mock("../features/chat/Chat", () => ({ default: ({ threadRequest }: { threadRequest?: { id: string; revision: number } | null }) => { chatRenders += 1; return <input aria-label="Conversation draft" data-thread-id={threadRequest?.id ?? ""} />; } }));
+let dashboardRenders = 0;
+vi.mock("../features/dashboard/Dashboard", () => ({ default: () => { dashboardRenders += 1; return <div data-testid="dashboard-panel">Dashboard overview</div>; } }));
+vi.mock("../features/chat/Chat", () => ({ default: ({ threadRequest }: { threadRequest?: { id: string; revision: number } | null }) => <input aria-label="Conversation draft" data-thread-id={threadRequest?.id ?? ""} /> }));
 vi.mock("../features/projects/Projects", () => ({ default: ({ onOpenTuning, projectRequest }: { onOpenTuning: () => void; projectRequest?: { id: string; revision: number } | null }) => <><input aria-label="Project draft" data-project-id={projectRequest?.id ?? ""} /><button onClick={onOpenTuning}>Project parameters</button></> }));
 vi.mock("../features/models/Models", () => ({ default: () => <p>Model library</p> }));
 vi.mock('../features/models/ModelWorkspace', () => ({ default: ({ section }: { section: { id: string } }) => <><p>Model library</p>{section.id === 'tuning' && <p>Parameter form</p>}{section.id === 'profiles' && <p>Saved profiles</p>}</> }));
@@ -50,14 +51,14 @@ function storedPreferenceValues(): unknown {
 }
 
 describe("Workspace navigation", () => {
-  beforeEach(() => { localStorage.clear(); resetPendingDownloadsStoreForTests(); store = createTestStore(); showBenchmarkCancel = false; benchmarkLoading = null; cancelBenchmark.mockReset(); });
+  beforeEach(() => { localStorage.clear(); resetPendingDownloadsStoreForTests(); store = createTestStore(); showBenchmarkCancel = false; benchmarkLoading = null; cancelBenchmark.mockReset(); dashboardRenders = 0; });
   afterEach(() => { act(() => { resetPendingDownloadsStoreForTests(); for (const task of getTaskSnapshot()) removeTask(task.id); setSessionActivity("default", false); }); vi.restoreAllMocks(); });
   const mount = () => render(<I18nProvider initialLocale="en"><App /></I18nProvider>);
   const mainTab = (name: string) => within(screen.getByRole("navigation", { name: "Primary navigation" })).getByRole("button", { name });
 
   it('waits for configuration and completes first-run setup before mounting the workspace', async () => {
     const returning = mount();
-    expect(await screen.findByLabelText('Conversation draft')).toBeVisible();
+    expect(await screen.findByText('Dashboard overview')).toBeVisible();
     expect(onboardingLoad.started).not.toHaveBeenCalled();
     returning.unmount();
     localStorage.clear();
@@ -81,17 +82,17 @@ describe("Workspace navigation", () => {
       expect(localStorage.getItem('aiolm-preferences')).toBeNull();
       await act(async () => { release(); });
       expect(await screen.findByRole('heading', { name: 'Choose your language' })).toBeVisible();
-      expect(screen.queryByLabelText('Conversation draft')).not.toBeInTheDocument();
+      expect(screen.queryByText('Dashboard overview')).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
       fireEvent.click(screen.getByRole('radio', { name: /Dark/ }));
       fireEvent.click(screen.getByRole('button', { name: /Continue/ }));
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Start using AioLM/ })); });
       expect(store.updateConfig).toHaveBeenCalledWith({ models_dir: 'models', onboarding_completed: true });
       expect(storedPreferenceValues()).toMatchObject({ locale: 'en', theme: 'dark' });
-      expect(await screen.findByLabelText('Conversation draft')).toBeVisible();
+      expect(await screen.findByText('Dashboard overview')).toBeVisible();
       view.unmount();
       mount();
-      expect(await screen.findByLabelText('Conversation draft')).toBeVisible();
+      expect(await screen.findByText('Dashboard overview')).toBeVisible();
       expect(screen.queryByRole('heading', { name: 'Choose your language' })).not.toBeInTheDocument();
       expect(onboardingLoad.started).toHaveBeenCalledTimes(1);
     } finally {
@@ -118,9 +119,9 @@ describe("Workspace navigation", () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Start using AioLM/ })); });
     expect(screen.getByRole('alert')).toHaveTextContent('disk full');
     expect(store.cfg?.onboarding_completed).toBe(false);
-    expect(screen.queryByLabelText('Conversation draft')).not.toBeInTheDocument();
+    expect(screen.queryByText('Dashboard overview')).not.toBeInTheDocument();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Start using AioLM/ })); });
-    expect(await screen.findByLabelText('Conversation draft')).toBeVisible();
+    expect(await screen.findByText('Dashboard overview')).toBeVisible();
     expect(store.cfg?.onboarding_completed).toBe(true);
   });
 
@@ -155,14 +156,14 @@ describe("Workspace navigation", () => {
     fireEvent.click(screen.getByRole('button', { name: /Start using AioLM/ }));
     view.rerender(<I18nProvider initialLocale="en"><App /></I18nProvider>);
     expect(screen.getByRole('button', { name: /Saving/ })).toBeDisabled();
-    expect(screen.queryByLabelText('Conversation draft')).not.toBeInTheDocument();
+    expect(screen.queryByText('Dashboard overview')).not.toBeInTheDocument();
     await act(async () => {
       store.cfg = { ...store.cfg!, onboarding_completed: false };
       rejectSave(new Error('disk full'));
     });
     expect(screen.getByRole('heading', { name: 'Give your models a home' })).toBeVisible();
     expect(screen.getByRole('alert')).toHaveTextContent('disk full');
-    expect(screen.queryByLabelText('Conversation draft')).not.toBeInTheDocument();
+    expect(screen.queryByText('Dashboard overview')).not.toBeInTheDocument();
   });
 
   it("opens global errors in the header activity popover and preserves dismissal", async () => {
@@ -256,7 +257,7 @@ describe("Workspace navigation", () => {
     fireEvent.click(model);
     expect(await screen.findByRole("dialog", { name: "Model settings editor" })).toBeVisible();
     expect(screen.getByLabelText("Editor model")).toHaveValue(path);
-    expect(mainTab("Chat")).toHaveAttribute("aria-current", "page");
+    expect(mainTab("Dashboard")).toHaveAttribute("aria-current", "page");
     expect(store.cfg?.active_model).toBe(path);
     expect(store.updateConfig).not.toHaveBeenCalled();
   });
@@ -303,7 +304,7 @@ describe("Workspace navigation", () => {
 
   it("reports download progress in the header center without re-rendering mounted panels", async () => {
     mount();
-    await screen.findByLabelText("Conversation draft");
+    await screen.findByText("Dashboard overview");
     act(() => { registerTask({ id: "model-download:dl-1", kind: "model-download", repoId: "owner/model", filePath: "model.gguf", label: "model.gguf", interruptible: true, received: 0, total: 100 }); });
     const activityTrigger = screen.getByTestId("activity-center-trigger");
     expect(activityTrigger).toBeVisible();
@@ -311,10 +312,10 @@ describe("Workspace navigation", () => {
     const downloadsTrigger = screen.getByTestId("downloads-center-trigger");
     expect(downloadsTrigger).toHaveAccessibleName("Downloads: 1 active (0%)");
     expect(within(downloadsTrigger).getByTestId("downloads-center-badge")).toHaveTextContent("1");
-    const renders = chatRenders;
+    const renders = dashboardRenders;
     // A download reports up to ten progress events a second without waking the workspace.
     for (const received of [10, 20, 30, 40, 50]) act(() => { updateTask("model-download:dl-1", { received }); });
-    expect(chatRenders).toBe(renders);
+    expect(dashboardRenders).toBe(renders);
     expect(downloadsTrigger).toHaveAccessibleName("Downloads: 1 active (50%)");
     act(() => { finishTask("model-download:dl-1", "failed", "Network lost"); });
     const popover = await screen.findByTestId("downloads-center-popover");
@@ -325,7 +326,7 @@ describe("Workspace navigation", () => {
 
   it.each(["failed", "crashed"] as const)("reveals a %s background task and draws attention to later failures after collapse", async state => {
     mount();
-    await screen.findByLabelText("Conversation draft");
+    await screen.findByText("Dashboard overview");
     const trigger = screen.getByTestId("activity-center-trigger");
     const popover = screen.getByTestId("activity-center-popover");
     const detail = ["Runtime connection lost", ...Array.from({ length: 8 }, (_, index) => `Diagnostic line ${index}: connection closed unexpectedly`)].join("\n");
@@ -372,7 +373,7 @@ describe("Workspace navigation", () => {
 
   it.each(["completed", "cancelled"] as const)("does not flag %s background work as a failure", async state => {
     mount();
-    await screen.findByLabelText("Conversation draft");
+    await screen.findByText("Dashboard overview");
     const trigger = screen.getByTestId("activity-center-trigger");
     const popover = screen.getByTestId("activity-center-popover");
     act(() => { registerTask({ id: "expected-finish", kind: "other", label: "Expected finish", interruptible: true }); });
@@ -389,7 +390,7 @@ describe("Workspace navigation", () => {
 
   it("keeps failed model launches in their floating header popover without opening ordinary activity", async () => {
     mount();
-    await screen.findByLabelText("Conversation draft");
+    await screen.findByText("Dashboard overview");
     act(() => { registerTask({ id: "separate-launch", kind: "model-launch", label: "Work model", interruptible: true }); });
     act(() => { finishTask("separate-launch", "failed", "Model engine could not start"); });
     const activityPopover = screen.getByTestId("activity-center-popover");
@@ -427,6 +428,7 @@ describe("Workspace navigation", () => {
 
   it("applies typography preferences in place without remounting the conversation", async () => {
     mount();
+    fireEvent.click(mainTab("Chat"));
     const draft = await screen.findByLabelText("Conversation draft");
     fireEvent.change(draft, { target: { value: "Keep this" } });
     expect(document.documentElement.style.getPropertyValue("--font-sans")).toBe("");
@@ -448,6 +450,7 @@ describe("Workspace navigation", () => {
 
   it("keeps projects beside conversations and retains the conversation draft", async () => {
     mount();
+    fireEvent.click(mainTab("Chat"));
     fireEvent.change(await screen.findByLabelText("Conversation draft"), { target: { value: "Keep this" } });
     fireEvent.click(mainTab("Projects"));
     fireEvent.change(await screen.findByLabelText("Project draft"), { target: { value: "New workspace" } });
@@ -498,11 +501,11 @@ describe("Workspace navigation", () => {
     expect(mainTab("Library")).toHaveAttribute("aria-current", "page");
   });
 
-  it("keeps nine destinations and opens model selection over the current screen", async () => {
+  it("keeps ten destinations and opens model selection over the current screen", async () => {
     mount();
     fireEvent.click(mainTab("Library"));
     await screen.findByText("Model library");
-    expect(within(screen.getByRole("navigation", { name: "Primary navigation" })).getAllByRole("button")).toHaveLength(9);
+    expect(within(screen.getByRole("navigation", { name: "Primary navigation" })).getAllByRole("button")).toHaveLength(10);
     fireEvent.click(mainTab("Inference engines"));
     await screen.findByText("Saved runtime settings");
     fireEvent.click(screen.getByRole("button", { name: "Choose model" }));
@@ -520,9 +523,9 @@ describe("Workspace navigation", () => {
     expect(container.querySelector(".app-shell")).toHaveClass("app-shell--rail");
 
     const rail = within(sidebar).getByRole("navigation", { name: "Primary navigation" });
-    expect(within(rail).getAllByRole("button")).toHaveLength(9);
+    expect(within(rail).getAllByRole("button")).toHaveLength(10);
     expect(within(rail).getByRole("heading", { name: "Workspace" })).toBeInTheDocument();
-    expect(within(rail).getByRole("button", { name: "Chat" })).toHaveAttribute("aria-current", "page");
+    expect(within(rail).getByRole("button", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
 
     fireEvent.click(within(rail).getByRole("button", { name: "Projects" }));
     expect(await screen.findByLabelText("Project draft")).toBeVisible();
@@ -531,7 +534,7 @@ describe("Workspace navigation", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "false");
 
     const drawerLinks = container.querySelectorAll(".aiolm-drawer .aiolm-nav-link");
-    expect(drawerLinks).toHaveLength(9);
+    expect(drawerLinks).toHaveLength(10);
     drawerLinks.forEach(link => expect(link).not.toHaveAttribute("title"));
 
     fireEvent.pointerEnter(sidebar, { pointerType: "mouse" });
@@ -629,8 +632,10 @@ describe("Workspace navigation", () => {
     window.addEventListener("aiolm:chat-new-thread", newThreadListener);
     try {
       const { container } = mount();
-      await screen.findByLabelText("Conversation draft");
+      await screen.findByText("Dashboard overview");
       await waitFor(() => expect(syncSpy).toHaveBeenCalledWith("en", "stopped", null));
+      fireEvent.click(mainTab("Chat"));
+      await screen.findByLabelText("Conversation draft");
 
       expect(container.querySelector(".app-shell")).toHaveClass("app-shell--rail");
       fireEvent.keyDown(window, { key: "b", ctrlKey: true });
@@ -662,7 +667,7 @@ describe("Workspace navigation", () => {
 
   it("opens, toggles, and navigates via the Ctrl+K command palette", async () => {
     mount();
-    await screen.findByLabelText("Conversation draft");
+    await screen.findByText("Dashboard overview");
 
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     const dialog = await screen.findByRole("dialog", { name: "Command palette" });
@@ -703,7 +708,7 @@ describe("Workspace navigation", () => {
     writeProjects([sampleProject]);
 
     mount();
-    await screen.findByLabelText("Conversation draft");
+    await screen.findByText("Dashboard overview");
 
     // 1. Jump to detailed setting ("Reduce motion") -> Settings / Appearance tab -> focuses switch
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
@@ -775,7 +780,7 @@ describe("Workspace navigation", () => {
       expect(store.cfg?.onboarding_completed).toBe(false);
       expect(localStorage.getItem('aiolm-preferences')).toBeNull();
       expect(screen.queryByRole('heading', { name: 'Choose your language' })).not.toBeInTheDocument();
-      expect(screen.queryByLabelText('Conversation draft')).not.toBeInTheDocument();
+      expect(screen.queryByText('Dashboard overview')).not.toBeInTheDocument();
 
       view.rerender(<FreshI18nProvider initialLocale="en"><FreshApp /></FreshI18nProvider>);
       expect(moduleLoaded).toHaveBeenCalledTimes(1);

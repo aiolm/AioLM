@@ -22,3 +22,4 @@ pub(crate) mod runtime_help_cmd;
 pub(crate) mod runtimes;
 pub(crate) mod server;
 pub(crate) mod sessions;
+pub(crate) mod telemetry;

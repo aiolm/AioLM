@@ -255,6 +255,7 @@ pub(super) async fn stop_models_for_replacement(
 /// Launch a previously validated configuration on one session target.
 pub(super) async fn start_on_target(
     state: &AppState,
+    session_id: &str,
     target: &Arc<Mutex<server::ServerState>>,
     err: &Arc<server::ErrBuf>,
     prepared: PreparedLaunch,
@@ -306,6 +307,16 @@ pub(super) async fn start_on_target(
     server::wait_teardowns(target).await;
     err.clear();
     err.clear_secret();
+    state.telemetry.reset_session_throughput(session_id);
+    state.telemetry.clear_terminal(session_id);
+    err.set_terminal_sink(Some(state.telemetry.terminal_sink(session_id)));
+    let display_model = crate::model_names::resolve_display_name(&saved.active_model);
+    state.telemetry.record_event(
+        "info",
+        "session",
+        Some(session_id),
+        format!("Starting model session ({display_model})"),
+    );
 
     {
         let server = target
@@ -342,6 +353,12 @@ pub(super) async fn start_on_target(
                 server::Lifecycle::Failed
             };
             server.last_error = Some(error.to_string());
+            state.telemetry.record_event(
+                "error",
+                "session",
+                Some(session_id),
+                format!("Failed to start model process: {error}"),
+            );
             return Err(error);
         }
     };
@@ -445,10 +462,15 @@ pub(super) async fn start_on_target(
                         teardown,
                     )
                 } else {
-                    server.lifecycle = server::Lifecycle::Ready;
+                    server.mark_ready();
                     server.execution = Some(saved);
                     server.last_error = None;
-                    server.touch_activity();
+                    state.telemetry.record_event(
+                        "info",
+                        "session",
+                        Some(session_id),
+                        "Model session ready",
+                    );
                     (Ok(url), None)
                 }
             }
@@ -468,6 +490,12 @@ pub(super) async fn start_on_target(
                         server::Lifecycle::Failed
                     };
                     server.last_error = Some(error.to_string());
+                    state.telemetry.record_event(
+                        "error",
+                        "session",
+                        Some(session_id),
+                        format!("Model session failed before ready: {error}"),
+                    );
                     (Err(error), teardown)
                 }
             }
@@ -538,6 +566,7 @@ pub(super) async fn run_start_server(
     let err = state.err.clone();
     start_on_target(
         state,
+        session::DEFAULT_SESSION_ID,
         &target,
         &err,
         prepared,
@@ -663,6 +692,10 @@ pub(super) async fn stop_session_by_id(state: &AppState, id: &str) -> Result<(),
     server::wait_teardowns(target).await;
     err.clear();
     err.clear_secret();
+    state.telemetry.reset_session_throughput(id);
+    state
+        .telemetry
+        .record_event("info", "session", Some(id), "Model session stopped");
     Ok(())
 }
 
@@ -820,6 +853,15 @@ async fn unload_idle_server(state: &AppState) -> bool {
     server::wait_teardowns(&state.server).await;
     state.err.clear();
     state.err.clear_secret();
+    state
+        .telemetry
+        .reset_session_throughput(session::DEFAULT_SESSION_ID);
+    state.telemetry.record_event(
+        "info",
+        "session",
+        Some(session::DEFAULT_SESSION_ID),
+        "Idle model session unloaded",
+    );
     true
 }
 
@@ -846,6 +888,13 @@ async fn unload_idle_named_sessions(state: &AppState) {
         server::wait_teardowns(&entry.state).await;
         entry.err.clear();
         entry.err.clear_secret();
+        state.telemetry.reset_session_throughput(&entry.id);
+        state.telemetry.record_event(
+            "info",
+            "session",
+            Some(&entry.id),
+            "Idle model session unloaded",
+        );
     }
 }
 
@@ -1101,6 +1150,7 @@ mod tests {
         let cancel = Arc::new(AtomicBool::new(false));
         let error = start_on_target(
             &state,
+            "retired",
             &original.state,
             &original.err,
             prepared,
@@ -1440,6 +1490,7 @@ mod tests {
         };
         let result = start_on_target(
             &state,
+            session::DEFAULT_SESSION_ID,
             &state.server,
             &state.err,
             prepared,

@@ -88,8 +88,17 @@ async fn start_api(state: &AppState, port: u16) -> Result<ApiServerStatus, AppEr
         .as_ref()
         .is_some_and(|handle| handle.is_running());
     if !running {
-        let handle = gateway::start(state.model_source(), state.api_key.clone(), port).await?;
+        let handle = gateway::start_with_telemetry(
+            state.model_source(),
+            state.api_key.clone(),
+            port,
+            Some(state.telemetry.clone()),
+        )
+        .await?;
         publish(state, handle).await?;
+        state
+            .telemetry
+            .record_event("info", "api", None, format!("API server listening on 127.0.0.1:{port}"));
     }
     status_of(state, || port)
 }
@@ -132,6 +141,9 @@ async fn stop_api(state: &AppState) -> Result<(), AppError> {
         .take();
     if let Some(handle) = handle {
         gateway::stop(handle).await;
+        state
+            .telemetry
+            .record_event("info", "api", None, "API server stopped");
     }
     Ok(())
 }

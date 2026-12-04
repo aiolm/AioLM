@@ -8,6 +8,7 @@ import type { ChatHistoryMessage, ChatWorkspaceClearDetail } from "../../../shar
 import { retryTools } from "./chatRetryTools";
 import { appliedProfile, requestProfileFromApplication } from "../../model-settings/profiles/profileEditor";
 import type { FailedRequest, QueuedChatMessage } from "./chatSendTypes";
+import type { ResponseMetrics } from "../../../shared/lib/metrics";
 import { createStreamDeltaHandler, resolveDetectedToolCall, sameDocuments, sameImages } from "./chatSendHelpers";
 import { registerSessionActivityCancel, setSessionActivity, trackSessionActivityRelease } from "../../../shared/state/sessionActivity";
 import { notifyCompletion } from "../../../shared/lib/notifications";
@@ -30,6 +31,35 @@ function withoutRetry(message: Msg): Msg {
   const next = { ...message };
   delete next.retry;
   return next;
+}
+
+function reportChatTelemetry(
+  sessionId: string,
+  phase: "live" | "complete",
+  metrics: ResponseMetrics | undefined,
+): void {
+  if (!metrics) return;
+  if (phase === "live" && metrics.pp.tokensPerSecond === undefined && metrics.tg.tokensPerSecond === undefined) {
+    return;
+  }
+  try {
+    const isNative = api.isNativeRuntimeAvailable;
+    const recordInference = api.telemetryRecordInference;
+    if (typeof recordInference !== "function") return;
+    if (typeof isNative === "function" && !isNative()) return;
+    void recordInference({
+      sessionId,
+      source: "chat",
+      phase,
+      ...(metrics.pp.tokensPerSecond !== undefined ? { promptTps: metrics.pp.tokensPerSecond } : {}),
+      ...(metrics.tg.tokensPerSecond !== undefined ? { decodeTps: metrics.tg.tokensPerSecond } : {}),
+      ...(metrics.pp.tokens !== undefined ? { promptTokens: metrics.pp.tokens } : {}),
+      ...(metrics.tg.tokens !== undefined ? { decodeTokens: metrics.tg.tokens } : {}),
+      ...(metrics.firstTokenMs !== undefined ? { ttftMs: metrics.firstTokenMs } : {}),
+    }).catch(() => undefined);
+  } catch {
+    // Partial Vitest module mocks of shared/api throw on unmocked export lookups.
+  }
 }
 
 // Streaming updates publish to the draft store, subscribed to by the in-flight
@@ -369,8 +399,21 @@ export function useChatSend({
       const streamResponses = preferences?.chat.streamResponses ?? true;
       streamResponsesRef.current = streamResponses;
       const handleDelta = createStreamDeltaHandler({ streamRef, metricsRef, streamResponses, setPhase, scheduleAssistantRender });
+      let lastLiveTelemetryAt = Number.NEGATIVE_INFINITY;
       const onDelta = (delta: api.ChatDelta) => {
-        if (isCurrent() && !controller.signal.aborted && ctrlRef.current === controller) handleDelta(delta);
+        if (isCurrent() && !controller.signal.aborted && ctrlRef.current === controller) {
+          handleDelta(delta);
+          if (delta.timings || delta.usage || delta.metrics) {
+            const now = performance.now();
+            if (now - lastLiveTelemetryAt >= 300) {
+              const liveMetrics = snapshotMetrics();
+              if (liveMetrics && (liveMetrics.pp.tokensPerSecond !== undefined || liveMetrics.tg.tokensPerSecond !== undefined)) {
+                lastLiveTelemetryAt = now;
+                reportChatTelemetry(turn.sessionId, "live", liveMetrics);
+              }
+            }
+          }
+        }
       };
       metricsRef.current.requestStartedAt = performance.now();
       setStreamingDraft({ content: "", reasoning: "", metrics: snapshotMetrics(metricsRef.current.requestStartedAt) });
@@ -378,6 +421,7 @@ export function useChatSend({
       const full = await api.chatStream(turn.baseUrl, turn.apiKey, turn.model, bounded.messages, sampling, onDelta, controller.signal);
       if (!isCurrent()) return;
       const responseMetrics = snapshotMetrics();
+      reportChatTelemetry(turn.sessionId, "complete", responseMetrics);
 
       const toolCall = streamRef.current.toolCalls[0];
       // A token limit may cut off a tool name or arguments even when the

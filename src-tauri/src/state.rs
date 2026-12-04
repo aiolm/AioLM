@@ -55,6 +55,7 @@ pub(crate) struct AppState {
     pub(crate) normal_exit: Mutex<bool>,
     /// Every session besides the default one above. See `session.rs`.
     pub(crate) sessions: Arc<session::SessionManager>,
+    pub(crate) telemetry: Arc<crate::telemetry::TelemetryHub>,
 }
 
 impl Default for AppState {
@@ -83,6 +84,7 @@ impl Default for AppState {
             exiting: Arc::new(AtomicBool::new(false)),
             normal_exit: Mutex::new(false),
             sessions: Arc::new(session::SessionManager::new()),
+            telemetry: Arc::new(crate::telemetry::TelemetryHub::default()),
         }
     }
 }

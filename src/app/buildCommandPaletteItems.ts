@@ -17,6 +17,7 @@ import type { CommandPaletteDynamicData } from "./useCommandPaletteData";
 export const EMPTY_PALETTE_ITEMS: CommandPaletteItem[] = [];
 
 const VIEW_SEARCH_KEYWORDS: Partial<Record<ViewId, string>> = {
+  dashboard: "dashboard overview monitor telemetry cpu ram gpu vram throughput logs terminal 대시보드 모니터링 리소스 로그 터미널",
   chat: "chat conversation prompt message 채팅 대화 프롬프트",
   projects: "projects presets workspace instructions 프로젝트 프리셋 작업",
   models: "models library gguf safetensors mlx weights 모델 라이브러리",

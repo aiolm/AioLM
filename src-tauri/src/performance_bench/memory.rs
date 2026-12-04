@@ -100,6 +100,28 @@ impl Drop for PeakMemorySampler {
     }
 }
 
+/// Samples a running process tree's resident working set once without starting
+/// a polling background thread.
+pub(crate) fn current_process_tree_rss(
+    pid: u32,
+    tree: Option<crate::procutil::ProcessHandle>,
+) -> Option<u64> {
+    #[cfg(windows)]
+    {
+        ProcessMemoryReader::open(pid, tree)?.current()
+    }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    {
+        drop(tree);
+        ProcessMemoryReader::open(pid)?.current()
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        let _ = (pid, tree);
+        None
+    }
+}
+
 #[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
 fn sample(
     mut current: impl FnMut() -> Option<u64>,
@@ -417,6 +439,8 @@ mod tests {
     fn samples_current_process_even_when_finished_immediately() {
         let sampler = PeakMemorySampler::start(std::process::id(), None);
         assert!(sampler.finish().is_some_and(|bytes| bytes > 0));
+        assert!(super::current_process_tree_rss(std::process::id(), None).is_some_and(|bytes| bytes > 0));
+        assert_eq!(super::current_process_tree_rss(0, None), None);
     }
 
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]

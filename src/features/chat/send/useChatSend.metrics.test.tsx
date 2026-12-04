@@ -15,6 +15,8 @@ vi.mock("../../../shared/api/index", () => ({
   chatStream: vi.fn(),
   serverActivity: vi.fn(async () => undefined),
   mcpCallTool: vi.fn(async () => ({ content: "Tool result" })),
+  isNativeRuntimeAvailable: vi.fn(() => true),
+  telemetryRecordInference: vi.fn(async () => undefined),
 }));
 
 type Options = Parameters<typeof useChatSend>[0];
@@ -123,6 +125,8 @@ describe("request-scoped response metrics", () => {
     vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => { renderFrame = callback; return 1; });
     vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => { renderFrame = undefined; });
     vi.mocked(api.serverActivity).mockResolvedValue(undefined);
+    vi.mocked(api.isNativeRuntimeAvailable).mockReturnValue(true);
+    vi.mocked(api.telemetryRecordInference).mockResolvedValue(undefined);
   });
   afterEach(() => vi.restoreAllMocks());
 
@@ -372,5 +376,55 @@ describe("request-scoped response metrics", () => {
     expect(vi.mocked(api.serverActivity).mock.calls).toEqual([["start", "metrics-session"], ["end", "metrics-session"]]);
     expect(store.updateConfig).not.toHaveBeenCalled();
     expect(sessionHasActivity("metrics-session")).toBe(false);
+  });
+
+  it("reports throttled live and completed inference throughput telemetry for native sessions", async () => {
+    const stream = controlledStream();
+    const { result } = setup({ input: "Telemetry question" });
+    act(() => { void result.current.send(); });
+    await waitFor(() => expect(api.chatStream).toHaveBeenCalledOnce());
+
+    now = 1150;
+    stream.emit({
+      content: "Hi",
+      timings: { prompt_n: 40, prompt_per_second: 380.0, predicted_n: 8, predicted_per_second: 52.0 },
+    });
+    expect(api.telemetryRecordInference).toHaveBeenCalledWith({
+      sessionId: "metrics-session",
+      source: "chat",
+      phase: "live",
+      promptTps: 380.0,
+      decodeTps: 52.0,
+      promptTokens: 40,
+      decodeTokens: 8,
+      ttftMs: 150,
+    });
+
+    // Throttled within 300ms for live deltas
+    now = 1250;
+    stream.emit({
+      content: " there",
+      timings: { predicted_n: 12, predicted_per_second: 55.0 },
+    });
+    expect(api.telemetryRecordInference).toHaveBeenCalledTimes(1);
+
+    now = 1500;
+    stream.emit({
+      content: "!",
+      timings: { prompt_n: 40, prompt_per_second: 390.0, predicted_n: 20, predicted_per_second: 61.5 },
+    });
+    expect(api.telemetryRecordInference).toHaveBeenCalledTimes(2);
+
+    await stream.finish("Hi there!");
+    expect(api.telemetryRecordInference).toHaveBeenLastCalledWith({
+      sessionId: "metrics-session",
+      source: "chat",
+      phase: "complete",
+      promptTps: 390.0,
+      decodeTps: 61.5,
+      promptTokens: 40,
+      decodeTokens: 20,
+      ttftMs: 150,
+    });
   });
 });
