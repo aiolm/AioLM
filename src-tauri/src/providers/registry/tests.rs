@@ -1,4 +1,20 @@
+use super::command::{expand, launch_fingerprint};
+use super::inventory::model_bindings;
+use super::register::validate_probe_result;
+use super::store::{
+    path, record_bytes, registration_for_inventory, save, Registration, REGISTRY_INVENTORY_COUNTS,
+};
 use super::*;
+use crate::config::AppConfig;
+use crate::providers::protocol::{ComputeOwnership, PublicEngine};
+use crate::providers::ProviderId;
+use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
 #[test]
 fn discovery_scopes_bindings_to_the_selected_installation_without_format_claims() {
     let area = std::env::temp_dir().join(format!("aiolm-model-selection-{}", uuid::Uuid::new_v4()));

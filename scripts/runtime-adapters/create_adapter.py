@@ -22,7 +22,7 @@ import time
 
 
 LIMIT = 262144
-# The registry's bound on declared artifacts (providers/registry.rs MAX_ARTIFACTS).
+# The registry's bound on declared artifacts (providers/registry/types.rs MAX_ARTIFACTS).
 ARTIFACT_LIMIT = 256
 _CAPTURE_LIMIT = 65536
 _CAPTURE_TIMEOUT = 15
