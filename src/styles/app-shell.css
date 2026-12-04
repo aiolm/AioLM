@@ -803,8 +803,12 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--ui-faint);
+  /* A session without a model reads as empty, like the header status. */
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--ui-faint);
 }
+
+.aiolm-session-row__dot:is([data-tone="success"], [data-tone="warning"], [data-tone="danger"]) { box-shadow: none; }
 
 .aiolm-session-row__dot[data-tone="success"] { background: var(--ui-status-success-dot); }
 .aiolm-session-row__dot[data-tone="warning"] { background: var(--ui-status-warning-dot); }
@@ -1207,6 +1211,52 @@
   background: var(--tone-error-bg);
   border-inline-end-color: var(--tone-error-border);
   color: var(--tone-error-ink);
+}
+
+/* Before, during and after a load read apart at a glance, not only by the
+   dot: no model stays neutral with a hollow dot, loading is amber with a
+   blinking dot, and a ready model is green. Hover keeps the tone. */
+.aiolm-runtime-context .aiolm-status-trigger.app-badge--warning {
+  background: var(--tone-warning-bg);
+  border-inline-end-color: var(--tone-warning-border);
+  color: var(--tone-warning-ink);
+}
+
+.aiolm-runtime-context .aiolm-status-trigger.app-badge--success {
+  background: var(--tone-success-bg);
+  border-inline-end-color: var(--tone-success-border);
+  color: var(--tone-success-ink);
+}
+
+.aiolm-runtime-context .aiolm-status-trigger.app-badge--warning:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--tone-warning-ink) 12%, var(--tone-warning-bg));
+  color: var(--tone-warning-ink);
+}
+
+.aiolm-runtime-context .aiolm-status-trigger.app-badge--success:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--tone-success-ink) 12%, var(--tone-success-bg));
+  color: var(--tone-success-ink);
+}
+
+.aiolm-runtime-context .aiolm-status-trigger.app-badge--danger:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--tone-error-ink) 12%, var(--tone-error-bg));
+  color: var(--tone-error-ink);
+}
+
+.aiolm-status.app-badge--neutral .app-status-badge__dot {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--ui-faint);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not(.app-reduce-motion) .aiolm-status.app-badge--warning .app-status-badge__dot {
+    animation: aiolm-status-loading 1.2s ease-in-out infinite;
+  }
+}
+
+@keyframes aiolm-status-loading {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
 }
 
 .app-main {

@@ -84,6 +84,40 @@ describe("long translations", () => {
   });
 });
 
+describe("header model status", () => {
+  const shell = css("./app-shell.css");
+  const trigger = (tone: string) => rule(shell, null, `.aiolm-runtime-context .aiolm-status-trigger.app-badge--${tone}`);
+
+  it("tells no model, loading and ready apart by their whole badge, not only the dot", () => {
+    const neutral = rule(shell, null, ".aiolm-runtime-context .aiolm-status-trigger");
+    const loading = trigger("warning");
+    const ready = trigger("success");
+    expect(loading).toMatchObject({ background: "var(--tone-warning-bg)", color: "var(--tone-warning-ink)" });
+    expect(ready).toMatchObject({ background: "var(--tone-success-bg)", color: "var(--tone-success-ink)" });
+    expect(new Set([neutral.background, loading.background, ready.background, trigger("danger").background]).size).toBe(4);
+    expect(new Set([neutral.color, loading.color, ready.color]).size).toBe(3);
+  });
+
+  it("keeps each tone while hovered", () => {
+    for (const [tone, ink] of [["warning", "warning"], ["success", "success"], ["danger", "error"]] as const) {
+      const hovered = rule(shell, null, `.aiolm-runtime-context .aiolm-status-trigger.app-badge--${tone}:hover:not(:disabled)`);
+      expect(hovered.color).toBe(`var(--tone-${ink}-ink)`);
+      expect(hovered.background).toContain(`var(--tone-${ink}-bg)`);
+    }
+  });
+
+  it("marks no model with a hollow dot and loading with a blinking one", () => {
+    expect(rule(shell, null, ".aiolm-status.app-badge--neutral .app-status-badge__dot")).toMatchObject({ background: "transparent" });
+    const motion = "@media (prefers-reduced-motion: no-preference)";
+    const blinking = [...shell.matchAll(new RegExp(`${motion.replace(/[()]/g, "\\$&")}\\s*\\{`, "g"))]
+      .map(match => block(shell.slice(match.index), motion))
+      .find(body => body.includes(".aiolm-status.app-badge--warning .app-status-badge__dot"));
+    expect(blinking).toBeDefined();
+    expect(rule(blinking!, null, ":root:not(.app-reduce-motion) .aiolm-status.app-badge--warning .app-status-badge__dot").animation)
+      .toContain("aiolm-status-loading");
+  });
+});
+
 describe("contrast", () => {
   it("darkens the running badge on the loaded model row's accent wash", () => {
     const badge = rule(css("./app-execution.css"), null, ".models-model-row.is-loaded .models-model-actions .app-badge--success");
