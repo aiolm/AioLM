@@ -19,6 +19,7 @@ The following guides are in English.
 
 - **Choose an inference engine and model formats:** [Inference runtimes](reference/inference-runtimes.md) covers llama.cpp, vLLM and MLX, model search and downloads, multimodal input and portable runtime archives.
 - **Connect another engine:** [External engine connections](reference/automatic-engine-connections.md) covers automatic discovery and advanced manual registration.
+- **Watch hardware, models and throughput:** [Dashboard and live telemetry](reference/dashboard.md) explains each value on the Dashboard and which sensors each platform reports.
 - **Configure and load models:** [Model selection and settings](reference/model-settings.md) covers settings profiles, resource estimates and loaded-model actions. [Server options](reference/server-options.md) explains tuning controls.
 - **Use models from other applications:** [API server and model lifecycle](guides/local-api.md).
 - **Chat with your own instructions and skills:** [Chat personalization](reference/personalization.md) and [chat response metrics](reference/chat-metrics.md).
