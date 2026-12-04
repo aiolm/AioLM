@@ -11,14 +11,19 @@ pub(crate) async fn preflight_launch(
     state: State<'_, AppState>,
     cfg: config::AppConfig,
     operation_id: Option<String>,
+    session_id: Option<String>,
 ) -> Result<config::AppConfig, AppError> {
-    run_launch_preflight(&state, cfg, operation_id).await
+    run_launch_preflight(&state, cfg, operation_id, session_id).await
 }
 
+/// `session_id` names the session this preflight prepares a load for. The
+/// load is then reported as starting from the preflight on, instead of only
+/// once its start command arrives, and stopping that session cancels it.
 async fn run_launch_preflight(
     state: &AppState,
     mut cfg: config::AppConfig,
     operation_id: Option<String>,
+    session_id: Option<String>,
 ) -> Result<config::AppConfig, AppError> {
     let has_operation_id = operation_id.is_some();
     let op_id = operation_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
@@ -26,6 +31,22 @@ async fn run_launch_preflight(
     if state.exiting.load(Ordering::Acquire) || job.cancel.load(Ordering::Acquire) {
         return Err(AppError::cancelled("server start cancelled"));
     }
+    let target = session_id.map(|id| match id.trim() {
+        "" => crate::session::DEFAULT_SESSION_ID.to_string(),
+        trimmed => trimmed.to_string(),
+    });
+    let launch = crate::session::PendingLaunch::new(
+        &cfg.active_model,
+        has_operation_id.then_some(op_id.as_str()),
+    );
+    let _preflight = target
+        .as_deref()
+        .map(|id| {
+            state
+                .sessions
+                .track_pending_launch(id, job.cancel.clone(), launch.clone())
+        })
+        .transpose()?;
     let result = validate_launch_detailed(&mut cfg, Some(&job.cancel), false).await;
     // A cancellation racing a successful probe must not publish settings for
     // the caller to save or use to replace a running model.
@@ -34,6 +55,21 @@ async fn run_launch_preflight(
     }
     let validated = result?;
     if has_operation_id {
+        let completed_at = std::time::Instant::now();
+        // Registered before the preflight's own request is released, so the
+        // target never reads as stopped between the two.
+        let lease = target
+            .as_deref()
+            .map(|id| {
+                state.sessions.begin_pending_launch(
+                    id,
+                    crate::session::PendingLaunch {
+                        expires_at: Some(completed_at + crate::launch_jobs::PREFLIGHT_HANDOFF_TTL),
+                        ..launch
+                    },
+                )
+            })
+            .transpose()?;
         state.launch_jobs.store_handoff(
             &op_id,
             crate::launch_jobs::PreflightHandoff {
@@ -41,7 +77,8 @@ async fn run_launch_preflight(
                 gpu: validated.gpu,
                 capabilities: validated.capabilities,
                 hardware_fingerprint: validated.hardware_fingerprint,
-                completed_at: std::time::Instant::now(),
+                completed_at,
+                lease,
             },
         )?;
     }
@@ -162,6 +199,7 @@ mod tests {
             &state,
             config::AppConfig::default(),
             Some("queued-launch".into()),
+            None,
         )
         .await;
         let error = result.unwrap_err();
@@ -170,7 +208,7 @@ mod tests {
         let retry = state.launch_jobs.begin("queued-launch".into()).unwrap();
         assert!(!retry.cancel.load(Ordering::Acquire));
         // Existing cfg-only clients still enter the ordinary validation gate.
-        let legacy = run_launch_preflight(&state, config::AppConfig::default(), None).await;
+        let legacy = run_launch_preflight(&state, config::AppConfig::default(), None, None).await;
         assert!(legacy.is_err());
         assert_ne!(legacy.unwrap_err().kind, crate::error::ErrorKind::Cancelled);
     }
@@ -183,6 +221,7 @@ mod tests {
             &state,
             config::AppConfig::default(),
             Some("exit-launch".into()),
+            None,
         )
         .await;
         let error = result.unwrap_err();

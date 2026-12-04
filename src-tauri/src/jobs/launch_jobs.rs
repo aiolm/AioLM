@@ -7,7 +7,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
-const PREFLIGHT_HANDOFF_TTL: Duration = Duration::from_secs(30);
+pub(crate) const PREFLIGHT_HANDOFF_TTL: Duration = Duration::from_secs(30);
 const MAX_PREFLIGHT_HANDOFFS: usize = 32;
 
 pub(crate) struct PreflightHandoff {
@@ -16,6 +16,10 @@ pub(crate) struct PreflightHandoff {
     pub capabilities: Option<crate::runtime::RuntimeCapabilities>,
     pub hardware_fingerprint: Option<String>,
     pub completed_at: Instant,
+    /// Keeps the target reported as starting until its start command takes
+    /// the handoff. Dropping the handoff (taken, cancelled, replaced or
+    /// purged) releases it; a stop of the target cancels it.
+    pub lease: Option<crate::session::PendingStartGuard>,
 }
 
 #[derive(Default)]
@@ -307,6 +311,7 @@ mod tests {
             capabilities: None,
             hardware_fingerprint: None,
             completed_at: Instant::now() - age,
+            lease: None,
         }
     }
 

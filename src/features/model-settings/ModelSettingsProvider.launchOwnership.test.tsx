@@ -191,6 +191,7 @@ it.each(['en', 'ko', 'ja', 'zh'] as const)('keeps a cancelled handed-off launch 
     await waitFor(() => expect(start).toBeEnabled());
     fireEvent.click(start);
     await waitFor(() => expect(api.preflightLaunch).toHaveBeenCalledOnce());
+    expect(defined(vi.mocked(api.preflightLaunch).mock.calls[0])[2]).toBe('work');
     await waitFor(() => expect(editor).not.toBeInTheDocument());
     await act(async () => preflight.resolve(structuredClone(defined(vi.mocked(api.preflightLaunch).mock.calls[0])[0])));
     await waitFor(() => expect(api.sessionStart).toHaveBeenCalledOnce());

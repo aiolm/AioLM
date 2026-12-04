@@ -59,6 +59,15 @@ fn take_matching_handoff(
     let Some(handoff) = state.launch_jobs.take_handoff(id) else {
         return Ok(None);
     };
+    // The target was stopped after its preflight finished. That stop covered
+    // this launch, which the status views already stopped reporting.
+    if handoff
+        .lease
+        .as_ref()
+        .is_some_and(crate::session::PendingStartGuard::is_cancelled)
+    {
+        return Err(AppError::cancelled("server start cancelled"));
+    }
     cfg.normalize();
     if config::execution::snapshot(cfg) != handoff.execution {
         return Ok(None);
@@ -529,9 +538,12 @@ pub(super) async fn run_start_server(
     persist: Option<bool>,
     operation_id: Option<String>,
 ) -> Result<String, AppError> {
-    let pending = state
-        .sessions
-        .begin_pending_start(session::DEFAULT_SESSION_ID)?;
+    // Status views report the default session as starting from here on,
+    // through the queue wait, validation and the stop of replaced sessions.
+    let pending = state.sessions.begin_pending_launch(
+        session::DEFAULT_SESSION_ID,
+        session::PendingLaunch::new(&cfg.active_model, operation_id.as_deref()),
+    )?;
     let launch_cancel = pending.cancel_flag();
     let serving = operation_id
         .map(|id| state.launch_jobs.begin_launch(id, launch_cancel.clone()))
@@ -924,9 +936,25 @@ fn server_status_response(state: &AppState) -> Result<serde_json::Value, AppErro
         .lock()
         .map_err(|_| "server state lock was poisoned".to_string())?;
     teardown = server::reap_if_exited(&mut server, &state.err);
+    // An accepted load request is reported as starting before its process
+    // exists. The previous attempt's diagnostics do not describe that load.
+    let pending = session::shows_pending_launch(server.lifecycle)
+        .then(|| state.sessions.pending_launch(session::DEFAULT_SESSION_ID))
+        .flatten();
+    let lifecycle = if pending.is_some() {
+        server::Lifecycle::Starting
+    } else {
+        server.lifecycle
+    };
 
     let mut response = serde_json::Map::new();
-    response.insert("state".into(), server.lifecycle.as_str().into());
+    response.insert("state".into(), lifecycle.as_str().into());
+    if let Some(operation_id) = pending
+        .as_ref()
+        .and_then(|launch| launch.operation_id.as_ref())
+    {
+        response.insert("pending_operation_id".into(), operation_id.clone().into());
+    }
     if let Some(engine) = &server.engine {
         response.insert(
             "engine".into(),
@@ -946,6 +974,8 @@ fn server_status_response(state: &AppState) -> Result<serde_json::Value, AppErro
     }
     if !server.model.is_empty() {
         response.insert("model".into(), server.model.clone().into());
+    } else if let Some(launch) = pending.as_ref().filter(|launch| !launch.model.is_empty()) {
+        response.insert("model".into(), launch.model.clone().into());
     }
     if server.lifecycle == server::Lifecycle::Ready && !server.api_key.is_empty() {
         response.insert("api_key".into(), server.api_key.clone().into());
@@ -957,10 +987,10 @@ fn server_status_response(state: &AppState) -> Result<serde_json::Value, AppErro
         response.insert("pid".into(), child.id().into());
     }
     let log_tail = state.err.tail();
-    if !log_tail.trim().is_empty() {
+    if pending.is_none() && !log_tail.trim().is_empty() {
         response.insert("log_tail".into(), log_tail.into());
     }
-    if let Some(error) = &server.last_error {
+    if let Some(error) = server.last_error.as_ref().filter(|_| pending.is_none()) {
         response.insert(
             "error".into(),
             server::redact_text(error, &server.redaction_secret).into(),
@@ -1130,6 +1160,164 @@ mod tests {
         assert_eq!(status["engine"]["provider"], "vllm");
         assert_eq!(status["engine"]["runtime_variant"], "vllm-metal");
         assert_eq!(status["engine"]["runtime_id"], "synthetic-metal-runtime");
+    }
+
+    /// Poll a launch once, so it registers its request and parks at the gate.
+    async fn park<F: std::future::Future>(launch: std::pin::Pin<&mut F>)
+    where
+        F::Output: std::fmt::Debug,
+    {
+        let mut launch = launch;
+        tokio::select! {
+            biased;
+            result = &mut launch => panic!("queued launch finished: {result:?}"),
+            _ = std::future::ready(()) => {}
+        }
+    }
+
+    #[tokio::test]
+    async fn an_accepted_default_load_reports_starting_before_its_process_exists() {
+        let state = AppState::default();
+        {
+            let mut model = state.server.lock().unwrap();
+            model.lifecycle = server::Lifecycle::Failed;
+            model.last_error = Some("synthetic previous failure".into());
+        }
+        let gate = state.operation.lock().await;
+        let cfg = config::AppConfig {
+            active_model: "models/queued.gguf".into(),
+            ..Default::default()
+        };
+        let start = run_start_server(&state, cfg, Some(false), Some("queued-load".into()));
+        tokio::pin!(start);
+        park(start.as_mut()).await;
+
+        let status = server_status_response(&state).unwrap();
+        assert_eq!(status["state"], "starting");
+        assert_eq!(status["model"], "models/queued.gguf");
+        assert_eq!(status["pending_operation_id"], "queued-load");
+        assert!(
+            status.get("error").is_none(),
+            "the previous attempt's failure does not describe the queued load"
+        );
+
+        stop_default_session(&state).await.unwrap();
+        let status = server_status_response(&state).unwrap();
+        assert_eq!(status["state"], "stopped");
+        assert!(status.get("pending_operation_id").is_none());
+        drop(gate);
+        let error = start.await.unwrap_err();
+        assert_eq!(error.kind, crate::error::ErrorKind::Cancelled);
+        assert_eq!(server_status_response(&state).unwrap()["state"], "stopped");
+    }
+
+    /// A live stand-in for a model process; a ready target without one is
+    /// reaped as crashed on its next status read.
+    fn idle_child() -> std::process::Child {
+        if cfg!(windows) {
+            std::process::Command::new("cmd")
+                .args(["/C", "ping -n 30 127.0.0.1 >NUL"])
+                .spawn()
+                .unwrap()
+        } else {
+            std::process::Command::new("sh")
+                .args(["-c", "sleep 30"])
+                .spawn()
+                .unwrap()
+        }
+    }
+
+    fn attach_ready(target: &Mutex<server::ServerState>, model: &str) {
+        let mut state = target.lock().unwrap();
+        state.begin_launch();
+        state.attach_starting(
+            idle_child(),
+            "http://127.0.0.1:1/v1".into(),
+            "synthetic-key".into(),
+            model.into(),
+            String::new(),
+            String::new(),
+        );
+        state.mark_ready();
+    }
+
+    #[tokio::test]
+    async fn a_ready_model_keeps_reporting_running_while_its_replacement_waits() {
+        let state = AppState::default();
+        attach_ready(&state.server, "models/current.gguf");
+        let gate = state.operation.lock().await;
+        let cfg = config::AppConfig {
+            active_model: "models/replacement.gguf".into(),
+            ..Default::default()
+        };
+        let start = run_start_server(&state, cfg, Some(false), None);
+        tokio::pin!(start);
+        park(start.as_mut()).await;
+        let status = server_status_response(&state).unwrap();
+        assert_eq!(status["state"], "running");
+        assert_eq!(status["model"], "models/current.gguf");
+        state
+            .sessions
+            .cancel_pending_start(session::DEFAULT_SESSION_ID);
+        drop(gate);
+        assert_eq!(
+            start.await.unwrap_err().kind,
+            crate::error::ErrorKind::Cancelled
+        );
+        stop_default_session(&state).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_preflight_handoff_keeps_its_target_starting_until_stopped_or_released() {
+        let state = AppState::default();
+        let mut cfg = config::AppConfig {
+            active_model: "models/prepared.gguf".into(),
+            ..Default::default()
+        };
+        cfg.normalize();
+        let handoff = |lease| crate::launch_jobs::PreflightHandoff {
+            execution: config::execution::snapshot(&cfg),
+            gpu: gpu::ResolvedGpu::default(),
+            capabilities: None,
+            hardware_fingerprint: None,
+            completed_at: std::time::Instant::now(),
+            lease: Some(lease),
+        };
+        let lease = |state: &AppState| {
+            state
+                .sessions
+                .begin_pending_launch(
+                    session::DEFAULT_SESSION_ID,
+                    session::PendingLaunch::new("models/prepared.gguf", Some("prepared")),
+                )
+                .unwrap()
+        };
+
+        // Stopping the target between preflight and start cancels that start.
+        state
+            .launch_jobs
+            .store_handoff("prepared", handoff(lease(&state)))
+            .unwrap();
+        assert_eq!(server_status_response(&state).unwrap()["state"], "starting");
+        stop_default_session(&state).await.unwrap();
+        assert_eq!(server_status_response(&state).unwrap()["state"], "stopped");
+        let error = take_matching_handoff(&state, Some("prepared"), &mut cfg.clone())
+            .err()
+            .expect("a stopped target refuses its pending handoff");
+        assert_eq!(error.kind, crate::error::ErrorKind::Cancelled);
+        assert!(state
+            .sessions
+            .pending_launch(session::DEFAULT_SESSION_ID)
+            .is_none());
+
+        // Cancelling the operation releases the handoff and its starting state.
+        state
+            .launch_jobs
+            .store_handoff("prepared", handoff(lease(&state)))
+            .unwrap();
+        assert_eq!(server_status_response(&state).unwrap()["state"], "starting");
+        state.launch_jobs.cancel("prepared").unwrap();
+        assert_eq!(server_status_response(&state).unwrap()["state"], "stopped");
     }
 
     #[tokio::test]
@@ -1680,6 +1868,7 @@ mod tests {
                     capabilities: Some(expected_caps.clone()),
                     hardware_fingerprint: None,
                     completed_at: std::time::Instant::now(),
+                    lease: None,
                 },
             )
             .unwrap();
@@ -1726,6 +1915,7 @@ mod tests {
                     capabilities: Some(expected_caps),
                     hardware_fingerprint: None,
                     completed_at: std::time::Instant::now(),
+                    lease: None,
                 },
             )
             .unwrap();

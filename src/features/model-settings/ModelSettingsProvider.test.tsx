@@ -122,7 +122,8 @@ describe('model settings target application', () => {
     const dialog = await open(store, { target: { kind: 'default' } });
     mocks.preflightLaunch.mockRejectedValueOnce(new Error('Selected runtime rejected this model'));
     await act(async () => { await apply(dialog, dialog.initialConfig, 'start'); });
-    expect(mocks.preflightLaunch).toHaveBeenCalledWith(expect.objectContaining({ active_provider: 'custom.example', active_runtime: 'specific-build', active_model: 'deployment.json' }), expect.any(String));
+    // Naming the target lets the backend report it as loading during the check.
+    expect(mocks.preflightLaunch).toHaveBeenCalledWith(expect.objectContaining({ active_provider: 'custom.example', active_runtime: 'specific-build', active_model: 'deployment.json' }), expect.any(String), 'default');
     expect(store.updateConfig).toHaveBeenCalledOnce();
     expect(screen.queryByTestId('settings-dialog')).not.toBeInTheDocument();
     expect(await screen.findByText('Selected runtime rejected this model')).toBeInTheDocument();

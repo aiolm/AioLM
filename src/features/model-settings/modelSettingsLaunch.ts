@@ -20,7 +20,7 @@ export async function launchModelSettings({ latest, liveProfiles, setLaunching, 
             await capturedEditor.request.onApply?.(saved, application);
             assertNotCancelled();
             stage('checking', modelSettingsLaunchCopy[locale].preflightChecking);
-            const prepared = await api.preflightLaunch(saved, owner.id);
+            const prepared = await api.preflightLaunch(saved, owner.id, id);
             assertNotCancelled();
             let launchConfig = saved;
             let launchApplication = application;

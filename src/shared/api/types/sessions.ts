@@ -63,6 +63,9 @@ export type ServerState = "stopped" | "starting" | "running" | "stopping" | "fai
 export interface ServerStatus {
   engine?: EngineInfo;
   state: ServerState;
+  /** The operation whose accepted load request this `starting` state reports,
+   * before that load has a process; absent once it spawns or for other states. */
+  pending_operation_id?: string;
   url?: string;
   model?: string;
   api_key?: string;

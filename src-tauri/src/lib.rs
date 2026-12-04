@@ -573,6 +573,17 @@ pub fn run() {
     // locked by a compiler or virus scanner.
     tauri::async_runtime::spawn_blocking(runtime::sweep_orphaned_work);
     tauri::async_runtime::spawn(commands::server::idle_watchdog(app.handle().clone()));
+    // Status views re-read as soon as a load request is accepted or released,
+    // rather than showing no model until their next poll.
+    {
+        use tauri::Emitter;
+        let handle = app.handle().clone();
+        app.state::<AppState>()
+            .sessions
+            .set_launch_listener(std::sync::Arc::new(move || {
+                let _ = handle.emit(session::LAUNCH_CHANGED_EVENT, ());
+            }));
+    }
 
     app.run(|app_handle, event| match event {
         #[cfg(target_os = "macos")]

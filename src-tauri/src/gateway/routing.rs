@@ -89,6 +89,9 @@ impl ModelSource {
                 });
             }
         }
+        // A load the app accepted but has not spawned yet (queued, validating
+        // or stopping the model it replaces) is loading too, not missing.
+        loading += self.sessions.pending_launches().len();
         ready.sort_by(|a, b| (&a.model_id, &a.session_id).cmp(&(&b.model_id, &b.session_id)));
         // Two sessions serving the same file must stay individually
         // addressable, so each is advertised with its session id appended.
@@ -537,6 +540,23 @@ mod tests {
             Err("model_loading".into())
         );
         default.lock().unwrap().lifecycle = Lifecycle::Failed;
+        assert_eq!(resolved(&source, None), Err("model_not_loaded".into()));
+    }
+
+    #[test]
+    fn an_accepted_load_without_a_process_yet_is_loading_not_missing() {
+        let (source, default, sessions) = source();
+        default.lock().unwrap().lifecycle = Lifecycle::Failed;
+        let queued = sessions
+            .begin_pending_launch(
+                "named",
+                crate::session::PendingLaunch::new("models/queued.gguf", None),
+            )
+            .unwrap();
+        assert_eq!(resolved(&source, None), Err("model_loading".into()));
+        sessions.cancel_pending_start("named");
+        assert_eq!(resolved(&source, None), Err("model_not_loaded".into()));
+        drop(queued);
         assert_eq!(resolved(&source, None), Err("model_not_loaded".into()));
     }
 

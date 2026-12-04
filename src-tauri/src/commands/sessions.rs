@@ -51,7 +51,12 @@ pub(super) async fn run_session_start(
             trimmed.to_string()
         }
     };
-    let pending = state.sessions.begin_pending_start(&id)?;
+    // Status views report this session as starting from here on, through the
+    // queue wait, validation and the stop of replaced sessions.
+    let pending = state.sessions.begin_pending_launch(
+        &id,
+        session::PendingLaunch::new(&cfg.active_model, operation_id.as_deref()),
+    )?;
     let launch_cancel = pending.cancel_flag();
     let serving = operation_id
         .map(|id| state.launch_jobs.begin_launch(id, launch_cancel.clone()))
@@ -193,7 +198,11 @@ pub(crate) fn session_summary_list(
     collect_sessions(&state, session::build_summary)
 }
 
-fn collect_sessions<T>(
+/// Snapshot every session, then describe accepted load requests: a stopped
+/// or failed target with one reports starting, and a session whose entry does
+/// not exist yet is listed as starting. Requests are read after the targets,
+/// so a launch that registers while they are read is still listed.
+fn collect_sessions<T: session::PendingLaunchView>(
     state: &AppState,
     snapshot: impl Fn(
         &str,
@@ -203,31 +212,207 @@ fn collect_sessions<T>(
     ) -> (T, Option<server::Teardown>),
 ) -> Result<Vec<T>, AppError> {
     let mut out = Vec::new();
-    let (status, teardown) = {
+    let (status, lifecycle, teardown) = {
         let mut server = state
             .server
             .lock()
             .map_err(|_| "server state lock was poisoned".to_string())?;
-        snapshot(
+        let (status, teardown) = snapshot(
             session::DEFAULT_SESSION_ID,
             "default",
             &mut server,
             &state.err,
-        )
+        );
+        (status, server.lifecycle, teardown)
     };
-    out.push(status);
+    out.push((session::DEFAULT_SESSION_ID.to_string(), status, lifecycle));
     drop(teardown);
     for entry in state.sessions.entries() {
         let name = entry.display_name();
-        let (status, teardown) = {
+        let (status, lifecycle, teardown) = {
             let mut server = entry
                 .state
                 .lock()
                 .map_err(|_| "server state lock was poisoned".to_string())?;
-            snapshot(&entry.id, &name, &mut server, &entry.err)
+            let (status, teardown) = snapshot(&entry.id, &name, &mut server, &entry.err);
+            (status, server.lifecycle, teardown)
         };
-        out.push(status);
+        out.push((entry.id.clone(), status, lifecycle));
         drop(teardown);
     }
-    Ok(out)
+    let mut pending = state.sessions.pending_launches();
+    for (id, status, lifecycle) in &mut out {
+        let Some(index) = pending.iter().position(|(pending_id, _)| pending_id == id) else {
+            continue;
+        };
+        let (_, launch) = pending.remove(index);
+        if session::shows_pending_launch(*lifecycle) {
+            status.show_pending_launch(&launch);
+        }
+    }
+    let mut statuses: Vec<T> = out.into_iter().map(|(_, status, _)| status).collect();
+    statuses.extend(
+        pending
+            .iter()
+            .map(|(id, launch)| T::pending_only(id, launch)),
+    );
+    Ok(statuses)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A ready target needs a live process, or its next status read reaps it.
+    fn attach_ready(target: &std::sync::Mutex<server::ServerState>, model: &str) {
+        let child = if cfg!(windows) {
+            std::process::Command::new("cmd")
+                .args(["/C", "ping -n 30 127.0.0.1 >NUL"])
+                .spawn()
+                .unwrap()
+        } else {
+            std::process::Command::new("sh")
+                .args(["-c", "sleep 30"])
+                .spawn()
+                .unwrap()
+        };
+        let mut state = target.lock().unwrap();
+        state.begin_launch();
+        state.attach_starting(
+            child,
+            "http://127.0.0.1:1/v1".into(),
+            "synthetic-key".into(),
+            model.into(),
+            String::new(),
+            String::new(),
+        );
+        state.mark_ready();
+    }
+
+    fn summary<'a>(
+        listed: &'a [session::SessionSummary],
+        id: &str,
+    ) -> Option<&'a session::SessionSummary> {
+        listed.iter().find(|item| item.id == id)
+    }
+
+    #[tokio::test]
+    async fn a_new_session_is_listed_as_starting_from_the_moment_its_load_is_accepted() {
+        let state = AppState::default();
+        let gate = state.operation.lock().await;
+        let cfg = config::AppConfig {
+            active_model: "models/queued.gguf".into(),
+            ..Default::default()
+        };
+        let start = run_session_start(
+            &state,
+            "synthetic-new".into(),
+            cfg,
+            Some(true),
+            Some(false),
+            None,
+        );
+        tokio::pin!(start);
+        tokio::select! {
+            biased;
+            result = &mut start => panic!("queued launch finished: {result:?}"),
+            _ = std::future::ready(()) => {}
+        }
+
+        // No entry exists until the launch is admitted, yet the load is listed.
+        assert!(state.sessions.get("synthetic-new").is_none());
+        let listed = collect_sessions(&state, session::build_summary).unwrap();
+        let queued = summary(&listed, "synthetic-new").expect("accepted load is listed");
+        assert_eq!(queued.state, "starting");
+        assert_eq!(queued.model.as_deref(), Some("models/queued.gguf"));
+        assert_eq!(summary(&listed, "default").unwrap().state, "stopped");
+        let detailed = collect_sessions(&state, session::build_status).unwrap();
+        assert_eq!(
+            detailed
+                .iter()
+                .find(|item| item.id == "synthetic-new")
+                .map(|item| item.state.as_str()),
+            Some("starting")
+        );
+
+        state.sessions.cancel_pending_start("synthetic-new");
+        let listed = collect_sessions(&state, session::build_summary).unwrap();
+        assert!(summary(&listed, "synthetic-new").is_none());
+        drop(gate);
+        assert_eq!(
+            start.await.unwrap_err().kind,
+            crate::error::ErrorKind::Cancelled
+        );
+        assert!(
+            summary(
+                &collect_sessions(&state, session::build_summary).unwrap(),
+                "synthetic-new"
+            )
+            .is_none(),
+            "a cancelled load leaves nothing behind"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_session_with_an_accepted_retry_reports_starting_without_the_old_failure() {
+        let state = AppState::default();
+        let entry = state
+            .sessions
+            .get_or_create("synthetic-retry", "Synthetic retry")
+            .unwrap();
+        {
+            let mut model = entry.state.lock().unwrap();
+            model.lifecycle = server::Lifecycle::Failed;
+            model.last_error = Some("synthetic previous failure".into());
+        }
+        let ready = state
+            .sessions
+            .get_or_create("synthetic-ready", "Synthetic ready")
+            .unwrap();
+        attach_ready(&ready.state, "models/current.gguf");
+        let retry = state
+            .sessions
+            .begin_pending_launch(
+                "synthetic-retry",
+                session::PendingLaunch::new("models/retry.gguf", None),
+            )
+            .unwrap();
+        let replacement = state
+            .sessions
+            .begin_pending_launch(
+                "synthetic-ready",
+                session::PendingLaunch::new("models/replacement.gguf", None),
+            )
+            .unwrap();
+
+        let detailed = collect_sessions(&state, session::build_status).unwrap();
+        let retried = detailed
+            .iter()
+            .find(|item| item.id == "synthetic-retry")
+            .unwrap();
+        assert_eq!(retried.state, "starting");
+        assert_eq!(retried.name, "Synthetic retry");
+        assert_eq!(retried.model.as_deref(), Some("models/retry.gguf"));
+        assert!(retried.error.is_none());
+        let serving = detailed
+            .iter()
+            .find(|item| item.id == "synthetic-ready")
+            .unwrap();
+        assert_eq!(serving.state, "running");
+        assert_eq!(serving.model.as_deref(), Some("models/current.gguf"));
+        assert_eq!(detailed.len(), 3, "a tracked session is never listed twice");
+
+        drop(retry);
+        drop(replacement);
+        let detailed = collect_sessions(&state, session::build_status).unwrap();
+        let failed = detailed
+            .iter()
+            .find(|item| item.id == "synthetic-retry")
+            .unwrap();
+        assert_eq!(failed.state, "failed");
+        assert!(failed.error.is_some());
+        super::super::server::stop_session_by_id(&state, "synthetic-ready")
+            .await
+            .unwrap();
+    }
 }

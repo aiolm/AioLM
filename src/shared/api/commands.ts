@@ -155,8 +155,10 @@ export const mcpCancelToolCall = (callId: string) => invoke<void>("mcp_cancel_to
 
 export interface LaunchOptions { persist?: boolean; operationId?: string }
 export const startServer = (cfg: AppConfig, options?: LaunchOptions) => invoke<string>("start_server", { cfg, ...options });
-export const preflightLaunch = (cfg: AppConfig, operationId?: string) =>
-  invoke<AppConfig>('preflight_launch', { cfg, ...(operationId ? { operationId } : {}) });
+/** `sessionId` names the session being loaded, which status views then report as
+ * starting from the preflight on; stopping that session cancels the preflight. */
+export const preflightLaunch = (cfg: AppConfig, operationId?: string, sessionId?: string) =>
+  invoke<AppConfig>('preflight_launch', { cfg, ...(operationId ? { operationId } : {}), ...(sessionId ? { sessionId } : {}) });
 /** Cancel only this preflight, including one whose IPC command is still queued. */
 export const cancelLaunchPreflight = (operationId: string) => invoke<void>('preflight_launch_cancel', { operationId });
 /** Cancel one launch across preflight, queue admission and its native generation. */
@@ -240,6 +242,13 @@ export function onRuntimeProgress(
 export function onPerformanceBenchmarkProgress(cb: (progress: PerformanceBenchmarkProgress) => void): Promise<UnlistenFn> {
   if (!isNativeRuntimeAvailable()) return Promise.reject(new Error(NATIVE_RUNTIME_ERROR));
   return listen<PerformanceBenchmarkProgress>("performance-bench-progress", (event) => cb(event.payload));
+}
+
+/** A model load was accepted or released by the backend, before or without any
+ * process change a status poll would otherwise be the first to notice. */
+export function onSessionLaunchChanged(cb: () => void): Promise<UnlistenFn> {
+  if (!isNativeRuntimeAvailable()) return Promise.reject(new Error(NATIVE_RUNTIME_ERROR));
+  return listen<null>("session-launch-changed", () => cb());
 }
 
 export function onModelDownloadProgress(

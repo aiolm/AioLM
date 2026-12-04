@@ -507,6 +507,7 @@ async fn isolated_public_launch_refusal_fixture() {
                 capabilities: Some(handoff_caps.clone()),
                 hardware_fingerprint: Some(hardware.to_owned()),
                 completed_at: std::time::Instant::now(),
+                lease: None,
             },
         )
         .unwrap();
@@ -543,6 +544,7 @@ async fn isolated_public_launch_refusal_fixture() {
                 capabilities: Some(handoff_caps),
                 hardware_fingerprint: Some(hardware.to_owned()),
                 completed_at: std::time::Instant::now(),
+                lease: None,
             },
         )
         .unwrap();

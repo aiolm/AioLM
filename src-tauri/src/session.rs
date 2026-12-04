@@ -18,6 +18,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
 };
+use std::time::Instant;
 
 pub const DEFAULT_SESSION_ID: &str = "default";
 
@@ -52,7 +53,54 @@ impl SessionEntry {
 #[derive(Default)]
 pub struct SessionManager {
     extra: Mutex<HashMap<String, Arc<SessionEntry>>>,
-    pending_starts: Mutex<HashMap<String, Vec<Arc<AtomicBool>>>>,
+    pending_starts: Mutex<HashMap<String, Vec<PendingStart>>>,
+    launch_listener: Mutex<Option<LaunchListener>>,
+}
+
+/// Told whenever an accepted load request appears or goes away, so status
+/// views can re-read instead of waiting for their next poll.
+pub type LaunchListener = Arc<dyn Fn() + Send + Sync>;
+
+/// The desktop event a [`LaunchListener`] emits to the webview.
+pub const LAUNCH_CHANGED_EVENT: &str = "session-launch-changed";
+
+/// What an accepted load request shows before its process exists.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PendingLaunch {
+    /// The requested primary model; empty when the request did not name one.
+    pub model: String,
+    /// Display name for a session that has no tracked entry yet.
+    pub name: String,
+    /// The frontend operation that owns this request, if it supplied one.
+    pub operation_id: Option<String>,
+    /// A preflight result waiting for its start command stops counting as a
+    /// load once the handoff itself would have expired.
+    pub expires_at: Option<Instant>,
+}
+
+impl PendingLaunch {
+    pub fn new(model: &str, operation_id: Option<&str>) -> Self {
+        let model = model.trim();
+        Self {
+            model: model.to_string(),
+            name: crate::model_names::resolve_display_name(model),
+            operation_id: operation_id.map(str::to_string),
+            expires_at: None,
+        }
+    }
+}
+
+struct PendingStart {
+    cancel: Arc<AtomicBool>,
+    launch: PendingLaunch,
+}
+
+impl PendingStart {
+    /// A cancelled or expired request no longer represents a load on its way.
+    fn visible(&self, now: Instant) -> bool {
+        !self.cancel.load(Ordering::Acquire)
+            && self.launch.expires_at.is_none_or(|deadline| now < deadline)
+    }
 }
 
 pub struct PendingStartGuard {
@@ -65,22 +113,114 @@ impl PendingStartGuard {
     pub fn cancel_flag(&self) -> Arc<AtomicBool> {
         self.cancel.clone()
     }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Acquire)
+    }
 }
 
 impl Drop for PendingStartGuard {
     fn drop(&mut self) {
-        {
+        let removed = {
             let mut pending = self
                 .manager
                 .pending_starts
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
+            let mut removed = false;
             if let Some(tokens) = pending.get_mut(&self.id) {
-                tokens.retain(|current| !Arc::ptr_eq(current, &self.cancel));
+                let before = tokens.len();
+                tokens.retain(|current| !Arc::ptr_eq(&current.cancel, &self.cancel));
+                removed = tokens.len() != before;
                 if tokens.is_empty() {
                     pending.remove(&self.id);
                 }
             }
+            removed
+        };
+        if removed {
+            self.manager.notify_launch_change();
+        }
+    }
+}
+
+/// Whether a target in `lifecycle` reports an accepted load request as
+/// starting. A ready or starting target already describes itself: a ready
+/// model keeps serving until the replacement actually stops it.
+pub fn shows_pending_launch(lifecycle: Lifecycle) -> bool {
+    matches!(
+        lifecycle,
+        Lifecycle::Stopped | Lifecycle::Stopping | Lifecycle::Failed | Lifecycle::Crashed
+    )
+}
+
+/// A status snapshot that can describe an accepted load request.
+pub trait PendingLaunchView: Sized {
+    /// Report the target as starting the requested model. Diagnostics of the
+    /// previous attempt belong to that attempt, not to the load now pending.
+    fn show_pending_launch(&mut self, launch: &PendingLaunch);
+    /// Describe a session whose load was accepted before its entry exists.
+    fn pending_only(id: &str, launch: &PendingLaunch) -> Self;
+}
+
+impl PendingLaunchView for SessionSummary {
+    fn show_pending_launch(&mut self, launch: &PendingLaunch) {
+        self.state = Lifecycle::Starting.as_str().to_string();
+        if self.model.is_none() && !launch.model.is_empty() {
+            self.model = Some(launch.model.clone());
+        }
+    }
+
+    fn pending_only(id: &str, launch: &PendingLaunch) -> Self {
+        let mut summary = Self {
+            id: id.to_string(),
+            name: if launch.name.is_empty() {
+                id.to_string()
+            } else {
+                launch.name.clone()
+            },
+            state: String::new(),
+            url: None,
+            model: None,
+            mmproj: None,
+            draft_model: None,
+            pid: None,
+            active_requests: 0,
+            idle_seconds: 0,
+        };
+        summary.show_pending_launch(launch);
+        summary
+    }
+}
+
+impl PendingLaunchView for SessionStatus {
+    fn show_pending_launch(&mut self, launch: &PendingLaunch) {
+        self.state = Lifecycle::Starting.as_str().to_string();
+        if self.model.is_none() && !launch.model.is_empty() {
+            self.model = Some(launch.model.clone());
+        }
+        self.error = None;
+        self.log_tail = None;
+    }
+
+    fn pending_only(id: &str, launch: &PendingLaunch) -> Self {
+        let summary = SessionSummary::pending_only(id, launch);
+        Self {
+            engine: None,
+            id: summary.id,
+            name: summary.name,
+            state: summary.state,
+            url: None,
+            model: summary.model,
+            mmproj: None,
+            draft_model: None,
+            api_key: None,
+            pid: None,
+            active_requests: 0,
+            idle_seconds: 0,
+            log_tail: None,
+            error: None,
+            execution: None,
         }
     }
 }
@@ -112,13 +252,37 @@ impl SessionManager {
     }
 
     pub fn begin_pending_start(self: &Arc<Self>, id: &str) -> Result<PendingStartGuard, String> {
-        let cancel = Arc::new(AtomicBool::new(false));
+        self.begin_pending_launch(id, PendingLaunch::default())
+    }
+
+    /// Accept a load request for `id`. Until the guard drops, status views
+    /// report a stopped or failed target as starting `launch.model`.
+    pub fn begin_pending_launch(
+        self: &Arc<Self>,
+        id: &str,
+        launch: PendingLaunch,
+    ) -> Result<PendingStartGuard, String> {
+        self.track_pending_launch(id, Arc::new(AtomicBool::new(false)), launch)
+    }
+
+    /// Like [`Self::begin_pending_launch`], but cancelled through `cancel`, a
+    /// token the caller already owns (a preflight's own cancellation).
+    pub fn track_pending_launch(
+        self: &Arc<Self>,
+        id: &str,
+        cancel: Arc<AtomicBool>,
+        launch: PendingLaunch,
+    ) -> Result<PendingStartGuard, String> {
         self.pending_starts
             .lock()
             .map_err(|_| "pending session registry lock was poisoned".to_string())?
             .entry(id.to_string())
             .or_default()
-            .push(cancel.clone());
+            .push(PendingStart {
+                cancel: cancel.clone(),
+                launch,
+            });
+        self.notify_launch_change();
         Ok(PendingStartGuard {
             manager: self.clone(),
             id: id.to_string(),
@@ -126,31 +290,93 @@ impl SessionManager {
         })
     }
 
+    /// The newest load request for `id` that is still on its way.
+    pub fn pending_launch(&self, id: &str) -> Option<PendingLaunch> {
+        let now = Instant::now();
+        self.pending_starts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(id)?
+            .iter()
+            .rev()
+            .find(|start| start.visible(now))
+            .map(|start| start.launch.clone())
+    }
+
+    /// Every id with a load request still on its way, with its newest request.
+    pub fn pending_launches(&self) -> Vec<(String, PendingLaunch)> {
+        let now = Instant::now();
+        let mut launches: Vec<_> = self
+            .pending_starts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .filter_map(|(id, starts)| {
+                starts
+                    .iter()
+                    .rev()
+                    .find(|start| start.visible(now))
+                    .map(|start| (id.clone(), start.launch.clone()))
+            })
+            .collect();
+        launches.sort_by(|left, right| left.0.cmp(&right.0));
+        launches
+    }
+
+    pub fn set_launch_listener(&self, listener: LaunchListener) {
+        *self
+            .launch_listener
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(listener);
+    }
+
+    /// Called without the pending registry lock, so a listener may read it.
+    fn notify_launch_change(&self) {
+        let listener = self
+            .launch_listener
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if let Some(listener) = listener {
+            listener();
+        }
+    }
+
     pub fn cancel_pending_start(&self, id: &str) {
-        {
+        let cancelled = {
             let pending = self
                 .pending_starts
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
+            let mut cancelled = false;
             if let Some(tokens) = pending.get(id) {
-                for cancel in tokens {
-                    cancel.store(true, Ordering::Release);
+                for start in tokens {
+                    cancelled |= !start.cancel.swap(true, Ordering::AcqRel);
                 }
             }
+            cancelled
+        };
+        if cancelled {
+            self.notify_launch_change();
         }
     }
 
     pub fn cancel_all_pending_starts(&self) {
-        {
+        let cancelled = {
             let pending = self
                 .pending_starts
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
+            let mut cancelled = false;
             for tokens in pending.values() {
-                for cancel in tokens {
-                    cancel.store(true, Ordering::Release);
+                for start in tokens {
+                    cancelled |= !start.cancel.swap(true, Ordering::AcqRel);
                 }
             }
+            cancelled
+        };
+        if cancelled {
+            self.notify_launch_change();
         }
     }
 
@@ -393,6 +619,116 @@ mod tests {
         drop(teardown);
         assert_eq!(summary["state"], detail.state);
         assert_eq!(summary["active_requests"], detail.active_requests);
+    }
+
+    #[test]
+    fn an_accepted_load_stays_visible_until_released_cancelled_or_expired() {
+        let manager = Arc::new(SessionManager::new());
+        let notified = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = notified.clone();
+        manager.set_launch_listener(Arc::new(move || {
+            counter.fetch_add(1, Ordering::Relaxed);
+        }));
+
+        let first = manager
+            .begin_pending_launch(
+                "s1",
+                PendingLaunch::new(" models/synthetic.gguf ", Some("op-1")),
+            )
+            .unwrap();
+        assert_eq!(notified.load(Ordering::Relaxed), 1);
+        let launch = manager
+            .pending_launch("s1")
+            .expect("accepted load is visible");
+        assert_eq!(launch.model, "models/synthetic.gguf");
+        assert_eq!(launch.operation_id.as_deref(), Some("op-1"));
+        assert_eq!(
+            manager.pending_launches(),
+            vec![("s1".to_string(), launch.clone())]
+        );
+        assert!(manager.pending_launch("other").is_none());
+
+        // A newer request for the same target describes what will load.
+        let newer = manager
+            .begin_pending_launch("s1", PendingLaunch::new("models/newer.gguf", None))
+            .unwrap();
+        assert_eq!(
+            manager.pending_launch("s1").unwrap().model,
+            "models/newer.gguf"
+        );
+
+        manager.cancel_pending_start("s1");
+        assert!(first.is_cancelled() && newer.is_cancelled());
+        assert!(manager.pending_launch("s1").is_none());
+        assert!(manager.pending_launches().is_empty());
+        let after_cancel = notified.load(Ordering::Relaxed);
+        // Repeating a cancellation changes nothing and announces nothing.
+        manager.cancel_pending_start("s1");
+        assert_eq!(notified.load(Ordering::Relaxed), after_cancel);
+        drop(first);
+        drop(newer);
+        assert_eq!(notified.load(Ordering::Relaxed), after_cancel + 2);
+
+        let expired = manager
+            .begin_pending_launch(
+                "s2",
+                PendingLaunch {
+                    expires_at: Some(Instant::now()),
+                    ..PendingLaunch::new("models/handoff.gguf", Some("op-2"))
+                },
+            )
+            .unwrap();
+        assert!(manager.pending_launch("s2").is_none());
+        drop(expired);
+
+        let shared = Arc::new(AtomicBool::new(false));
+        let tracked = manager
+            .track_pending_launch("s3", shared.clone(), PendingLaunch::default())
+            .unwrap();
+        assert!(manager.pending_launch("s3").is_some());
+        manager.cancel_pending_start("s3");
+        assert!(
+            shared.load(Ordering::Acquire),
+            "a stop cancels the owner's own token"
+        );
+        drop(tracked);
+    }
+
+    #[test]
+    fn only_targets_without_a_live_process_report_an_accepted_load() {
+        for lifecycle in [
+            Lifecycle::Stopped,
+            Lifecycle::Stopping,
+            Lifecycle::Failed,
+            Lifecycle::Crashed,
+        ] {
+            assert!(shows_pending_launch(lifecycle), "{lifecycle:?}");
+        }
+        for lifecycle in [Lifecycle::Starting, Lifecycle::Ready] {
+            assert!(!shows_pending_launch(lifecycle), "{lifecycle:?}");
+        }
+
+        let launch = PendingLaunch::new("models/synthetic.gguf", None);
+        let mut state = ServerState::new();
+        state.lifecycle = Lifecycle::Failed;
+        state.last_error = Some("previous attempt failed".into());
+        let err = Arc::new(ErrBuf::default());
+        let (mut status, teardown) = build_status("s1", "Session One", &mut state, &err);
+        drop(teardown);
+        assert!(status.error.is_some());
+        status.show_pending_launch(&launch);
+        assert_eq!(status.state, "starting");
+        assert_eq!(status.model.as_deref(), Some("models/synthetic.gguf"));
+        assert!(status.error.is_none() && status.log_tail.is_none());
+
+        let listed = SessionSummary::pending_only("new-session", &launch);
+        assert_eq!(listed.state, "starting");
+        assert_eq!(listed.model.as_deref(), Some("models/synthetic.gguf"));
+        assert!(!listed.name.is_empty());
+        let unnamed = SessionStatus::pending_only("new-session", &PendingLaunch::default());
+        assert_eq!(unnamed.name, "new-session");
+        assert_eq!(unnamed.state, "starting");
+        assert!(unnamed.model.is_none() && unnamed.api_key.is_none());
     }
 
     #[test]

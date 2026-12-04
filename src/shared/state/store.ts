@@ -10,6 +10,7 @@ import { withManualOverrides } from "../config/tuningDefaults";
 import { migrateProfileLibrary } from "../config/profileMigration";
 import { trackInitialRead } from "../ui/initialLayout";
 import { storedLocale } from "../i18n/i18nCatalog";
+import { notifySessionStatusChanged } from "../runtime/sessionEvents";
 
 export interface AppStore {
   cfg: api.AppConfig | null;
@@ -203,7 +204,11 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
       throw new Error("A different model launch is already in progress.");
     }
     const currentStatus = statusRef.current;
-    if (operationInFlight.current || currentStatus.state === "starting" || currentStatus.state === "stopping") throw new Error("A model operation is already in progress.");
+    // The backend reports a load as starting from its preflight on. That
+    // state is this launch's own, not another operation in progress.
+    const ownPendingLaunch = currentStatus.state === "starting" && Boolean(options?.operationId)
+      && currentStatus.pending_operation_id === options?.operationId;
+    if (operationInFlight.current || (currentStatus.state === "starting" && !ownPendingLaunch) || currentStatus.state === "stopping") throw new Error("A model operation is already in progress.");
     if (currentStatus.state === "running" && !replaceRunning) {
       if (options?.operationId) throw new Error("A model is already running. Stop or replace it before starting another model.");
       return currentStatus.url ?? "";
@@ -332,7 +337,21 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
       schedule();
     };
     document.addEventListener("visibilitychange", onVisibility);
-    return () => { pollStopped.current = true; if (pollTimer.current !== null) window.clearTimeout(pollTimer.current); pollTimer.current = null; document.removeEventListener("visibilitychange", onVisibility); };
+    // An accepted load is reported as starting before any poll would notice it.
+    let launchListenerDisposed = false;
+    let unlistenLaunch: (() => void) | undefined;
+    void api.onSessionLaunchChanged(() => {
+      void refreshStatus();
+      notifySessionStatusChanged();
+    }).then(unlisten => {
+      if (launchListenerDisposed) unlisten();
+      else unlistenLaunch = unlisten;
+    }, () => undefined);
+    return () => {
+      pollStopped.current = true; if (pollTimer.current !== null) window.clearTimeout(pollTimer.current); pollTimer.current = null; document.removeEventListener("visibilitychange", onVisibility);
+      launchListenerDisposed = true;
+      unlistenLaunch?.();
+    };
   }, [options.pollIntervalMs, refreshStatus]);
 
   useEffect(() => {

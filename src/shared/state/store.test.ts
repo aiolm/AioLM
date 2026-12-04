@@ -9,10 +9,12 @@ import { testConfig } from "../../testing/appStore";
 import { emptyProfileLibrary, profileTargetKey } from "../config/settingsProfiles";
 import { loadLocale } from "../i18n/i18nUnified";
 import { defined } from "../../testing/assertDefined";
+import { SESSION_STATUS_CHANGED_EVENT } from "../runtime/sessionEvents";
 
 vi.mock("../api/index", () => ({
   isNativeRuntimeAvailable: vi.fn(() => true), getConfig: vi.fn(),
   serverStatus: vi.fn(), startServer: vi.fn(), stopServer: vi.fn(), cancelLaunch: vi.fn(), saveConfig: vi.fn(),
+  onSessionLaunchChanged: vi.fn(),
 }));
 
 function deferred<T>() {
@@ -41,6 +43,7 @@ beforeEach(() => {
   vi.mocked(api.serverStatus).mockResolvedValue({ state: "stopped" });
   vi.mocked(api.stopServer).mockResolvedValue(undefined);
   vi.mocked(api.cancelLaunch).mockResolvedValue(undefined);
+  vi.mocked(api.onSessionLaunchChanged).mockResolvedValue(() => undefined);
 });
 
 afterEach(() => { vi.useRealTimers(); });
@@ -382,6 +385,50 @@ it("does not report a polled starting process as a successful launch without a r
   await waitFor(() => expect(result.current.status.state).toBe("starting"));
   await act(async () => { await expect(result.current.start()).rejects.toThrow("already in progress"); });
   expect(api.startServer).not.toHaveBeenCalled();
+});
+
+it("starts a launch whose own preflight the backend already reports as starting, but no other one", async () => {
+  vi.mocked(api.serverStatus).mockResolvedValue({ state: "starting", model: "prepared.gguf", pending_operation_id: "prepared-launch" });
+  const ready = deferred<string>();
+  vi.mocked(api.startServer).mockReturnValueOnce(ready.promise);
+  const { result } = renderHook(() => useAppStore({ pollIntervalMs: 60_000 }));
+  await waitFor(() => expect(result.current.bootState).toBe("ready"));
+  await waitFor(() => expect(result.current.status.pending_operation_id).toBe("prepared-launch"));
+  await act(async () => {
+    await expect(result.current.start(result.current.cfg!, false, { persist: false, operationId: "other-launch" })).rejects.toThrow("already in progress");
+    await expect(result.current.start(result.current.cfg!)).rejects.toThrow("already in progress");
+  });
+  expect(api.startServer).not.toHaveBeenCalled();
+  let launch!: Promise<string>;
+  act(() => { launch = result.current.start(result.current.cfg!, false, { persist: false, operationId: "prepared-launch" }); });
+  expect(api.startServer).toHaveBeenCalledExactlyOnceWith(result.current.cfg, { persist: false, operationId: "prepared-launch" });
+  vi.mocked(api.serverStatus).mockResolvedValue({ state: "running", url: "http://localhost:8080/v1" });
+  await act(async () => { ready.resolve("http://localhost:8080/v1"); await launch; });
+  expect(result.current.status.state).toBe("running");
+});
+
+it("re-reads model status as soon as the backend accepts or releases a load", async () => {
+  let announce: (() => void) | undefined;
+  const unlisten = vi.fn();
+  vi.mocked(api.onSessionLaunchChanged).mockImplementation(async callback => { announce = callback; return unlisten; });
+  const sessionsChanged = vi.fn();
+  window.addEventListener(SESSION_STATUS_CHANGED_EVENT, sessionsChanged);
+  try {
+    const { result, unmount } = renderHook(() => useAppStore({ pollIntervalMs: 60_000 }));
+    await waitFor(() => expect(result.current.bootState).toBe("ready"));
+    await waitFor(() => expect(announce).toBeDefined());
+    await waitFor(() => expect(api.serverStatus).toHaveBeenCalled());
+    const reads = vi.mocked(api.serverStatus).mock.calls.length;
+    vi.mocked(api.serverStatus).mockResolvedValue({ state: "starting", model: "queued.gguf" });
+    await act(async () => { announce!(); });
+    await waitFor(() => expect(result.current.status).toEqual({ state: "starting", model: "queued.gguf" }));
+    expect(vi.mocked(api.serverStatus).mock.calls.length).toBe(reads + 1);
+    expect(sessionsChanged).toHaveBeenCalledOnce();
+    unmount();
+    expect(unlisten).toHaveBeenCalledOnce();
+  } finally {
+    window.removeEventListener(SESSION_STATUS_CHANGED_EVENT, sessionsChanged);
+  }
 });
 
 it("cancels an immediately handed-off start without a late target-wide stop or false success", async () => {
