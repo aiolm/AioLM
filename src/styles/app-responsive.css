@@ -58,14 +58,35 @@
     font-weight: 600;
   }
 
+  /* The end column holds three icon buttons and must fit them, or they spill over
+     the model execution bar; the title keeps its width up to a cap, and the bar
+     (capped at 540px below) takes what is left. */
   .aiolm-header {
-    grid-template-columns: minmax(96px, 1fr) minmax(0, 540px) minmax(80px, 1fr);
+    grid-template-columns: fit-content(220px) minmax(0, 1fr) max-content;
     padding-inline: var(--ui-canvas-padding);
     gap: 10px;
   }
 
   .aiolm-runtime-context {
     max-width: 540px;
+  }
+
+  /* Once the sidebar folds into the menu, the status shows as its colored dot
+     (the label stays its accessible name and tooltip) so the model name keeps
+     room in every locale. */
+  .aiolm-runtime-context .aiolm-status-sizer {
+    display: none;
+  }
+
+  .aiolm-runtime-context .aiolm-status-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .app-feedback-layer,
@@ -150,6 +171,22 @@
 
   .tuning-sampler-chain__add {
     flex-wrap: wrap;
+  }
+}
+
+/* Between phone layout and roomy tablet widths the bar still shares the first
+   line with the title and icons: the runtime slot keeps only its icon. */
+@media (min-width: 640px) and (max-width: 767px) {
+  .aiolm-header {
+    grid-template-columns: fit-content(160px) minmax(0, 1fr) max-content;
+  }
+
+  .aiolm-runtime-context {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+  }
+
+  .aiolm-context-runtime .aiolm-context-label {
+    display: none;
   }
 }
 

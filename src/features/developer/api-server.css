@@ -9,7 +9,8 @@
 .api-server-control { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex: 0 1 auto; min-inline-size: 0; margin: 0; padding: 0; border: 0; background: transparent; }
 .api-server-control > button { flex-shrink: 0; }
 .api-server-control .developer-api-status { display: inline-flex; align-items: center; gap: 10px; min-inline-size: 0; }
-.api-server-control .developer-api-status p { margin: 0; max-inline-size: 34rem; color: var(--ui-muted); font-size: var(--ui-text-support); line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Two lines fit the longer translations (ja, zh) without cutting the sentence. */
+.api-server-control .developer-api-status p { display: -webkit-box; margin: 0; max-inline-size: 34rem; color: var(--ui-muted); font-size: var(--ui-text-support); line-height: 1.45; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 
 .api-section { min-inline-size: 0; padding: 24px 26px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-panel); background: var(--ui-panel); box-shadow: var(--ui-elev-1); }
 .api-connection { container: api-connection / inline-size; }

@@ -309,6 +309,12 @@
   background: var(--ui-status-success-dot);
 }
 
+/* Without its tinted fill, the success ink sits on the loaded row's accent wash
+   and falls just under 4.5:1 in light mode; lean it toward the body ink. */
+.models-model-row.is-loaded .models-model-actions .app-badge--success {
+  color: color-mix(in oklab, var(--tone-success-ink) 80%, var(--ui-ink));
+}
+
 .models-file-actions .app-button,
 .models-model-actions .app-button {
   min-height: 30px;

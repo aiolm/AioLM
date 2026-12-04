@@ -5,6 +5,7 @@ import type { ViewId } from "../../shared/types/navigation";
 import StableLabel from "../../shared/ui/StableLabel";
 import StatusBadge from "../../shared/ui/StatusBadge";
 import type { BadgeTone } from "../../shared/ui/Badge";
+import { useModelNames } from "../../shared/ui/ModelName";
 import { formatGibWithUnit, formatTps, formatUptime } from "./dashboardFormat";
 
 interface DashboardSessionsZoneProps {
@@ -97,6 +98,8 @@ export default function DashboardSessionsZone({
     [],
   );
 
+  // Rows name the model as the rest of the app does; the full path stays in the tooltip.
+  const modelNames = useModelNames(sessions.map((session) => session.model ?? ""));
   const activeSessionsCount = sessions.filter(
     (session) => session.state === "running" || session.state === "starting",
   ).length;
@@ -170,8 +173,9 @@ export default function DashboardSessionsZone({
           </div>
         ) : (
           <ul className="dashboard-session-items">
-            {sessions.map((session) => {
+            {sessions.map((session, index) => {
               const isSelected = session.id === selectedSessionId;
+              const modelName = modelNames[index];
               const pp = session.throughput.livePpTps ?? session.throughput.lastPpTps;
               const tg = session.throughput.liveTgTps ?? session.throughput.lastTgTps;
               const portSuffix = extractPortSuffix(session.url);
@@ -192,8 +196,8 @@ export default function DashboardSessionsZone({
                   >
                     <div className="dashboard-session-top">
                       <div className="dashboard-session-identity">
-                        <strong className="dashboard-session-model">
-                          {session.model || copy.noModelSelected}
+                        <strong className="dashboard-session-model" title={session.model || undefined}>
+                          {modelName || copy.noModelSelected}
                         </strong>
                         <span className="dashboard-session-meta">{metaParts.join(" · ")}</span>
                       </div>

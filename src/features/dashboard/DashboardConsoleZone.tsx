@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { SessionTelemetry, TelemetryEvent, TerminalLine } from "../../shared/api/telemetry";
 import type { DashboardCopy } from "../../shared/i18n/dashboardCopy";
 import { CustomSelect } from "../../shared/ui/CustomSelect";
+import { useModelNames } from "../../shared/ui/ModelName";
 import StableLabel from "../../shared/ui/StableLabel";
 import { formatClockTime } from "./dashboardFormat";
 
@@ -60,11 +61,12 @@ export default function DashboardConsoleZone({
   );
 
   const terminalSession = sessions.find((session) => session.id === terminalSessionId);
+  const modelNames = useModelNames(sessions.map((session) => session.model ?? ""));
   const terminalOptions =
     sessions.length > 0
-      ? sessions.map((session) => ({
+      ? sessions.map((session, index) => ({
           value: session.id,
-          label: `${session.model || session.name} (${session.id})`,
+          label: `${modelNames[index] || session.name} (${session.id})`,
         }))
       : [{ value: "default", label: "default" }];
   const orderedEvents = events.slice().reverse();

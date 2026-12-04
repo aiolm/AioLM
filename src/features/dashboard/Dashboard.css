@@ -898,7 +898,11 @@
     flex: 0 0 auto;
   }
 
+  /* Stacked zones have no height to share, so the list takes its rows' height
+     (scrolling only past the cap) instead of a zero flex basis. */
   .dashboard-sessions-list {
+    flex: 0 1 auto;
+    min-height: auto;
     max-height: 260px;
   }
 
@@ -922,6 +926,12 @@
 @container dashboard (max-width: 520px) {
   .dashboard-hardware-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Rows are tall at phone width; the page scroll alone shows them. */
+  .dashboard-sessions-list {
+    max-height: none;
+    overflow-y: visible;
   }
 
   .dashboard-hw-card {

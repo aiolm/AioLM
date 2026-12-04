@@ -270,6 +270,26 @@ describe("Dashboard panel", () => {
     expect(screen.getByText("http://127.0.0.1:8082/v1")).toBeVisible();
   });
 
+  it("names loaded models by file name like the header, keeping the reported path in the tooltip", async () => {
+    const snapshot = buildSyntheticSnapshot();
+    snapshot.sessions = snapshot.sessions.map((session) => ({
+      ...session,
+      model: `C:/AioLM-test/models/library/${session.model}`,
+    }));
+    streamSnapshots(snapshot);
+    renderDashboard();
+
+    const row = await screen.findByRole("button", { name: /Synthetic-Main\.gguf/ });
+    expect(row).not.toHaveTextContent("C:/AioLM-test");
+    expect(within(row).getByText("Synthetic-Main.gguf")).toHaveAttribute(
+      "title",
+      "C:/AioLM-test/models/library/Synthetic-Main.gguf",
+    );
+    // The terminal's session picker uses the same name.
+    expect(screen.getByText("Synthetic-Main.gguf (default)")).toBeVisible();
+    expect(screen.queryByText((text) => text.includes("C:/AioLM-test"))).not.toBeInTheDocument();
+  });
+
   it("shows initial sample collection while < 4 history samples exist, then distinguishes unsupported GPU sensors", async () => {
     const base = buildSyntheticSnapshot();
     const warmingUp: DashboardSnapshot = {

@@ -864,6 +864,7 @@
 
 .aiolm-session-popover__foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -871,6 +872,12 @@
   border-top: 1px solid var(--ui-border);
   background: var(--ui-surface);
   flex-shrink: 0;
+}
+
+/* Long labels (Japanese, Chinese) move the second action to its own line
+   instead of breaking a word inside either button. */
+.aiolm-session-popover__foot > .app-button {
+  white-space: nowrap;
 }
 
 .aiolm-header-popover--activity .app-feedback-layer {
