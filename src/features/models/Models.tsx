@@ -10,6 +10,7 @@ import Badge from "../../shared/ui/Badge";
 import ConfirmDialog from "../../shared/ui/ConfirmDialog";
 import { CustomSelect } from '../../shared/ui/CustomSelect';
 import EmptyState from "../../shared/ui/EmptyState";
+import FolderPath from "../../shared/ui/FolderPath";
 import FeedbackBanner from "../../shared/ui/FeedbackBanner";
 import ModelBadges from '../../shared/ui/ModelBadges';
 import ModelIcon from '../../shared/ui/ModelIcon';
@@ -47,14 +48,7 @@ export default function ModelsPanel(props: ModelsPanelProps) {
         </div>
         <div className="models-folder" aria-busy={folderAction !== 'idle'}>
           <div className="models-folder-actions min-w-0 items-center gap-2">
-            <label htmlFor="models-dir" className="text-xs text-muted">{t("panel.modelsDirectory")}</label>
-            <input
-              id="models-dir"
-              value={normalizeDisplayPath(dir)}
-              readOnly
-              className="app-input min-w-0"
-              placeholder="models"
-            />
+            <FolderPath label={t("panel.modelsDirectory")} path={dir} empty={t("panel.loading")} />
             <div className="models-folder-buttons">
               <button type="button" data-icon="folder" onClick={() => void browse()} disabled={modelUpdates.busy || scanning || folderAction !== 'idle'} className="app-button app-button--secondary app-button--sm shrink-0"><StableLabel value={folderAction === 'saving' ? copy.saving : folderAction === 'choosing' ? t('status.working') : t("panel.browse")} labels={[copy.saving, t('status.working'), t("panel.browse")]} /></button>
             </div>

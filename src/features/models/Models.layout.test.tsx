@@ -453,7 +453,7 @@ describe('model folder persistence', () => {
     act(() => { fireEvent.click(browse); fireEvent.click(browse); });
     await waitFor(() => expect(api.saveConfig).toHaveBeenCalledOnce());
     await act(async () => {});
-    expect(screen.getByLabelText(panelText.en.modelsDirectory)).toHaveValue(folderA);
+    expect(screen.getByRole('group', { name: panelText.en.modelsDirectory })).toHaveTextContent(folderA);
     expect(screen.getByRole('button', { name: 'Configure & run: A.gguf' })).toBeVisible();
     expect(screen.getByRole('button', { name: /Saving/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Rescan' })).toBeDisabled();
@@ -463,7 +463,7 @@ describe('model folder persistence', () => {
     const error = screen.getByRole('alert');
     expect(error).toHaveTextContent('synthetic models directory save failure');
     expect(screen.getByLabelText('Saved folder')).toHaveTextContent(folderA);
-    expect(screen.getByLabelText(panelText.en.modelsDirectory)).toHaveValue(folderA);
+    expect(screen.getByRole('group', { name: panelText.en.modelsDirectory })).toHaveTextContent(folderA);
     expect(screen.getByRole('button', { name: 'Configure & run: A.gguf' })).toBeVisible();
     expect(screen.queryByText(panelText.en.modelsSaved)).not.toBeInTheDocument();
     fireEvent.click(within(error).getByRole('button', { name: 'Dismiss' }));
@@ -472,7 +472,7 @@ describe('model folder persistence', () => {
     vi.mocked(api.saveConfig).mockImplementationOnce(async value => ({ ...value, models_dir: savedB }));
     fireEvent.click(screen.getByRole('button', { name: panelText.en.browse }));
     expect(await screen.findByRole('button', { name: 'Configure & run: B.gguf' })).toBeVisible();
-    expect(screen.getByLabelText(panelText.en.modelsDirectory)).toHaveValue(savedB);
+    expect(screen.getByRole('group', { name: panelText.en.modelsDirectory })).toHaveTextContent(savedB);
     expect(screen.getByLabelText('Saved folder')).toHaveTextContent(savedB);
     expect(api.listModels).toHaveBeenCalledOnce();
     expect(defined(vi.mocked(api.listModels).mock.calls[0])[0]).toBe(savedB);
@@ -491,7 +491,7 @@ describe('model folder persistence', () => {
     expect(screen.getByRole('button', { name: 'Rescan' })).toBeDisabled();
     expect(api.pickModelsDir).toHaveBeenCalledOnce();
     await act(async () => { finishPicker(chosen); });
-    expect(screen.getByLabelText(panelText.en.modelsDirectory)).toHaveValue(folderA);
+    expect(screen.getByRole('group', { name: panelText.en.modelsDirectory })).toHaveTextContent(folderA);
     expect(screen.getByRole('button', { name: 'Configure & run: A.gguf' })).toBeVisible();
     expect(api.saveConfig).not.toHaveBeenCalled();
     expect(api.listModels).not.toHaveBeenCalled();

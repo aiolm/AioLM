@@ -4,7 +4,7 @@ import StableLabel from '../../shared/ui/StableLabel';
 import FeedbackBanner from '../../shared/ui/FeedbackBanner';
 import { CustomSelect } from '../../shared/ui/CustomSelect';
 import { providerCopy } from '../../shared/i18n/providerCopy';
-import { normalizeDisplayPath } from '../../shared/lib/displayPaths';
+import FolderPath from '../../shared/ui/FolderPath';
 import { useModelDownloads } from '../../shared/state/modelDownloadTask';
 import type { HfSearchFormat, HfSortKey } from '../../shared/api/index';
 import { isHfAuthError } from './discoverUtils';
@@ -61,10 +61,6 @@ export function DiscoverToolbar({ controller }: { controller: DiscoverController
   const hasFailedModelDownload = modelDownloadTasks.some(
     (task) => task.state === 'failed' || task.state === 'crashed',
   );
-  const destinationLabel = store.cfg?.models_dir
-    ? normalizeDisplayPath(store.cfg.models_dir)
-    : t("panel.loading");
-
   return (
     <>
       <header className="app-page-header">
@@ -72,12 +68,7 @@ export function DiscoverToolbar({ controller }: { controller: DiscoverController
           <h1 className="app-page-title">{providerCopy[locale].discoverTitle}</h1>
           <p className="app-page-description">{providerCopy[locale].discoverDescription}</p>
         </div>
-        <div className="discover-destination">
-          <span className="discover-destination__label">{t("panel.destination")}</span>
-          <span className="discover-destination__path font-mono" title={destinationLabel}>
-            {destinationLabel}
-          </span>
-        </div>
+        <FolderPath label={t("panel.destination")} path={store.cfg?.models_dir} empty={t("panel.loading")} />
       </header>
 
       <form

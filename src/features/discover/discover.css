@@ -7,32 +7,6 @@
   margin-bottom: 10px;
 }
 
-.discover-destination {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-  padding: 6px 12px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-control);
-  background: var(--ui-surface);
-  text-align: start;
-  font-size: var(--ui-text-caption);
-  color: var(--ui-muted);
-  max-width: min(100%, 26rem);
-}
-
-.discover-destination__label {
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.discover-destination__path {
-  min-width: 0;
-  color: var(--ui-ink);
-  overflow-wrap: anywhere;
-}
-
 .discover-toolbar-field {
   display: flex;
   flex-direction: column;

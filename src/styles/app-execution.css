@@ -23,7 +23,7 @@
 
 .models-folder {
   margin-bottom: 0;
-  flex: 0 1 30rem;
+  flex: 0 1 40rem;
   min-width: min(100%, 16rem);
   margin-inline-start: auto;
 }
@@ -32,26 +32,8 @@
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-}
-
-.models-folder-actions > label {
-  color: var(--ui-muted);
-  font-size: var(--ui-text-caption);
-  font-weight: 550;
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.models-folder-actions > input {
-  flex: 1 1 11rem;
-  min-width: 8rem;
-  min-height: 32px;
-  height: 32px;
-  padding: 4px 10px;
-  font-family: var(--font-mono);
-  font-size: var(--ui-text-support);
-  text-overflow: ellipsis;
 }
 
 .models-toolbar {
