@@ -6,7 +6,7 @@ import { notifySessionStatusChanged, sessionConfig } from '../../shared/runtime/
 import { anySessionActivity, sessionHasActivity } from '../../shared/state/sessionActivity';
 import { finishTask, updateTask } from '../../shared/state/taskRegistry';
 import { type ModelSettingsRequest } from '../../shared/state/modelSettingsContext';
-import { modelSettingsCopy } from '../../shared/i18n/modelSettingsCopy';
+import { modelSettingsLaunchCopy } from '../../shared/i18n/modelSettingsLaunchCopy';
 import type { LaunchCancellation, ProfilePersistenceOptions, SettingsEditor } from './modelSettingsPersistence';
 import { appliedProfile, mergeProfileEditor, profileLibrary, profileTargetConfigPatch } from './profiles/profileEditor';
 interface LaunchOptions extends ProfilePersistenceOptions {
@@ -19,13 +19,13 @@ export async function launchModelSettings({ latest, liveProfiles, setLaunching, 
           try {
             await capturedEditor.request.onApply?.(saved, application);
             assertNotCancelled();
-            stage('checking', modelSettingsCopy[locale].preflightChecking);
+            stage('checking', modelSettingsLaunchCopy[locale].preflightChecking);
             const prepared = await api.preflightLaunch(saved, owner.id);
             assertNotCancelled();
             let launchConfig = saved;
             let launchApplication = application;
             if (!settingsEqual(executionSettings(saved), executionSettings(prepared))) {
-              stage('saving', modelSettingsCopy[locale].pending);
+              stage('saving', modelSettingsLaunchCopy[locale].pending);
               const canonical = await latest.current.updateConfig(latestCfg => {
                 const definition = target.kind === 'session' ? latestCfg.sessions?.find(item => item.id === id) : undefined;
                 if (target.kind === 'session' && !definition) throw new Error(copy.missing);
@@ -49,7 +49,7 @@ export async function launchModelSettings({ latest, liveProfiles, setLaunching, 
               launchConfig = { ...canonicalTarget, stop_existing_sessions_on_load: saved.stop_existing_sessions_on_load };
               launchApplication = appliedProfile(launchConfig, id) ?? launchApplication;
             }
-            updateTask(owner.id, { action: { label: modelSettingsCopy[locale].recoverLaunch, onClick: () => open({
+            updateTask(owner.id, { action: { label: modelSettingsLaunchCopy[locale].recoverLaunch, onClick: () => open({
               ...capturedEditor.request, config: launchConfig, application: launchApplication, section: 'model',
             }) } });
             assertNotCancelled();
@@ -61,7 +61,7 @@ export async function launchModelSettings({ latest, liveProfiles, setLaunching, 
             assertNotCancelled();
             if (sessionHasActivity(id) || (list.find(item => item.id === id)?.active_requests ?? 0) > 0
               || (launchConfig.stop_existing_sessions_on_load !== false && (anySessionActivity() || list.some(session => (session.active_requests ?? 0) > 0)))) throw new Error(copy.activity);
-            stage('loading', modelSettingsCopy[locale].loadingModel);
+            stage('loading', modelSettingsLaunchCopy[locale].loadingModel);
             let readyStatus: api.ServerStatus | api.SessionStatus | undefined;
             if (target.kind === 'session') {
               readyStatus = await api.sessionStart(id, launchConfig, launchConfig.stop_existing_sessions_on_load, { persist: false, operationId: owner.id });

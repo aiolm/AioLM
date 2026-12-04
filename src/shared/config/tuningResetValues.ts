@@ -1,7 +1,18 @@
 import type { AppConfig } from '../api/types';
 import catalog from './tuningDefaultsCatalog.json';
+import tuningOptionsCatalog from './tuningServerOptionsCatalog.json';
 import { helpDefault } from './optionDefaults';
-import { SERVER_OPTIONS, type ServerOption } from './serverOptions';
+import { describeServerOption, type ServerOption } from './serverOptionSignature';
+
+/**
+ * Bundled help rows for the tuning flags only, generated from serverOptionsCatalog.json
+ * by scripts/sync-tuning-server-options.mjs. Startup paths reset values without loading
+ * the full catalog; a test keeps this subset equal to the full catalog's matching rows.
+ */
+export const TUNING_SERVER_OPTIONS: readonly ServerOption[] = tuningOptionsCatalog.options.flatMap(row => {
+  const option = describeServerOption(row.signature, row.description, row.group);
+  return option ? [option] : [];
+});
 
 /** Fresh values for controls; never read the previous manual configuration. */
 const FALLBACKS = {
@@ -32,12 +43,12 @@ export function defaultScalar(value: string | null): string | number | undefined
   return undefined;
 }
 
-export function tuningResetValues(options: readonly ServerOption[] = SERVER_OPTIONS): Partial<AppConfig> {
+export function tuningResetValues(options: readonly ServerOption[] = TUNING_SERVER_OPTIONS): Partial<AppConfig> {
   return Object.fromEntries(catalog.map(field => {
     const fallback = FALLBACKS[field.key as keyof typeof FALLBACKS];
     if (field.appDefault) return [field.key, field.resetValue];
     const matches = (option: ServerOption) => option.flags.some(flag => field.args.includes(flag));
-    const option = options.find(matches) ?? SERVER_OPTIONS.find(matches);
+    const option = options.find(matches) ?? TUNING_SERVER_OPTIONS.find(matches);
     const scalar = option ? defaultScalar(helpDefault(option.description)) : undefined;
     let value = typeof scalar === typeof fallback ? scalar : fallback;
     if ((field.key === 'spec_draft_ngl' || field.key === 'reasoning_budget_message') && typeof scalar === 'number') value = String(scalar);

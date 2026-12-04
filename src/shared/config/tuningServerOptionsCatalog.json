@@ -1,0 +1,156 @@
+{
+  "source": "https://raw.githubusercontent.com/ggml-org/llama.cpp/fa6769818708afd9807b22183ccda112fd563427/tools/server/README.md",
+  "commit": "fa6769818708afd9807b22183ccda112fd563427",
+  "options": [
+    {
+      "signature": "-t, --threads N",
+      "description": "number of CPU threads to use during generation (default: -1)\n(env: LLAMA_ARG_THREADS)",
+      "group": "Common params"
+    },
+    {
+      "signature": "-c, --ctx-size N",
+      "description": "size of the prompt context (default: 0, 0 = loaded from model)\n(env: LLAMA_ARG_CTX_SIZE)",
+      "group": "Common params"
+    },
+    {
+      "signature": "-b, --batch-size N",
+      "description": "logical maximum batch size (default: 2048)\n(env: LLAMA_ARG_BATCH)",
+      "group": "Common params"
+    },
+    {
+      "signature": "-ub, --ubatch-size N",
+      "description": "physical maximum batch size (default: 512)\n(env: LLAMA_ARG_UBATCH)",
+      "group": "Common params"
+    },
+    {
+      "signature": "--keep N",
+      "description": "number of tokens to keep from the initial prompt (default: 0, -1 = all)",
+      "group": "Common params"
+    },
+    {
+      "signature": "-fa, --flash-attn [on|off|auto]",
+      "description": "set Flash Attention use ('on', 'off', or 'auto', default: 'auto')\n(env: LLAMA_ARG_FLASH_ATTN)",
+      "group": "Common params"
+    },
+    {
+      "signature": "-ctk, --cache-type-k TYPE",
+      "description": "KV cache data type for K\nallowed values: f32, f16, bf16, q8_0, q4_0, q4_1, iq4_nl, q5_0, q5_1\n(default: f16)\n(env: LLAMA_ARG_CACHE_TYPE_K)",
+      "group": "Common params"
+    },
+    {
+      "signature": "-ctv, --cache-type-v TYPE",
+      "description": "KV cache data type for V\nallowed values: f32, f16, bf16, q8_0, q4_0, q4_1, iq4_nl, q5_0, q5_1\n(default: f16)\n(env: LLAMA_ARG_CACHE_TYPE_V)",
+      "group": "Common params"
+    },
+    {
+      "signature": "-ncmoe, --n-cpu-moe N",
+      "description": "keep the Mixture of Experts (MoE) weights of the first N layers in the CPU\n(env: LLAMA_ARG_N_CPU_MOE)",
+      "group": "Common params"
+    },
+    {
+      "signature": "-ngl, --gpu-layers, --n-gpu-layers N",
+      "description": "max. number of layers to store in VRAM, either an exact number, 'auto', or 'all' (default: auto)\n(env: LLAMA_ARG_N_GPU_LAYERS)",
+      "group": "Common params"
+    },
+    {
+      "signature": "--temp, --temperature N",
+      "description": "temperature (default: 0.80)",
+      "group": "Sampling params"
+    },
+    {
+      "signature": "--top-k N",
+      "description": "top-k sampling (default: 40, 0 = disabled)\n(env: LLAMA_ARG_TOP_K)",
+      "group": "Sampling params"
+    },
+    {
+      "signature": "--top-p N",
+      "description": "top-p sampling (default: 0.95, 1.0 = disabled)",
+      "group": "Sampling params"
+    },
+    {
+      "signature": "-np, --parallel N",
+      "description": "number of server slots (default: -1, -1 = auto)\n(env: LLAMA_ARG_N_PARALLEL)",
+      "group": "Server-specific params"
+    },
+    {
+      "signature": "-to, --timeout N",
+      "description": "server read/write timeout in seconds (default: 3600)\n(env: LLAMA_ARG_TIMEOUT)",
+      "group": "Server-specific params"
+    },
+    {
+      "signature": "--reasoning-format FORMAT",
+      "description": "controls whether thought tags are allowed and/or extracted from the response, and in which format they're returned; one of:\n- none: leaves thoughts unparsed in `message.content`\n- deepseek: puts thoughts in `message.reasoning_content`\n- deepseek-legacy: keeps `<think>` tags in `message.content` while also populating `message.reasoning_content`\n(default: auto)\n(env: LLAMA_ARG_THINK)",
+      "group": "Server-specific params"
+    },
+    {
+      "signature": "-rea, --reasoning [on|off|auto]",
+      "description": "Use reasoning/thinking in the chat ('on', 'off', or 'auto', default: 'auto' (detect from template))\n(env: LLAMA_ARG_REASONING)",
+      "group": "Server-specific params"
+    },
+    {
+      "signature": "--reasoning-effort LEVEL",
+      "description": "reasoning effort level given to the chat template: 'default' to keep the template default,\nor a level such as 'minimal', 'low', 'medium', 'high', 'xhigh' or 'max' (default: default)\n(env: LLAMA_ARG_REASONING_EFFORT)",
+      "group": "Server-specific params"
+    },
+    {
+      "signature": "--reasoning-budget N",
+      "description": "token budget for thinking: -1 for unrestricted, 0 for immediate end, N>0 for token budget (default: -1)\n(env: LLAMA_ARG_THINK_BUDGET)",
+      "group": "Server-specific params"
+    },
+    {
+      "signature": "--reasoning-budget-message MESSAGE",
+      "description": "message injected before the end-of-thinking tag when reasoning budget is exhausted (default: none)\n(env: LLAMA_ARG_THINK_BUDGET_MESSAGE)",
+      "group": "Server-specific params"
+    },
+    {
+      "signature": "--reasoning-preserve, --no-reasoning-preserve",
+      "description": "preserve reasoning trace in the full history, not just the last assistant message (default: enabled)\ncompatible with certain templates having 'supports_preserve_reasoning' capability\nexample: https://docs.z.ai/guides/capabilities/thinking-mode#preserved-thinking\n(env: LLAMA_ARG_REASONING_PRESERVE)",
+      "group": "Server-specific params"
+    },
+    {
+      "signature": "--sleep-idle-seconds SECONDS",
+      "description": "number of seconds of idleness after which the server will sleep (default: -1; -1 = disabled)",
+      "group": "Server-specific params"
+    },
+    {
+      "signature": "--spec-draft-n-max N",
+      "description": "number of tokens to draft for speculative decoding (default: 3)\n(env: LLAMA_ARG_SPEC_DRAFT_N_MAX)",
+      "group": "Server-specific params"
+    },
+    {
+      "signature": "--spec-draft-n-min N",
+      "description": "minimum number of draft tokens to use for speculative decoding (default: 0)\n(env: LLAMA_ARG_SPEC_DRAFT_N_MIN)",
+      "group": "Server-specific params"
+    },
+    {
+      "signature": "--spec-draft-p-split, --draft-p-split P",
+      "description": "speculative decoding split probability (default: 0.10)\n(env: LLAMA_ARG_SPEC_DRAFT_P_SPLIT)",
+      "group": "Server-specific params"
+    },
+    {
+      "signature": "--spec-draft-p-min, --draft-p-min P",
+      "description": "minimum speculative decoding probability (greedy) (default: 0.00)\n(env: LLAMA_ARG_SPEC_DRAFT_P_MIN)",
+      "group": "Server-specific params"
+    },
+    {
+      "signature": "--spec-draft-ngl, -ngld, --gpu-layers-draft, --n-gpu-layers-draft N",
+      "description": "max. number of draft model layers to store in VRAM, either an exact number, 'auto', or 'all' (default: auto)\n(env: LLAMA_ARG_N_GPU_LAYERS_DRAFT)",
+      "group": "Server-specific params"
+    },
+    {
+      "signature": "--spec-type none,draft-simple,draft-eagle3,draft-mtp,draft-dflash,draft-dspark,ngram-simple,ngram-map-k,ngram-map-k4v,ngram-mod,ngram-cache",
+      "description": "comma-separated list of types of speculative decoding to use (default: none)\n\n(env: LLAMA_ARG_SPEC_TYPE)",
+      "group": "Server-specific params"
+    },
+    {
+      "signature": "--draft, --draft-n, --draft-max N",
+      "description": "the argument has been removed. use --spec-draft-n-max or --spec-ngram-mod-n-max\n(env: LLAMA_ARG_DRAFT_MAX)",
+      "group": "Server-specific params"
+    },
+    {
+      "signature": "--draft-min, --draft-n-min N",
+      "description": "the argument has been removed. use --spec-draft-n-min or --spec-ngram-mod-n-min\n(env: LLAMA_ARG_DRAFT_MIN)",
+      "group": "Server-specific params"
+    }
+  ]
+}

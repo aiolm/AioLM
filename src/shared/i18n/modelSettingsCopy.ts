@@ -1,4 +1,7 @@
+import { modelSettingsLaunchCopy } from './modelSettingsLaunchCopy';
+
 const en = {
+  ...modelSettingsLaunchCopy.en,
   optionTools: 'Command and help tools', managedArguments: 'App-managed arguments', promptSection: 'Conversation instructions',
   externalOptions: 'These options are listed in the selected engine’s help or registration. Find an option by searching or choosing a group.',
   promptScope: 'AioLM conversation instructions. These are saved in the profile and sent with conversations, rather than passed as engine launch options.',
@@ -6,8 +9,6 @@ const en = {
   unverifiedCatalog: "Compatibility with this engine has not been checked for these local models.",
   exploreModels: "Browse other local models (compatibility unchecked)", unverifiedModel: 'Compatibility requires a model check',
   externalModelPath: 'Enter the file, folder or deployment path accepted by this engine. Format or filename alone does not establish compatibility.',
-  preflightChecking: 'Checking the selected engine and model…',
-  preparing: 'Preparing model launch…', loadingModel: 'Loading model…', launchCancelling: 'Cancelling model launch…', recoverLaunch: 'Review saved model settings',
   clearGpu: 'Clear GPU assignment',
   saveConfirmAction: 'Save changes',
   startConfirmTitle: 'Save these changes to “{name}” and start?', startConfirmAction: 'Save & start',
@@ -19,7 +20,7 @@ const en = {
   title: 'Model & settings', model: 'Model', runtime: 'Runtime & GPU', tuning: 'Performance & memory', sampling: 'Generation', reasoning: 'Reasoning', adapters: 'Auxiliary models & LoRA', advanced: 'Advanced', profiles: 'Profiles',
   search: 'Search models', path: 'Model path', selected: 'Selected', empty: 'No matching models. Enter a model path or manage the model folder.', refresh: 'Refresh', browse: 'Choose file',
   draft: 'Options are edited in the selected profile. Save to keep your changes.', save: 'Save profile', saveTarget: 'Save to: {name}', start: 'Save profile & start', applyBenchmark: 'Apply to benchmark', cancel: 'Cancel', close: 'Close',
-  discardTitle: 'Discard unsaved changes?', discardBody: 'Your changes to the selected profile have not been saved.', discard: 'Discard changes', keep: 'Keep editing', pending: 'Saving…', benchmarkControlled: '“Apply to benchmark” uses these launch settings only for this benchmark without modifying the saved profile. Use “Save profile” to persist them. The common API workload controls request settings; saved chat prompts and request values are not changed.',
+  discardTitle: 'Discard unsaved changes?', discardBody: 'Your changes to the selected profile have not been saved.', discard: 'Discard changes', keep: 'Keep editing', benchmarkControlled: '“Apply to benchmark” uses these launch settings only for this benchmark without modifying the saved profile. Use “Save profile” to persist them. The common API workload controls request settings; saved chat prompts and request values are not changed.',
   benchmarkRequest: 'The common benchmark request controls this value. The saved profile value is preserved; clear it explicitly to remove an old override.',
   selectRuntime: 'Select a runtime', manageRuntime: 'Manage runtimes', missingRuntime: 'The selected runtime is not ready to use. You can save these settings, but check it in runtime management and install it if needed before starting.',
   reset: 'Reset to runtime defaults', preset: 'Load preset', balanced: 'Balanced', cpu: 'CPU', maxGpu: 'Max GPU', tuningProfile: 'Load model tuning profile',
@@ -33,6 +34,7 @@ const en = {
 };
 type Copy = { [K in keyof typeof en]: string };
 const ko: Copy = {
+  ...modelSettingsLaunchCopy.ko,
   optionTools: '명령어·도움말 도구', managedArguments: '앱이 관리하는 인수', promptSection: '대화 지침',
   externalOptions: '선택한 엔진의 도움말과 등록 정보에서 확인한 옵션입니다. 검색하거나 그룹별로 찾아 설정하세요.',
   promptScope: 'AioLM의 대화 지침입니다. 프로필에 저장해 대화와 함께 전달하며 엔진 실행 옵션으로 넘기지 않습니다.',
@@ -40,8 +42,6 @@ const ko: Copy = {
   unverifiedCatalog: "아래 로컬 모델은 이 엔진과 함께 사용할 수 있는지 아직 확인하지 않았습니다.",
   exploreModels: "다른 로컬 모델 찾기 (호환성 미확인)", unverifiedModel: '실제 모델 확인 필요',
   externalModelPath: '이 엔진이 받는 파일·폴더·배포 설정 경로를 입력하세요. 파일 형식이나 이름만으로 호환성을 판단하지 않습니다.',
-  preflightChecking: '선택한 엔진과 모델을 확인하고 있습니다…',
-  preparing: '모델 실행을 준비하고 있습니다…', loadingModel: '모델을 불러오고 있습니다…', launchCancelling: '모델 실행을 취소하고 있습니다…', recoverLaunch: '저장된 모델 설정 검토',
   clearGpu: 'GPU 할당 해제',
   saveConfirmTitle: '이 변경을 “{name}” 프로필에 저장할까요?', saveConfirmUnchanged: '이 프로필에서 바뀌는 항목이 없습니다.',
   saveConfirmAction: '변경 저장',
@@ -53,7 +53,7 @@ const ko: Copy = {
   title: '모델 선택·설정', model: '모델', runtime: '런타임·GPU', tuning: '성능·메모리', sampling: '생성', reasoning: '추론', adapters: '보조 모델·LoRA', advanced: '고급', profiles: '프로필',
   search: '모델 검색', path: '모델 경로', selected: '선택됨', empty: '일치하는 모델이 없습니다. 모델 경로를 입력하거나 모델 폴더를 관리하세요.', refresh: '새로고침', browse: '파일 선택',
   draft: '선택한 프로필의 옵션을 편집합니다. 변경을 유지하려면 저장하세요.', save: '프로필 저장', saveTarget: '저장 대상: {name}', start: '프로필 저장 후 실행', applyBenchmark: '벤치마크에 적용', cancel: '취소', close: '닫기',
-  discardTitle: '편집 중인 변경을 버릴까요?', discardBody: '선택한 프로필의 변경 사항이 아직 저장되지 않았습니다.', discard: '변경 버리기', keep: '계속 편집', pending: '저장 중…',
+  discardTitle: '편집 중인 변경을 버릴까요?', discardBody: '선택한 프로필의 변경 사항이 아직 저장되지 않았습니다.', discard: '변경 버리기', keep: '계속 편집',
   benchmarkControlled: '“벤치마크에 적용”은 저장된 프로필을 바꾸지 않고 이 벤치마크 실행에만 현재 실행 설정을 적용합니다. 프로필에 저장하려면 “프로필 저장”을 사용하세요. 요청 설정은 공통 API 측정 조건이 결정하며 저장된 채팅 프롬프트와 요청 값은 변경하지 않습니다.',
   benchmarkRequest: '공통 벤치마크 요청이 이 값을 결정합니다. 프로필 값은 보존되며, 이전 재정의를 제거하려면 명시적으로 지워 주세요.',
   selectRuntime: '런타임 선택', manageRuntime: '추론 엔진 관리', missingRuntime: '선택한 런타임은 아직 사용할 준비가 되지 않았습니다. 설정은 저장할 수 있지만 실행 전에 추론 엔진 관리에서 상태를 확인하고 필요하면 설치하세요.',
@@ -67,6 +67,7 @@ const ko: Copy = {
   options: '런타임 옵션', optionSearch: '런타임 옵션 검색', optionApply: '편집기에 반영', unavailable: '사용 불가',
 };
 const ja: Copy = {
+  ...modelSettingsLaunchCopy.ja,
   optionTools: 'コマンド・ヘルプツール', managedArguments: 'アプリ管理の引数', promptSection: '会話の指示',
   externalOptions: '選択したエンジンのヘルプや登録情報にあるオプションです。検索やグループ選択で見つけて設定してください。',
   promptScope: 'AioLM の会話の指示です。プロファイルに保存し、エンジン起動オプションではなく会話と一緒に送信します。',
@@ -74,8 +75,6 @@ const ja: Copy = {
   unverifiedCatalog: "以下のローカルモデルは、このエンジンとの互換性がまだ確認されていません。",
   exploreModels: "他のローカルモデルを探す（互換性未確認）", unverifiedModel: 'モデルの確認が必要',
   externalModelPath: 'このエンジンが受け付けるファイル・フォルダー・配備設定のパスを入力してください。形式や名前だけでは互換性を判断できません。',
-  preflightChecking: '選択したエンジンとモデルを確認しています…',
-  preparing: 'モデル起動を準備しています…', loadingModel: 'モデルを読み込んでいます…', launchCancelling: 'モデル起動をキャンセルしています…', recoverLaunch: '保存したモデル設定を確認',
   clearGpu: 'GPU 割り当てを解除',
   saveConfirmTitle: 'この変更を「{name}」に保存しますか？', saveConfirmUnchanged: 'このプロファイルで変わる項目はありません。',
   pasteLabel: 'llama-server コマンドを貼り付け', pasteHint: 'モデルカードや投稿のコマンドを貼り付けると、下の設定に反映されます。行継続と引用符付きパスも解釈します。', pastePlaceholder: '-c 131072 -ngl 999 -fa on --temp 0.7', pasteApply: '貼り付けた設定を適用', pasteApplied: '{count}件の設定を適用しました。', pasteRejected: '適用できなかった項目:', pasteUnknown: 'このアプリに対応する設定がありません', pasteMissing: '値がありません', pasteBadValue: '許容範囲外です',
@@ -87,7 +86,7 @@ const ja: Copy = {
   title: 'モデル選択・設定', model: 'モデル', runtime: 'ランタイム・GPU', tuning: '性能・メモリ', sampling: '生成', reasoning: '推論', adapters: '補助モデル・LoRA', advanced: '詳細', profiles: 'プロファイル',
   search: 'モデルを検索', path: 'モデルパス', selected: '選択中', empty: '一致するモデルがありません。パスを入力するかモデルフォルダーを管理してください。', refresh: '更新', browse: 'ファイルを選択',
   draft: '選択中のプロファイルの設定を編集します。変更を保持するには保存してください。', save: 'プロファイルを保存', saveTarget: '保存先: {name}', start: 'プロファイルを保存して起動', applyBenchmark: 'ベンチマークに適用', cancel: 'キャンセル', close: '閉じる',
-  discardTitle: '未保存の変更を破棄しますか？', discardBody: '選択中のプロファイルの変更はまだ保存されていません。', discard: '変更を破棄', keep: '編集を続ける', pending: '保存中…',
+  discardTitle: '未保存の変更を破棄しますか？', discardBody: '選択中のプロファイルの変更はまだ保存されていません。', discard: '変更を破棄', keep: '編集を続ける',
   benchmarkControlled: '「ベンチマークに適用」は保存済みプロファイルを変更せず、このベンチマークだけに現在の起動設定を適用します。保存するには「プロファイルを保存」を使ってください。リクエスト設定は共通 API の測定条件で決まり、保存済みのプロンプトやリクエスト値は変更しません。',
   benchmarkRequest: 'この値は共通ベンチマークリクエストで決まります。プロファイル値は保持され、古い上書きは明示的に消去できます。',
   selectRuntime: 'ランタイムを選択', manageRuntime: '推論エンジン管理', missingRuntime: '選択したランタイムはまだ使用できません。設定は保存できますが、起動前に推論エンジン管理で状態を確認し、必要に応じてインストールしてください。',
@@ -100,6 +99,7 @@ const ja: Copy = {
   gpu: 'GPU 配置', automatic: '自動', tensorSplit: 'テンソル分割（カンマ区切りの重み）', truncated: 'モデル一覧が省略されています。フォルダーを絞るかパスを入力してください。', failureDetails: '詳細', options: 'ランタイムオプション', optionSearch: 'オプションを検索', optionApply: 'エディターを更新', unavailable: '利用不可',
 };
 const zh: Copy = {
+  ...modelSettingsLaunchCopy.zh,
   optionTools: '命令和帮助工具', managedArguments: '应用管理的参数', promptSection: '对话指令',
   externalOptions: '这些选项列于所选引擎的帮助或注册信息中。可通过搜索或选择分组来查找并设置。',
   promptScope: '这是 AioLM 的对话指令。它保存在预设中并随对话发送，不作为引擎启动选项传递。',
@@ -107,8 +107,6 @@ const zh: Copy = {
   unverifiedCatalog: "尚未检查以下本地模型能否与此引擎一起使用。",
   exploreModels: "查找其他本地模型（兼容性未检查）", unverifiedModel: '需要实际检查模型',
   externalModelPath: '请输入此引擎接受的文件、文件夹或部署配置路径。仅凭格式或文件名无法确定兼容性。',
-  preflightChecking: '正在检查所选引擎和模型…',
-  preparing: '正在准备启动模型…', loadingModel: '正在加载模型…', launchCancelling: '正在取消模型启动…', recoverLaunch: '查看已保存的模型设置',
   clearGpu: '清除 GPU 分配',
   saveConfirmTitle: '将这些更改保存到“{name}”吗？', saveConfirmUnchanged: '此配置档没有任何项目会改变。',
   pasteLabel: '粘贴 llama-server 命令', pasteHint: '粘贴模型卡片或帖子中的命令，其参数会填入下方设置。支持换行续行符和带引号的路径。', pastePlaceholder: '-c 131072 -ngl 999 -fa on --temp 0.7', pasteApply: '应用粘贴的设置', pasteApplied: '已应用 {count} 项设置。', pasteRejected: '未应用的项目：', pasteUnknown: '本应用没有对应的设置', pasteMissing: '缺少值', pasteBadValue: '超出允许范围',
@@ -120,7 +118,7 @@ const zh: Copy = {
   title: '模型选择与设置', model: '模型', runtime: '运行时与 GPU', tuning: '性能与内存', sampling: '生成', reasoning: '推理', adapters: '辅助模型与 LoRA', advanced: '高级', profiles: '配置预设',
   search: '搜索模型', path: '模型路径', selected: '已选择', empty: '没有匹配的模型。请输入路径或管理模型目录。', refresh: '刷新', browse: '选择文件',
   draft: '正在编辑所选预设中的选项。保存即可保留更改。', save: '保存预设', saveTarget: '保存到: {name}', start: '保存预设并启动', applyBenchmark: '应用到基准测试', cancel: '取消', close: '关闭',
-  discardTitle: '放弃未保存的修改？', discardBody: '所选预设的更改尚未保存。', discard: '放弃修改', keep: '继续编辑', pending: '正在保存…',
+  discardTitle: '放弃未保存的修改？', discardBody: '所选预设的更改尚未保存。', discard: '放弃修改', keep: '继续编辑',
   benchmarkControlled: '“应用到基准测试”仅将当前启动设置用于本次基准测试，不会修改已保存的预设。如需持久保存，请使用“保存预设”。请求设置由通用 API 测试条件决定，不会更改已保存的聊天提示词和请求值。',
   benchmarkRequest: '此值由通用基准测试请求决定。预设值保持不变；可显式清除旧覆盖值。',
   selectRuntime: '选择运行时', manageRuntime: '管理推理引擎', missingRuntime: '所选运行时尚不可用。可以保存设置，但启动前请在推理引擎管理中检查状态，并在需要时安装。',

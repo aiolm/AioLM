@@ -13,7 +13,7 @@ import { anySessionActivity, sessionHasActivity } from '../../shared/state/sessi
 import type { AppStore } from '../../shared/state/store';
 import { finishTask, getTaskSnapshot, registerTask, removeTask, updateTask } from '../../shared/state/taskRegistry';
 import { type ModelSettingsRequest } from '../../shared/state/modelSettingsContext';
-import { modelSettingsCopy } from '../../shared/i18n/modelSettingsCopy';
+import { modelSettingsLaunchCopy } from '../../shared/i18n/modelSettingsLaunchCopy';
 import { launchModelSettings } from './modelSettingsLaunch';
 import { appliedProfile, mergeProfileEditor, profileLibrary, profileLibraryConfigPatch, profileTargetConfigPatch, SettingsDeliveryError, type ProfileCommitResult, type ProfileEditorResult } from './profiles/profileEditor';
 import { applyProfile } from './profiles/profileWorkspaceState';
@@ -125,7 +125,7 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
         owner.cancelled = true; owner.cancellationError = undefined;
         if (persistOwner.current === owner.editorKey) setPreflightState('cancelling');
         const previousPhase = getTaskSnapshot().find(task => task.id === owner.id)?.phase;
-        updateTask(owner.id, { state: 'cancelling', phase: modelSettingsCopy[locale].launchCancelling });
+        updateTask(owner.id, { state: 'cancelling', phase: modelSettingsLaunchCopy[locale].launchCancelling });
         owner.cancellation = (async () => {
           try {
             if (target.kind === 'default' && owner.stage === 'loading') await latest.current.stop(owner.id);
@@ -148,7 +148,7 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
     const taskId = owner ? registerTask({
       id: owner.id, kind: 'model-launch', targetId: id,
       label: `${targetLabel} · ${modelDisplayName(draft.active_model)}`,
-      phase: modelSettingsCopy[locale].preparing, interruptible: true, cancel: owner.cancel,
+      phase: modelSettingsLaunchCopy[locale].preparing, interruptible: true, cancel: owner.cancel,
     }) : undefined;
     if (owner) { setLaunching(owner); setPreflightState('preparing'); }
     const stage = (value: LaunchCancellation['stage'], phase: string) => {
@@ -250,7 +250,7 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
       if (status?.state === 'running' && !liveProfiles.current.has(id)) liveProfiles.current.set(id, { model: live.active_model, pid: status.pid,
         application: structuredClone(resolveProfileApplicationOrDefault(live, profileLibrary(live), appliedProfile(live, id), profileTargetKey(live.active_model, id, providerOf(live))).application) });
       assertNotCancelled();
-      stage('saving', modelSettingsCopy[locale].pending);
+      stage('saving', modelSettingsLaunchCopy[locale].pending);
       application = { ...profile.application, model: next.active_model, settings: profileSettingsSnapshot(next) };
       const edit = { ...profile, application };
       let saved: api.AppConfig;
@@ -291,7 +291,7 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
         // The durable draft has been accepted. This owned promise includes the
         // long engine/model checks, canonical snapshot write, and readiness.
         // No callback below can close or rebase a subsequently opened editor.
-        updateTask(owner.id, { action: { label: modelSettingsCopy[locale].recoverLaunch, onClick: () => open({
+        updateTask(owner.id, { action: { label: modelSettingsLaunchCopy[locale].recoverLaunch, onClick: () => open({
           ...capturedEditor.request, config: saved, application, section: 'model',
         }) } });
         handedOff = true;

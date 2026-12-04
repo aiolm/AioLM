@@ -1,4 +1,4 @@
-import { Workbook } from 'exceljs';
+import { xlsxTable } from '../../../shared/lib/xlsxTable';
 import type { BenchmarkReport } from './benchmarkReport';
 
 const HEADER_FILL = 'FF1F3A5F';
@@ -66,40 +66,24 @@ function frozenColumnCount(columns: BenchmarkReport['columns']): number {
   return count;
 }
 
-/** Build an XLSX file with one plain, filterable table. Works in both Node and the browser bundle of ExcelJS. */
+/**
+ * Build an XLSX file with one plain, filterable table: a contrasting header,
+ * wrapped and vertically centred cells, numeric columns with their number
+ * format (text and numbers stay separate), frozen header and identifying
+ * columns, and an autofilter over all rows.
+ */
 export async function benchmarkWorkbook(report: BenchmarkReport): Promise<Uint8Array> {
   const { columns, rows } = report;
-  const workbook = new Workbook();
-  workbook.creator = 'AioLM';
-  workbook.lastModifiedBy = 'AioLM';
-  const sheet = workbook.addWorksheet(report.sheetName);
-  columns.forEach((column, index) => { sheet.getColumn(index + 1).width = column.width; });
-
   const labels = columns.map((column) => column.label);
-  const header = sheet.addRow(labels);
-  header.height = rowHeight(labels, columns, MIN_HEADER_HEIGHT);
-  columns.forEach((_, index) => {
-    const cell = header.getCell(index + 1);
-    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: HEADER_FILL } };
-    cell.font = { bold: true, color: { argb: HEADER_TEXT } };
-    cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+  return xlsxTable({
+    sheetName: report.sheetName,
+    columns: columns.map(({ label, width, numFmt }) => ({ label, width, numFmt })),
+    headerHeight: rowHeight(labels, columns, MIN_HEADER_HEIGHT),
+    rows: rows.map((values) => ({ values, height: rowHeight(values, columns, MIN_ROW_HEIGHT) })),
+    frozenColumns: frozenColumnCount(columns),
+    headerFill: HEADER_FILL,
+    headerText: HEADER_TEXT,
+    rowDivider: ROW_DIVIDER,
+    creator: 'AioLM',
   });
-
-  for (const values of rows) {
-    const row = sheet.addRow(values.map((value) => (typeof value === 'number' && !Number.isFinite(value) ? null : value)));
-    row.height = rowHeight(values, columns, MIN_ROW_HEIGHT);
-    columns.forEach((column, index) => {
-      const cell = row.getCell(index + 1);
-      // Text and numbers stay separate: numFmt only applies to real numeric cells.
-      if (typeof cell.value === 'number' && column.numFmt) cell.numFmt = column.numFmt;
-      cell.alignment = { vertical: 'middle', wrapText: true };
-      cell.border = { bottom: { style: 'thin', color: { argb: ROW_DIVIDER } } };
-    });
-  }
-
-  sheet.views = [{ state: 'frozen', xSplit: frozenColumnCount(columns), ySplit: 1 }];
-  sheet.autoFilter = { from: { row: 1, column: 1 }, to: { row: rows.length + 1, column: columns.length } };
-
-  // Copy into a plain Uint8Array: the browser bundle returns a polyfilled Buffer.
-  return new Uint8Array(await workbook.xlsx.writeBuffer());
 }

@@ -11,7 +11,7 @@ import { useAppStore } from "../shared/state/store";
 import EmptyState from "../shared/ui/EmptyState";
 import FeedbackBanner from "../shared/ui/FeedbackBanner";
 import ConfirmDialog from "../shared/ui/ConfirmDialog";
-import CommandPalette, { type CommandPaletteItem } from "../shared/ui/CommandPalette";
+import type { AppCommandPaletteOptions } from "./AppCommandPalette";
 import { commandPaletteCopy } from "../shared/i18n/commandPaletteCopy";
 import TaskStrip from "../shared/ui/TaskStrip";
 import { TaskCancellationProvider } from "../shared/ui/TaskCancellation";
@@ -22,8 +22,6 @@ import { PanelBoundary } from "../shared/ui/ErrorBoundary";
 import { navigationGroups, navigationText, type ViewId } from "./navigation";
 import AppHeader from "./AppHeader";
 import AppSidebar from "./AppSidebar";
-import { buildCommandPaletteItems, EMPTY_PALETTE_ITEMS } from "./buildCommandPaletteItems";
-import { useCommandPaletteData } from "./useCommandPaletteData";
 import InitialSurface, { SurfaceLoading } from "../shared/ui/InitialSurface";
 import type { SetupChoices } from "../features/onboarding/Onboarding";
 import type { SettingsNavigationRequest } from "../features/settings/Settings";
@@ -55,6 +53,8 @@ const BenchPanel = lazy(() => import("../features/bench/Bench"));
 const RuntimesPanel = lazy(() => import("../features/runtimes/Runtimes"));
 const ProjectsPanel = lazy(() => import("../features/projects/Projects"));
 const SettingsPanel = lazy(() => import("../features/settings/Settings"));
+// The palette, its search index and data readers load on first open.
+const AppCommandPalette = lazy(() => import("./AppCommandPalette"));
 const navigationEntries = navigationGroups.flatMap(group => group.items);
 
 function PanelLoading({ title }: { title: string }) {
@@ -167,6 +167,9 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   const paletteOpenRef = useRef(paletteOpen);
   paletteOpenRef.current = paletteOpen;
   const closePalette = useCallback(() => setPaletteOpen(false), []);
+  // Stays mounted after the first open so closing restores focus like before.
+  const [paletteLoaded, setPaletteLoaded] = useState(false);
+  if (paletteOpen && !paletteLoaded) setPaletteLoaded(true);
   const [pendingNavigation, setPendingNavigation] = useState<{ next: ViewId; task: string; afterConfirm?: () => void } | null>(null);
   const confirmedRuntimeEvents = useRef(new WeakSet<Event>());
   const menuRef = useRef<HTMLDialogElement>(null);
@@ -423,37 +426,33 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   const paletteCopy = commandPaletteCopy[locale];
   const isMacPlatform = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
   const paletteShortcut = isMacPlatform ? "⌘K" : "Ctrl K";
-  const paletteData = useCommandPaletteData({ open: paletteOpen, modelsDir: store.cfg?.models_dir });
-  const paletteItems: CommandPaletteItem[] = paletteOpen
-    ? buildCommandPaletteItems({
-        view,
-        locale,
-        t,
-        groupLabels: copy,
-        labelFor,
-        paletteCopy,
-        isMacPlatform,
-        isNative: api.isNativeRuntimeAvailable(),
-        canControlServer: Boolean(store.cfg) && !isStoppingOrBusy,
-        isStopAction,
-        serverActionLabel,
-        preferences,
-        cfg: store.cfg,
-        data: paletteData,
-        navigate,
-        openModels,
-        openModelSettingsSection,
-        openSessionSettings,
-        openSetting,
-        openChatThread,
-        openRuntimeEngine,
-        openInstalledModel,
-        openProject,
-        openMcpServer,
-        startDefaultSession,
-        stopDefaultSession,
-      })
-    : EMPTY_PALETTE_ITEMS;
+  const paletteOptions: AppCommandPaletteOptions = {
+    view,
+    locale,
+    t,
+    groupLabels: copy,
+    labelFor,
+    paletteCopy,
+    isMacPlatform,
+    isNative: api.isNativeRuntimeAvailable(),
+    canControlServer: Boolean(store.cfg) && !isStoppingOrBusy,
+    isStopAction,
+    serverActionLabel,
+    preferences,
+    cfg: store.cfg,
+    navigate,
+    openModels,
+    openModelSettingsSection,
+    openSessionSettings,
+    openSetting,
+    openChatThread,
+    openRuntimeEngine,
+    openInstalledModel,
+    openProject,
+    openMcpServer,
+    startDefaultSession,
+    stopDefaultSession,
+  };
 
   const panel = (id: ViewId, children: React.ReactNode) => <section key={id} hidden={view !== id} aria-label={labelFor(id)} className="app-panel-host" data-view={id}>
     <ActivePanelContext.Provider value={view === id}>{visited.has(id) && <PanelBoundary label={t(navigationEntries.find(item => item.id === id)!.label)}><LazyPanel title={labelFor(id)}>{children}</LazyPanel></PanelBoundary>}</ActivePanelContext.Provider>
@@ -535,10 +534,13 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
         pendingNavigation.afterConfirm?.();
       }}
     />
-    <CommandPalette
-      open={paletteOpen}
-      items={paletteItems}
-      onClose={closePalette}
-    />
+    {paletteLoaded && <Suspense fallback={null}>
+      <AppCommandPalette
+        open={paletteOpen}
+        onClose={closePalette}
+        modelsDir={store.cfg?.models_dir}
+        options={paletteOptions}
+      />
+    </Suspense>}
   </div></PanelFeedbackProvider>;
 }

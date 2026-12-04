@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import { parseRuntimeHelp, SERVER_OPTIONS } from './serverOptions';
 import { tuningOptionMetadata } from '../../features/tuning/tuningOptionInfo';
-import { defaultScalar, tuningResetValues } from './tuningResetValues';
+import { defaultScalar, TUNING_SERVER_OPTIONS, tuningResetValues } from './tuningResetValues';
+import tuningCatalog from './tuningDefaultsCatalog.json';
 import { ADVANCED_SAMPLING_FIELDS } from '../../features/tuning/tuningFields';
 import { tuningDisplayConfig } from '../../features/tuning/tuningResetState';
 import { testConfig } from '../../testing/appStore';
@@ -35,5 +36,17 @@ describe('default display and reset agreement', () => {
     const options = parseRuntimeHelp('--spec-draft-ngl N           layers (default: 32)');
     expect(tuningResetValues(options).spec_draft_ngl).toBe('32');
     expect(tuningOptionMetadata('spec_draft_ngl', options, true).defaults.value).toBe('32');
+  });
+});
+
+describe('startup tuning option subset', () => {
+  it('holds exactly the full catalog rows for tuning flags, in catalog order', () => {
+    // Regenerate with `node scripts/sync-tuning-server-options.mjs` when this fails.
+    const flags = new Set(tuningCatalog.flatMap(field => field.args));
+    const expected = SERVER_OPTIONS.filter(option => option.flags.some(flag => flags.has(flag)));
+    expect(TUNING_SERVER_OPTIONS).toEqual(expected);
+  });
+  it('resets to the same values as the full bundled catalog', () => {
+    expect(tuningResetValues()).toEqual(tuningResetValues(SERVER_OPTIONS));
   });
 });
