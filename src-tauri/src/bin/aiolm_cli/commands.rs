@@ -1,0 +1,477 @@
+//! Command handlers and the dispatcher that runs a parsed `CliCommand`.
+
+use super::args::{parse_command, CliCommand};
+use super::configure::{config_set_value, config_value, redact_config};
+use super::lifecycle::{
+    server_start, server_start_unlocked, server_status, server_stop, server_stop_unlocked,
+};
+use super::logs::read_bounded_log;
+use super::output::help_value;
+use super::process::{process_is_alive, state_process_is_managed};
+use super::state::{acquire_command_lock, log_path, read_state, state_path};
+use aiolm_lib::{
+    backends, config, deletable_model_path, delete_owned_snapshot, hardware, runtime, server,
+};
+use serde_json::{json, Value};
+use std::fs;
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+fn runtime_select_value(backend: &str, build: &str) -> Result<Value, String> {
+    let provider = aiolm_lib::providers::ProviderId::parse(backend)
+        .filter(|provider| *provider != aiolm_lib::providers::ProviderId::Llama);
+    if provider.is_none() {
+        runtime::validate_runtime_identifiers(backend, build)?;
+    }
+    let _command_lock = acquire_command_lock()?;
+    let mut cfg = config::load_result()?;
+    // First-time selection must validate and save both fields as one change.
+    if let Some(provider) = provider {
+        cfg.active_provider = provider.as_str().into();
+        cfg.active_runtime = build.into();
+        if provider.is_custom() {
+            aiolm_lib::providers::registry::manifest(provider, build)?;
+        } else {
+            aiolm_lib::providers::selected_python_runtime(&cfg)?;
+        }
+    } else {
+        cfg.active_provider = "llama.cpp".into();
+        cfg.active_runtime.clear();
+        cfg.active_backend = backend.into();
+        cfg.active_build = build.into();
+    }
+    cfg.normalize();
+    cfg.validate()?;
+    let saved = config::save(&cfg)?;
+    Ok(json!({
+        "ok": true,
+        "config": redact_config(&saved)?,
+    }))
+}
+
+fn delete_model_value(path: &str) -> Result<Value, String> {
+    let _command_lock = acquire_command_lock()?;
+    let cfg = config::load_result()?;
+    let root = Path::new(&cfg.models_dir);
+    let requested = Path::new(path);
+    let candidate = if requested.is_absolute() {
+        requested.to_path_buf()
+    } else {
+        root.join(requested)
+    };
+    if candidate.is_dir() {
+        // The running server's draft, embedding and LoRA bindings were fixed
+        // when it started and may differ from the saved configuration now.
+        if read_state()?.is_some_and(|state| state_process_is_managed(&state)) {
+            return Err("stop the headless server before deleting a snapshot".into());
+        }
+        let deleted = delete_owned_snapshot(&cfg, &candidate)?;
+        let preserved = deleted.exists();
+        return Ok(
+            json!({"ok":true,"deleted":deleted,"kind":"snapshot","unlisted_files_preserved":preserved,"models_dir":root}),
+        );
+    }
+    let safe = deletable_model_path(
+        root,
+        &candidate,
+        &cfg.active_model,
+        &cfg.mmproj,
+        &cfg.spec_draft_model,
+    )?;
+    if let Some(state) = read_state()?.filter(state_process_is_managed) {
+        let Some(bindings) = state.file_bindings.as_ref() else {
+            // Preserve the primary/shard guard for legacy records before refusing unknown files.
+            deletable_model_path(root, &safe, &state.model, "", "")?;
+            return Err("stop and start the headless server once before deleting files: this older launch did not record its configured file references".into());
+        };
+        if !bindings.working_directory.is_absolute()
+            || bindings
+                .model_target
+                .as_ref()
+                .is_some_and(|path| !path.is_absolute())
+            || bindings
+                .auxiliary
+                .iter()
+                .any(|path| !Path::new(path).is_absolute())
+        {
+            return Err("stop the headless server before deleting files: select absolute paths and restart to replace invalid launch references".into());
+        }
+        let model = bindings.model(&state.model);
+        if !model.is_absolute() {
+            return Err("stop the headless server before deleting files: select absolute paths and restart to replace unresolved launch references".into());
+        }
+        let model = model
+            .to_str()
+            .ok_or("cannot resolve the recorded model path")?;
+        deletable_model_path(root, &safe, model, "", "")?;
+        if let Some(target) = &bindings.model_target {
+            let target = target
+                .to_str()
+                .ok_or("cannot resolve the recorded model target")?;
+            deletable_model_path(root, &safe, target, "", "")?;
+        }
+        for binding in &bindings.auxiliary {
+            deletable_model_path(root, &safe, binding, "", "")?;
+        }
+    }
+    if cfg.lora_adapters.iter().any(|adapter| {
+        adapter.enabled
+            && fs::canonicalize(&adapter.path)
+                .ok()
+                .is_some_and(|adapter_path| adapter_path == safe)
+    }) {
+        return Err("select another configuration before deleting an enabled LoRA adapter".into());
+    }
+    fs::remove_file(&safe).map_err(|error| format!("cannot delete {}: {error}", safe.display()))?;
+    Ok(json!({"ok":true,"deleted":safe,"models_dir":root}))
+}
+
+async fn runtime_probe_value(backend: &str, build: &str) -> Result<Value, String> {
+    if let Some(provider) =
+        aiolm_lib::providers::ProviderId::parse(backend).filter(|p| p.is_custom())
+    {
+        let _lock = acquire_command_lock()?;
+        let mut cfg = config::load_result()?;
+        cfg.active_provider = provider.as_str().into();
+        cfg.active_runtime = build.into();
+        aiolm_lib::providers::registry::refresh(&cfg, None).await?;
+        return serde_json::to_value(aiolm_lib::providers::execution::info(&cfg)?)
+            .map_err(|e| e.to_string());
+    }
+    if let Some(provider) =
+        aiolm_lib::providers::ProviderId::parse(backend).filter(|provider| provider.is_python())
+    {
+        return serde_json::to_value(
+            aiolm_lib::providers::python_env::reprobe(provider, build).await?,
+        )
+        .map_err(|error| error.to_string());
+    }
+    let capabilities = runtime::probe(backend, build).await?;
+    serde_json::to_value(capabilities)
+        .map_err(|error| format!("cannot serialize runtime probe: {error}"))
+}
+
+fn server_logs_value(lines: usize) -> Result<Value, String> {
+    let path = log_path();
+    let content = match read_bounded_log(&path) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => {
+            return Err(format!(
+                "cannot read headless log {}: {error}",
+                path.display()
+            ))
+        }
+    };
+    let mut selected = content
+        .lines()
+        .rev()
+        .take(lines)
+        .map(str::to_owned)
+        .collect::<Vec<_>>();
+    selected.reverse();
+    let count = selected.len();
+    Ok(json!({"log_path":path,"lines":selected,"count":count}))
+}
+
+fn models_value() -> Result<Value, String> {
+    let cfg = config::load_result()?;
+    let catalog = aiolm_lib::scan_model_catalog(
+        &cfg.models_dir,
+        &std::sync::atomic::AtomicBool::new(false),
+        Some((
+            aiolm_lib::providers::provider_of(&cfg),
+            aiolm_lib::providers::runtime_id_of(&cfg),
+        )),
+    )?;
+    Ok(
+        json!({ "models": catalog.models.into_iter().map(|model| json!({ "name":model.artifact.name, "path":model.artifact.path, "size_mb":model.artifact.size_bytes as f64 / 1048576.0,
+        "is_vision":model.artifact.role == aiolm_lib::providers::artifacts::ArtifactRole::Projector, "artifact":model.artifact, "compatibility":model.compatibility, "shards":model.shards })).collect::<Vec<_>>(), "truncated":catalog.truncated }),
+    )
+}
+
+fn device_value() -> Result<Value, String> {
+    let profile = hardware::detect();
+    let mut recommended = backends::recommend(&profile);
+    aiolm_lib::runtime::annotate_backend_prerequisites(&mut recommended);
+    serde_json::to_value(serde_json::json!({ "profile": profile, "backends": recommended }))
+        .map_err(|error| format!("cannot serialize device profile: {error}"))
+}
+
+fn runtimes_value() -> Result<Value, String> {
+    serde_json::to_value(aiolm_lib::providers::list_runtime_instances())
+        .map_err(|error| format!("cannot serialize runtime list: {error}"))
+}
+
+async fn doctor_value() -> Value {
+    use aiolm_lib::providers::{provider_of, runtime_id_of, ProviderId};
+    let cfg = config::load_result().ok();
+    let provider = cfg.as_ref().map(provider_of);
+    let runtime = match &cfg {
+        Some(cfg) => Some(
+            match aiolm_lib::providers::adapter::refresh(cfg, None).await {
+                Ok(_) => server::server_bin(cfg),
+                Err(error) => Err(error.to_string()),
+            },
+        ),
+        None => None,
+    };
+    let runtimes = aiolm_lib::providers::list_runtime_instances();
+    let mut ids = ProviderId::ALL.to_vec();
+    ids.extend(runtimes.iter().map(|runtime| runtime.provider));
+    ids.sort();
+    ids.dedup();
+    let counts = ids
+        .into_iter()
+        .map(|provider| {
+            let count = runtimes
+                .iter()
+                .filter(|runtime| runtime.provider == provider)
+                .count();
+            (provider.as_str().to_owned(), json!(count))
+        })
+        .collect::<serde_json::Map<_, _>>();
+    json!({
+        "config_loaded": cfg.is_some(),
+        "provider": provider,
+        "server": provider.map(ProviderId::server),
+        "runtime": cfg.as_ref().map(runtime_id_of),
+        "server_executable": runtime.as_ref().and_then(|value| value.as_ref().ok()),
+        "runtime_ready": runtime.as_ref().is_some_and(Result::is_ok),
+        "readiness_source": if provider.is_some_and(ProviderId::is_custom) { "live-adapter-model-probe" } else if provider.is_some_and(ProviderId::is_python) { "live-python-probe" } else { "executable-presence" },
+        "runtime_problem": runtime.and_then(Result::err),
+        "runtime_count": runtimes.len(),
+        "runtime_counts": counts,
+        "state_file": state_path(),
+        "credentials": "not persisted or emitted by this CLI",
+    })
+}
+
+pub(super) async fn run(args: &[String]) -> Result<Value, String> {
+    match parse_command(args)? {
+        CliCommand::Help => Ok(help_value()),
+        CliCommand::ConfigGet => config_value(),
+        CliCommand::ConfigSet { key, value } => config_set_value(&key, &value),
+        CliCommand::ModelsList => models_value(),
+        CliCommand::ModelsDelete { path } => delete_model_value(&path),
+        CliCommand::RuntimesList => runtimes_value(),
+        CliCommand::RuntimeDiscover { folder } => {
+            let _lock = acquire_command_lock()?;
+            let cancel = aiolm_lib::providers::runtime_auto::cancellation();
+            cancel.store(false, Ordering::Release);
+            let discover =
+                aiolm_lib::providers::runtime_auto::discover(folder.as_deref().map(Path::new));
+            let report = run_interruptible(discover, tokio::signal::ctrl_c(), &cancel).await?;
+            Ok(
+                json!({"candidates": report.candidates.into_iter().map(|candidate| json!({
+                "id": candidate.id, "display_name": candidate.display_name, "source": candidate.source,
+                "entrypoint_kind": candidate.entrypoint_kind, "endpoints": candidate.endpoints, "state": candidate.state,
+            })).collect::<Vec<_>>(), "warnings": report.warnings, "truncated": report.truncated}),
+            )
+        }
+        CliCommand::RuntimeConnect {
+            candidate,
+            folder,
+            command,
+        } => {
+            let _lock = acquire_command_lock()?;
+            if read_state()?.is_some_and(|state| {
+                state_process_is_managed(&state) && process_is_alive(state.pid)
+            }) {
+                return Err("stop the headless server before connecting another runtime".into());
+            }
+            let cancel = aiolm_lib::providers::runtime_auto::cancellation();
+            cancel.store(false, Ordering::Release);
+            let work = async {
+                use aiolm_lib::providers::runtime_auto;
+                let report = runtime_auto::discover(folder.as_deref().map(Path::new)).await?;
+                let candidate = report
+                    .candidates
+                    .into_iter()
+                    .find(|value| value.id == candidate)
+                    .ok_or(
+                        "the candidate changed or is unavailable; discover the installation again",
+                    )?;
+                let prepared =
+                    runtime_auto::inspect(&candidate, (!command.is_empty()).then_some(command))
+                        .await?;
+                if prepared.kind == "choose_command" {
+                    let choices = prepared
+                        .commands
+                        .iter()
+                        .map(|choice| {
+                            let words = choice
+                                .path
+                                .iter()
+                                .map(|word| format!("--command {word}"))
+                                .collect::<Vec<_>>()
+                                .join(" ");
+                            format!("{words} ({})", choice.summary)
+                        })
+                        .collect::<Vec<_>>()
+                        .join("; ");
+                    return Err(format!(
+                        "this program documents several commands that can serve a model; repeat with one of: {choices}"
+                    ));
+                }
+                runtime_auto::connect(&prepared, cancel.clone())
+                    .await
+                    .map_err(Into::into)
+            };
+            let connected = run_interruptible(work, tokio::signal::ctrl_c(), &cancel).await?;
+            serde_json::to_value(connected).map_err(|error| error.to_string())
+        }
+        CliCommand::DeviceProfile => device_value(),
+        CliCommand::RuntimeProbe { backend, build } => runtime_probe_value(&backend, &build).await,
+        CliCommand::RuntimeSelect { backend, build } => runtime_select_value(&backend, &build),
+        CliCommand::RuntimeAdapterRegister { manifest } => {
+            let _lock = acquire_command_lock()?;
+            if read_state()?.is_some_and(|state| {
+                state_process_is_managed(&state) && process_is_alive(state.pid)
+            }) {
+                return Err("stop the headless server before registering a runtime".into());
+            }
+            let cancel = Arc::new(AtomicBool::new(false));
+            let register = aiolm_lib::providers::registry::register(
+                Path::new(&manifest),
+                Some(cancel.clone()),
+            );
+            let registered = run_interruptible(register, tokio::signal::ctrl_c(), &cancel).await?;
+            Ok(
+                json!({"engine_id":registered.engine_id,"runtime_id":registered.runtime_id,"display_name":registered.display_name}),
+            )
+        }
+        CliCommand::RuntimeRegister { provider, python } => {
+            let provider = aiolm_lib::providers::ProviderId::parse(&provider)
+                .filter(|provider| provider.is_python())
+                .ok_or("select vllm or mlx-vlm")?;
+            let _lock = acquire_command_lock()?;
+            serde_json::to_value(
+                aiolm_lib::providers::python_env::register_external(provider, Path::new(&python))
+                    .await?,
+            )
+            .map_err(|error| error.to_string())
+        }
+        CliCommand::RuntimeInstall { provider, python } => {
+            let provider = aiolm_lib::providers::ProviderId::parse(&provider)
+                .filter(|provider| provider.is_python())
+                .ok_or("select vllm or mlx-vlm")?;
+            let _lock = acquire_command_lock()?;
+            let cancel = Arc::new(AtomicBool::new(false));
+            let install = aiolm_lib::providers::python_env::install_managed(
+                provider,
+                python.map(PathBuf::from),
+                None,
+                cancel.clone(),
+                |progress| eprintln!("{}", progress.line),
+            );
+            serde_json::to_value(
+                run_interruptible(install, tokio::signal::ctrl_c(), &cancel).await?,
+            )
+            .map_err(|error| error.to_string())
+        }
+        CliCommand::RuntimeRemove { provider, runtime } => {
+            let provider = aiolm_lib::providers::ProviderId::parse(&provider)
+                .filter(|provider| *provider != aiolm_lib::providers::ProviderId::Llama)
+                .ok_or("select vllm or mlx-vlm")?;
+            let _lock = acquire_command_lock()?;
+            let cfg = config::load_result()?;
+            if aiolm_lib::providers::provider_of(&cfg) == provider
+                && cfg.active_runtime == runtime
+                && !provider.is_custom()
+            {
+                return Err("select another runtime before removing this environment".into());
+            }
+            if read_state()?.is_some_and(|state| {
+                state_process_is_managed(&state) && process_is_alive(state.pid)
+            }) {
+                return Err("stop the headless server before removing a runtime".into());
+            }
+            if provider.is_custom() {
+                aiolm_lib::providers::registry::remove(provider, &runtime)?;
+            } else {
+                aiolm_lib::providers::python_env::remove(provider, &runtime)?;
+            }
+            Ok(json!({"ok":true,"provider":provider,"runtime":runtime}))
+        }
+        CliCommand::RuntimeExport {
+            provider,
+            runtime,
+            path,
+        } => {
+            let provider = aiolm_lib::providers::ProviderId::parse(&provider)
+                .filter(|provider| provider.is_python())
+                .ok_or("select vllm or mlx-vlm")?;
+            let _lock = acquire_command_lock()?;
+            ensure_portable_server_stopped()?;
+            let destination = PathBuf::from(path);
+            if destination.exists() {
+                return Err("portable export destination already exists; choose a new file".into());
+            }
+            let cancel = Arc::new(AtomicBool::new(false));
+            let export = aiolm_lib::providers::portable::export_bundle(
+                provider,
+                &runtime,
+                &destination,
+                cancel.clone(),
+                |progress| eprintln!("{}", progress.line),
+            );
+            serde_json::to_value(run_interruptible(export, tokio::signal::ctrl_c(), &cancel).await?)
+                .map_err(|error| error.to_string())
+        }
+        CliCommand::RuntimeImport { path } => {
+            let _lock = acquire_command_lock()?;
+            ensure_portable_server_stopped()?;
+            let archive = PathBuf::from(path);
+            let cancel = Arc::new(AtomicBool::new(false));
+            let import = aiolm_lib::providers::portable::import_bundle(
+                &archive,
+                cancel.clone(),
+                |progress| eprintln!("{}", progress.line),
+            );
+            serde_json::to_value(run_interruptible(import, tokio::signal::ctrl_c(), &cancel).await?)
+                .map_err(|error| error.to_string())
+        }
+        CliCommand::Doctor => Ok(doctor_value().await),
+        CliCommand::ServerStart => server_start().await,
+        CliCommand::ServerStatus => server_status().await,
+        CliCommand::ServerStop => server_stop().await,
+        CliCommand::ServerRestart => {
+            let _command_lock = acquire_command_lock()?;
+            let _ = server_stop_unlocked().await?;
+            server_start_unlocked().await
+        }
+        CliCommand::ServerLogs { lines } => server_logs_value(lines),
+    }
+}
+
+fn ensure_portable_server_stopped() -> Result<(), String> {
+    if read_state()?
+        .is_some_and(|state| state_process_is_managed(&state) && process_is_alive(state.pid))
+    {
+        return Err("stop the headless server before importing or exporting a runtime".into());
+    }
+    Ok(())
+}
+
+/// Run `work` to completion. When `interrupt` (Ctrl-C) fires first, raise
+/// `cancel` and keep waiting, so the work can stop its child processes and
+/// remove what it staged before the CLI exits.
+pub(super) async fn run_interruptible<T, E: Into<String> + std::fmt::Display>(
+    work: impl Future<Output = Result<T, E>>,
+    interrupt: impl Future<Output = std::io::Result<()>>,
+    cancel: &AtomicBool,
+) -> Result<T, String> {
+    tokio::pin!(work);
+    tokio::select! {
+        result = &mut work => result.map_err(Into::into),
+        Ok(()) = interrupt => {
+            cancel.store(true, Ordering::Release);
+            eprintln!("cancelling; waiting for the runtime operation to stop and clean up");
+            // Work that finished as the interrupt arrived is kept and reported.
+            work.await.map_err(|error| format!("runtime operation cancelled: {error}"))
+        }
+    }
+}
