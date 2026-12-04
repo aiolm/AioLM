@@ -649,8 +649,7 @@ fn tensor_type_names_keep_the_strict_string_budget() {
             )
         })
         .collect::<Vec<_>>();
-    let error =
-        in_temporary_file(&fixture::file(&[], &tensors), read_tensor_types).unwrap_err();
+    let error = in_temporary_file(&fixture::file(&[], &tensors), read_tensor_types).unwrap_err();
     assert_eq!(error, "GGUF header declares implausible string data");
 }
 

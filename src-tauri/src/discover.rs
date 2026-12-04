@@ -1211,9 +1211,9 @@ fn verified_before(receipts: Option<&Path>, target: &Path, oid: &str) -> bool {
 }
 
 pub use download::download;
-use download::{emit_progress, model_download_plan, receive_download};
 #[cfg(test)]
 use download::download_file;
+use download::{emit_progress, model_download_plan, receive_download};
 
 #[cfg(test)]
 mod tests;

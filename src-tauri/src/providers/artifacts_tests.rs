@@ -174,8 +174,7 @@ fn metal_awq_accepts_only_the_pinned_repack_layout() {
 }
 
 fn temp_dir(label: &str) -> PathBuf {
-    let dir =
-        std::env::temp_dir().join(format!("aiolm-artifact-{label}-{}", uuid::Uuid::new_v4()));
+    let dir = std::env::temp_dir().join(format!("aiolm-artifact-{label}-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -305,8 +304,7 @@ fn selected_display_names_distinguish_variants_without_opening_weights() {
         "model-00001-of-00002.safetensors",
         "model-00002-of-00002.safetensors",
     ];
-    let mut manifest =
-        selected_fixture(&dir, "nested/model-00001-of-00002.safetensors", &parts);
+    let mut manifest = selected_fixture(&dir, "nested/model-00001-of-00002.safetensors", &parts);
     for complete in [true, false] {
         manifest.complete = complete;
         write(
@@ -419,8 +417,7 @@ fn selected_native_tensors_do_not_become_hf_weights_when_renamed() {
 #[test]
 fn selected_large_tokenizer_and_vocabulary_assets_are_ready_only_when_valid() {
     let dir = temp_dir("selected-large-loading-json");
-    let mut manifest =
-        selected_fixture(&dir, "nested/variant.safetensors", &["model.safetensors"]);
+    let mut manifest = selected_fixture(&dir, "nested/variant.safetensors", &["model.safetensors"]);
     let mut bytes = br#"{"model":{"vocab":{"#.to_vec();
     bytes.push(b'"');
     bytes.resize(5 * 1024 * 1024, b'a');
@@ -665,8 +662,7 @@ fn selected_indexed_metadata_is_canonical_scoped_and_preserved_when_partial() {
 #[test]
 fn selected_identity_bindings_use_original_local_paths_without_remote_mappings() {
     let dir = temp_dir("selected-identity-bindings");
-    let mut manifest =
-        selected_fixture(&dir, "nested/variant.safetensors", &["model.safetensors"]);
+    let mut manifest = selected_fixture(&dir, "nested/variant.safetensors", &["model.safetensors"]);
     manifest.selected_file = Some("model.safetensors".into());
     for file in &mut manifest.files {
         file.remote_path = None;
@@ -1176,9 +1172,7 @@ fn hf_snapshot_with_sharded_weights_reports_missing_shards_and_vision() {
     assert_eq!(artifact.format, ArtifactFormat::HfSafetensors);
     assert_eq!(artifact.missing, vec!["model-00002-of-00002.safetensors"]);
     assert!(!artifact.ready_files());
-    assert!(
-        artifact.modalities.image && artifact.modalities.video && !artifact.modalities.audio
-    );
+    assert!(artifact.modalities.image && artifact.modalities.video && !artifact.modalities.audio);
     assert_eq!(
         artifact.architectures,
         vec!["Qwen2_5_VLForConditionalGeneration"]

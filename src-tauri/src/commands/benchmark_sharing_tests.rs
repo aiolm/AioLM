@@ -931,9 +931,7 @@ const HANDOFF_TOKEN: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
 
 /// Synthetic loopback service answering one request with `response`,
 /// returning the raw request head it received.
-async fn serve_once(
-    response: Vec<u8>,
-) -> (reqwest::Url, tokio::task::JoinHandle<Option<String>>) {
+async fn serve_once(response: Vec<u8>) -> (reqwest::Url, tokio::task::JoinHandle<Option<String>>) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
@@ -1193,8 +1191,7 @@ fn sharing_gate_blocks_measurements_but_allows_serving() {
         code::MEASUREMENT_ACTIVE
     );
     drop(_held);
-    *state.bench_process.lock().unwrap() =
-        Some(crate::procutil::ProcessHandle::empty_for_test());
+    *state.bench_process.lock().unwrap() = Some(crate::procutil::ProcessHandle::empty_for_test());
     assert_eq!(
         guard::ensure_idle(&state).unwrap_err().code,
         code::MEASUREMENT_ACTIVE

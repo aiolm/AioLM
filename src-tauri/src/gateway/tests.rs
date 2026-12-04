@@ -283,8 +283,7 @@ fn responses_function_tools_and_choices_use_chat_completion_shapes() {
     );
     for choice in ["auto", "none", "required"] {
         assert_eq!(
-            responses_to_openai(&json!({"tool_choice":choice}), Vec::new()).unwrap()
-                ["tool_choice"],
+            responses_to_openai(&json!({"tool_choice":choice}), Vec::new()).unwrap()["tool_choice"],
             choice
         );
     }
@@ -362,13 +361,12 @@ fn responses_reasoning_and_function_output_round_trip_as_assistant_turns() {
             }}]});
             let output = if streamed {
                 let mut state = ResponseStreamState::default();
-                let _ = state
-                    .apply(&json!({"choices":[{"delta":upstream["choices"][0]["message"]}]}));
+                let _ =
+                    state.apply(&json!({"choices":[{"delta":upstream["choices"][0]["message"]}]}));
                 let _ = state.finish();
                 Value::Array(state.output)
             } else {
-                let mut response =
-                    openai_to_responses(&upstream, &json!({}), "resp_round_trip");
+                let mut response = openai_to_responses(&upstream, &json!({}), "resp_round_trip");
                 response["output"].take()
             };
             let Value::Array(output) = output else {
@@ -376,9 +374,7 @@ fn responses_reasoning_and_function_output_round_trip_as_assistant_turns() {
             };
             let mut input = vec![json!({"role":"user","content":"Find it"})];
             input.extend(output);
-            input.push(
-                json!({"type":"function_call_output","call_id":"call_a","output":"found"}),
-            );
+            input.push(json!({"type":"function_call_output","call_id":"call_a","output":"found"}));
             let messages = responses_input_to_openai(&json!({"input":input})).unwrap();
             let content = if text.is_empty() {
                 Value::Null

@@ -1083,16 +1083,15 @@ fn public_number_constraints_compare_integer_float_boundaries_exactly() {
                     equals: Some(expected.clone()),
                 },
             }));
-            let described =
-                OptionSchema::parse(&serde_json::to_vec(&described).unwrap()).unwrap();
+            let described = OptionSchema::parse(&serde_json::to_vec(&described).unwrap()).unwrap();
             let values = selected(&[
                 ("enabled", vec![vec![json!(true)]]),
                 ("count", vec![vec![actual.clone()]]),
             ]);
             let result = described.resolve(&[], &values);
             if equal {
-                let resolved = result
-                    .unwrap_or_else(|issues| panic!("{expected} != {actual}: {issues:?}"));
+                let resolved =
+                    result.unwrap_or_else(|issues| panic!("{expected} != {actual}: {issues:?}"));
                 assert_eq!(
                     resolved.argv,
                     vec!["--enabled".to_owned(), "--count".into(), actual.to_string()]

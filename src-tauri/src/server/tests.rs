@@ -303,12 +303,10 @@ fn readiness_rejects_a_different_process_owning_the_http_listener() {
                         if reader.read_line(&mut header).unwrap_or(0) == 0 || header == "\r\n" {
                             break;
                         }
-                        authenticated |=
-                            header.to_ascii_lowercase().starts_with("authorization:");
+                        authenticated |= header.to_ascii_lowercase().starts_with("authorization:");
                     }
                     drop(reader);
-                    let accepted = (request.starts_with("GET /launch-health ")
-                        && !authenticated)
+                    let accepted = (request.starts_with("GET /launch-health ") && !authenticated)
                         || (request.starts_with("GET /v1/models ") && authenticated);
                     let status = if accepted { "200 OK" } else { "404 Not Found" };
                     let body = r#"{"data":[{"id":"wrong-model"},{"id":"dummy-model"}]}"#;
@@ -555,8 +553,7 @@ fn memory_estimate_accounts_for_model_projector_adapters_and_slots() {
         }],
         ..AppConfig::default()
     };
-    let estimate =
-        estimate_memory(&cfg, &model.to_string_lossy(), &projector.to_string_lossy());
+    let estimate = estimate_memory(&cfg, &model.to_string_lossy(), &projector.to_string_lossy());
     assert_eq!(estimate.model_mb, 2);
     assert_eq!(estimate.projector_mb, 1);
     assert_eq!(estimate.adapters_mb, 1);
@@ -567,8 +564,7 @@ fn memory_estimate_accounts_for_model_projector_adapters_and_slots() {
 
 #[test]
 fn python_file_and_snapshot_sizes_do_not_inherit_llama_allocations() {
-    let root =
-        std::env::temp_dir().join(format!("aiolm-python-memory-{}", uuid::Uuid::new_v4()));
+    let root = std::env::temp_dir().join(format!("aiolm-python-memory-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&root).unwrap();
     let gguf = root.join("dense.gguf");
     std::fs::File::create(&gguf)
@@ -602,8 +598,7 @@ fn python_file_and_snapshot_sizes_do_not_inherit_llama_allocations() {
 
 #[test]
 fn status_memory_uses_selected_model_when_stopped_and_loaded_model_when_running() {
-    let root =
-        std::env::temp_dir().join(format!("aiolm-status-memory-{}", uuid::Uuid::new_v4()));
+    let root = std::env::temp_dir().join(format!("aiolm-status-memory-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&root).unwrap();
     let selected = root.join("selected.gguf");
     let loaded = root.join("loaded.gguf");
@@ -983,8 +978,7 @@ fn dropping_a_stderr_reader_does_not_require_terminating_its_writer() {
         .spawn()
         .unwrap();
     let reader =
-        OutputReader::attach(process.stderr.take().unwrap(), Arc::new(ErrBuf::default()))
-            .unwrap();
+        OutputReader::attach(process.stderr.take().unwrap(), Arc::new(ErrBuf::default())).unwrap();
     let started = Instant::now();
     drop(reader);
     let elapsed = started.elapsed();
@@ -1095,8 +1089,7 @@ fn status_memory_keeps_fallbacks_for_missing_execution_bindings_and_inactive_ses
             let _ = std::fs::remove_dir_all(&self.0);
         }
     }
-    let root =
-        std::env::temp_dir().join(format!("aiolm-memory-fallback-{}", uuid::Uuid::new_v4()));
+    let root = std::env::temp_dir().join(format!("aiolm-memory-fallback-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&root).unwrap();
     let area = Area(root.clone());
     let selected = root.join("selected.gguf");

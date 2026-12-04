@@ -327,12 +327,9 @@ fn option_transport(
     let selected = runtime_schema::Selected::from_config(cfg)?;
     let effective = runtime_schema::effective_for(root, cfg, &selected, false)?;
     let values = launch::provider_options(cfg, manifest.engine_id);
-    let raw = runtime_raw_args::validated(
-        &effective.schema,
-        &effective.additional_arg_flags,
-        &values,
-    )
-    .map_err(crate::error::AppError::validation)?;
+    let raw =
+        runtime_raw_args::validated(&effective.schema, &effective.additional_arg_flags, &values)
+            .map_err(crate::error::AppError::validation)?;
     let saved = serde_json::to_string(&values)
         .map_err(|error| crate::error::AppError::internal(error.to_string()))?;
     let nonce = loop {
@@ -356,9 +353,8 @@ fn option_transport(
             *token = marker;
         }
     }
-    let mut argv =
-        runtime_schema::assemble_registered_arguments(root, cfg, &engine, &template)
-            .map_err(crate::error::AppError::validation)?;
+    let mut argv = runtime_schema::assemble_registered_arguments(root, cfg, &engine, &template)
+        .map_err(crate::error::AppError::validation)?;
     argv.extend(raw);
     let mut bindings = BTreeMap::new();
     for (index, token) in argv.iter_mut().enumerate() {

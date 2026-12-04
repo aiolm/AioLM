@@ -5,8 +5,8 @@ struct CacheArea(PathBuf);
 
 impl CacheArea {
     fn new() -> Self {
-        let root = std::env::temp_dir()
-            .join(format!("aiolm-verification-cache-{}", uuid::Uuid::new_v4()));
+        let root =
+            std::env::temp_dir().join(format!("aiolm-verification-cache-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&root).unwrap();
         Self(root)
     }
@@ -396,10 +396,8 @@ fn the_key_separates_every_value_that_changes_the_computation() {
 fn replacing_vendor_libraries_invalidates_verdicts_for_the_same_engine_build() {
     let cfg = AppConfig::default();
     let placement = placement("ROCm0,ROCm1");
-    let before =
-        cache_key_with_runtime_identity(&cfg, &placement, "hardware", &[], "old-vendor");
-    let after =
-        cache_key_with_runtime_identity(&cfg, &placement, "hardware", &[], "fixed-vendor");
+    let before = cache_key_with_runtime_identity(&cfg, &placement, "hardware", &[], "old-vendor");
+    let after = cache_key_with_runtime_identity(&cfg, &placement, "hardware", &[], "fixed-vendor");
     assert_ne!(before, after);
     assert_eq!(
         after,

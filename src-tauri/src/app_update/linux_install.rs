@@ -26,8 +26,7 @@ pub(super) fn detect() -> Result<InstallKind, AppError> {
     let unsupported = || {
         AppError::unavailable("this copy is not a supported installed Debian package; use the release page for AppImage or manual updates")
     };
-    let Some(kind @ InstallKind::Deb(arch)) =
-        unix_install_kind("linux", std::env::consts::ARCH)
+    let Some(kind @ InstallKind::Deb(arch)) = unix_install_kind("linux", std::env::consts::ARCH)
     else {
         return Err(unsupported());
     };

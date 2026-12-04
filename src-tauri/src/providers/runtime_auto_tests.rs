@@ -415,8 +415,7 @@ async fn attached_connections_route_each_listed_model_and_refuse_others() {
 
 #[test]
 fn invalid_served_aliases_are_rejected_when_reading_a_connection() {
-    let directory =
-        std::env::temp_dir().join(format!("aiolm-auto-alias-{}", uuid::Uuid::new_v4()));
+    let directory = std::env::temp_dir().join(format!("aiolm-auto-alias-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&directory).unwrap();
     let path = directory.join("connection.json");
     let mut spec = attached_spec(&directory);
@@ -473,9 +472,7 @@ fn automatic_helpers_attribute_compute_without_exposing_connection_identity() {
     assert_eq!(attached.model_format, ArtifactFormat::Unknown);
     let public = serde_json::to_string(&attached).unwrap();
     assert!(
-        !public.contains("auto-")
-            && !public.contains("connection-")
-            && !public.contains("43121")
+        !public.contains("auto-") && !public.contains("connection-") && !public.contains("43121")
     );
     spec.target = Target::Managed {
         launch: registry::ProcessSpec {
@@ -598,8 +595,7 @@ fn record_bytes(manifest: &registry::RuntimeManifest) -> Vec<u8> {
 }
 
 #[test]
-fn owned_helper_migration_requires_the_complete_generated_contract_and_preserves_existing_data()
-{
+fn owned_helper_migration_requires_the_complete_generated_contract_and_preserves_existing_data() {
     const CHILD: &str = "AIOLM_AUTO_CONTRACT_FIXTURE";
     const FILTER: &str = "providers::runtime_auto::tests::owned_helper_migration_requires_the_complete_generated_contract_and_preserves_existing_data";
     if std::env::var_os(CHILD).is_none() {
@@ -674,10 +670,7 @@ fn owned_helper_migration_requires_the_complete_generated_contract_and_preserves
         |m| m.models.clear(),
         |m| m.artifacts.clear(),
         |m| m.artifacts.push(m.artifacts[0].clone()),
-        |m| {
-            m.launch.working_directory =
-                Some(std::env::temp_dir().to_string_lossy().into_owned())
-        },
+        |m| m.launch.working_directory = Some(std::env::temp_dir().to_string_lossy().into_owned()),
     ];
     for mutate in mutations {
         let mut changed = manifest.clone();
@@ -837,17 +830,14 @@ fn owned_helper_migration_requires_the_complete_generated_contract_and_preserves
         ]
     );
     assert_eq!(target.request.scope, ["serve", "llm"]);
-    let expected_engine = crate::verbatim_path::strip_windows_verbatim_prefix_str(
-        engine.to_string_lossy().as_ref(),
-    )
-    .into_owned();
-    let expected_script = crate::verbatim_path::strip_windows_verbatim_prefix_str(
-        script.to_string_lossy().as_ref(),
-    )
-    .into_owned();
-    let expected_model =
-        crate::verbatim_path::strip_windows_verbatim_prefix_str(&managed.model_path)
+    let expected_engine =
+        crate::verbatim_path::strip_windows_verbatim_prefix_str(engine.to_string_lossy().as_ref())
             .into_owned();
+    let expected_script =
+        crate::verbatim_path::strip_windows_verbatim_prefix_str(script.to_string_lossy().as_ref())
+            .into_owned();
+    let expected_model =
+        crate::verbatim_path::strip_windows_verbatim_prefix_str(&managed.model_path).into_owned();
     assert_eq!(
         connection_presentation(&managed_manifest),
         Some(("serve llm".into(), expected_engine.clone()))
@@ -1285,8 +1275,8 @@ fn command_preview_and_engine_preview_omit_windows_verbatim_prefixes_end_to_end(
     };
     let root = registry::root();
     let target = super::super::runtime_schema::help_target(&root, &cfg).unwrap();
-    let help = super::super::runtime_schema::manifest_help_command(&manifest, &target.request)
-        .unwrap();
+    let help =
+        super::super::runtime_schema::manifest_help_command(&manifest, &target.request).unwrap();
     let identity = help.identity(&AtomicBool::new(false)).unwrap();
     let output = |text: &str| super::super::runtime_help::TextOutput {
         text: text.into(),

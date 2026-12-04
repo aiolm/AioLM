@@ -38,7 +38,10 @@ fn proc_tcp_listener_inodes(port: u16) -> Option<std::collections::HashSet<u64>>
 }
 
 #[cfg(any(target_os = "linux", test))]
-pub(super) fn parse_proc_tcp_listener_inodes(table: &str, port: u16) -> std::collections::HashSet<u64> {
+pub(super) fn parse_proc_tcp_listener_inodes(
+    table: &str,
+    port: u16,
+) -> std::collections::HashSet<u64> {
     table
         .lines()
         .skip(1)

@@ -386,8 +386,7 @@ fn an_unrecognised_installation_or_a_missing_asset_cannot_be_installed() {
     // The release carries no asset for a version it does not publish.
     assert!(!installable(Some(InstallKind::Nsis), &assets, "0.1.13"));
     let untrusted = vec![ReleaseAsset {
-        browser_download_url: "https://cdn.attacker.example/AioLM_0.1.12_x64-setup.exe"
-            .to_string(),
+        browser_download_url: "https://cdn.attacker.example/AioLM_0.1.12_x64-setup.exe".to_string(),
         ..asset("AioLM_0.1.12_x64-setup.exe", Some(&"a".repeat(64)))
     }];
     assert!(!installable(Some(InstallKind::Nsis), &untrusted, "0.1.12"));
@@ -1014,9 +1013,7 @@ impl tokio::io::AsyncWrite for TestWriter {
             .map_or(u64::MAX, |at| at - accepted.1)
             .min(open);
         if room == 0 {
-            return std::task::Poll::Ready(Err(std::io::Error::other(
-                "synthetic write failure",
-            )));
+            return std::task::Poll::Ready(Err(std::io::Error::other("synthetic write failure")));
         }
         let len = buf
             .len()
@@ -1201,8 +1198,7 @@ async fn a_download_of_unknown_size_is_reported_by_time_rather_than_by_every_chu
 }
 
 #[tokio::test]
-async fn bytes_written_before_a_stalled_read_are_reported_once_while_it_waits_or_when_it_ends()
-{
+async fn bytes_written_before_a_stalled_read_are_reported_once_while_it_waits_or_when_it_ends() {
     for (interval, while_waiting) in [
         (Duration::from_millis(20), vec![1_u64, 2]),
         (UNHURRIED, vec![1]),

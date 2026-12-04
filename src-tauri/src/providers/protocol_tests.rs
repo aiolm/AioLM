@@ -260,7 +260,8 @@ fn completion_only_sessions_refuse_chat_without_blocking_text_completions() {
 
 #[test]
 fn llama_requests_are_forwarded_unchanged() {
-    let mut body = json!({"model":"whatever.gguf","messages":[{"role":"user","content":"Hello"}],"id_slot":1});
+    let mut body =
+        json!({"model":"whatever.gguf","messages":[{"role":"user","content":"Hello"}],"id_slot":1});
     let before = body.clone();
     adapt_request(
         &EngineInfo::llama("m", Modalities::text_only()),
@@ -359,8 +360,7 @@ fn unsupported_inputs_are_refused_not_dropped() {
     )
     .unwrap_err();
     assert!(error.message.contains("data URLs"));
-    let mut unknown =
-        json!({"messages":[{"role":"user","content":[{"type":"file","file":{}}]}]});
+    let mut unknown = json!({"messages":[{"role":"user","content":[{"type":"file","file":{}}]}]});
     assert_eq!(
         adapt_request(
             &info(ProviderId::Vllm, vision),
@@ -475,8 +475,7 @@ fn media_references_must_be_matching_data_uris_or_remote_urls() {
 fn audio_parts_are_rewritten_into_each_servers_spelling() {
     let uri = "data:audio/wav;base64,AA==";
     // vLLM wraps input_audio.data itself, so a URI travels as audio_url.
-    let mut body =
-        chat(json!({"type":"input_audio","input_audio":{"data":uri,"format":"wav"}}));
+    let mut body = chat(json!({"type":"input_audio","input_audio":{"data":uri,"format":"wav"}}));
     adapt_request(
         &info(ProviderId::Vllm, all_inputs()),
         "chat/completions",
@@ -500,8 +499,7 @@ fn audio_parts_are_rewritten_into_each_servers_spelling() {
         .code,
         "invalid_audio"
     );
-    let mut bare =
-        chat(json!({"type":"input_audio","input_audio":{"data":"AA==","format":"mp3"}}));
+    let mut bare = chat(json!({"type":"input_audio","input_audio":{"data":"AA==","format":"mp3"}}));
     adapt_request(
         &info(ProviderId::Vllm, all_inputs()),
         "chat/completions",
@@ -541,9 +539,8 @@ fn audio_parts_are_rewritten_into_each_servers_spelling() {
         body["messages"][0]["content"][1]["input_audio"]["data"],
         "data:audio/flac;base64,AA=="
     );
-    let mut path = chat(
-        json!({"type":"input_audio","input_audio":{"data":"/etc/hosts.wav","format":"wav"}}),
-    );
+    let mut path =
+        chat(json!({"type":"input_audio","input_audio":{"data":"/etc/hosts.wav","format":"wav"}}));
     assert_eq!(
         adapt_request(
             &info(ProviderId::MlxVlm, all_inputs()),
@@ -885,9 +882,7 @@ fn transcription_sessions_serve_audio_and_refuse_chat_as_speech_to_text() {
     )
     .unwrap_err();
     assert_eq!(error.code, "unsupported_task");
-    assert!(
-        error.message.contains("speech-to-text") || error.message.contains("transcription")
-    );
+    assert!(error.message.contains("speech-to-text") || error.message.contains("transcription"));
     // Chat on an STT session is refused as speech-to-text, never as embeddings.
     let mut chat = json!({"messages": [{"role": "user", "content": "hi"}]});
     let error = adapt_request(
@@ -921,9 +916,7 @@ fn transcription_sessions_serve_audio_and_refuse_chat_as_speech_to_text() {
     )
     .unwrap_err();
     assert_eq!(error.code, "unsupported_task");
-    assert!(
-        error.message.contains("speech-to-text") || error.message.contains("transcription")
-    );
+    assert!(error.message.contains("speech-to-text") || error.message.contains("transcription"));
 }
 
 #[test]
@@ -1190,9 +1183,8 @@ fn normalizes_output_text_and_refusal_parts_and_tolerates_whitespace_unpadded_ba
         json!({"type": "text", "text": "declined"})
     );
 
-    let mut empty_media = chat(
-        json!({"type": "image_url", "image_url": {"url": "data:image/png;base64,   \n "}}),
-    );
+    let mut empty_media =
+        chat(json!({"type": "image_url", "image_url": {"url": "data:image/png;base64,   \n "}}));
     assert_eq!(
         adapt_request(
             &llama,

@@ -1,6 +1,10 @@
 use super::*;
 
-pub(super) async fn handle_responses(stream: &mut TcpStream, ctx: &Ctx, request: Request) -> Handled {
+pub(super) async fn handle_responses(
+    stream: &mut TcpStream,
+    ctx: &Ctx,
+    request: Request,
+) -> Handled {
     let responses = &ctx.responses;
     let method = request.method.as_str();
     let path = request.path.as_str();

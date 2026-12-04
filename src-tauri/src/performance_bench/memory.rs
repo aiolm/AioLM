@@ -439,7 +439,8 @@ mod tests {
     fn samples_current_process_even_when_finished_immediately() {
         let sampler = PeakMemorySampler::start(std::process::id(), None);
         assert!(sampler.finish().is_some_and(|bytes| bytes > 0));
-        assert!(super::current_process_tree_rss(std::process::id(), None).is_some_and(|bytes| bytes > 0));
+        assert!(super::current_process_tree_rss(std::process::id(), None)
+            .is_some_and(|bytes| bytes > 0));
         assert_eq!(super::current_process_tree_rss(0, None), None);
     }
 

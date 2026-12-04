@@ -139,10 +139,9 @@ async fn unix_failed_and_interrupted_initialization_reclaim_the_process_tree() {
             .unwrap();
         let candidate =
             unix_monitored_fixture(&fixture.0, listener.local_addr().unwrap().port(), mode);
-        let task =
-            OwnedTask::from(tokio::spawn(
-                async move { spawn_test_session(&candidate).await },
-            ));
+        let task = OwnedTask::from(tokio::spawn(
+            async move { spawn_test_session(&candidate).await },
+        ));
         let sockets = accept_lifetimes(&listener).await;
         if mode == "pending" {
             task.abort();
@@ -853,7 +852,9 @@ async fn public_tools_in_isolated_home() {
         ["first", "second"]
     );
     let mut expected = handshake_requests().to_vec();
-    expected.push(json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": {"cursor": "second"}}));
+    expected.push(
+        json!({"jsonrpc": "2.0", "id": 3, "method": "tools/list", "params": {"cursor": "second"}}),
+    );
     assert_eq!(recorded_requests(&fixture.0), expected);
     let result = run_tool_call(
         spawn_test_session(&server),
@@ -1568,8 +1569,8 @@ fn approval_description_matches_full_text_truncation_at_utf8_boundaries() {
                 full
             } else {
                 let mut bounded = full;
-                let limit = MAX_APPROVAL_DESCRIPTION_BYTES
-                    .saturating_sub(APPROVAL_TRUNCATION_SUFFIX.len());
+                let limit =
+                    MAX_APPROVAL_DESCRIPTION_BYTES.saturating_sub(APPROVAL_TRUNCATION_SUFFIX.len());
                 bounded.truncate(bounded.floor_char_boundary(limit));
                 bounded.push_str(APPROVAL_TRUNCATION_SUFFIX);
                 bounded

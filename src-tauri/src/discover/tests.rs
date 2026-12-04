@@ -311,8 +311,8 @@ fn rejects_repo_and_file_traversal() {
 #[test]
 fn target_is_nested_under_the_selected_models_root() {
     let root = std::env::temp_dir().join(format!("aiolm-discover-{}", uuid::Uuid::new_v4()));
-    let path = target_path(&root.to_string_lossy(), "org/model", "Q4/model.gguf")
-        .expect("safe target");
+    let path =
+        target_path(&root.to_string_lossy(), "org/model", "Q4/model.gguf").expect("safe target");
     let canonical_root = root.canonicalize().expect("canonical root");
     assert!(path.starts_with(canonical_root.join("hf").join("org").join("model")));
     assert!(path.ends_with(Path::new("Q4").join("model.gguf")));
@@ -501,8 +501,7 @@ fn unlink_installed_directory(link: &Path) {
 #[cfg(any(unix, windows))]
 #[test]
 fn installed_lookup_excludes_a_repository_link_outside_the_selected_library() {
-    let fixture =
-        std::env::temp_dir().join(format!("aiolm installed links-{}", Uuid::new_v4()));
+    let fixture = std::env::temp_dir().join(format!("aiolm installed links-{}", Uuid::new_v4()));
     let models = fixture.join("models");
     let outside = fixture.join("outside models");
     fs::create_dir_all(models.join("hf/owner/model")).unwrap();
@@ -534,8 +533,7 @@ fn installed_lookup_excludes_a_repository_link_outside_the_selected_library() {
 #[cfg(any(unix, windows))]
 #[test]
 fn installed_lookup_preserves_selected_root_links_and_contained_repository_links() {
-    let fixture =
-        std::env::temp_dir().join(format!("aiolm installed aliases-{}", Uuid::new_v4()));
+    let fixture = std::env::temp_dir().join(format!("aiolm installed aliases-{}", Uuid::new_v4()));
     let models = fixture.join("models");
     let cache = models.join("cached model");
     fs::create_dir_all(models.join("hf/owner/model")).unwrap();
@@ -576,8 +574,7 @@ fn installed_lookup_preserves_selected_root_links_and_contained_repository_links
 #[cfg(any(unix, windows))]
 #[test]
 fn installed_lookup_never_recreates_the_missing_target_of_a_selected_root_link() {
-    let fixture =
-        std::env::temp_dir().join(format!("aiolm installed missing-{}", Uuid::new_v4()));
+    let fixture = std::env::temp_dir().join(format!("aiolm installed missing-{}", Uuid::new_v4()));
     let models = fixture.join("models");
     let link = fixture.join("selected library link");
     fs::create_dir_all(&models).unwrap();

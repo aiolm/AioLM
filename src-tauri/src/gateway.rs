@@ -5,18 +5,18 @@
 //! that is unrelated to the private key of any model process, and resolves the
 //! model process for every request at request time (see `routing`), so models
 //! can be loaded, unloaded or replaced while the listener keeps running.
+mod anthropic;
 #[cfg(test)]
 mod api_tests;
 mod http;
 mod multipart;
-mod anthropic;
 mod responses;
 mod routing;
 
-use anthropic::{handle_messages, tool_call_id};
-use responses::{chrono_like_timestamp, handle_responses};
 #[cfg(test)]
 use anthropic::{anthropic_to_openai, content_blocks_to_openai, openai_to_anthropic, OpenAiStream};
+use anthropic::{handle_messages, tool_call_id};
+use responses::{chrono_like_timestamp, handle_responses};
 #[cfg(test)]
 use responses::{
     openai_assistant_message, openai_to_responses, response_content_to_openai, response_value,
@@ -882,24 +882,27 @@ fn value_has_token_delta(value: &Value) -> bool {
         return false;
     };
     choices.iter().any(|choice| {
-        let has_delta = choice.get("delta").and_then(Value::as_object).is_some_and(|delta| {
-            delta
-                .get("content")
-                .and_then(Value::as_str)
-                .is_some_and(|text| !text.is_empty())
-                || delta
-                    .get("reasoning_content")
+        let has_delta = choice
+            .get("delta")
+            .and_then(Value::as_object)
+            .is_some_and(|delta| {
+                delta
+                    .get("content")
                     .and_then(Value::as_str)
                     .is_some_and(|text| !text.is_empty())
-                || delta
-                    .get("reasoning")
-                    .and_then(Value::as_str)
-                    .is_some_and(|text| !text.is_empty())
-                || delta
-                    .get("tool_calls")
-                    .and_then(Value::as_array)
-                    .is_some_and(|calls| !calls.is_empty())
-        });
+                    || delta
+                        .get("reasoning_content")
+                        .and_then(Value::as_str)
+                        .is_some_and(|text| !text.is_empty())
+                    || delta
+                        .get("reasoning")
+                        .and_then(Value::as_str)
+                        .is_some_and(|text| !text.is_empty())
+                    || delta
+                        .get("tool_calls")
+                        .and_then(Value::as_array)
+                        .is_some_and(|calls| !calls.is_empty())
+            });
         let has_text = choice
             .get("text")
             .and_then(Value::as_str)
@@ -1071,8 +1074,7 @@ impl GatewayTelemetryTap {
             for value in values {
                 self.observe_value(&value);
             }
-            if self.sse_pending.len().saturating_sub(self.sse_cursor) >= MAX_SSE_TAP_SCRATCH_BYTES
-            {
+            if self.sse_pending.len().saturating_sub(self.sse_cursor) >= MAX_SSE_TAP_SCRATCH_BYTES {
                 self.sse_pending.clear();
                 self.sse_cursor = 0;
                 self.sse_scan_from = 0;
@@ -1417,9 +1419,7 @@ mod telemetry_tap_tests {
             "chat/completions",
         );
 
-        tap.observe_sse_bytes(
-            b"data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\n",
-        );
+        tap.observe_sse_bytes(b"data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\n");
         tap.observe_sse_bytes(
             b"data: {\"choices\":[],\"timings\":{\"prompt_n\":32,\"prompt_per_second\":320.0,\"predicted_n\":16,\"predicted_per_second\":64.0}}\n\n",
         );
@@ -1433,7 +1433,9 @@ mod telemetry_tap_tests {
         assert_eq!(stats.total_decode_tokens, 16);
         assert_eq!(stats.last_pp_tps, Some(320.0));
         assert_eq!(stats.last_tg_tps, Some(64.0));
-        assert!(history.iter().any(|point| point.source == "api" && point.phase == "complete"));
+        assert!(history
+            .iter()
+            .any(|point| point.source == "api" && point.phase == "complete"));
 
         let events = telemetry.events.list(None, None);
         assert_eq!(events.len(), 1);

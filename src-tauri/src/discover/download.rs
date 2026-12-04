@@ -109,7 +109,10 @@ where
 
 /// Resolve every shard from one immutable tree before downloading any bytes.
 /// A request for any part selects the same complete model and first entrypoint.
-pub(super) fn model_download_plan(files: &[HfFile], file_path: &str) -> Result<Vec<HfFile>, AppError> {
+pub(super) fn model_download_plan(
+    files: &[HfFile],
+    file_path: &str,
+) -> Result<Vec<HfFile>, AppError> {
     let (directory, name) = file_path.rsplit_once('/').unwrap_or(("", file_path));
     let paths: Vec<_> = shard_group(name)
         .map(Iterator::collect)

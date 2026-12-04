@@ -103,20 +103,18 @@ pub(crate) async fn benchmark_export_xlsx(
     if selected.is_none() {
         return Ok(false);
     }
-    tokio::task::spawn_blocking(move || {
-        benchmark::csv_export::save_xlsx(&contents, || selected)
-    })
-    .await
-    .map_err(|error| {
-        AppError::new(
-            if error.is_cancelled() {
-                ErrorKind::Cancelled
-            } else {
-                ErrorKind::Internal
-            },
-            format!("The benchmark XLSX export task failed: {error}"),
-        )
-    })?
+    tokio::task::spawn_blocking(move || benchmark::csv_export::save_xlsx(&contents, || selected))
+        .await
+        .map_err(|error| {
+            AppError::new(
+                if error.is_cancelled() {
+                    ErrorKind::Cancelled
+                } else {
+                    ErrorKind::Internal
+                },
+                format!("The benchmark XLSX export task failed: {error}"),
+            )
+        })?
 }
 
 #[tauri::command]

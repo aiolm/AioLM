@@ -96,9 +96,12 @@ async fn start_api(state: &AppState, port: u16) -> Result<ApiServerStatus, AppEr
         )
         .await?;
         publish(state, handle).await?;
-        state
-            .telemetry
-            .record_event("info", "api", None, format!("API server listening on 127.0.0.1:{port}"));
+        state.telemetry.record_event(
+            "info",
+            "api",
+            None,
+            format!("API server listening on 127.0.0.1:{port}"),
+        );
     }
     status_of(state, || port)
 }

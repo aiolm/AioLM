@@ -187,9 +187,8 @@ fn snapshots_persist_only_complete_results_and_reject_changed_fingerprints() {
 #[test]
 fn latest_snapshot_and_diff_keep_saved_values_retained() {
     let root = temp_root();
-    let first = test_report(
-        "Options:\n  --keep VALUE            keep\n  --gone VALUE            gone\n",
-    );
+    let first =
+        test_report("Options:\n  --keep VALUE            keep\n  --gone VALUE            gone\n");
     let first_schema = super::super::runtime_help_parse::parse_help_report(
         &first,
         SchemaBinding {
@@ -213,9 +212,8 @@ fn latest_snapshot_and_diff_keep_saved_values_retained() {
         .unwrap()
         .unwrap();
     assert_eq!(latest.schema, first_schema);
-    let second = test_report(
-        "Options:\n  --keep VALUE            keep\n  --fresh VALUE           fresh\n",
-    );
+    let second =
+        test_report("Options:\n  --keep VALUE            keep\n  --fresh VALUE           fresh\n");
     let mut second_binding = first_binding();
     second_binding.fingerprint = second.identity.fingerprint.clone();
     let second_schema =
@@ -249,8 +247,7 @@ fn first_discovery_reports_retained_saved_values_without_a_previous_snapshot() {
     let report = test_report("Options:\n  --threads N           threads\n");
     let schema = test_schema(&report.identity.fingerprint);
     let saved = vec!["threads".into(), "removed".into(), "removed".into()];
-    let descriptor =
-        describe("custom.example", "build-a", &report, &schema, None, &saved).unwrap();
+    let descriptor = describe("custom.example", "build-a", &report, &schema, None, &saved).unwrap();
     assert_eq!(descriptor.retained, ["removed"]);
     assert!(descriptor.diff.is_none());
     assert_eq!(saved.len(), 3, "review does not mutate stored values");
@@ -580,18 +577,17 @@ const CHILD_FILTER: &str = "providers::runtime_help::tests::discovery_child";
 /// Real owned child processes: the test binary replays synthetic help when
 /// the child marker env is set, mirroring the runtime_help fixtures.
 fn help_command(mode: &str, timeout_ms: u64) -> HelpCommand {
-    let mut environment: BTreeMap<String, String> =
-        super::super::python_env::engine_environment()
-            .into_iter()
-            .map(|(key, value)| {
-                (
-                    key.into_string().expect("test environment name is Unicode"),
-                    value
-                        .into_string()
-                        .expect("test environment value is Unicode"),
-                )
-            })
-            .collect();
+    let mut environment: BTreeMap<String, String> = super::super::python_env::engine_environment()
+        .into_iter()
+        .map(|(key, value)| {
+            (
+                key.into_string().expect("test environment name is Unicode"),
+                value
+                    .into_string()
+                    .expect("test environment value is Unicode"),
+            )
+        })
+        .collect();
     environment.insert(CHILD_ENV.into(), mode.into());
     environment.insert("LC_ALL".into(), "C".into());
     HelpCommand {
@@ -993,9 +989,8 @@ fn failed_discovery_frees_its_owner_for_immediate_retry() {
 #[test]
 fn explicit_repeat_without_metadata_blocks_argv_but_keeps_values() {
     let root = temp_root();
-    let report = test_report(
-        "Options:\n  --item VALUE            repeatable per occurrence (repeatable)\n",
-    );
+    let report =
+        test_report("Options:\n  --item VALUE            repeatable per occurrence (repeatable)\n");
     let schema = super::super::runtime_help_parse::parse_help_report(
         &report,
         SchemaBinding {
@@ -1026,11 +1021,9 @@ fn explicit_repeat_without_metadata_blocks_argv_but_keeps_values() {
 
 fn complete_report_and_schema(mode: &str) -> (HelpReport, OptionSchema) {
     let command = help_command(mode, 10_000);
-    let report = super::super::runtime_help::discover(
-        &command,
-        &std::sync::atomic::AtomicBool::new(false),
-    )
-    .unwrap();
+    let report =
+        super::super::runtime_help::discover(&command, &std::sync::atomic::AtomicBool::new(false))
+            .unwrap();
     assert!(report.complete());
     let schema = super::super::runtime_help_parse::parse_help_report(
         &report,

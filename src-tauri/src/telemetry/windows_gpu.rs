@@ -277,7 +277,10 @@ mod win {
             adapters.push(DxgiAdapterInfo {
                 name,
                 vendor,
-                luid: (desc.adapter_luid.high_part as u32, desc.adapter_luid.low_part),
+                luid: (
+                    desc.adapter_luid.high_part as u32,
+                    desc.adapter_luid.low_part,
+                ),
                 dedicated_video_memory: desc.dedicated_video_memory as u64,
                 shared_system_memory: desc.shared_system_memory as u64,
             });
@@ -341,7 +344,10 @@ mod win {
             let max_items = buf_size as usize / std::mem::size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>();
             let count = (item_count as usize).min(max_items);
             let items = unsafe {
-                std::slice::from_raw_parts(raw.as_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>(), count)
+                std::slice::from_raw_parts(
+                    raw.as_ptr().cast::<PDH_FMT_COUNTERVALUE_ITEM_W>(),
+                    count,
+                )
             };
             let mut out = Vec::with_capacity(count);
             for item in items {
@@ -396,8 +402,7 @@ mod win {
             if unsafe { PdhOpenQueryW(std::ptr::null(), 0, &mut query) } != 0 || query.is_null() {
                 return None;
             }
-            let dedicated_counter =
-                add_counter(query, r"\GPU Adapter Memory(*)\Dedicated Usage");
+            let dedicated_counter = add_counter(query, r"\GPU Adapter Memory(*)\Dedicated Usage");
             let shared_counter = add_counter(query, r"\GPU Adapter Memory(*)\Shared Usage");
             let engine_counter = add_counter(query, r"\GPU Engine(*)\Utilization Percentage");
 
@@ -437,36 +442,27 @@ mod win {
                 return Vec::new();
             }
 
-            let dedicated_raw = read_counter_samples(
-                self.dedicated_counter,
-                PDH_FMT_LARGE,
-                |item| {
+            let dedicated_raw =
+                read_counter_samples(self.dedicated_counter, PDH_FMT_LARGE, |item| {
                     // SAFETY: requested `PDH_FMT_LARGE`.
                     let value = unsafe { item.FmtValue.Anonymous.largeValue };
                     u64::try_from(value).ok()
-                },
-            );
-            let shared_raw = read_counter_samples(
-                self.shared_counter,
-                PDH_FMT_LARGE,
-                |item| {
-                    // SAFETY: requested `PDH_FMT_LARGE`.
-                    let value = unsafe { item.FmtValue.Anonymous.largeValue };
-                    u64::try_from(value).ok()
-                },
-            );
-            let engine_raw = read_counter_samples(
-                self.engine_counter,
-                PDH_FMT_DOUBLE,
-                |item| {
-                    // SAFETY: requested `PDH_FMT_DOUBLE`.
-                    let value = unsafe { item.FmtValue.Anonymous.doubleValue };
-                    (value.is_finite() && value >= 0.0).then_some(value)
-                },
-            );
+                });
+            let shared_raw = read_counter_samples(self.shared_counter, PDH_FMT_LARGE, |item| {
+                // SAFETY: requested `PDH_FMT_LARGE`.
+                let value = unsafe { item.FmtValue.Anonymous.largeValue };
+                u64::try_from(value).ok()
+            });
+            let engine_raw = read_counter_samples(self.engine_counter, PDH_FMT_DOUBLE, |item| {
+                // SAFETY: requested `PDH_FMT_DOUBLE`.
+                let value = unsafe { item.FmtValue.Anonymous.doubleValue };
+                (value.is_finite() && value >= 0.0).then_some(value)
+            });
 
-            let dedicated_refs: Vec<(&str, u64)> =
-                dedicated_raw.iter().map(|(s, v)| (s.as_str(), *v)).collect();
+            let dedicated_refs: Vec<(&str, u64)> = dedicated_raw
+                .iter()
+                .map(|(s, v)| (s.as_str(), *v))
+                .collect();
             let shared_refs: Vec<(&str, u64)> =
                 shared_raw.iter().map(|(s, v)| (s.as_str(), *v)).collect();
             let engine_refs: Vec<(&str, f64)> =
@@ -542,11 +538,26 @@ mod tests {
 
         // Multi-PID sharing same engine 2 sums across PIDs, then max across engines applies.
         let util = aggregate_pdh_utilization(&[
-            ("pid_100_luid_0x00000000_0x0001062d_phys_0_eng_0_engtype_3d", 12.5),
-            ("pid_200_luid_0x00000000_0x0001062d_phys_0_eng_0_engtype_3d", 5.0),
-            ("pid_100_luid_0x00000000_0x0001062d_phys_0_eng_2_engtype_compute 0", 60.0),
-            ("pid_200_luid_0x00000000_0x0001062d_phys_0_eng_2_engtype_compute 0", 55.0),
-            ("pid_300_luid_0x00000000_0x00012ebf_phys_0_eng_0_engtype_3d", -1.0),
+            (
+                "pid_100_luid_0x00000000_0x0001062d_phys_0_eng_0_engtype_3d",
+                12.5,
+            ),
+            (
+                "pid_200_luid_0x00000000_0x0001062d_phys_0_eng_0_engtype_3d",
+                5.0,
+            ),
+            (
+                "pid_100_luid_0x00000000_0x0001062d_phys_0_eng_2_engtype_compute 0",
+                60.0,
+            ),
+            (
+                "pid_200_luid_0x00000000_0x0001062d_phys_0_eng_2_engtype_compute 0",
+                55.0,
+            ),
+            (
+                "pid_300_luid_0x00000000_0x00012ebf_phys_0_eng_0_engtype_3d",
+                -1.0,
+            ),
         ]);
         // eng_0 = 17.5, eng_2 = 115.0 -> clamped to 100.0
         assert_eq!(util.get(&(0, 0x1062d)), Some(&100.0));
@@ -561,8 +572,16 @@ mod tests {
             (Some(75 * gib), Some(96 * gib))
         );
         assert_eq!(
-            select_vram_totals(128 * 1024 * 1024, 16 * gib, Some(64 * 1024 * 1024), Some(2 * gib)),
-            (Some(2 * gib + 64 * 1024 * 1024), Some(16 * gib + 128 * 1024 * 1024))
+            select_vram_totals(
+                128 * 1024 * 1024,
+                16 * gib,
+                Some(64 * 1024 * 1024),
+                Some(2 * gib)
+            ),
+            (
+                Some(2 * gib + 64 * 1024 * 1024),
+                Some(16 * gib + 128 * 1024 * 1024)
+            )
         );
 
         let merged = merge_gpu_telemetry(

@@ -234,8 +234,7 @@ fn invalid_encoding_or_read_failure_in_either_help_stream_rejects_options() {
 #[test]
 fn server_help_timeout_and_cancellation_reclaim_inherited_pipes_and_reject_flags() {
     for cancellation in [false, true] {
-        let root =
-            std::env::temp_dir().join(format!("aiolm-python-help-{}", uuid::Uuid::new_v4()));
+        let root = std::env::temp_dir().join(format!("aiolm-python-help-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&root).unwrap();
         let ready = root.join("ready");
         let mut command = help_command("fork");
@@ -450,8 +449,7 @@ fn installer_output_is_split_across_reads_and_bounded_per_line() {
     let cut = lines.push(b"\n");
     assert_eq!(cut.len(), 1);
     assert!(
-        cut[0].ends_with(" [truncated]")
-            && cut[0].len() == MAX_OUTPUT_LINE + " [truncated]".len()
+        cut[0].ends_with(" [truncated]") && cut[0].len() == MAX_OUTPUT_LINE + " [truncated]".len()
     );
     assert!(lines.push(b"tail without newline").is_empty());
     assert_eq!(lines.finish().as_deref(), Some("tail without newline"));
@@ -478,8 +476,7 @@ fn probe_records_keep_task_and_modality_lists_and_accept_older_records() {
     assert_eq!(record.embedding_model_types, vec!["bert"]);
     assert_eq!(record.image_generation_model_types, vec!["qwen_image"]);
     assert_eq!(record.package_scan, 1);
-    let older =
-        parse_probe_output("AIOLM_PROBE={\"version\":\"0.7.6\",\"errors\":[]}").unwrap();
+    let older = parse_probe_output("AIOLM_PROBE={\"version\":\"0.7.6\",\"errors\":[]}").unwrap();
     assert!(older.audio_model_types.is_empty() && older.embedding_model_types.is_empty());
     assert_eq!(older.package_scan, 0);
 }
@@ -525,12 +522,10 @@ fn managed_metal_plan_never_resolves_a_pypi_plugin_or_collides_with_linux() {
     let metal = managed_variant_id("0.30.0", metal_env::VARIANT);
     assert_ne!(metal, managed_id("0.30.0"));
     validate_id(&format!("{metal}-0123456789ab")).unwrap();
-    let linux =
-        install_arguments(ProviderId::Vllm, "0.31.0", false, Path::new("unused")).unwrap();
+    let linux = install_arguments(ProviderId::Vllm, "0.31.0", false, Path::new("unused")).unwrap();
     assert_eq!(linux.last().unwrap(), "vllm==0.31.0");
     assert!(linux.iter().any(|arg| arg == "--only-binary=:all:"));
-    let mlx =
-        install_arguments(ProviderId::MlxVlm, "0.7.6", false, Path::new("unused")).unwrap();
+    let mlx = install_arguments(ProviderId::MlxVlm, "0.7.6", false, Path::new("unused")).unwrap();
     assert_eq!(mlx.last().unwrap(), "mlx-vlm==0.7.6");
     assert!(mlx.iter().any(|arg| arg == "--only-binary=:all:"));
 }
@@ -615,8 +610,7 @@ fn synthetic_installer_waits_for_cancellation() {
 
 #[tokio::test]
 async fn cancelled_running_installer_cleans_owned_staging_without_publication() {
-    let root =
-        std::env::temp_dir().join(format!("aiolm-metal-cancel-{}", uuid::Uuid::new_v4()));
+    let root = std::env::temp_dir().join(format!("aiolm-metal-cancel-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(root.join("venv")).unwrap();
     fs::write(root.join("venv").join("synthetic-package"), "partial").unwrap();
     let cleanup = StagingCleanup(root.clone());
@@ -676,8 +670,7 @@ async fn cancelled_running_installer_cleans_owned_staging_without_publication() 
     assert!(!root.join(MANIFEST).exists());
     drop(cleanup);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while tokio::fs::try_exists(&root).await.unwrap() && tokio::time::Instant::now() < deadline
-    {
+    while tokio::fs::try_exists(&root).await.unwrap() && tokio::time::Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     assert!(!root.exists());
@@ -685,8 +678,7 @@ async fn cancelled_running_installer_cleans_owned_staging_without_publication() 
 
 #[test]
 fn failed_staging_cleanup_preserves_separate_external_environment() {
-    let root =
-        std::env::temp_dir().join(format!("aiolm-metal-cleanup-{}", uuid::Uuid::new_v4()));
+    let root = std::env::temp_dir().join(format!("aiolm-metal-cleanup-{}", uuid::Uuid::new_v4()));
     let staging = root.join("owned");
     let external = root.join("external");
     fs::create_dir_all(&staging).unwrap();
@@ -702,8 +694,7 @@ fn failed_staging_cleanup_preserves_separate_external_environment() {
 
 #[test]
 fn forgetting_external_metal_registration_preserves_selected_environment() {
-    let root =
-        std::env::temp_dir().join(format!("aiolm-metal-external-{}", uuid::Uuid::new_v4()));
+    let root = std::env::temp_dir().join(format!("aiolm-metal-external-{}", uuid::Uuid::new_v4()));
     let registration = root.join("registration");
     let external = root.join("user-environment");
     fs::create_dir_all(&external).unwrap();

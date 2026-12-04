@@ -254,10 +254,7 @@ fn api_listener_snapshot(sources: &SnapshotSources) -> ApiListenerSnapshot {
     let configured_port = crate::config::load_result()
         .map(|cfg| cfg.port)
         .unwrap_or_else(|_| crate::config::AppConfig::default().port);
-    let gateway = sources
-        .gateway
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let gateway = sources.gateway.lock().unwrap_or_else(|e| e.into_inner());
     match gateway.as_ref().filter(|handle| handle.is_running()) {
         Some(handle) => ApiListenerSnapshot {
             running: true,
@@ -278,10 +275,7 @@ fn api_listener_snapshot(sources: &SnapshotSources) -> ApiListenerSnapshot {
 fn collect_sessions(sources: &SnapshotSources) -> (Vec<SessionTelemetry>, Vec<String>) {
     let mut raw_sessions = Vec::new();
     let (default_meta, default_teardown) = {
-        let mut server = sources
-            .server
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut server = sources.server.lock().unwrap_or_else(|e| e.into_inner());
         capture_session_metadata(DEFAULT_SESSION_ID, "default", &mut server, &sources.err)
     };
     drop(default_teardown);
@@ -290,10 +284,7 @@ fn collect_sessions(sources: &SnapshotSources) -> (Vec<SessionTelemetry>, Vec<St
     for entry in sources.sessions.entries() {
         let name = entry.display_name();
         let (meta, teardown) = {
-            let mut server = entry
-                .state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut server = entry.state.lock().unwrap_or_else(|e| e.into_inner());
             capture_session_metadata(&entry.id, &name, &mut server, &entry.err)
         };
         drop(teardown);
@@ -437,9 +428,7 @@ mod tests {
         state
             .telemetry
             .record_event("info", "app", None, "Telemetry initialized");
-        state
-            .telemetry
-            .terminal_sink("default")(false, "ggml init\npartial");
+        state.telemetry.terminal_sink("default")(false, "ggml init\npartial");
 
         let first = build_dashboard_frame_from(
             &sources,
@@ -496,7 +485,8 @@ mod tests {
         assert!(terminal.pending.is_empty());
 
         // No terminal is streamed unless a session is requested.
-        let without_terminal = build_dashboard_frame_from(&sources, &DashboardStreamCursor::default());
+        let without_terminal =
+            build_dashboard_frame_from(&sources, &DashboardStreamCursor::default());
         assert!(without_terminal.terminal.is_none());
     }
 }

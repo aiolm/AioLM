@@ -1,6 +1,10 @@
 use super::*;
 
-pub(super) async fn handle_messages(stream: &mut TcpStream, ctx: &Ctx, request: Request) -> Handled {
+pub(super) async fn handle_messages(
+    stream: &mut TcpStream,
+    ctx: &Ctx,
+    request: Request,
+) -> Handled {
     if !request.headers.contains_key("anthropic-version") {
         return Err(ApiError::new(
             400,
