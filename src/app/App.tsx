@@ -22,6 +22,9 @@ import { PanelBoundary } from "../shared/ui/ErrorBoundary";
 import { navigationGroups, navigationText, type ViewId } from "./navigation";
 import AppHeader from "./AppHeader";
 import AppSidebar from "./AppSidebar";
+import { headerTrayState, isLiveSessionState, sessionStopBlocked, useHeaderSessions, type HeaderSession } from "./useHeaderSessions";
+import { formatHeaderSessionText, headerSessionsCopy } from "../shared/i18n/headerSessionsCopy";
+import { sessionDefinitionFromStatus } from "../shared/runtime/sessionUtils";
 import InitialSurface, { SurfaceLoading } from "../shared/ui/InitialSurface";
 import type { SetupChoices } from "../features/onboarding/Onboarding";
 import type { SettingsNavigationRequest } from "../features/settings/Settings";
@@ -39,7 +42,6 @@ import { executionText } from '../shared/i18n/executionI18n';
 import type { ExecutionSection } from '../features/models/ModelWorkspace';
 import { ModelSettingsProvider, useModelSettings, MANAGE_MODEL_RUNTIMES } from '../features/model-settings/ModelSettingsProvider';
 import AppUpdateNotice from '../features/updates/AppUpdateNotice';
-import { loadedModelPath } from '../shared/runtime/loadedModel';
 import RuntimeFailureDetails from '../shared/ui/RuntimeFailureDetails';
 
 const DashboardPanel = lazy(() => import("../features/dashboard/Dashboard"));
@@ -412,17 +414,43 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
     [t],
   );
   const title = labelFor(view);
-  const liveModel = ['running', 'starting', 'stopping'].includes(serverState) ? loadedModelPath(store.status) || undefined : undefined;
+  // The header follows one focused session; the palette keeps controlling the default slot.
+  const headerSessions = useHeaderSessions({ store, active: api.isNativeRuntimeAvailable(), startDefault: startDefaultSession, stopDefault: stopDefaultSession });
+  const focusedSession = headerSessions.focused;
+  const focusedLive = isLiveSessionState(focusedSession.state);
+  // A stopped default keeps the "Choose model" prompt; a failed named session still names its model.
+  const liveModel = (focusedLive || (!focusedSession.isDefault && focusedSession.state !== "stopped")) ? focusedSession.model || undefined : undefined;
   const liveModelName = useModelName(liveModel);
+  const trayState = headerTrayState(serverState, focusedSession, headerSessions.liveSessions.length, liveModelName, headerSessions.trayTemplate);
   useEffect(() => {
     if (!api.isNativeRuntimeAvailable() || typeof api.syncTrayState !== 'function') return;
-    void api.syncTrayState(locale, serverState, liveModelName || null).catch(() => undefined);
-  }, [locale, serverState, liveModelName]);
-  const runtimeConfig = liveModel ? { ...store.cfg, ...store.status.execution, ...(store.status.engine ? { active_provider: store.status.engine.provider, active_runtime: store.status.engine.runtime_id } : {}) } : store.cfg;
+    void api.syncTrayState(locale, trayState.state, trayState.name).catch(() => undefined);
+  }, [locale, trayState.state, trayState.name]);
+  const runtimeConfig = focusedSession.runtimeConfig;
   const backendLabel = providerDisplayName(providerOf(runtimeConfig ?? {}));
   const isStopAction = serverState === "running" || serverState === "starting";
   const isStoppingOrBusy = serverState === "stopping" || (serverBusy && !isStopAction);
   const serverActionLabel = isStopAction ? t("action.stop") : isStoppingOrBusy ? t("status.working") : t("action.start");
+  // A live named session in focus is unloaded on its own; otherwise the action is the default slot's.
+  const headerTargetsSession = !focusedSession.isDefault && focusedLive;
+  const focusedBusy = headerSessions.busyIds.has(focusedSession.id);
+  const focusedCanStop = focusedSession.state === "running" || focusedSession.state === "starting";
+  const headerStops = headerTargetsSession ? focusedCanStop : isStopAction;
+  const headerStopBlocked = headerStops && (headerTargetsSession || focusedSession.isDefault) && sessionStopBlocked(focusedSession);
+  const headerActionLabel = headerTargetsSession ? (focusedCanStop && !focusedBusy ? t("action.stop") : t("status.working")) : serverActionLabel;
+  const canControlHeader = !headerStopBlocked && (headerTargetsSession ? focusedCanStop && !focusedBusy : Boolean(store.cfg) && !isStoppingOrBusy);
+  const headerCopy = headerSessionsCopy[locale];
+  // A live named session that was never saved is described from its summary, as the model library does.
+  const openHeaderSessionSettings = (session: HeaderSession, section: "model" | "runtime") => {
+    if (session.isDefault) { modelSettings.open({ target: { kind: "default" }, section }); return; }
+    const cfg = store.getConfig();
+    const definition = session.definition ?? (cfg && session.summary ? sessionDefinitionFromStatus(session.summary, cfg) : undefined);
+    modelSettings.open({ target: { kind: "session", sessionId: session.id }, section, ...(definition ? { definition } : {}) });
+  };
+  const headerActionAriaLabel = headerStops && liveModelName ? formatHeaderSessionText(headerCopy.stopNamed, { name: liveModelName }) : undefined;
+  const headerActionTitle = headerStopBlocked
+    ? formatHeaderSessionText(headerCopy.stopBlocked, { name: liveModelName || headerCopy.defaultTag, count: focusedSession.activeRequests })
+    : headerActionAriaLabel;
   const paletteCopy = commandPaletteCopy[locale];
   const isMacPlatform = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
   const paletteShortcut = isMacPlatform ? "⌘K" : "Ctrl K";
@@ -476,17 +504,22 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
         menuOpen={menuOpen}
         onOpenMenu={() => setMenuOpen(true)}
         title={title}
-        serverState={serverState}
+        serverState={focusedSession.state}
+        statusTone={headerSessions.tone}
         serverStatusLabels={serverStatusLabels}
+        sessions={headerSessions}
         liveModel={liveModel}
         liveModelName={liveModelName}
         runtimeConfig={runtimeConfig}
         backendLabel={backendLabel}
-        serverActionLabel={serverActionLabel}
-        canControlServer={Boolean(store.cfg) && !isStoppingOrBusy}
+        serverActionLabel={headerActionLabel}
+        serverActionAriaLabel={headerActionAriaLabel}
+        serverActionTitle={headerActionTitle}
+        canControlServer={canControlHeader}
         onOpenModels={openModels}
-        onOpenRuntimeSettings={() => modelSettings.open({ target: { kind: 'default' }, section: 'runtime' })}
-        onToggleServer={() => void (isStopAction ? stopDefaultSession() : startDefaultSession())}
+        onOpenSessionSettings={session => openHeaderSessionSettings(session, "model")}
+        onOpenRuntimeSettings={() => openHeaderSessionSettings(focusedSession, "runtime")}
+        onToggleServer={() => void (headerTargetsSession ? headerSessions.stopSession(focusedSession.id) : isStopAction ? stopDefaultSession() : startDefaultSession())}
         paletteOpen={paletteOpen}
         paletteTriggerLabel={paletteCopy.trigger}
         paletteShortcut={paletteShortcut}

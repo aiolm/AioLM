@@ -1,31 +1,38 @@
 import type { ComponentProps, ReactNode, RefObject } from "react";
 import type * as api from "../shared/api/index";
 import { modelStatusKey } from "../shared/lib/serverLifecycle";
-import { normalizeDisplayPath } from "../shared/lib/displayPaths";
 import { modelActions } from "../shared/i18n/modelActions";
 import { useI18n } from "../shared/i18n/i18n";
 import ActivityCenter from "../shared/ui/centers/ActivityCenter";
 import DownloadsCenter from "../shared/ui/DownloadsCenter";
 import LaunchStatusCenter from "../shared/ui/centers/LaunchStatusCenter";
-import ModelIcon from "../shared/ui/ModelIcon";
 import RuntimeSelectionLabel from "../shared/ui/RuntimeSelectionLabel";
 import StableLabel from "../shared/ui/StableLabel";
 import { navigationText } from "./navigation";
+import HeaderSessionSwitcher from "./HeaderSessionSwitcher";
+import type { HeaderSession, HeaderSessionsController, HeaderSessionTone } from "./useHeaderSessions";
 
 interface AppHeaderProps {
   menuButtonRef: RefObject<HTMLButtonElement | null>;
   menuOpen: boolean;
   onOpenMenu: () => void;
   title: string;
+  /** State of the session the header is focused on. */
   serverState: api.ServerState;
+  statusTone: HeaderSessionTone;
   serverStatusLabels: string[];
+  sessions: HeaderSessionsController;
   liveModel: string | undefined;
   liveModelName: string;
   runtimeConfig: ComponentProps<typeof RuntimeSelectionLabel>["config"];
   backendLabel: string;
   serverActionLabel: string;
+  /** Names the model the action unloads, so it is clear which session stops. */
+  serverActionAriaLabel?: string;
+  serverActionTitle?: string;
   canControlServer: boolean;
   onOpenModels: () => void;
+  onOpenSessionSettings: (session: HeaderSession) => void;
   onOpenRuntimeSettings: () => void;
   onToggleServer: () => void;
   paletteOpen: boolean;
@@ -45,14 +52,19 @@ export default function AppHeader({
   onOpenMenu,
   title,
   serverState,
+  statusTone,
   serverStatusLabels,
+  sessions,
   liveModel,
   liveModelName,
   runtimeConfig,
   backendLabel,
   serverActionLabel,
+  serverActionAriaLabel,
+  serverActionTitle,
   canControlServer,
   onOpenModels,
+  onOpenSessionSettings,
   onOpenRuntimeSettings,
   onToggleServer,
   paletteOpen,
@@ -68,15 +80,6 @@ export default function AppHeader({
   const { locale, t } = useI18n();
   const copy = navigationText[locale];
   const modelCopy = modelActions(locale);
-
-  const statusTone =
-    serverState === "running"
-      ? "success"
-      : serverState === "failed" || serverState === "crashed"
-        ? "danger"
-        : serverState === "starting" || serverState === "stopping"
-          ? "warning"
-          : "neutral";
 
   return (
     <header className="aiolm-header">
@@ -111,30 +114,13 @@ export default function AppHeader({
           statusTone={statusTone}
           serverStarting={serverState === "starting"}
         />
-        <button
-          type="button"
-          className="app-button app-button--ghost aiolm-context-model"
-          aria-label={liveModel ? `${modelCopy.choose}: ${liveModelName}` : modelCopy.choose}
-          title={liveModel ? normalizeDisplayPath(liveModel) : modelCopy.choose}
-          onClick={onOpenModels}
-        >
-          {liveModel && <ModelIcon model={liveModel} />}
-          <span className="aiolm-context-label">{liveModelName || modelCopy.choose}</span>
-          <svg
-            aria-hidden="true"
-            className="aiolm-context-chevron"
-            viewBox="0 0 20 20"
-            width="14"
-            height="14"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="m6 8 4 4 4-4" />
-          </svg>
-        </button>
+        <HeaderSessionSwitcher
+          controller={sessions}
+          triggerModel={liveModel ?? ""}
+          triggerName={liveModelName}
+          onOpenSettings={onOpenSessionSettings}
+          onOpenModels={onOpenModels}
+        />
         <button
           type="button"
           className="app-button app-button--ghost aiolm-context-runtime"
@@ -165,6 +151,8 @@ export default function AppHeader({
           type="button"
           className="app-button app-button--secondary aiolm-context-action"
           disabled={!canControlServer}
+          aria-label={serverActionAriaLabel}
+          title={serverActionTitle ?? serverActionAriaLabel}
           onClick={onToggleServer}
         >
           <StableLabel

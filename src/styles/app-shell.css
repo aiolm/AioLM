@@ -690,6 +690,189 @@
   padding: 8px 4px;
 }
 
+/* Header model slot: the switcher wrapper takes the grid cell the model button used. */
+.aiolm-runtime-context > .aiolm-session-switcher {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.aiolm-session-switcher > .aiolm-context-model {
+  flex: 1 1 auto;
+  width: 100%;
+}
+
+/* The live-session count never truncates or wraps, however long the model name is. */
+.aiolm-context-count {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-muted);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-caption);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.aiolm-session-popover__summary {
+  margin-inline-start: 6px;
+  color: var(--ui-muted);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.aiolm-session-popover__option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--ui-text-support);
+  color: var(--ui-muted);
+}
+
+.aiolm-session-popover__section {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.aiolm-session-popover__heading {
+  margin: 0;
+  font-size: var(--ui-text-caption);
+  font-weight: 600;
+  color: var(--ui-muted);
+}
+
+.aiolm-session-list {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.aiolm-session-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-surface);
+}
+
+.aiolm-session-row.is-focused {
+  border-color: var(--ui-focus);
+}
+
+.aiolm-session-row__select {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: calc(var(--ui-radius-control) - 2px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.aiolm-session-row__select.is-static {
+  cursor: default;
+}
+
+.aiolm-session-row__select:not(.is-static):hover {
+  background: var(--ui-row-hover);
+}
+
+.aiolm-session-row__select:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: -2px;
+}
+
+.aiolm-session-row__dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ui-faint);
+}
+
+.aiolm-session-row__dot[data-tone="success"] { background: var(--ui-status-success-dot); }
+.aiolm-session-row__dot[data-tone="warning"] { background: var(--ui-status-warning-dot); }
+.aiolm-session-row__dot[data-tone="danger"] { background: var(--tone-error-ink); }
+
+.aiolm-session-row__text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.aiolm-session-row__name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--ui-text-support);
+  font-weight: 600;
+}
+
+.aiolm-session-row__name .model-family-icon {
+  margin-inline-end: 0;
+}
+
+.aiolm-session-row__label {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.aiolm-session-row__check {
+  flex-shrink: 0;
+  color: var(--ui-focus);
+}
+
+.aiolm-session-row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--ui-text-caption);
+  color: var(--ui-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.aiolm-session-row__runtime {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.aiolm-session-row__actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+}
+
+.aiolm-session-popover__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+  flex-shrink: 0;
+}
+
 .aiolm-header-popover--activity .app-feedback-layer {
   margin: 0;
   max-height: none;

@@ -55,6 +55,12 @@ describe("Workspace navigation", () => {
   afterEach(() => { act(() => { resetPendingDownloadsStoreForTests(); for (const task of getTaskSnapshot()) removeTask(task.id); setSessionActivity("default", false); }); vi.restoreAllMocks(); });
   const mount = () => render(<I18nProvider initialLocale="en"><App /></I18nProvider>);
   const mainTab = (name: string) => within(screen.getByRole("navigation", { name: "Primary navigation" })).getByRole("button", { name });
+  /** The header model slot opens the session switcher; its footer opens model selection. */
+  const chooseModel = async (trigger: HTMLElement) => {
+    fireEvent.click(trigger);
+    const switcher = await screen.findByRole("dialog", { name: "Model sessions" });
+    fireEvent.click(within(switcher).getByRole("button", { name: "Choose or manage local models…" }));
+  };
 
   it('waits for configuration and completes first-run setup before mounting the workspace', async () => {
     const returning = mount();
@@ -254,7 +260,7 @@ describe("Workspace navigation", () => {
     mount();
     const model = screen.getByRole("button", { name: `Choose model: ${name}.gguf` });
     expect(model).toHaveAttribute("title", `C:\\models\\${name}-00001-of-00033.gguf`);
-    fireEvent.click(model);
+    await chooseModel(model);
     expect(await screen.findByRole("dialog", { name: "Model settings editor" })).toBeVisible();
     expect(screen.getByLabelText("Editor model")).toHaveValue(path);
     expect(mainTab("Dashboard")).toHaveAttribute("aria-current", "page");
@@ -267,7 +273,7 @@ describe("Workspace navigation", () => {
     store.status = { state: 'running', model: 'models/loaded.gguf', execution: { active_model: 'models/loaded.gguf', ctx_size: 4096 } };
     mount();
     expect(screen.queryByText('next.gguf')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Choose model: loaded.gguf' }));
+    await chooseModel(screen.getByRole('button', { name: 'Choose model: loaded.gguf' }));
     await screen.findByRole('dialog', { name: 'Model settings editor' });
     expect(screen.getByLabelText('Editor model')).toHaveValue('models/loaded.gguf');
     expect(store.cfg?.active_model).toBe('models/next.gguf');
@@ -281,7 +287,7 @@ describe("Workspace navigation", () => {
     const execution = screen.getByRole('group', { name: 'Default execution' });
     expect(execution.querySelector('.aiolm-context-scope')).toBeNull();
     expect(within(execution).getByTestId('launch-status-trigger')).toHaveTextContent('model loaded');
-    expect(within(execution).getByRole('button', { name: 'Unload' })).toBeEnabled();
+    expect(within(execution).getByRole('button', { name: 'Unload loaded.gguf' })).toBeEnabled();
     expect(within(execution).getByRole('button', { name: 'Choose model: loaded.gguf' })).toBeEnabled();
     fireEvent.click(within(execution).getByRole('button', { name: 'Model settings' }));
     const settings = await screen.findByRole('dialog', { name: 'Model settings editor' });
@@ -295,7 +301,7 @@ describe("Workspace navigation", () => {
     mount();
     expect(screen.queryByText('model.gguf')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Choose model' }));
+    await chooseModel(screen.getByRole('button', { name: 'Choose model' }));
     await screen.findByRole('dialog', { name: 'Model settings editor' });
     expect(screen.getByLabelText('Editor model')).toHaveValue('model.gguf');
     expect(store.start).not.toHaveBeenCalled();
@@ -413,7 +419,7 @@ describe("Workspace navigation", () => {
     expect(confirmation).toHaveTextContent("Leaving now may interrupt Saving work. Continue?");
     fireEvent.click(within(confirmation).getByRole("button", { name: "Cancel" }));
     expect(screen.getByLabelText("Project draft")).toBeVisible();
-    fireEvent.click(screen.getByRole("button",{name:"Choose model"}));
+    await chooseModel(screen.getByRole("button",{name:"Choose model"}));
     await screen.findByRole("dialog", { name: "Model settings editor" });
     fireEvent.click(screen.getByRole("button", { name: "Close editor" }));
     fireEvent.click(screen.getByText("Project parameters"));
@@ -508,7 +514,7 @@ describe("Workspace navigation", () => {
     expect(within(screen.getByRole("navigation", { name: "Primary navigation" })).getAllByRole("button")).toHaveLength(10);
     fireEvent.click(mainTab("Inference engines"));
     await screen.findByText("Saved runtime settings");
-    fireEvent.click(screen.getByRole("button", { name: "Choose model" }));
+    await chooseModel(screen.getByRole("button", { name: "Choose model" }));
     expect(await screen.findByRole("dialog", { name: "Model settings editor" })).toBeVisible();
     expect(mainTab("Inference engines")).toHaveAttribute("aria-current", "page");
   });
@@ -623,6 +629,34 @@ describe("Workspace navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close editor" }));
     fireEvent.click(mainTab("Benchmark"));
     expect(screen.getByLabelText("Benchmark result")).toHaveValue("completed 24 t/s");
+  });
+
+  it("follows a named session loaded while the default slot is stopped and unloads only that session", async () => {
+    vi.spyOn(api, "isNativeRuntimeAvailable").mockReturnValue(true);
+    const syncSpy = vi.spyOn(api, "syncTrayState").mockResolvedValue(undefined);
+    const summaries = vi.spyOn(api, "sessionSummaryList").mockResolvedValue([
+      { id: "default", name: "default", state: "stopped" },
+      { id: "coder", name: "coder", state: "running", model: "models/coder.gguf", url: "http://127.0.0.1:8091/v1" },
+    ]);
+    const unload = vi.spyOn(api, "sessionUnload").mockResolvedValue(undefined);
+    store.status = { state: "stopped" };
+    mount();
+    expect(await screen.findByRole("button", { name: "Choose model: coder.gguf" })).toBeVisible();
+    expect(screen.getByTestId("launch-status-trigger")).toHaveTextContent("model loaded");
+    await waitFor(() => expect(syncSpy).toHaveBeenLastCalledWith("en", "running", "coder.gguf"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Model settings" }));
+    const editor = await screen.findByRole("dialog", { name: "Model settings editor" });
+    expect(editor).toHaveTextContent("runtime");
+    expect(screen.getByLabelText("Editor model")).toHaveValue("models/coder.gguf");
+    fireEvent.click(screen.getByRole("button", { name: "Close editor" }));
+
+    summaries.mockResolvedValue([{ id: "default", name: "default", state: "stopped" }]);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Unload coder.gguf" })); });
+    expect(unload).toHaveBeenCalledWith("coder");
+    expect(store.stop).not.toHaveBeenCalled();
+    expect(await screen.findByRole("button", { name: "Choose model" })).toBeVisible();
+    await waitFor(() => expect(syncSpy).toHaveBeenLastCalledWith("en", "stopped", null));
   });
 
   it("supports global keyboard shortcuts (Ctrl+,, Ctrl+B, Ctrl+N) and syncs native tray presentation", async () => {
