@@ -286,7 +286,7 @@ mod macos {
     pub(crate) fn parse_ioreg_accelerators(text: &str) -> Vec<AcceleratorStats> {
         let mut entries: Vec<(String, Vec<&str>)> = Vec::new();
         for line in text.lines() {
-            let trimmed = line.trim_start_matches(|ch: char| ch == ' ' || ch == '|');
+            let trimmed = line.trim_start_matches([' ', '|']);
             if let Some(header) = trimmed.strip_prefix("+-o ") {
                 let class_name = header
                     .split_once("<class ")
