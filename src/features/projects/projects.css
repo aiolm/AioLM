@@ -36,10 +36,22 @@
   min-height: 0;
   flex: 1;
   overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
 }
 
-.projects-list-row {
+.projects-list .projects-list-row {
   padding: 4px 6px;
+  border-color: transparent;
+  background: transparent;
+}
+
+.projects-list .projects-list-row:hover:not(:disabled) {
+  background: var(--ui-row-hover);
+}
+
+.projects-list .projects-list-row.is-selected {
+  background: var(--ui-nav-active);
 }
 
 .projects-list-row > .app-list-row__action {
@@ -147,6 +159,8 @@
   min-height: 0;
   flex: 1;
   overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
   padding-block: 8px;
   border-block: 1px solid var(--ui-border);
 }

@@ -1,6 +1,8 @@
 /* Direct access to work and model operations; each page owns its heading. */
 .app-shell {
-  --aiolm-sidebar-width: 224px;
+  --aiolm-sidebar-width: 216px;
+  --aiolm-sidebar-expanded-width: 216px;
+  position: relative;
   display: grid;
   grid-template-columns: var(--aiolm-sidebar-width) minmax(0, 1fr);
   height: 100%;
@@ -11,11 +13,14 @@
 /* Studio tonal rail follows the active workspace theme. */
 .aiolm-sidebar {
   position: relative;
-  z-index: 30;
+  z-index: 35;
   display: flex;
   flex-direction: column;
+  justify-self: start;
+  width: var(--aiolm-sidebar-width);
   min-width: 0;
   min-height: 0;
+  overflow: clip;
   border-right: 1px solid var(--ui-border);
   background: var(--ui-sidebar);
   background-image: var(--ui-rail-gradient);
@@ -27,17 +32,19 @@
   align-items: center;
   flex-shrink: 0;
   gap: 10px;
-  height: 58px;
-  padding: 0 10px 0 16px;
+  height: var(--ui-header-height, 52px);
+  padding: 0 8px 0 18px;
 }
 
 .aiolm-sidebar-heading {
   display: flex;
   align-items: center;
   flex-shrink: 0;
+  width: var(--aiolm-sidebar-expanded-width);
   min-width: 0;
-  min-height: 58px;
-  padding-inline-end: 8px;
+  height: var(--ui-header-height, 52px);
+  min-height: var(--ui-header-height, 52px);
+  padding-inline-end: 10px;
 }
 
 .aiolm-sidebar-heading .aiolm-brand {
@@ -45,10 +52,15 @@
   min-width: 0;
 }
 
+.aiolm-sidebar-toggle {
+  flex-shrink: 0;
+  margin-inline-start: auto;
+}
+
 .aiolm-mark {
   display: block;
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   object-fit: contain;
   flex-shrink: 0;
 }
@@ -60,6 +72,8 @@
   letter-spacing: -0.015em;
   line-height: 20px;
   color: var(--ui-rail-ink);
+  white-space: nowrap;
+  overflow: hidden;
 }
 
 /* Current destination keeps an explicit marker in addition to its selected pill. */
@@ -70,14 +84,24 @@
   align-items: center;
   width: 100%;
   min-height: var(--ui-nav-row);
-  padding: var(--ui-control-pad-block) 10px;
-  gap: 10px;
   font-size: var(--ui-text);
   font-weight: 500;
   color: var(--ui-rail-muted);
   box-shadow: none;
   transition: background-color var(--ui-duration-fast) var(--ui-ease),
     color var(--ui-duration-fast) var(--ui-ease);
+}
+
+.aiolm-sidebar .aiolm-nav-link {
+  justify-content: flex-start;
+  padding: 7px 0 7px 11px;
+  gap: 0;
+  overflow: hidden;
+}
+
+.aiolm-drawer .aiolm-nav-link {
+  padding: var(--ui-control-pad-block) 12px;
+  gap: 10px;
 }
 
 .aiolm-sidebar .aiolm-nav-link:hover:not(:disabled),
@@ -91,8 +115,7 @@
 .aiolm-sidebar .aiolm-nav-link[aria-current="page"]:hover,
 .aiolm-drawer .aiolm-nav-link[aria-current="page"]:hover {
   background: var(--ui-nav-active);
-  background-image: var(--ui-selected-gradient);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ui-border-accent) 45%, transparent);
+  box-shadow: none;
   color: var(--ui-nav-active-ink);
   font-weight: 600;
 }
@@ -139,88 +162,81 @@
   outline-color: var(--ui-rail-focus);
 }
 
-/* Collapsed desktop rail: icon-only destinations. Group headings and labels
-   stay readable to assistive technology and surface on hover and focus. */
+/* Collapsed desktop rail: fixed 62px column with floating hover/focus expansion.
+   Icon coordinates and row heights stay identical across collapsed, floating,
+   and pinned states so hovering never jumps icons or shifts workspace content. */
 .app-shell--rail {
   --aiolm-sidebar-width: 62px;
 }
 
-.app-shell--rail .aiolm-sidebar-heading {
-  flex-direction: column;
-  justify-content: center;
-  gap: 6px;
-  padding: 10px 0 8px;
+.app-shell--rail .aiolm-sidebar {
+  width: var(--aiolm-sidebar-width);
 }
 
-.app-shell--rail .aiolm-sidebar .aiolm-brand {
-  flex: 0 0 auto;
-  height: auto;
-  padding: 0;
+.app-shell--rail .aiolm-sidebar.is-floating {
+  width: var(--aiolm-sidebar-expanded-width);
+  z-index: 45;
+  border-right-color: var(--ui-border-strong);
+  box-shadow: var(--ui-elev-sidebar-float);
 }
 
-.app-shell--rail .aiolm-sidebar :is(.aiolm-brand strong, .aiolm-sidebar-footer__label) {
-  display: none;
-}
-
-.app-shell--rail .aiolm-sidebar .aiolm-sidebar-footer {
-  justify-content: center;
-  padding-inline: 6px;
-}
-
-.app-shell--rail .aiolm-sidebar .aiolm-sidebar-footer > span:last-child {
-  margin-left: 0;
-}
-
-.app-shell--rail .aiolm-sidebar .aiolm-navigation {
-  padding-inline: 8px;
+.app-shell--rail .aiolm-sidebar:not(.is-floating) .aiolm-navigation {
   scrollbar-width: none;
 }
 
-.app-shell--rail .aiolm-sidebar .aiolm-nav-link {
-  justify-content: center;
-  padding-inline: 0;
-}
-
-.app-shell--rail .aiolm-sidebar .aiolm-nav-link[title]:is(:hover, :focus-visible)::after {
-  content: attr(title);
-  position: absolute;
-  inset-inline-start: calc(100% + 10px);
-  top: 50%;
-  transform: translateY(-50%);
-  z-index: 40;
-  padding: 5px 10px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-control);
-  background: var(--ui-menu-bg);
-  color: var(--ui-ink);
-  box-shadow: var(--ui-elev-menu);
-  font-size: var(--ui-text-support);
-  font-weight: 500;
-  white-space: nowrap;
+.app-shell--rail .aiolm-sidebar:not(.is-floating) :is(.aiolm-brand strong, .aiolm-sidebar-toggle, .aiolm-nav-group h2, .aiolm-nav-link span, .aiolm-sidebar-footer > *) {
+  opacity: 0;
   pointer-events: none;
 }
 
-@media (min-height: 620px) {
-  .app-shell--rail .aiolm-sidebar .aiolm-navigation {
-    overflow: visible;
-  }
+.app-shell--rail .aiolm-sidebar .aiolm-nav-group + .aiolm-nav-group {
+  position: relative;
 }
 
-@media (pointer: coarse) and (max-height: 679px) {
-  .app-shell--rail .aiolm-sidebar .aiolm-navigation {
-    overflow-y: auto;
-  }
-}
-
-.app-shell--rail .aiolm-sidebar :is(.aiolm-nav-group h2, .aiolm-nav-link span) {
+.app-shell--rail .aiolm-sidebar .aiolm-nav-group + .aiolm-nav-group::before {
+  content: "";
   position: absolute;
-  width: 1px;
+  top: 11px;
+  inset-inline-start: 12px;
+  width: 20px;
   height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+  background: var(--ui-border);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.app-shell--rail .aiolm-sidebar .aiolm-nav-group[data-navigation-group="tools"]::before {
+  top: 23px;
+}
+
+.app-shell--rail .aiolm-sidebar:not(.is-floating) .aiolm-nav-group + .aiolm-nav-group::before {
+  opacity: 0.75;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not(.app-reduce-motion) .app-shell--rail .aiolm-sidebar {
+    transition: width 180ms cubic-bezier(0.4, 0, 0.2, 1),
+      box-shadow 180ms ease,
+      border-color 180ms ease;
+  }
+
+  :root:not(.app-reduce-motion) .app-shell--rail .aiolm-sidebar.is-floating {
+    transition: width 210ms cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 210ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-color 180ms ease;
+  }
+
+  :root:not(.app-reduce-motion) .app-shell--rail .aiolm-sidebar :is(.aiolm-brand strong, .aiolm-sidebar-toggle, .aiolm-nav-group h2, .aiolm-nav-link span, .aiolm-sidebar-footer > *) {
+    transition: opacity 90ms ease-in;
+  }
+
+  :root:not(.app-reduce-motion) .app-shell--rail .aiolm-sidebar.is-floating :is(.aiolm-brand strong, .aiolm-sidebar-toggle, .aiolm-nav-group h2, .aiolm-nav-link span, .aiolm-sidebar-footer > *) {
+    transition: opacity 150ms cubic-bezier(0.16, 1, 0.3, 1) 35ms;
+  }
+
+  :root:not(.app-reduce-motion) .app-shell--rail .aiolm-sidebar .aiolm-nav-group + .aiolm-nav-group::before {
+    transition: opacity 130ms ease;
+  }
 }
 
 .aiolm-sidebar .app-input,
@@ -236,13 +252,16 @@
   flex-direction: column;
   min-height: 0;
   overflow-y: auto;
-  padding: 8px 10px 16px;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding: 8px 8px 16px;
 }
 
 .aiolm-nav-group {
   display: grid;
   flex-shrink: 0;
   gap: 2px;
+  min-width: 0;
   margin: 0 0 18px;
 }
 
@@ -253,34 +272,52 @@
 }
 
 .aiolm-nav-group h2 {
-  padding: 0 10px;
+  height: 22px;
+  padding: 0 12px;
   margin-bottom: 4px;
   color: var(--ui-faint);
   font-size: var(--ui-text-caption);
   font-weight: 600;
   line-height: 22px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0.01em;
+  text-transform: none;
+  white-space: nowrap;
+  overflow: hidden;
 }
 
-.aiolm-nav-link span {
+.aiolm-sidebar .aiolm-nav-link span {
+  flex: 0 0 auto;
+  margin-inline-start: 12px;
+  padding-inline-end: 12px;
+  white-space: nowrap;
+}
+
+.aiolm-drawer .aiolm-nav-link span {
   min-width: 0;
   overflow-wrap: break-word;
 }
 
-.aiolm-sidebar .aiolm-nav-link svg,
-.aiolm-drawer .aiolm-nav-link svg {
-  width: 16px;
-  height: 16px;
-  flex-shrink: 0;
+.aiolm-sidebar .aiolm-nav-link svg {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
   color: currentColor;
-  opacity: 0.8;
+  opacity: 0.9;
+}
+
+.aiolm-drawer .aiolm-nav-link svg {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  color: currentColor;
+  opacity: 0.88;
 }
 
 .aiolm-sidebar-footer {
   display: flex;
   align-items: center;
   gap: 8px;
+  width: var(--aiolm-sidebar-expanded-width);
   min-height: 36px;
   margin-top: auto;
   padding: 6px 16px;
@@ -313,16 +350,16 @@
 
 .aiolm-header {
   display: grid;
-  grid-template-columns: minmax(96px, 1fr) minmax(0, 620px) minmax(96px, 1fr);
+  grid-template-columns: minmax(84px, 0.7fr) minmax(0, 740px) minmax(max-content, 1fr);
   align-items: center;
-  gap: 16px;
-  height: 58px;
-  min-height: 58px;
+  gap: 14px;
+  height: var(--ui-header-height, 52px);
+  min-height: var(--ui-header-height, 52px);
   padding-inline: var(--ui-canvas-padding);
   min-width: 0;
   flex-shrink: 0;
   border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-surface);
+  background: var(--ui-header, var(--ui-surface));
   box-shadow: var(--ui-elev-bar);
   position: relative;
   z-index: 20;
@@ -339,9 +376,9 @@
 
 .aiolm-location {
   min-width: 0;
-  color: var(--ui-ink);
-  font-size: var(--ui-text);
-  font-weight: 600;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-support);
+  font-weight: 550;
   line-height: 1.25;
   overflow: hidden;
   white-space: nowrap;
@@ -351,11 +388,11 @@
 /* Unified default model execution bar: status, model selection, runtime setup, and load/unload action. */
 .aiolm-runtime-context {
   display: grid;
-  grid-template-columns: auto minmax(0, 1.35fr) minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1.3fr) minmax(0, 1.15fr) auto;
   align-items: stretch;
   min-width: 0;
   width: 100%;
-  max-width: 620px;
+  max-width: 740px;
   justify-self: center;
   height: var(--ui-control);
   min-height: var(--ui-control);
@@ -909,7 +946,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   :root:not(.app-reduce-motion) .aiolm-status.app-badge--success .app-status-badge__dot {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--ui-status-success-dot) 45%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--ui-status-success-dot) 45%, transparent);
     animation: aiolm-status-pulse 2.4s ease-out infinite;
   }
 
@@ -938,7 +975,7 @@
 
 @keyframes aiolm-status-pulse {
   0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--ui-status-success-dot) 45%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--ui-status-success-dot) 45%, transparent);
   }
   70% {
     box-shadow: 0 0 0 5px transparent;

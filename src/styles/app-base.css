@@ -28,17 +28,19 @@
 }
 
 .app-page-scroll {
-  padding: var(--ui-canvas-padding);
+  padding: 16px var(--ui-canvas-padding) var(--ui-canvas-padding);
 }
 
 /* The body title names the work under the toolbar's location label. */
 .app-page-header {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 10px 24px;
-  margin-bottom: 22px;
+  gap: 10px 20px;
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--ui-border);
 }
 
 .app-page-header > div:first-child {
@@ -50,7 +52,7 @@
 .api-page-heading h1,
 .settings-header h1 {
   color: var(--ui-ink);
-  font-size: var(--ui-text-title);
+  font-size: 1.25rem;
   font-weight: 700;
   line-height: 1.25;
   letter-spacing: -0.02em;
@@ -59,10 +61,10 @@
 /* One line is enough to orient; the page body carries the detail. */
 .app-page-description {
   max-width: 72ch;
-  margin-top: 6px;
+  margin-top: 2px;
   color: var(--ui-muted);
   font-size: var(--ui-text-support);
-  line-height: 1.5;
+  line-height: 1.45;
 }
 
 .app-page-actions {

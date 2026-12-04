@@ -70,32 +70,24 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
       <div><h1 className="app-page-title">{copy.title}</h1><p className="app-page-description">{copy.description}</p></div>
       <BenchmarkExplorerActions listenerReady={profileImport.listenerReady} />
     </header>
-    <div className="app-card performance-run-bar">
-      <div className="performance-run-status">
-        {busy
-          ? <section className="performance-progress" aria-label={copy.running}><div role="status" aria-live="polite"><strong>{progressMessage}</strong><span>{progress?.completed ?? 0} / {progress?.total ?? total}</span></div><ProgressBar label={copy.totalTests} value={(progress?.completed ?? 0) / Math.max(1, progress?.total ?? total) * 100} /></section>
-          : <p className="performance-run-summary">{copy.totalTests}: <strong>{total}</strong>{!setupGaps.length && !admission && <span role="status" className="performance-run-pending"> · {copy.admissionPending}</span>}</p>}
-        <p id="performance-validation" className={valid ? "sr-only" : "performance-validation"}>{copy.servingValidation}</p>
-      </div>
-      {busy ? <LocalTaskCancelButton taskId={TASK_ID} pending={phase === "cancelling"} className="app-button app-button--danger" disabled={phase === "cancelling"} onClick={() => void cancel()}><StableLabel value={phase === "cancelling" ? copy.cancelling : copy.cancel} labels={[copy.cancelling, copy.cancel]} /></LocalTaskCancelButton> : <button type="submit" form={setupFormId} className="app-button app-button--primary" disabled={!canRun} title={setupGaps.length > 0 ? setupGaps.map(gap => runSetupGapMessage(gap, locale)).join(' ') : undefined}>{copy.run}</button>}
-    </div>
     {profileImport.importDialog}
     <ActivePanelContext.Provider value={active}><PanelFeedback>
       {profileImport.notice && <FeedbackBanner tone={profileImport.notice.error ? 'error' : 'success'} onDismiss={profileImport.dismissNotice}>{profileImport.notice.text}</FeedbackBanner>}
     </PanelFeedback></ActivePanelContext.Provider>
-    {!setupGaps.length && !busy && admission && admission.status !== 'supported' && <FeedbackBanner tone="warning" className="performance-notice"
-      action={modelSettings ? { label: copy.admissionConfigure, onClick: () => editModel('runtime') }
-        : admission.status === 'unknown' ? { label: modelCopy.retry, onClick: () => setAdmissionRevision(value => value + 1) } : undefined}>
-      <span role="status">{admission.status === 'unknown' ? copy.admissionUnknown : copy.admissionRequest}</span>
-      {admission.detail && <details><summary>{copy.details}</summary>{normalizeDisplayText(admission.detail)}</details>}
-    </FeedbackBanner>}
-    {serverRunning && !busy && <FeedbackBanner tone="warning" className="performance-notice" action={{ label: copy.stopServer, disabled: store.busy, onClick: () => void store.stop().catch((caught: unknown) => setError(lifecycleErrorMessage("stop", caught, locale))) }}>{copy.stopHint}</FeedbackBanner>}
-    {blockingSessions.length > 0 && !busy && <FeedbackBanner tone="warning" className="performance-notice" action={{ label: modelCopy.stopSessions, disabled: stoppingSessions, onClick: () => void stopSessions() }}>{`${modelCopy.sessionsHint} ${blockingSessions.map(session => normalizeDisplayText(session.name || session.id)).join(', ')}`}</FeedbackBanner>}
-    {sessionsError && <FeedbackBanner tone="error" className="performance-notice" action={{ label: modelCopy.retry, onClick: () => void refreshSessions().catch(() => undefined) }}>{modelCopy.sessionsError}</FeedbackBanner>}
-    {otherBenchmark && <FeedbackBanner tone="warning" className="performance-notice">{copy.activeElsewhere}</FeedbackBanner>}
     <div className="performance-workspace">
       <div className="performance-setup-column">
-        <h2 id="performance-setup-title" className="performance-section-title">{copy.setupTitle}</h2>
+        <div className="performance-setup-head">
+          <h2 id="performance-setup-title" className="performance-section-title">{copy.setupTitle}</h2>
+        </div>
+        <div className="app-card performance-run-bar">
+          <div className="performance-run-status">
+            {busy
+              ? <section className="performance-progress" aria-label={copy.running}><div role="status" aria-live="polite"><strong>{progressMessage}</strong><span>{progress?.completed ?? 0} / {progress?.total ?? total}</span></div><ProgressBar label={copy.totalTests} value={(progress?.completed ?? 0) / Math.max(1, progress?.total ?? total) * 100} /></section>
+              : <p className="performance-run-summary">{copy.totalTests}: <strong>{total}</strong>{!setupGaps.length && !admission && <span role="status" className="performance-run-pending"> · {copy.admissionPending}</span>}</p>}
+            <p id="performance-validation" className={valid ? "sr-only" : "performance-validation"}>{copy.servingValidation}</p>
+          </div>
+          {busy ? <LocalTaskCancelButton taskId={TASK_ID} pending={phase === "cancelling"} className="app-button app-button--danger" disabled={phase === "cancelling"} onClick={() => void cancel()}><StableLabel value={phase === "cancelling" ? copy.cancelling : copy.cancel} labels={[copy.cancelling, copy.cancel]} /></LocalTaskCancelButton> : <button type="submit" form={setupFormId} className="app-button app-button--primary" disabled={!canRun} title={setupGaps.length > 0 ? setupGaps.map(gap => runSetupGapMessage(gap, locale)).join(' ') : undefined}>{copy.run}</button>}
+        </div>
         <form id={setupFormId} className="app-card app-card--flush performance-setup" aria-labelledby="performance-setup-title" onSubmit={(event) => { event.preventDefault(); void run(); }}>
           <div className="performance-setup-section performance-target">
             <div className="performance-target-identity"><span className="performance-target-label">{copy.model}</span>
@@ -130,6 +122,20 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
         </form>
       </div>
       <div className="performance-results-column">
+        {((!setupGaps.length && !busy && admission && admission.status !== 'supported') || (serverRunning && !busy) || (blockingSessions.length > 0 && !busy) || sessionsError || otherBenchmark) && (
+          <div className="performance-preflight-notices">
+            {!setupGaps.length && !busy && admission && admission.status !== 'supported' && <FeedbackBanner tone="warning" className="performance-notice"
+              action={modelSettings ? { label: copy.admissionConfigure, onClick: () => editModel('runtime') }
+                : admission.status === 'unknown' ? { label: modelCopy.retry, onClick: () => setAdmissionRevision(value => value + 1) } : undefined}>
+              <span role="status">{admission.status === 'unknown' ? copy.admissionUnknown : copy.admissionRequest}</span>
+              {admission.detail && <details><summary>{copy.details}</summary>{normalizeDisplayText(admission.detail)}</details>}
+            </FeedbackBanner>}
+            {serverRunning && !busy && <FeedbackBanner tone="warning" className="performance-notice" action={{ label: copy.stopServer, disabled: store.busy, onClick: () => void store.stop().catch((caught: unknown) => setError(lifecycleErrorMessage("stop", caught, locale))) }}>{copy.stopHint}</FeedbackBanner>}
+            {blockingSessions.length > 0 && !busy && <FeedbackBanner tone="warning" className="performance-notice" action={{ label: modelCopy.stopSessions, disabled: stoppingSessions, onClick: () => void stopSessions() }}>{`${modelCopy.sessionsHint} ${blockingSessions.map(session => normalizeDisplayText(session.name || session.id)).join(', ')}`}</FeedbackBanner>}
+            {sessionsError && <FeedbackBanner tone="error" className="performance-notice" action={{ label: modelCopy.retry, onClick: () => void refreshSessions().catch(() => undefined) }}>{modelCopy.sessionsError}</FeedbackBanner>}
+            {otherBenchmark && <FeedbackBanner tone="warning" className="performance-notice">{copy.activeElsewhere}</FeedbackBanner>}
+          </div>
+        )}
         <section className="performance-results-area" aria-labelledby="performance-results-title">
           <div className="performance-results-toolbar">
             <h2 id="performance-results-title" className="performance-section-title">{copy.resultsTitle}</h2>

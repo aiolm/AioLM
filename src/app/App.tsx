@@ -23,8 +23,10 @@ import { navigationGroups, navigationText, type ViewId } from "./navigation";
 import AppHeader from "./AppHeader";
 import AppSidebar from "./AppSidebar";
 import { buildCommandPaletteItems, EMPTY_PALETTE_ITEMS } from "./buildCommandPaletteItems";
+import { useCommandPaletteData } from "./useCommandPaletteData";
 import InitialSurface, { SurfaceLoading } from "../shared/ui/InitialSurface";
 import type { SetupChoices } from "../features/onboarding/Onboarding";
+import type { SettingsNavigationRequest } from "../features/settings/Settings";
 import PanelFeedback, { ActivePanelContext, PanelFeedbackProvider, PanelFeedbackOutlet } from "../shared/ui/PanelFeedback";
 
 import { detectLocale, useI18n } from "../shared/i18n/i18n";
@@ -145,12 +147,16 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   const executionCopy = executionText[locale];
   const [executionSection, setExecutionSection] = useState<{ id: ExecutionSection; revision: number }>({ id: 'setup', revision: 0 });
   const [view, setView] = useState<ViewId>("chat");
-  const [runtimeEngineRequest, setRuntimeEngineRequest] = useState<{ revision: number }>();
+  const [runtimeEngineRequest, setRuntimeEngineRequest] = useState<{ provider?: api.ProviderId; revision: number }>();
+  const [chatThreadRequest, setChatThreadRequest] = useState<{ id: string; revision: number } | null>(null);
+  const [projectRequest, setProjectRequest] = useState<{ id: string; revision: number } | null>(null);
+  const [mcpServerRequest, setMcpServerRequest] = useState<{ id: string; revision: number } | null>(null);
+  const [settingsNavigationRequest, setSettingsNavigationRequest] = useState<SettingsNavigationRequest | null>(null);
   const [visited, setVisited] = useState<Set<ViewId>>(() => new Set(["chat"]));
   const [menuOpen, setMenuOpen] = useState(false);
-  // Desktop-only rail state; the mobile drawer always shows full labels.
+  // Desktop-only rail state (defaults collapsed and floats on hover/focus); mobile drawer always shows full labels.
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
-    try { return window.localStorage.getItem("aiolm.sidebarCollapsed") === "true"; } catch { return false; }
+    try { return window.localStorage.getItem("aiolm.sidebarCollapsed") !== "false"; } catch { return true; }
   });
   useEffect(() => {
     try { window.localStorage.setItem("aiolm.sidebarCollapsed", String(sidebarCollapsed)); } catch { /* ignore storage limits */ }
@@ -332,6 +338,37 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   const openModels = () => { modelSettings.open({ target: { kind: 'default' }, section: 'model' }); };
   const openTuning = () => { navigate("tuning"); };
   const openProfiles = () => { navigate("profiles"); };
+  const openModelSettingsSection = (section: "runtime" | "tuning" | "sampling" | "reasoning" | "adapters" | "advanced" | "profiles") => {
+    modelSettings.open({ target: { kind: "default" }, section });
+    setMenuOpen(false);
+  };
+  const openSessionSettings = (sessionId: string) => {
+    modelSettings.open({ target: { kind: "session", sessionId }, section: "model" });
+    setMenuOpen(false);
+  };
+  const openSetting = (request: Omit<SettingsNavigationRequest, "revision">) => {
+    const apply = () => setSettingsNavigationRequest((previous) => ({ ...request, revision: (previous?.revision ?? 0) + 1 }));
+    if (navigate("settings", apply)) apply();
+  };
+  const openChatThread = (id: string) => {
+    const apply = () => setChatThreadRequest((previous) => ({ id, revision: (previous?.revision ?? 0) + 1 }));
+    if (navigate("chat", apply)) apply();
+  };
+  const openRuntimeEngine = (provider: api.ProviderId) => {
+    const apply = () => setRuntimeEngineRequest((previous) => ({ provider, revision: (previous?.revision ?? 0) + 1 }));
+    if (navigate("runtimes", apply)) apply();
+  };
+  const openInstalledModel = (path: string, projector: boolean) => {
+    configureDownloadedModel({ path, projector });
+  };
+  const openProject = (id: string) => {
+    const apply = () => setProjectRequest((previous) => ({ id, revision: (previous?.revision ?? 0) + 1 }));
+    if (navigate("projects", apply)) apply();
+  };
+  const openMcpServer = (id: string) => {
+    const apply = () => setMcpServerRequest((previous) => ({ id, revision: (previous?.revision ?? 0) + 1 }));
+    if (navigate("mcp", apply)) apply();
+  };
   const configureDownloadedModel = ({ path, projector }: { path: string; projector?: boolean }) => {
     const cfg = store.getConfig();
     if (!cfg) return;
@@ -385,24 +422,35 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   const paletteCopy = commandPaletteCopy[locale];
   const isMacPlatform = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
   const paletteShortcut = isMacPlatform ? "⌘K" : "Ctrl K";
+  const paletteData = useCommandPaletteData({ open: paletteOpen, modelsDir: store.cfg?.models_dir });
   const paletteItems: CommandPaletteItem[] = paletteOpen
     ? buildCommandPaletteItems({
         view,
+        locale,
+        t,
         groupLabels: copy,
         labelFor,
         paletteCopy,
         isMacPlatform,
+        isNative: api.isNativeRuntimeAvailable(),
         canControlServer: Boolean(store.cfg) && !isStoppingOrBusy,
         isStopAction,
         serverActionLabel,
+        preferences,
+        cfg: store.cfg,
+        data: paletteData,
         navigate,
         openModels,
-        openRuntimeSettings: () => { modelSettings.open({ target: { kind: "default" }, section: "runtime" }); },
-        openTuning,
-        openProfiles,
+        openModelSettingsSection,
+        openSessionSettings,
+        openSetting,
+        openChatThread,
+        openRuntimeEngine,
+        openInstalledModel,
+        openProject,
+        openMcpServer,
         startDefaultSession,
         stopDefaultSession,
-        toggleSidebar: () => { setSidebarCollapsed((current) => !current); },
       })
     : EMPTY_PALETTE_ITEMS;
 
@@ -460,15 +508,15 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
       <div className="app-main-area">
         <AppUpdateNotice onOpenSettings={() => { const requestUpdate = () => setSettingsUpdateRequest(current => current + 1); if (navigate("settings", requestUpdate)) requestUpdate(); }} />
         <main id="main-content" className="app-main" tabIndex={-1}>
-          {panel("chat", store.bootState === "native-unavailable" ? <div className="app-page-scroll app-runtime-empty"><h1 className="sr-only">{labelFor("chat")}</h1><EmptyState title={t("native.unavailable")} description={t("native.message")} /></div> : <ChatPanel store={store} preferences={preferences} active={view === "chat"} onOpenModels={openModels} onDiscoverModels={() => { navigate('discover'); }} />)}
-          {panel("projects", store.cfg ? <ProjectsPanel store={store} onOpenTuning={openTuning} /> : store.bootState === "native-unavailable" ? <div className="app-page-scroll app-runtime-empty"><h1 className="sr-only">{labelFor("projects")}</h1><EmptyState title={t("native.unavailable")} description={t("native.message")} /></div> : <PanelLoading title={labelFor("projects")} />)}
+          {panel("chat", store.bootState === "native-unavailable" ? <div className="app-page-scroll app-runtime-empty"><h1 className="sr-only">{labelFor("chat")}</h1><EmptyState title={t("native.unavailable")} description={t("native.message")} /></div> : <ChatPanel store={store} preferences={preferences} active={view === "chat"} threadRequest={chatThreadRequest} onOpenModels={openModels} onDiscoverModels={() => { navigate('discover'); }} />)}
+          {panel("projects", store.cfg ? <ProjectsPanel store={store} projectRequest={projectRequest} onOpenTuning={openTuning} /> : store.bootState === "native-unavailable" ? <div className="app-page-scroll app-runtime-empty"><h1 className="sr-only">{labelFor("projects")}</h1><EmptyState title={t("native.unavailable")} description={t("native.message")} /></div> : <PanelLoading title={labelFor("projects")} />)}
           {panel("models", <ModelWorkspace store={store} active={view === 'models'} section={executionSection} onNavigate={navigate} onSelectModel={selectModel} />)}
           {panel("discover", <DiscoverPanel store={store} active={view === "discover"} onSelectModel={selectModel} onOpenModels={openModels} />)}
           {panel("runtimes", <RuntimesPanel store={store} active={view === "runtimes"} engineRequest={runtimeEngineRequest} onOpenProfiles={openProfiles} onOpenLibrary={() => navigate('models')} />)}
           {panel("benchmark", <BenchPanel store={store} active={view === "benchmark"} />)}
           {panel("api", <DeveloperPanel store={store} onNavigate={navigate} />)}
-          {panel("mcp", <McpPanel store={store} />)}
-          {panel("settings", <SettingsPanel preferences={preferences} update={updatePreferences} reset={resetAllPreferences} store={store} updateRequest={settingsUpdateRequest} />)}
+          {panel("mcp", <McpPanel store={store} serverRequest={mcpServerRequest} />)}
+          {panel("settings", <SettingsPanel preferences={preferences} update={updatePreferences} reset={resetAllPreferences} store={store} updateRequest={settingsUpdateRequest} navigationRequest={settingsNavigationRequest} />)}
         </main>
       </div>
     </div>

@@ -27,16 +27,16 @@
 .setup-theme-choice { flex-direction: column; align-items: stretch; gap: 12px; padding: 8px; }
 .setup-theme-label { display: flex; align-items: center; gap: 8px; font-size: var(--ui-text-support); font-weight: 600; }
 .setup-theme-choice small { color: var(--ui-muted); font-size: var(--ui-text-support); line-height: 1.5; }
-.setup-preview { height: 94px; display: flex; overflow: hidden; border: 1px solid #DFE6FA; border-radius: 4px; background: #FDFEFF; }
-.setup-preview-sidebar { width: 25%; background: linear-gradient(180deg in srgb, #DFF3FE, #E4F1FF, #E8EFFE); border-inline-end: 0; }
+.setup-preview { height: 94px; display: flex; overflow: hidden; border: 1px solid rgba(18, 28, 52, 0.14); border-radius: 6px; background: #F4F6FA; }
+.setup-preview-sidebar { width: 25%; background: #ECEFF6; border-inline-end: 1px solid rgba(18, 28, 52, 0.08); }
 .setup-preview-workspace { flex: 1; padding: 16px 10px; display: flex; flex-direction: column; gap: 8px; }
-.setup-preview-workspace i { display: block; height: 5px; background: #DFE6FA; border-radius: 3px; }
-.setup-preview-workspace i:first-child { width: 60%; background: #7AB9F9; }
+.setup-preview-workspace i { display: block; height: 5px; background: #DCE3F2; border-radius: 3px; }
+.setup-preview-workspace i:first-child { width: 60%; background: #3B5BDB; }
 .setup-preview-workspace i:last-child { width: 75%; }
-.setup-preview--dark { background: #34394B; border-color: #4F5A7C; }
-.setup-preview--dark .setup-preview-sidebar { background: linear-gradient(180deg in srgb, #3B4869, #394667); border-color: #4F5A7C; }
-.setup-preview--dark .setup-preview-workspace i:not(:first-child) { background: #4F5A7C; }
-.setup-preview--dark .setup-preview-workspace i:first-child { background: #7AB9F9; }
+.setup-preview--dark { background: #181B23; border-color: rgba(218, 228, 255, 0.14); }
+.setup-preview--dark .setup-preview-sidebar { background: #14171E; border-color: rgba(218, 228, 255, 0.09); }
+.setup-preview--dark .setup-preview-workspace i:not(:first-child) { background: #262B38; }
+.setup-preview--dark .setup-preview-workspace i:first-child { background: #5B7FFF; }
 /* System is a neutral OS symbol, not a live preview of the webview's forced theme. */
 .setup-preview--system { align-items: center; justify-content: center; background: var(--ui-surface-muted); border-color: var(--ui-border); color: var(--ui-muted); }
 .setup-system-icon { width: 32px; height: 32px; }

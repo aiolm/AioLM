@@ -48,16 +48,6 @@ function page(store: AppStore, onNavigate?: (view: ViewId) => void): ReactElemen
   return <I18nProvider initialLocale="en"><DeveloperPanel store={store} onNavigate={onNavigate} /></I18nProvider>;
 }
 
-/** Port settings and the API reference are native details, closed until the user opens them. */
-function openDisclosure(summary: string): HTMLDetailsElement {
-  const label = screen.getByText(summary, { selector: "summary" });
-  const details = label.closest("details")!;
-  expect(details.open).toBe(false);
-  fireEvent.click(label);
-  expect(details.open).toBe(true);
-  return details;
-}
-
 /** Chooses an option the way a user does: open the labelled dropdown, then click the option. */
 function chooseOption(label: string, option: string) {
   fireEvent.click(screen.getByRole("combobox", { name: label }));
@@ -104,7 +94,6 @@ describe("connection format", () => {
     await waitFor(() => expect(copyUrl).toBeEnabled());
     await waitFor(() => expect(api.localModels).toHaveBeenCalledTimes(1));
     const modelReads = vi.mocked(api.localModels).mock.calls.length;
-    openDisclosure("API reference & examples");
     const format = screen.getByRole("combobox", { name: "Connection format" });
 
     // OpenAI: the /v1 base URL and bearer authentication.
@@ -184,7 +173,6 @@ describe("connection format", () => {
     vi.mocked(api.apiServerStatus).mockResolvedValue(runningApi);
     const { container } = render(page(storeWith()));
     await waitFor(() => expect(screen.getByRole("button", { name: "Copy API key" })).toBeEnabled());
-    openDisclosure("API reference & examples");
 
     expect(snippet()).toHaveTextContent("<LOCAL_API_KEY>");
     expect(snippet()).toHaveTextContent("<MODEL_ID>");
@@ -245,28 +233,44 @@ describe("model IDs and navigation", () => {
   });
 });
 
-describe("closed details", () => {
-  it("keeps port settings and the API reference hidden until they are expanded", async () => {
-    render(page(storeWith(), vi.fn()));
+describe("visible connection and API reference sections", () => {
+  it("shows API port settings and API documentation immediately without collapsible spoilers", async () => {
+    const { container } = render(page(storeWith(), vi.fn()));
     const start = await screen.findByRole("button", { name: "Start API" });
     await waitFor(() => expect(start).toBeEnabled());
     const port = screen.getByLabelText("API port");
     const reference = snippet()!;
     const table = screen.getByRole("table");
 
-    for (const hidden of [port, reference, table]) expect(hidden).not.toBeVisible();
-    // The everyday controls never sit behind a disclosure.
-    for (const shown of [start, screen.getByRole("button", { name: "Copy URL" }), screen.getByLabelText("Connection format"), screen.getByRole("button", { name: "Open model library" })]) {
+    expect(container.querySelectorAll("details")).toHaveLength(0);
+    for (const shown of [start, screen.getByRole("button", { name: "Copy URL" }), screen.getByLabelText("Connection format"), screen.getByRole("button", { name: "Open model library" }), port, reference, table]) {
       expect(shown).toBeVisible();
     }
+  });
 
-    openDisclosure("Server settings");
-    expect(port).toBeVisible();
-    expect(reference).not.toBeVisible();
+  it("reveals Save and Cancel port controls only while editing inside the URL address bar", async () => {
+    render(page(storeWith()));
+    const port = await screen.findByRole("spinbutton", { name: "API port" });
+    await waitFor(() => expect(port).toBeEnabled());
 
-    openDisclosure("API reference & examples");
-    expect(reference).toBeVisible();
-    expect(table).toBeVisible();
+    expect(document.querySelector(".api-connection-values")?.contains(port)).toBe(true);
+    expect(screen.queryByRole("button", { name: /^(Save port|Save and restart API)$/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+
+    fireEvent.change(port, { target: { value: "9090" } });
+    expect(screen.getByRole("button", { name: "Save port" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(port).toHaveValue(8080);
+    expect(screen.queryByRole("button", { name: "Save port" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+
+    fireEvent.change(port, { target: { value: "9090" } });
+    expect(screen.getByRole("button", { name: "Save port" })).toBeEnabled();
+    fireEvent.change(port, { target: { value: "8080" } });
+    expect(screen.queryByRole("button", { name: "Save port" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
   });
 });
 

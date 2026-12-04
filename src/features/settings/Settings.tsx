@@ -1,6 +1,6 @@
 import "./settings.css";
 import { normalizeDisplayText } from "../../shared/lib/displayPaths";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import ConfirmDialog from "../../shared/ui/ConfirmDialog";
 import Switch from "../../shared/ui/Switch";
 import StatusBadge from "../../shared/ui/StatusBadge";
@@ -22,34 +22,28 @@ import PersonalizationSettings, { usePersonalizationEditor } from "./Personaliza
 import { personalizationText } from "../../shared/i18n/personalizationText";
 import { useFlashMessage } from "../../shared/hooks/useFlashMessage";
 import { controlChoiceCopy } from '../../shared/i18n/controlChoiceCopy';
+import { useInitialSurfaceReady } from "../../shared/ui/InitialSurface";
+import { closeToTrayText, launchAtLoginText, startApiOnLaunchText } from "./settingsCopy";
 
-interface Props { preferences: AppPreferences; update: (patch: Partial<AppPreferences>) => void; reset: () => void; store?: AppStore; updateRequest?: number; }
+export type SettingsSection = "general" | "appearance" | "chat" | "personalization" | "notifications" | "server" | "advanced";
+export type SettingsNavigationRequest = { section: SettingsSection; focusId?: string; revision: number };
 
-type Section = "general" | "appearance" | "chat" | "personalization" | "notifications" | "server" | "advanced";
+interface Props {
+  preferences: AppPreferences;
+  update: (patch: Partial<AppPreferences>) => void;
+  reset: () => void;
+  store?: AppStore;
+  updateRequest?: number;
+  navigationRequest?: SettingsNavigationRequest | null;
+}
+
+type Section = SettingsSection;
 const SearchContext = createContext("");
 const searchText = {
   en: { label: "Search settings", empty: "No settings match your search." },
   ko: { label: "설정 검색", empty: "검색어에 맞는 설정이 없습니다." },
   ja: { label: "設定を検索", empty: "一致する設定はありません。" },
   zh: { label: "搜索设置", empty: "没有匹配的设置。" },
-};
-const closeToTrayText = {
-  en: { label: "Close to system tray", description: "Closing the window hides AioLM in the system tray and leaves running servers up. Use the tray icon to bring the window back or to quit.", failed: "The system tray is unavailable, so this setting was not changed." },
-  ko: { label: "닫을 때 시스템 트레이로 이동", description: "창을 닫으면 AioLM이 시스템 트레이로 숨고 실행 중인 서버는 계속 동작합니다. 트레이 아이콘에서 창을 다시 열거나 종료할 수 있습니다.", failed: "시스템 트레이를 사용할 수 없어 설정을 변경하지 못했습니다." },
-  ja: { label: "閉じるときにシステムトレイへ", description: "ウィンドウを閉じるとAioLMはシステムトレイに隠れ、実行中のサーバーはそのまま動きます。トレイアイコンからウィンドウを戻すか終了できます。", failed: "システムトレイを利用できないため、設定を変更できませんでした。" },
-  zh: { label: "关闭时最小化到系统托盘", description: "关闭窗口后AioLM会隐藏到系统托盘，正在运行的服务器继续运行。可通过托盘图标恢复窗口或退出。", failed: "系统托盘不可用，设置未更改。" },
-};
-const launchAtLoginText = {
-  en: { label: "Start when the computer starts", description: "Start AioLM in the system tray, without opening the window, when you sign in to this computer.", failed: "The startup registration could not be changed." },
-  ko: { label: "컴퓨터 켤 때 자동으로 시작", description: "이 컴퓨터에 로그인하면 창을 열지 않고 시스템 트레이에 숨긴 채 AioLM을 자동으로 시작합니다.", failed: "시작 프로그램 등록을 변경하지 못했습니다." },
-  ja: { label: "コンピューター起動時に自動で開始", description: "このコンピューターにサインインすると、ウィンドウを開かずにシステムトレイに隠した状態でAioLMを自動起動します。", failed: "スタートアップ登録を変更できませんでした。" },
-  zh: { label: "开机时自动启动", description: "登录此计算机时自动启动AioLM，不打开窗口，直接隐藏到系统托盘。", failed: "无法更改开机启动设置。" },
-};
-const startApiOnLaunchText = {
-  en: { label: "Start API server on app launch", description: "Start the local API server on the saved port when AioLM opens, even if no model is loaded yet.", failed: "The setting could not be saved." },
-  ko: { label: "앱 시작 시 API 서버 시작", description: "AioLM이 열리면 모델이 아직 로드되지 않았더라도 저장된 포트로 로컬 API 서버를 시작합니다.", failed: "설정을 저장하지 못했습니다." },
-  ja: { label: "起動時にAPIサーバーを開始", description: "AioLMを開くと、モデルがまだ読み込まれていなくても保存済みのポートでローカルAPIサーバーを開始します。", failed: "設定を保存できませんでした。" },
-  zh: { label: "应用启动时启动API服务器", description: "打开AioLM时，即使尚未加载模型，也会在已保存的端口上启动本地API服务器。", failed: "无法保存设置。" },
 };
 // Reset and data deletion sit in their own group, away from everyday preferences.
 const dangerText = {
@@ -161,7 +155,7 @@ function NotificationSettings({ preferences, patch }: { preferences: AppPreferen
   const setCategory = (key: keyof NotificationPreferences, value: boolean) => patch({ notifications: { ...preferences.notifications, [key]: value } });
   const showPermission = matches(query, copy.permission, copy.permissionDesc);
   return <>
-    {showPermission && <div className="settings-row settings-notification-permission" data-setting="">
+    {showPermission && <div id="settings-notification-permission" className="settings-row settings-notification-permission" data-setting="">
       <div className="settings-copy">
         <strong id="settings-notification-permission-label">{copy.permission}</strong>
         <p>{copy.permissionDesc}</p>
@@ -182,17 +176,60 @@ function NotificationSettings({ preferences, patch }: { preferences: AppPreferen
   </>;
 }
 
-export default function SettingsPanel({ preferences, update, reset, store, updateRequest = 0 }: Props) {
+function isFocusableElement(element: HTMLElement): boolean {
+  if (element.hasAttribute("disabled") || element.getAttribute("aria-disabled") === "true") return false;
+  if (["BUTTON", "INPUT", "SELECT", "TEXTAREA", "A"].includes(element.tagName)) return true;
+  const tabIndex = element.getAttribute("tabindex");
+  return tabIndex !== null && tabIndex !== "-1";
+}
+
+function focusSettingTarget(focusId?: string): (() => void) | undefined {
+  if (!focusId) return undefined;
+  const target = document.getElementById(focusId);
+  if (!target) return undefined;
+  const row = target.closest<HTMLElement>("[data-setting]") ?? target;
+  row.scrollIntoView?.({ block: "center" });
+  const focusable = isFocusableElement(target)
+    ? target
+    : target.querySelector<HTMLElement>("button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])");
+  focusable?.focus();
+  row.classList.add("settings-row--highlighted");
+  const timer = window.setTimeout(() => {
+    row.classList.remove("settings-row--highlighted");
+  }, 1800);
+  return () => {
+    window.clearTimeout(timer);
+    row.classList.remove("settings-row--highlighted");
+  };
+}
+
+export default function SettingsPanel({ preferences, update, reset, store, updateRequest = 0, navigationRequest = null }: Props) {
   const { t, locale, setLocale } = useI18n();
-  const [section, setSection] = useState<Section>("general");
+  const surfaceReady = useInitialSurfaceReady();
+  const [section, setSection] = useState<Section>(() => navigationRequest?.section ?? "general");
   const [query, setQuery] = useState("");
+  const handledNavRevisionRef = useRef(0);
   useEffect(() => {
-    if (!updateRequest) return;
+    if (!updateRequest || !surfaceReady) return;
     setSection("general");
     setQuery("");
     const frame = window.requestAnimationFrame(() => document.getElementById("settings-check-update")?.focus());
     return () => window.cancelAnimationFrame(frame);
-  }, [updateRequest]);
+  }, [updateRequest, surfaceReady]);
+  useEffect(() => {
+    if (!navigationRequest || navigationRequest.revision === handledNavRevisionRef.current || !surfaceReady) return;
+    handledNavRevisionRef.current = navigationRequest.revision;
+    setSection(navigationRequest.section);
+    setQuery("");
+    let cleanupHighlight: (() => void) | undefined;
+    const frame = window.requestAnimationFrame(() => {
+      cleanupHighlight = focusSettingTarget(navigationRequest.focusId);
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      cleanupHighlight?.();
+    };
+  }, [navigationRequest, surfaceReady]);
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const search = searchText[locale];
   const [confirmReset, setConfirmReset] = useState(false);
@@ -295,9 +332,10 @@ export default function SettingsPanel({ preferences, update, reset, store, updat
   };
 
   return <div className="app-page-scroll settings-page">
-    <div className="settings-header"><div><h1>{t("settings.title")}</h1><p>{t("settings.subtitle")}</p></div><span className={`settings-save-slot ${saveState === "saved" ? "" : "is-empty"}`} role={saveState === "saved" ? "status" : undefined} aria-live={saveState === "saved" ? "polite" : undefined} aria-hidden={saveState === "saved" ? undefined : true}><StatusBadge label={t("common.saved")} tone="success" /></span></div>
+    <header className="app-page-header settings-header"><div><h1 className="app-page-title">{t("settings.title")}</h1><p className="app-page-description">{t("settings.subtitle")}</p></div><span className={`settings-save-slot ${saveState === "saved" ? "" : "is-empty"}`} role={saveState === "saved" ? "status" : undefined} aria-live={saveState === "saved" ? "polite" : undefined} aria-hidden={saveState === "saved" ? undefined : true}><StatusBadge label={t("common.saved")} tone="success" /></span></header>
     <div className="settings-layout">
       <div className="settings-toolbar">
+        <input type="search" className="app-input settings-search" aria-label={search.label} placeholder={search.label} value={query} onChange={event => setQuery(event.target.value)} />
         <TabNav
           items={sections}
           active={section}
@@ -308,7 +346,6 @@ export default function SettingsPanel({ preferences, update, reset, store, updat
           panelId={() => "settings-tabpanel"}
           className="settings-nav"
         />
-        <input type="search" className="app-input settings-search" aria-label={search.label} placeholder={search.label} value={query} onChange={event => setQuery(event.target.value)} />
       </div>
       <SearchContext.Provider value={normalizedQuery}>
       <section className={`settings-content${normalizedQuery ? " is-searching" : ""}`} role="tabpanel" id="settings-tabpanel" aria-labelledby={normalizedQuery ? undefined : `settings-tab-${section}`} aria-label={normalizedQuery ? search.label : undefined} tabIndex={-1}>
@@ -379,7 +416,7 @@ export default function SettingsPanel({ preferences, update, reset, store, updat
         {(normalizedQuery || section === "advanced") && <Group id="advanced" title={t("settings.advanced")}>
           <Row id="settings-confirm-destructive" label={t("settings.confirmDestructive")} description={t("settings.confirmDestructiveDesc")}>{bool("settings-confirm-destructive", preferences.advanced.confirmDestructiveActions, (value) => patch({ advanced: { ...preferences.advanced, confirmDestructiveActions: value } }))}</Row>
           <ActionRow id="settings-backup" label={t("settings.backupTitle")} description={t("settings.backupDescription")}>
-            <button type="button" className="app-button app-button--secondary" data-icon="download" onClick={downloadExport}>{t("settings.export")}</button>
+            <button id="settings-backup-export" type="button" className="app-button app-button--secondary" data-icon="download" onClick={downloadExport}>{t("settings.export")}</button>
             <label data-icon="upload" className="app-button app-button--secondary settings-file-button">{t("settings.import")}
               <input type="file" accept="application/json,.json" className="sr-only" onChange={(event) => { void importFile(event.target.files?.[0]); event.currentTarget.value = ""; }} />
             </label>
@@ -389,10 +426,10 @@ export default function SettingsPanel({ preferences, update, reset, store, updat
           <div className="settings-danger-zone" role="group" aria-labelledby="settings-danger-title">
             <h3 id="settings-danger-title">{dangerText[locale].title}</h3>
             <ActionRow id="settings-reset" label={t("settings.resetAction")} description={resetCopy.resetHint} danger>
-              <button type="button" className="app-button app-button--danger" data-icon="reset" onClick={() => { setResetScope('all'); setConfirmReset(true); }}>{t("settings.resetAction")}</button>
+              <button id="settings-reset-action" type="button" className="app-button app-button--danger" data-icon="reset" onClick={() => { setResetScope('all'); setConfirmReset(true); }}>{t("settings.resetAction")}</button>
             </ActionRow>
             <ActionRow id="settings-wipe" label={t("ui.wipeDataTitle")} description={t("ui.wipeDataDescription")} danger>
-              <button type="button" className="app-button app-button--danger" data-icon="delete" disabled={wiping} onClick={() => setConfirmWipe(true)}>{t("ui.wipeDataAction")}</button>
+              <button id="settings-wipe-action" type="button" className="app-button app-button--danger" data-icon="delete" disabled={wiping} onClick={() => setConfirmWipe(true)}>{t("ui.wipeDataAction")}</button>
             </ActionRow>
             {wipeResult && <FeedbackBanner tone={wipeResult.tone} className="settings-row-feedback">{wipeResult.message}</FeedbackBanner>}
           </div>

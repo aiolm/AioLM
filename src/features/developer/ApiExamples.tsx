@@ -41,21 +41,25 @@ export default function ApiExamples({ baseUrl, format, onCopy, copied }: {
   const copy = apiServerCopy[locale];
   const [language, setLanguage] = useState<Language>('curl');
   const snippet = example(baseUrl, format, language);
-  return <details className="api-disclosure">
-    <summary>{copy.examples}</summary>
-    <div className="api-disclosure-content">
+  return <section className="api-examples" aria-labelledby="api-examples-title">
+    <div className="api-section-heading">
+      <div>
+        <h2 id="api-examples-title">{copy.examples}</h2>
+        <p className="api-hint">{copy.exampleHint}</p>
+      </div>
       <div className="api-example-toolbar">
         <label htmlFor="api-example-language">{copy.language}</label>
         <CustomSelect<Language> id="api-example-language" value={language} onChange={setLanguage}
           options={[{ value: 'curl', label: 'cURL' }, { value: 'python', label: 'Python' }, { value: 'javascript', label: 'JavaScript' }]} />
-        <button type="button" className="app-button app-button--secondary" data-icon="copy" onClick={() => onCopy(snippet)}><StableLabel value={copied ? t('panel.copied') : copy.copyExample} labels={[t('panel.copied'), copy.copyExample]} /></button>
+        <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="copy" onClick={() => onCopy(snippet)}><StableLabel value={copied ? t('panel.copied') : copy.copyExample} labels={[t('panel.copied'), copy.copyExample]} /></button>
       </div>
-      <p className="api-hint">{copy.exampleHint}</p>
-      <pre role="region" tabIndex={0} aria-label={copy.examples} className="api-code"><code>{snippet}</code></pre>
+    </div>
+    <div className="api-examples-grid">
+      <pre role="region" tabIndex={0} aria-label={language === 'curl' ? 'cURL' : language === 'python' ? 'Python' : 'JavaScript'} className="api-code"><code>{snippet}</code></pre>
       <table className="api-endpoints"><caption className="sr-only">{copy.examples}</caption>
         <thead><tr><th scope="col">{copy.method}</th><th scope="col">{copy.endpoint}</th></tr></thead>
         <tbody>{endpoints[format].map(([method, path]) => <tr key={path}><td>{method}</td><td><code>{path}</code></td></tr>)}</tbody>
       </table>
     </div>
-  </details>;
+  </section>;
 }

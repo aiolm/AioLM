@@ -7,13 +7,14 @@
  --color-success: var(--tone-success-ink); --color-success-soft: var(--tone-success-bg); --color-success-line: var(--tone-success-border);
  --color-error: var(--tone-error-ink); --color-error-soft: var(--tone-error-bg); --color-error-line: var(--tone-error-border);
  --color-warning: var(--tone-warning-ink); --color-warning-soft: var(--tone-warning-bg); --color-warning-line: var(--tone-warning-border);
- --font-sans: "Pretendard Variable", "Segoe UI Variable", "Malgun Gothic", sans-serif;
- --font-mono: "Cascadia Code", Consolas, monospace;
+ --font-sans: "SUIT Variable", "Segoe UI Variable", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+ --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
  /* Utility sizes follow the same interface, section and page type scale. */
- --text-xs: 12px; --text-xs--line-height: 1.5; --text-sm: 14px; --text-sm--line-height: 1.5;
- --text-base: 14px; --text-base--line-height: 1.5; --text-lg: 18px; --text-lg--line-height: 1.4; --text-xl: 24px; --text-xl--line-height: 1.3;
+ --text-xs: 0.75rem; --text-xs--line-height: 1.5; --text-sm: 0.8125rem; --text-sm--line-height: 1.5;
+ --text-base: 0.875rem; --text-base--line-height: 1.5; --text-lg: 1rem; --text-lg--line-height: 1.4; --text-xl: 1.375rem; --text-xl--line-height: 1.3;
 }
-@font-face { font-family: "Pretendard Variable"; src: url("/fonts/PretendardVariable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "SUIT Variable"; src: url("/fonts/SUIT-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("/fonts/JetBrainsMono-Variable.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
 @layer base {
  :root { font-family: var(--font-sans); font-synthesis: none; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; }
  *, *::before, *::after { box-sizing: border-box; }
@@ -31,6 +32,7 @@
  :focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
  :focus:not(:focus-visible) { outline: none; }
  h1, h2, h3, h4, p { margin: 0; }
+ h1, h2 { text-wrap: balance; }
  h1 { font-size: var(--ui-text-title); font-weight: 650; line-height: 1.3; letter-spacing: -.01em; }
  h2 { font-size: var(--ui-text-section); font-weight: 650; line-height: 1.4; }
  h3 { font-size: var(--ui-text-group); font-weight: 600; line-height: 1.4; }

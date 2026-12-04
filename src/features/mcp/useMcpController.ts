@@ -8,7 +8,7 @@ import { approvalKey, canAutoApprove, loadMcpApprovalPolicy, saveMcpApprovalPoli
 import { formatMcpCommand, validateMcpServerDraft } from "./mcpUtils";
 import { newId, POLICY_LABELS, requestCallCancellation, toolExecutionFailed, type Approval, type DeleteConfirmation, type DraftNavigation, type McpController, type ServerDraft, type ToolCall } from "./mcpControllerSupport";
 
-export function useMcpController(): McpController {
+export function useMcpController(serverRequest: { id: string; revision: number } | null = null): McpController {
   const { t } = useI18n();
   const policyLabel = (policy: McpApprovalPolicy) => t(`ui.${POLICY_LABELS[policy]}`);
 
@@ -175,6 +175,16 @@ export function useMcpController(): McpController {
     if (server) selectServer(server);
     else resetDraft();
   };
+  const handledServerRequestRef = useRef(0);
+  const requestNavigationRef = useRef(requestNavigation);
+  requestNavigationRef.current = requestNavigation;
+  useEffect(() => {
+    if (!serverRequest || serverRequest.revision === handledServerRequestRef.current) return;
+    const target = servers.find((server) => server.id === serverRequest.id);
+    if (!target) return;
+    handledServerRequestRef.current = serverRequest.revision;
+    requestNavigationRef.current(target);
+  }, [serverRequest, servers]);
 
   const keepEditing = () => {
     pendingNavigationRef.current = null;

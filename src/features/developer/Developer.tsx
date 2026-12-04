@@ -122,6 +122,12 @@ export default function DeveloperPanel({ store, onNavigate }: Props) {
     setKeyDraft(`sk-aiolm-${Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')}`);
   };
 
+  const handleResetKey = () => {
+    setError(null);
+    setAnnouncement('');
+    setKeyDraft(null);
+  };
+
   const handleSaveKey = async () => {
     if (!keyChanged || apiPending !== null) return;
     setError(null);
@@ -149,17 +155,19 @@ export default function DeveloperPanel({ store, onNavigate }: Props) {
 
   return <div className="app-page-scroll developer-panel api-server-page">
     <div className="api-server-content">
-      <header className="app-page-header api-page-heading"><div><h1 className="app-page-title">{t('section.api')}</h1><p className="app-page-description">{copy.intro}</p></div></header>
-      <section className="api-server-control">
-        <div className="developer-api-status" role="status" aria-live="polite">
-          <StatusBadge tone={lifecyclePending ? 'warning' : apiRunning ? 'success' : 'neutral'} label={apiStatusLabel} />
-          <p>{apiRunning ? copy.running : copy.stopped}</p>
-        </div>
-        <button type="button" onClick={() => void (apiRunning ? apiServer.stop() : apiServer.start())} disabled={!apiServer.checked || apiPending !== null}
-          aria-busy={lifecyclePending !== null} data-icon={apiRunning ? 'stop' : 'play'} className={`app-button ${apiRunning ? 'app-button--secondary' : 'app-button--primary'}`}>
-          <StableLabel value={lifecyclePending ? apiStatusLabel : apiRunning ? t('ui.stopApi') : t('ui.startApi')} labels={[t('ui.startApi'), t('ui.stopApi'), ...Object.values(pendingLabels)]} />
-        </button>
-      </section>
+      <header className="app-page-header api-page-heading">
+        <div><h1 className="app-page-title">{t('section.api')}</h1><p className="app-page-description">{copy.intro}</p></div>
+        <section className="api-server-control">
+          <div className="developer-api-status" role="status" aria-live="polite">
+            <StatusBadge tone={lifecyclePending ? 'warning' : apiRunning ? 'success' : 'neutral'} label={apiStatusLabel} labels={[t('ui.apiStopped'), t('ui.apiRunning'), ...Object.values(pendingLabels)]} />
+            <p title={apiRunning ? copy.running : copy.stopped}>{apiRunning ? copy.running : copy.stopped}</p>
+          </div>
+          <button type="button" onClick={() => void (apiRunning ? apiServer.stop() : apiServer.start())} disabled={!apiServer.checked || apiPending !== null}
+            aria-busy={lifecyclePending !== null} data-icon={apiRunning ? 'stop' : 'play'} className={`app-button app-button--sm ${apiRunning ? 'app-button--secondary' : 'app-button--primary'}`}>
+            <StableLabel value={lifecyclePending ? apiStatusLabel : apiRunning ? t('ui.stopApi') : t('ui.startApi')} labels={[t('ui.startApi'), t('ui.stopApi'), ...Object.values(pendingLabels)]} />
+          </button>
+        </section>
+      </header>
       <PanelFeedback>
         {apiServer.error && <FeedbackBanner tone="error" title={t('ui.apiFailedTitle')} onDismiss={apiServer.clearError}>{apiServer.error}</FeedbackBanner>}
         {error && <FeedbackBanner tone="error" title={t('error.wrong')} onDismiss={() => setError(null)}>{error}</FeedbackBanner>}
@@ -185,45 +193,67 @@ export default function DeveloperPanel({ store, onNavigate }: Props) {
       </section>
 
       <section className="api-section api-connection" aria-labelledby="api-connection-title">
-        <h2 id="api-connection-title">{copy.connection}</h2><p className="api-hint">{copy.connectionHint}</p>
-        <div className="api-format-field">
-          <label htmlFor="api-connection-format">{copy.format}</label>
-          <CustomSelect<ApiFormat> id="api-connection-format" ariaDescribedBy="api-format-hint" value={format} onChange={value => { setFormat(value); setCopied(null); }}
-            options={[{ value: 'openai', label: 'OpenAI' }, { value: 'anthropic', label: 'Anthropic' }]} />
-          <p id="api-format-hint" className="api-hint">{copy.formatHint}</p>
+        <div className="api-section-heading">
+          <div>
+            <h2 id="api-connection-title">{copy.connection}</h2>
+            <p id="api-format-hint" className="api-hint">{copy.formatHint}</p>
+          </div>
+          <div className="api-format-inline">
+            <label htmlFor="api-connection-format">{copy.format}</label>
+            <CustomSelect<ApiFormat> id="api-connection-format" ariaDescribedBy="api-format-hint" value={format} onChange={value => { setFormat(value); setCopied(null); }}
+              options={[{ value: 'openai', label: 'OpenAI' }, { value: 'anthropic', label: 'Anthropic' }]} />
+          </div>
         </div>
         <dl className="api-connection-values">
-          <div><dt>{t('ui.baseUrl')}</dt><dd><code>{connectionUrl}</code>{copyButton('base-url', connectionUrl, t('ui.copyUrl'), !connectionUrl)}</dd></div>
-          <div><dt id="api-key-label">{copy.key}</dt><dd className="api-key-edit">
-            {/* The stored key is never written into the field; dots only show that one exists. */}
-            <input id="api-key-input" className="app-input api-key-input" type="password" autoComplete="off" spellCheck={false}
-              aria-labelledby="api-key-label" aria-describedby="api-key-hint"
-              placeholder={apiKey ? '••••••••••••••••' : copy.keyEmptyPlaceholder}
-              value={keyDraft ?? ''} disabled={!apiServer.checked || apiPending !== null}
-              onChange={event => { setKeyDraft(event.target.value ? event.target.value : null); setCopied(null); }} />
-            <span className="api-key-actions">
-              <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="reset" disabled={!apiServer.checked || apiPending !== null} onClick={handleGenerateKey}>{copy.generateKey}</button>
-              <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="close" disabled={!apiServer.checked || apiPending !== null || !apiKey} onClick={() => setDeleteConfirmOpen(true)}>{copy.deleteKey}</button>
-              <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="save" disabled={!apiServer.checked || apiPending !== null || !keyChanged} aria-busy={apiPending === 'saving'} onClick={() => void handleSaveKey()}>{copy.saveKey}</button>
-              {copyButton('api-key', apiKey, t('ui.copyApiKey'), !apiKey)}
-            </span>
-          </dd></div>
+          <div className="api-connection-field">
+            <dt>{t('ui.baseUrl')}</dt>
+            <dd className="api-url-cell">
+              <ApiPortControl
+                connectionUrl={connectionUrl}
+                canEditPort={Boolean(store.cfg)}
+                savedPort={configuredPort}
+                running={apiRunning}
+                runningPort={apiServer.status.port}
+                disabled={!apiServer.checked || apiPending !== null}
+                copyControl={copyButton('base-url', connectionUrl, t('ui.copyUrl'), !connectionUrl)}
+                onApply={applyPort}
+                onRestart={() => void apiServer.restart()}
+              />
+            </dd>
+          </div>
+          <div className="api-connection-field">
+            <dt><label id="api-key-label" htmlFor="api-key-input">{copy.key}</label></dt>
+            <dd className="api-key-edit">
+              {/* The stored key is never written into the field; dots only show that one exists. */}
+              <div className="api-key-primary">
+                <input id="api-key-input" name="apiKey" className="app-input api-key-input" type="password" autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false}
+                  aria-labelledby="api-key-label" aria-describedby="api-key-hint"
+                  placeholder={apiKey ? '••••••••••••••••' : copy.keyEmptyPlaceholder}
+                  value={keyDraft ?? ''} disabled={!apiServer.checked || apiPending !== null}
+                  onChange={event => { setKeyDraft(event.target.value ? event.target.value : null); setCopied(null); }} />
+                {copyButton('api-key', apiKey, t('ui.copyApiKey'), !apiKey)}
+              </div>
+              <div className="api-key-toolbar">
+                <span className="api-key-draft-actions">
+                  <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="refresh" disabled={!apiServer.checked || apiPending !== null} onClick={handleGenerateKey}>{copy.generateKey}</button>
+                  <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="reset" disabled={!apiServer.checked || apiPending !== null || keyDraft === null} onClick={handleResetKey}>{copy.resetKey}</button>
+                </span>
+                <span className="api-key-persist-actions">
+                  <button type="button" className="app-button app-button--ghost app-button--danger app-button--sm" data-icon="delete" disabled={!apiServer.checked || apiPending !== null || !apiKey} onClick={() => setDeleteConfirmOpen(true)}>{copy.deleteKey}</button>
+                  <button type="button" className={`app-button app-button--sm ${keyChanged ? 'app-button--primary' : 'app-button--secondary'}`} data-icon="save" disabled={!apiServer.checked || apiPending !== null || !keyChanged} aria-busy={apiPending === 'saving'} onClick={() => void handleSaveKey()}>{copy.saveKey}</button>
+                </span>
+              </div>
+              <p id="api-key-hint" className="api-hint api-key-hint">{apiKey ? copy.keyHint : copy.keyOff}</p>
+            </dd>
+          </div>
         </dl>
-        <p id="api-key-hint" className="api-hint api-key-hint">{apiKey ? copy.keyHint : copy.keyOff}</p>
       </section>
 
       <ConfirmDialog open={deleteConfirmOpen} title={copy.deleteKeyTitle} description={copy.deleteKeyConfirm}
-        confirmLabel={copy.deleteKey} tone="danger" confirmIcon="close" busy={apiPending === 'saving'}
+        confirmLabel={copy.deleteKey} tone="danger" confirmIcon="delete" busy={apiPending === 'saving'}
         onCancel={() => { if (apiPending !== 'saving') setDeleteConfirmOpen(false); }}
         onConfirm={() => void handleDeleteKey()} />
 
-      <details className="api-disclosure">
-        <summary>{copy.settings}</summary>
-        <div className="api-disclosure-content">
-          {store.cfg && <ApiPortControl savedPort={configuredPort} running={apiRunning} runningPort={apiServer.status.port}
-            disabled={!apiServer.checked || apiPending !== null} onApply={applyPort} onRestart={() => void apiServer.restart()} />}
-        </div>
-      </details>
       <ApiExamples baseUrl={displayUrl} format={format} onCopy={text => void copyText('example', text)} copied={copied === 'example'} />
     </div>
   </div>;

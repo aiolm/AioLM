@@ -50,16 +50,22 @@ function projectDraftSignature(name: string, description: string, systemPrompt: 
 export interface ProjectsPanelProps {
   store: AppStore;
   onOpenTuning?: () => void;
+  projectRequest?: { id: string; revision: number } | null;
 }
 
-export function useProjectsController({ store, onOpenTuning }: ProjectsPanelProps) {
+export function useProjectsController({ store, onOpenTuning, projectRequest = null }: ProjectsPanelProps) {
   const { t, locale } = useI18n();
   const modelSettings = useModelSettings();
   const guard = useDraftGuard();
 
   const [projects, setProjects] = useState<ProjectPreset[]>(readProjects);
   const [activeId, setActiveId] = useState<string | null>(() => activeProjectId());
-  const [selectedId, setSelectedId] = useState<string | null>(() => activeProjectId());
+  const [selectedId, setSelectedId] = useState<string | null>(() => {
+    if (projectRequest?.id && readProjects().some((project) => project.id === projectRequest.id)) {
+      return projectRequest.id;
+    }
+    return activeProjectId();
+  });
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [systemPrompt, setSystemPrompt] = useState('');
@@ -130,6 +136,18 @@ export function useProjectsController({ store, onOpenTuning }: ProjectsPanelProp
     if (draftDirtyRef.current) setPendingSwitch(() => perform);
     else perform();
   };
+  const handledProjectRequestRef = useRef(0);
+  const switchEditorRef = useRef(switchEditor);
+  switchEditorRef.current = switchEditor;
+  useEffect(() => {
+    if (!projectRequest || projectRequest.revision === handledProjectRequestRef.current) return;
+    const target = projects.find((project) => project.id === projectRequest.id);
+    if (!target) return;
+    handledProjectRequestRef.current = projectRequest.revision;
+    if (target.id !== selectedId) {
+      switchEditorRef.current(() => setSelectedId(target.id));
+    }
+  }, [projectRequest, projects, selectedId]);
 
   useEffect(() => {
     loadProjectRef.current(projectsRef.current.find((project) => project.id === selectedId) ?? null);

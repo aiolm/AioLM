@@ -34,9 +34,10 @@ export interface ChatPanelProps {
   onOpenModels?: () => void;
   onDiscoverModels?: () => void;
   active?: boolean;
+  threadRequest?: { id: string; revision: number } | null;
 }
 
-export function useChatPanelController({ store, preferences, onOpenModels, active = true }: ChatPanelProps) {
+export function useChatPanelController({ store, preferences, onOpenModels, active = true, threadRequest = null }: ChatPanelProps) {
   const { t, locale } = useI18n();
   const modelSettings = useModelSettings();
   const ct = useCallback((key: ChatTextKey) => t(`chat.${key}`), [t]);
@@ -107,6 +108,17 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
     viewingLiveThread, clearingWorkspace, setThreadPanelOpen, updateActiveThread, writeBackPending,
   } = threads;
   viewingLiveThreadRef.current = viewingLiveThread;
+  const handledThreadRequestRef = useRef(0);
+  const selectThreadRef = useRef(threads.selectThread);
+  selectThreadRef.current = threads.selectThread;
+  useEffect(() => {
+    if (!threadRequest || threadRequest.revision === handledThreadRequestRef.current) return;
+    const match = workspace.threads.find((thread) => thread.id === threadRequest.id);
+    if (!match) return;
+    handledThreadRequestRef.current = threadRequest.revision;
+    selectThreadRef.current(match);
+    window.requestAnimationFrame(() => composerTextareaRef.current?.focus());
+  }, [threadRequest, workspace.threads]);
   const turn = useChatSend({
     store, effectiveConfig, engine: selectedStatus.engine, mediaPreprocessing: mediaOptions,
     embeddingTarget: embeddingChoice ? { model: embeddingChoice.engine!.embedding_model!, baseUrl: embeddingChoice.url!, apiKey: embeddingChoice.api_key ?? '',

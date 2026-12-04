@@ -6,8 +6,8 @@ import type { AppFontFamily, AppPreferences, ChatLineSpacing, CodeFontFamily } f
  * panel remounts and chat drafts stay where they are.
  *
  * "default" removes the override and leaves the stylesheet values untouched
- * (bundled Pretendard for interface text, Cascadia Code for code in the app
- * chrome and the existing monospace stack in chat answers). The other choices
+ * (bundled SUIT Variable for interface text, JetBrains Mono for code in the
+ * app chrome and chat answers). The other choices
  * are fixed, portable stacks that resolve to fonts the operating system
  * already ships; installed fonts are never enumerated or downloaded. CJK text
  * falls through to the generic family, which follows the document language.

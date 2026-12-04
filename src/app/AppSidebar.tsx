@@ -1,8 +1,11 @@
-import type { RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { version } from "../../package.json";
 import { useI18n } from "../shared/i18n/i18n";
 import { AioMark } from "../shared/ui/AppIcons";
 import { navigationGroups, navigationText, type ViewId } from "./navigation";
+
+const HOVER_OPEN_DELAY_MS = 50;
+const HOVER_CLOSE_DELAY_MS = 120;
 
 interface AppSidebarProps {
   view: ViewId;
@@ -26,6 +29,42 @@ export default function AppSidebar({
   const { locale, t } = useI18n();
   const copy = navigationText[locale];
   const sidebarToggleLabel = sidebarCollapsed ? copy.expandSidebar : copy.collapseSidebar;
+  const [floating, setFloating] = useState(false);
+  const asideRef = useRef<HTMLElement>(null);
+  const openTimerRef = useRef<number | undefined>(undefined);
+  const closeTimerRef = useRef<number | undefined>(undefined);
+
+  const clearTimers = useCallback(() => {
+    window.clearTimeout(openTimerRef.current);
+    window.clearTimeout(closeTimerRef.current);
+  }, []);
+
+  const closeFloating = useCallback(() => {
+    clearTimers();
+    setFloating(false);
+  }, [clearTimers]);
+
+  useEffect(() => {
+    if (!sidebarCollapsed) closeFloating();
+  }, [sidebarCollapsed, closeFloating]);
+
+  useEffect(() => () => clearTimers(), [clearTimers]);
+
+  const isFloating = sidebarCollapsed && floating;
+  const showRailTitles = sidebarCollapsed && !floating;
+
+  useEffect(() => {
+    if (!isFloating) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        closeFloating();
+      }
+    };
+    const node = asideRef.current;
+    node?.addEventListener("keydown", onKeyDown);
+    return () => node?.removeEventListener("keydown", onKeyDown);
+  }, [isFloating, closeFloating]);
 
   const brand = (
     <div className="aiolm-brand">
@@ -34,9 +73,9 @@ export default function AppSidebar({
     </div>
   );
 
-  // In the collapsed rail the labels stay in the accessibility tree (visually
-  // hidden by CSS) and surface as tooltips, so every destination keeps its name.
-  const navigation = (rail: boolean) => (
+  // In the collapsed resting rail the labels stay in the accessibility tree
+  // and surface as titles; hovering or keyboard-focusing floats the full rail.
+  const navigation = (desktop: boolean) => (
     <nav aria-label={t("app.primary")} className="aiolm-navigation">
       {navigationGroups.map((group) => (
         <section key={group.id} className="aiolm-nav-group" data-navigation-group={group.id}>
@@ -48,17 +87,20 @@ export default function AppSidebar({
               data-view-target={item.id}
               aria-current={view === item.id ? "page" : undefined}
               className="app-nav-item aiolm-nav-link"
-              title={rail ? labelFor(item.id) : undefined}
-              onClick={() => navigate(item.id)}
+              title={desktop && showRailTitles ? labelFor(item.id) : undefined}
+              onClick={() => {
+                navigate(item.id);
+                if (desktop) closeFloating();
+              }}
             >
               <svg
                 aria-hidden="true"
                 viewBox="0 0 24 24"
-                width="16"
-                height="16"
+                width="20"
+                height="20"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="1.7"
+                strokeWidth="1.75"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               >
@@ -74,7 +116,36 @@ export default function AppSidebar({
 
   return (
     <>
-      <aside id="aiolm-sidebar" className="aiolm-sidebar">
+      <aside
+        ref={asideRef}
+        id="aiolm-sidebar"
+        className={isFloating ? "aiolm-sidebar is-floating" : "aiolm-sidebar"}
+        onPointerEnter={(event) => {
+          if (!sidebarCollapsed || event.pointerType === "touch") return;
+          clearTimers();
+          if (!floating) {
+            openTimerRef.current = window.setTimeout(() => setFloating(true), HOVER_OPEN_DELAY_MS);
+          }
+        }}
+        onPointerLeave={(event) => {
+          if (!sidebarCollapsed || event.pointerType === "touch") return;
+          clearTimers();
+          closeTimerRef.current = window.setTimeout(() => setFloating(false), HOVER_CLOSE_DELAY_MS);
+        }}
+        onFocus={(event) => {
+          if (!sidebarCollapsed) return;
+          if (event.target instanceof HTMLElement && event.target.matches(":focus-visible")) {
+            clearTimers();
+            setFloating(true);
+          }
+        }}
+        onBlur={(event) => {
+          if (!sidebarCollapsed) return;
+          if (!event.currentTarget.contains(event.relatedTarget)) {
+            closeFloating();
+          }
+        }}
+      >
         <div className="aiolm-sidebar-heading">
           {brand}
           <button
@@ -84,7 +155,10 @@ export default function AppSidebar({
             title={sidebarToggleLabel}
             aria-expanded={!sidebarCollapsed}
             aria-controls="aiolm-sidebar"
-            onClick={onToggleSidebar}
+            onClick={() => {
+              closeFloating();
+              onToggleSidebar();
+            }}
           >
             <svg
               aria-hidden="true"
@@ -107,7 +181,7 @@ export default function AppSidebar({
             </svg>
           </button>
         </div>
-        {navigation(sidebarCollapsed)}
+        {navigation(true)}
         <div className="aiolm-sidebar-footer">
           <span className="aiolm-sidebar-footer__label">{copy.local}</span>
           <span>v{version}</span>

@@ -17,29 +17,56 @@
   flex: 1;
 }
 
+.models-panel .app-page-header > div:first-child {
+  flex: 1 1 11rem;
+}
+
 .models-folder {
-  margin-bottom: 16px;
+  margin-bottom: 0;
+  flex: 0 1 30rem;
+  min-width: min(100%, 16rem);
+  margin-inline-start: auto;
+}
+
+.models-folder-actions {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
 }
 
 .models-folder-actions > label {
   color: var(--ui-muted);
-  font-size: var(--ui-text-support);
-  font-weight: 500;
+  font-size: var(--ui-text-caption);
+  font-weight: 550;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
-.models-list-header {
+.models-folder-actions > input {
+  flex: 1 1 11rem;
+  min-width: 8rem;
+  min-height: 32px;
+  height: 32px;
+  padding: 4px 10px;
+  font-family: var(--font-mono);
+  font-size: var(--ui-text-support);
+  text-overflow: ellipsis;
+}
+
+.models-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  margin: 8px 0 10px;
+  gap: 8px 10px;
+  margin: 4px 0 12px;
 }
 
 .models-list-heading {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin-inline-end: 4px;
 }
 
 .models-list-heading h2 {
@@ -53,15 +80,23 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: 8px;
 }
 
 .models-list-controls {
   display: flex;
+  flex: 1 1 26rem;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-bottom: 10px;
+  min-width: 0;
+}
+
+.models-list-controls .app-input {
+  min-height: 32px;
+  height: 32px;
+  padding-block: 4px;
+  font-size: var(--ui-text-support);
 }
 
 .models-list-count {
@@ -83,13 +118,13 @@
 }
 
 .models-list-filter {
-  flex: 1 1 16rem;
+  flex: 1 1 14rem;
   width: auto;
-  min-width: min(100%, 11rem);
+  min-width: min(100%, 10rem);
 }
 
 .models-list-controls > .app-custom-select-container {
-  min-width: min(100%, 10rem);
+  min-width: min(100%, 8.75rem);
 }
 
 .models-model-path > .app-feedback {
@@ -97,12 +132,14 @@
 }
 
 .models-list-toggle {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-height: var(--ui-control);
-  color: var(--ui-ink);
-  font-size: var(--ui-text);
+  gap: 6px;
+  min-height: 32px;
+  padding-inline: 2px;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-support);
+  white-space: nowrap;
 }
 
 /* Elevated list container holding ruled model rows. */
@@ -111,14 +148,14 @@
   border-radius: var(--ui-radius-panel);
   background: var(--ui-panel);
   box-shadow: var(--ui-elev-1);
-  overflow: hidden;
+  overflow: clip;
 }
 
 .models-panel .models-model-row {
   position: relative;
   align-items: center;
   gap: 0 16px;
-  padding: 12px 14px;
+  padding: 10px 14px;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -134,21 +171,28 @@
 }
 
 .models-panel .models-model-row.is-loaded {
-  background: color-mix(in srgb, var(--ui-accent-soft) 45%, var(--ui-panel));
-  box-shadow: inset 3px 0 0 var(--ui-accent-solid);
+  background: var(--ui-nav-active);
+  box-shadow: inset 3px 0 0 var(--ui-accent);
 }
 
 @media (forced-colors: active) {
   .models-panel .models-model-list {
     box-shadow: none;
   }
+
+  .models-panel .models-model-row.is-loaded {
+    box-shadow: none;
+    border-inline-start: 3px solid Highlight;
+  }
 }
 
 .models-panel .models-model-name {
   grid-area: name;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 4px;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
   min-height: auto;
   padding: 2px 0;
   background: transparent;
@@ -156,7 +200,14 @@
 }
 
 .models-panel .models-model-name > .model-information {
-  padding-inline-start: 22px;
+  padding-inline-start: 0;
+}
+
+.models-panel .models-model-name > .model-information--compact {
+  inline-size: auto;
+  flex: 1 1 14rem;
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 
 .models-panel .models-model-name .model-publishers {
@@ -165,16 +216,16 @@
 
 .models-model-title {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 6px;
   font-size: var(--ui-text);
   font-weight: 600;
-  line-height: 1.5;
+  line-height: 1.45;
   color: var(--ui-ink);
 }
 
 .models-model-title > .model-family-icon {
-  margin-top: 2.5px;
+  margin-top: 0;
 }
 
 .models-panel .models-model-name:focus-visible {
@@ -213,9 +264,17 @@
   gap: 2px 10px;
   min-width: 0;
   padding-inline: 22px 0;
-  color: var(--ui-muted);
-  font-size: var(--ui-text-support);
+  color: var(--ui-faint);
+  font-size: var(--ui-text-caption);
   overflow-wrap: anywhere;
+}
+
+.models-model-path > code {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Fixed share of the path row prevents update text from wrapping the row. */
@@ -233,7 +292,8 @@
   align-items: center;
   justify-content: flex-end;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 2px;
+  color: var(--ui-muted);
 }
 
 .models-model-actions .app-status-badge {
@@ -251,15 +311,15 @@
 
 .models-file-actions .app-button,
 .models-model-actions .app-button {
-  min-height: 32px;
-  padding: 4px 10px;
+  min-height: 30px;
+  padding: 3px 10px;
   font-size: var(--ui-text-support);
 }
 
-@container workspace (min-width: 680px) {
+@container workspace (min-width: 780px) {
   .models-panel .models-model-list {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(5rem, max-content) fit-content(24rem);
+    grid-template-columns: minmax(0, 1fr) minmax(5rem, max-content) fit-content(26rem);
     column-gap: 16px;
   }
 
@@ -269,10 +329,10 @@
 
   .models-panel .models-model-row {
     grid-column: 1 / -1;
-    grid-template-columns: minmax(0, 1fr) minmax(5rem, max-content) fit-content(24rem);
+    grid-template-columns: minmax(0, 1fr) minmax(5rem, max-content) fit-content(26rem);
     grid-template-columns: subgrid;
     grid-template-areas: none;
-    row-gap: 4px;
+    row-gap: 3px;
   }
 
   .models-panel .models-model-name {
@@ -307,7 +367,11 @@
   }
 }
 
-@container workspace (max-width: 679px) {
+@container workspace (max-width: 779px) {
+  .models-folder-actions {
+    flex-wrap: wrap;
+  }
+
   .models-panel .models-model-row {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas:

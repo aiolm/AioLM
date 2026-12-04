@@ -8,9 +8,11 @@ import ConfirmDialog from "../../shared/ui/ConfirmDialog";
 import Switch from "../../shared/ui/Switch";
 import FeedbackBanner from "../../shared/ui/FeedbackBanner";
 import { useI18n } from "../../shared/i18n/i18n";
-import { normalizeDisplayText } from "../../shared/lib/displayPaths";
+import { normalizeDisplayPath, normalizeDisplayText } from "../../shared/lib/displayPaths";
 import { executionText } from "../../shared/i18n/executionI18n";
 import { adapterCatalogCopy, fillAdapterCopy } from '../../shared/i18n/adapterCatalogCopy';
+import { runtimeInstanceLabel } from '../../shared/i18n/runtimeInstanceText';
+import Badge from '../../shared/ui/Badge';
 import { useRuntimesController } from "./useRuntimesController";
 import { computeVisibleRows, deviceSummaryOf } from "./runtimeRowPresentation";
 import RuntimeDeviceCard from "./RuntimeDeviceCard";
@@ -28,7 +30,6 @@ import { providerCatalog, providerRuntimes } from '../../shared/api/index';
 import { isExternalProvider, providerDisplayName, type ProviderDescription, type RuntimeInstance } from '../../shared/api/providers';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ProviderId } from '../../shared/api/providers';
-import { modelSettingsCopy } from '../../shared/i18n/modelSettingsCopy';
 import { notifyRuntimeInventoryChanged, useRuntimeInventoryRevision } from '../../shared/runtime/runtimeInventoryEvents';
 import { useModelSettings } from '../../shared/state/modelSettingsContext';
 import { settingsFlowCopy } from '../../shared/i18n/settingsFlowCopy';
@@ -54,6 +55,7 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, on
   const autoCopy = runtimeAutoCopy[locale];
   const modelSettings = useModelSettings();
   const addHeadingId = useId();
+  const overviewHeadingId = useId();
   const [view, setView] = useState<View>(() => engineRequest?.provider ? { kind: 'adapter', id: engineRequest.provider } : { kind: 'inventory' });
   const handledRequest = useRef(engineRequest?.revision);
   const wasActive = useRef(active);
@@ -144,10 +146,9 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, on
   const registeredTitle = registered ? fillAdapterCopy(copy.registeredTitle, { engine: `${registered.name} · ${registered.runtime}` }) : '';
   const description = selected ? inventory.catalog.find(item => item.id === selected) : undefined;
   const empty = inventory.loaded && !inventory.error && inventory.runtimes.length === 0;
-  const profilesLink = onOpenProfiles && <p className="runtime-profiles-link">{modelSettingsCopy[locale].title} → {modelSettingsCopy[locale].profiles} <button type="button" onClick={onOpenProfiles} className="app-link-button">{t("ui.executionProfiles")}</button></p>;
   const backButton = (disabled: boolean) => <button type="button" className="app-button app-button--ghost app-button--sm adapter-back" disabled={disabled} onClick={backToInventory}><BackIcon />{copy.back}</button>;
   // Keep the Add action mounted in the toolbar as loading and empty guidance change.
-  const addAction = <button ref={addButton} type="button" className="app-button app-button--primary" onClick={openAdd}>{copy.add}</button>;
+  const addAction = <button ref={addButton} type="button" className="app-button app-button--primary" disabled={busy} onClick={openAdd}>{copy.add}</button>;
 
   return (
     <div className="app-page-scroll runtimes-page relative flex h-full min-h-0 flex-col">
@@ -180,21 +181,45 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, on
         </div>
       )}
 
-      {/* The inventory stays mounted so its search survives opening an adapter. */}
-      <div ref={inventoryRef} className="runtimes-main runtimes-inventory" hidden={view.kind !== 'inventory'}>
-        {inventory.error && <FeedbackBanner tone="error" action={{ label: t("panel.retry"), onClick: () => setProviderRevision(value => value + 1) }}>{`${copy.loadError} ${normalizeDisplayText(inventory.error)}`}</FeedbackBanner>}
-        {empty && (
-          <section className="app-card adapter-add" aria-labelledby={addHeadingId}>
-            <h2 id={addHeadingId} className="app-section-title">{copy.addTitle}</h2>
-            <p className="app-section-hint">{copy.addEmptyHint}</p>
-            <ol className="adapter-journey" aria-label={copy.journey}>
-              {copy.journeySteps.map((step, index) => <li key={step}><span className="adapter-journey__index" aria-hidden="true">{index + 1}</span>{step}</li>)}
-            </ol>
-          </section>
-        )}
-        <AdapterCatalogList catalog={inventory.catalog} runtimes={inventory.runtimes} loading={!inventory.loaded} disabled={busy} onOpen={openAdapter} action={addAction} />
-        {profilesLink}
-      </div>
+      <div className={`runtimes-workspace${view.kind !== 'inventory' ? ' is-detail-open' : ''}`}>
+        {/* The inventory stays visible beside detail on wide workspaces so switching engines takes one click. */}
+        <div ref={inventoryRef} className="runtimes-main runtimes-inventory runtimes-rail">
+          {inventory.error && <FeedbackBanner tone="error" action={{ label: t("panel.retry"), onClick: () => setProviderRevision(value => value + 1) }}>{`${copy.loadError} ${normalizeDisplayText(inventory.error)}`}</FeedbackBanner>}
+          <AdapterCatalogList catalog={inventory.catalog} runtimes={inventory.runtimes} selectedId={selected} loading={!inventory.loaded} disabled={busy} onOpen={openAdapter} action={addAction} />
+        </div>
+
+        <div className="runtimes-stage">
+          {view.kind === 'inventory' && (
+            empty ? (
+              <section className="app-card adapter-add" aria-labelledby={addHeadingId}>
+                <h2 id={addHeadingId} className="app-section-title">{copy.addTitle}</h2>
+                <p className="app-section-hint">{copy.addEmptyHint}</p>
+                <ol className="adapter-journey" aria-label={copy.journey}>
+                  {copy.journeySteps.map((step, index) => <li key={step}><span className="adapter-journey__index" aria-hidden="true">{index + 1}</span>{step}</li>)}
+                </ol>
+              </section>
+            ) : inventory.loaded && !inventory.error ? (
+              <section className="app-card runtimes-overview" aria-labelledby={overviewHeadingId}>
+                <h2 id={overviewHeadingId} className="app-section-title">{t("ui.runtimeInstalledHeading")}</h2>
+                {inventory.runtimes.length > 0 && (
+                  <ul className="runtimes-overview__list">
+                    {inventory.runtimes.map((runtime) => (
+                      <li key={`${runtime.provider}:${runtime.id}`} className="runtimes-overview__item">
+                        <div className="runtimes-overview__item-head">
+                          <strong>{runtime.engine}</strong>
+                          <Badge tone={runtime.available ? 'info' : 'warning'}>{runtimeInstanceLabel(runtime, locale)}</Badge>
+                        </div>
+                        <div className="runtimes-overview__item-meta">
+                          <span>{copy.server}: {runtime.server}</span>
+                          {runtime.location && <code title={normalizeDisplayPath(runtime.location)}>{normalizeDisplayPath(runtime.location)}</code>}
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            ) : null
+          )}
 
       {wizardOpened && (
         <div className="runtimes-main runtimes-wizard" hidden={view.kind !== 'add'}>
@@ -314,10 +339,11 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, on
             </div>
           </details>
           </>}
-          {profilesLink}
           </>}
         </div>
       )}
+        </div>
+      </div>
       <ConfirmDialog
         open={rt.prPreview !== null}
         title={t("ui.prConfirmTitle")}

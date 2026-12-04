@@ -195,10 +195,9 @@ export default function BenchmarkExplorerActions({ listenerReady }: { listenerRe
   };
   return <section className="performance-explorer-actions">
     <div className="performance-target-actions">
-      <button type="button" className="app-button app-button--secondary" disabled={opening || !listenerReady} onClick={() => void open(true)}>{copy.browse}</button>
-      <button type="button" className="app-button app-button--secondary" disabled={opening} onClick={() => void open(false)}>{copy.website}</button>
+      <button type="button" className="app-button app-button--secondary app-button--sm" disabled={opening || !listenerReady} title={copy.browseHint} onClick={() => void open(true)}>{copy.browse}</button>
+      <button type="button" className="app-button app-button--secondary app-button--sm" disabled={opening} onClick={() => void open(false)}>{copy.website}</button>
     </div>
-    <p className="performance-hint">{copy.browseHint}</p>
     {error && <FeedbackBanner tone="error">{copy.openFailed}</FeedbackBanner>}
   </section>;
 }

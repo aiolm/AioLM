@@ -7,8 +7,8 @@ import Badge from '../../../shared/ui/Badge';
 
 type Copy = (typeof adapterCatalogCopy)['en'];
 
-function AdapterRow({ item, runtimes, disabled, copy, onOpen }: {
-  item: ProviderDescription; runtimes: RuntimeInstance[]; disabled: boolean; copy: Copy; onOpen: (id: ProviderId) => void;
+function AdapterRow({ item, runtimes, selected, disabled, copy, onOpen }: {
+  item: ProviderDescription; runtimes: RuntimeInstance[]; selected: boolean; disabled: boolean; copy: Copy; onOpen: (id: ProviderId) => void;
 }) {
   const { locale } = useI18n();
   const id = useId();
@@ -21,9 +21,10 @@ function AdapterRow({ item, runtimes, disabled, copy, onOpen }: {
       ? { tone: 'neutral' as const, label: copy.notInstalled }
       : { tone: 'info' as const, label: fillAdapterCopy(builtin ? copy.installed : copy.registered, { count: runtimes.length }) };
   return (
-    <li className="adapter-row">
+    <li className={`adapter-row${selected ? ' is-selected' : ''}`}>
       <div className="adapter-row__head">
         <button type="button" className="adapter-row__open" data-adapter={item.id} disabled={disabled}
+          aria-current={selected ? 'true' : undefined}
           aria-describedby={`${id}-meta ${id}-state`} onClick={() => onOpen(item.id)}>
           <strong>{item.engine}</strong>
           <span id={`${id}-meta`} className="adapter-row__meta" aria-hidden="true">{item.managed_variant ?? item.server}</span>
@@ -63,6 +64,7 @@ function AdapterRow({ item, runtimes, disabled, copy, onOpen }: {
 export default memo(function AdapterCatalogList({
   catalog,
   runtimes,
+  selectedId = null,
   loading = false,
   disabled = false,
   onOpen,
@@ -70,6 +72,7 @@ export default memo(function AdapterCatalogList({
 }: {
   catalog: ProviderDescription[];
   runtimes: RuntimeInstance[];
+  selectedId?: ProviderId | null;
   loading?: boolean;
   disabled?: boolean;
   onOpen: (id: ProviderId) => void;
@@ -121,7 +124,7 @@ export default memo(function AdapterCatalogList({
       </div>
       <ul className="adapter-list">
         {rows.map(({ item, runtimes: owned }) => (
-          <AdapterRow key={item.id} item={item} runtimes={owned} disabled={disabled} copy={copy} onOpen={onOpen} />
+          <AdapterRow key={item.id} item={item} runtimes={owned} selected={selectedId === item.id} disabled={disabled} copy={copy} onOpen={onOpen} />
         ))}
       </ul>
       {!loading && rows.length === 0 && catalog.length > 0 && (

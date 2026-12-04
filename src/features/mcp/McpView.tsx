@@ -38,15 +38,14 @@ export default function McpView({ controller }: { controller: McpController }) {
 
   return (
     <div className="app-page-scroll mcp-page">
-      <header className="app-page-header"><div><h1 className="app-page-title">{t("section.mcp")}</h1><p className="app-page-description">{t("ui.mcpIntro")}</p></div></header>
-      <FeedbackBanner tone="warning" className="mcp-security-note">{t("ui.mcpWarning")}</FeedbackBanner>
-      <div className="app-card mcp-policy">
-        <div className="min-w-0">
+      <header className="app-page-header">
+        <div><h1 className="app-page-title">{t("section.mcp")}</h1><p className="app-page-description">{t("ui.mcpIntro")}</p></div>
+        <div className="mcp-policy" title={t("ui.approvalPolicyHint")}>
           <label htmlFor="mcp-approval-policy" className="mcp-policy__label">{t("ui.approvalPolicy")}</label>
-          <p className="mcp-hint">{t("ui.approvalPolicyHint")}</p>
+          <CustomSelect id="mcp-approval-policy" size="sm" value={approvalPolicy} options={[{ value: "always-ask", label: t("ui.policyAlwaysAsk") }, { value: "once", label: t("ui.policyOnce") }, { value: "session", label: t("ui.policySession") }, { value: "server-tool", label: t("ui.policyServerTool") }, { value: "deny", label: t("ui.policyDeny") }]} onChange={(val) => changeApprovalPolicy(val)} />
         </div>
-        <CustomSelect id="mcp-approval-policy" value={approvalPolicy} options={[{ value: "always-ask", label: t("ui.policyAlwaysAsk") }, { value: "once", label: t("ui.policyOnce") }, { value: "session", label: t("ui.policySession") }, { value: "server-tool", label: t("ui.policyServerTool") }, { value: "deny", label: t("ui.policyDeny") }]} onChange={(val) => changeApprovalPolicy(val)} />
-      </div>
+      </header>
+      <FeedbackBanner tone="warning" className="mcp-security-note">{t("ui.mcpWarning")}</FeedbackBanner>
       <PanelFeedback>
         {error && <FeedbackBanner tone="error" title={t("panel.mcpActionFailed")} onDismiss={() => setError(null)}>{error}</FeedbackBanner>}
         {notice && <FeedbackBanner tone="success" title={t("panel.done")} onDismiss={() => setNotice(null)}>{notice}</FeedbackBanner>}

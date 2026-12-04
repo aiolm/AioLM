@@ -95,7 +95,7 @@ export default function PersonalizationSettings({ editor, query, instructionSour
   if (!visible) return null;
   const intro = <div className="settings-personalization-intro"><p>{copy.intro}</p><p>{copy.skillsNote}</p></div>;
   // Applying a file and choosing which file to edit are separate decisions.
-  const application = <fieldset className="settings-subsection" data-setting="" aria-describedby="settings-personalization-apply-description">
+  const application = <fieldset id="settings-personalization-apply" className="settings-subsection" data-setting="" aria-describedby="settings-personalization-apply-description">
     <legend className="settings-subsection-title">{copy.application}</legend>
     <p id="settings-personalization-apply-description" className="settings-subsection-hint">{copy.applicationDesc}</p>
     <div className="settings-personalization-checks">

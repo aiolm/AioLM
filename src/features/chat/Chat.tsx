@@ -24,7 +24,7 @@ import { LocalTaskCancelButton } from '../../shared/ui/TaskCancellation';
 import { chatTurnOwnerCopy } from './copy/chatTurnOwnerCopy';
 import { useChatPanelController, type ChatPanelProps } from './useChatPanelController';
 
-export default function ChatPanel({ store, preferences, onOpenModels, onDiscoverModels, active = true }: ChatPanelProps) {
+export default function ChatPanel({ store, preferences, onOpenModels, onDiscoverModels, active = true, threadRequest = null }: ChatPanelProps) {
   const {
     t, locale, ct, pt, modelSettings, phase, input, setInput, copied, composerDropRef, composerTextareaRef, isDragOver,
     session: {
@@ -57,7 +57,7 @@ export default function ChatPanel({ store, preferences, onOpenModels, onDiscover
     chatUnavailable, canSend, canEditMessages, canRegenerate, disabled, loadingModel, closeThreadPanel, startNewThread,
     copyMessage, editUserMessage, regenerateLast, continueLast, sendMessage,
     enterToSend, onKeyDown, lastMessage, responseState, recoverable, queueState,
-  } = useChatPanelController({ store, preferences, onOpenModels, active });
+  } = useChatPanelController({ store, preferences, onOpenModels, active, threadRequest });
   const embeddingCopy = embeddingTargetCopy[locale];
   const mediaCopy = mediaPreparationCopy[locale];
   const projectCopy = projectChatBindingCopy[locale];

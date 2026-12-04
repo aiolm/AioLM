@@ -119,4 +119,29 @@ describe("desktop settings", () => {
     await waitFor(() => expect(update).toHaveBeenCalledOnce());
     expect(screen.getByRole("status")).toHaveTextContent("Saved");
   });
+
+  it("deep-links to a specific setting section, clears local search, focuses the control, and highlights the row", async () => {
+    const view = render(
+      <I18nProvider initialLocale="en">
+        <SettingsPanel preferences={defaultPreferences()} update={vi.fn()} reset={vi.fn()} navigationRequest={null} />
+      </I18nProvider>,
+    );
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search settings" }), { target: { value: "theme" } });
+    view.rerender(
+      <I18nProvider initialLocale="en">
+        <SettingsPanel
+          preferences={defaultPreferences()}
+          update={vi.fn()}
+          reset={vi.fn()}
+          navigationRequest={{ section: "appearance", focusId: "settings-reduce-motion", revision: 1 }}
+        />
+      </I18nProvider>,
+    );
+
+    const toggle = await screen.findByRole("switch", { name: "Reduce motion" });
+    await waitFor(() => expect(toggle).toHaveFocus());
+    expect(screen.getByRole("searchbox", { name: "Search settings" })).toHaveValue("");
+    expect(toggle.closest("[data-setting]")).toHaveClass("settings-row--highlighted");
+  });
 });

@@ -7,7 +7,6 @@ import * as api from "../../shared/api/index";
 import type { AppStore } from "../../shared/state/store";
 import { notifySessionStatusChanged } from "../../shared/runtime/sessionUtils";
 import { withSessionTransition } from "../../shared/state/sessionTransitions";
-import { modelSettingsCopy } from "../../shared/i18n/modelSettingsCopy";
 import * as runtimeHelp from "../../shared/api/runtimeHelp";
 import * as runtimeAuto from "../../shared/api/runtimeAuto";
 import { notifyRuntimeInventoryChanged } from "../../shared/runtime/runtimeInventoryEvents";
@@ -742,18 +741,11 @@ describe("RuntimesPanel pull-request builds", () => {
   });
 });
 
-describe('saved profile location hint (U3)', () => {
-  it.each(['en', 'ko', 'ja', 'zh'] as const)('names the Model settings profiles section it opens, not a Tuning page, in %s', async (locale) => {
-    const onOpenProfiles = vi.fn();
-    render(createElement(I18nProvider, { initialLocale: locale, children: createElement(RuntimesPanel, { store, onOpenProfiles }) }));
-    const hint = document.querySelector('.runtime-profiles-link')!;
-    expect(hint).not.toBeNull();
-    const copy = modelSettingsCopy[locale];
-    expect(hint).toHaveTextContent(copy.title);
-    expect(hint).toHaveTextContent(copy.profiles);
-    expect(hint.textContent).not.toMatch(/Tuning|튜닝|チューニング|调优/);
-    fireEvent.click(within(hint as HTMLElement).getByRole('button'));
-    expect(onOpenProfiles).toHaveBeenCalledOnce();
+describe('saved profile shortcut omission', () => {
+  it('omits the standalone model-settings profile shortcut card from the engine rail even when onOpenProfiles is provided', async () => {
+    render(createElement(I18nProvider, { initialLocale: 'ko', children: createElement(RuntimesPanel, { store, onOpenProfiles: vi.fn() }) }));
+    await waitFor(() => expect(mocked.providerCatalog).toHaveBeenCalled());
+    expect(document.querySelector('.runtime-profiles-link')).toBeNull();
   });
 });
 

@@ -1,8 +1,8 @@
 /* Named sessions above the library: one bordered list of divider rows, not a card of cards. */
 .loaded-models {
   display: grid;
-  gap: 12px;
-  margin-bottom: 16px;
+  gap: 10px;
+  margin-bottom: 10px;
   min-width: 0;
 }
 
@@ -24,7 +24,8 @@
 }
 
 .sessions-list > .session-entry.is-selected {
-  box-shadow: inset 3px 0 0 var(--ui-accent-solid);
+  background: var(--ui-nav-active);
+  box-shadow: inset 3px 0 0 var(--ui-accent);
   color: inherit;
 }
 
@@ -131,14 +132,26 @@ button.session-entry-name {
 }
 
 .loaded-models-saved > summary {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 8px;
   width: fit-content;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-surface);
   cursor: pointer;
-  color: var(--ui-muted);
+  color: var(--ui-ink);
   font-size: var(--ui-text-support);
-  font-weight: 500;
+  font-weight: 550;
+  transition: background-color var(--ui-duration-fast) var(--ui-ease),
+    border-color var(--ui-duration-fast) var(--ui-ease);
+}
+
+.loaded-models-saved > summary:hover {
+  background: var(--ui-field-fill-hover);
+  border-color: var(--ui-border-strong);
 }
 
 .loaded-models-saved > summary::after {

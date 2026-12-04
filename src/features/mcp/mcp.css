@@ -1,20 +1,22 @@
 /* MCP: server list beside one definition → tools → approval → result column. */
 .mcp-page { height: 100%; min-height: 0; }
-.mcp-security-note { margin-bottom: 16px; }
+.mcp-security-note { margin-bottom: 12px; padding: 8px 12px; }
 .mcp-workspace { display: grid; gap: 16px; align-items: start; }
 .mcp-heading { margin: 0; color: var(--ui-ink); font-size: var(--ui-text-group); font-weight: 600; line-height: 1.4; }
 .mcp-hint { max-inline-size: 80ch; margin: 4px 0 0; color: var(--ui-muted); font-size: var(--ui-text-support); line-height: 1.5; overflow-wrap: break-word; }
 
-.mcp-servers { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: var(--ui-page-padding); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-panel); background: var(--ui-panel); }
+.mcp-servers { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; padding: var(--ui-page-padding); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-panel); background: var(--ui-panel); box-shadow: var(--ui-elev-1); }
 .mcp-servers__header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 12px; flex-shrink: 0; }
 .mcp-servers__header > div:first-child { flex: 1 1 8rem; min-width: 0; }
 .mcp-servers__header > button { flex-shrink: 0; }
-.mcp-server-list { display: grid; align-content: start; flex: 1 1 auto; gap: 4px; min-width: 0; max-height: clamp(12rem, 55dvh, 52rem); margin: 0; padding: 0; list-style: none; overflow-y: auto; }
-.mcp-server-row { display: flex; align-items: center; gap: 4px; padding: 4px 6px; }
+.mcp-server-list { display: grid; align-content: start; flex: 1 1 auto; gap: 2px; min-width: 0; max-height: clamp(12rem, 55dvh, 52rem); margin: 0; padding: 0; list-style: none; overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; }
+.mcp-server-list .mcp-server-row { display: flex; align-items: center; gap: 4px; padding: 4px 6px; border-color: transparent; background: transparent; }
+.mcp-server-list .mcp-server-row:hover:not(:disabled) { background: var(--ui-row-hover); }
+.mcp-server-list .mcp-server-row.is-selected { background: var(--ui-nav-active); }
 .mcp-server-row__select { flex-direction: column; align-items: flex-start; gap: 4px; min-height: 44px; padding: 6px; }
 .mcp-server-row__name { color: var(--ui-ink); font-size: var(--ui-text); font-weight: 550; line-height: 1.4; overflow-wrap: anywhere; }
 
-.mcp-detail { display: flex; flex-direction: column; gap: 16px; min-width: 0; container: mcp-detail / inline-size; }
+.mcp-detail { display: flex; flex-direction: column; gap: 14px; min-width: 0; container: mcp-detail / inline-size; }
 .mcp-section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .mcp-detail > .mcp-section:only-child { flex: 1 0 auto; }
 .mcp-section .app-section-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
@@ -26,11 +28,10 @@
 .mcp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: auto; padding-top: 12px; border-top: 1px solid var(--ui-border); }
 .mcp-actions > button { margin-inline-start: auto; }
 .mcp-command-preview { display: flex; align-items: center; flex: 1 1 12rem; min-width: 0; min-height: var(--ui-control); padding: 6px 10px; border-radius: var(--ui-radius-control); background: var(--ui-mono-bg); color: var(--ui-muted); font-family: var(--font-mono); font-size: var(--ui-text-support); line-height: 1.5; overflow-wrap: anywhere; }
-/* Approval is a workspace policy and stays editable without a selected server. */
-.mcp-policy { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 16px; color: var(--ui-muted); font-size: var(--ui-text-support); }
-.mcp-policy > div:first-child { flex: 1 1 12rem; min-width: 0; }
-.mcp-policy__label { display: block; color: var(--ui-ink); font-size: var(--ui-text-section); font-weight: 600; line-height: 1.4; }
-.mcp-policy > .app-custom-select-container { width: min(100%, 16rem); flex-shrink: 0; }
+/* Approval is a workspace policy embedded cleanly in the header band. */
+.mcp-policy { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; flex: 0 1 auto; margin: 0; color: var(--ui-muted); font-size: var(--ui-text-support); }
+.mcp-policy__label { display: inline-block; color: var(--ui-muted); font-size: var(--ui-text-caption); font-weight: 550; line-height: 1.4; white-space: nowrap; }
+.mcp-policy > .app-custom-select-container { width: min(100%, 14.5rem); flex-shrink: 0; }
 
 /* Tools are rows of the tools card, not boxes inside it; the selected row keeps
    the shared selected fill while its call form is open. */

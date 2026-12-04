@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import type { AppStore } from "../../shared/state/store";
 import { I18nProvider } from "../../shared/i18n/i18n";
+import { createTestStore } from "../../testing/appStore";
 import DeveloperPanel from "./Developer";
 
 vi.mock("../../shared/api/index", () => ({
@@ -16,9 +17,8 @@ vi.mock("../../shared/api/index", () => ({
 }));
 
 const store = {
-  cfg: null,
+  ...createTestStore(),
   status: { state: "stopped" },
-  start: async () => "",
 } as unknown as AppStore;
 
 function renderPanel() {
@@ -28,14 +28,16 @@ function renderPanel() {
   }));
 }
 
-describe("DeveloperPanel disclosures", () => {
-  it("keeps server settings and examples closed while the listener can be started", async () => {
-    renderPanel();
+describe("DeveloperPanel layout", () => {
+  it("shows integrated API port settings and always-visible documentation without disclosures", async () => {
+    const { container } = renderPanel();
     await waitFor(() => expect(screen.getByRole("button", { name: "Start API" })).toBeEnabled());
 
-    const settings = screen.getByText("Server settings", { selector: "summary" }).closest("details");
-    const examples = screen.getByText("API reference & examples", { selector: "summary" }).closest("details");
-    expect(settings).not.toHaveAttribute("open");
-    expect(examples).not.toHaveAttribute("open");
+    expect(container.querySelectorAll("details")).toHaveLength(0);
+    expect(screen.getByLabelText("API port")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "API reference & examples" })).toBeVisible();
+    expect(screen.getByRole("region", { name: "API reference & examples" })).toBeVisible();
+    expect(container.querySelector("pre.api-code")).toBeVisible();
+    expect(screen.getByRole("table")).toBeVisible();
   });
 });

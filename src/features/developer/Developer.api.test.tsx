@@ -45,16 +45,6 @@ function page(store: AppStore): ReactElement {
   return <I18nProvider initialLocale="en"><DeveloperPanel store={store} /></I18nProvider>;
 }
 
-/** Port settings and the API reference are native details, closed until the user opens them. */
-function openDisclosure(summary: string): HTMLDetailsElement {
-  const label = screen.getByText(summary, { selector: "summary" });
-  const details = label.closest("details")!;
-  expect(details.open).toBe(false);
-  fireEvent.click(label);
-  expect(details.open).toBe(true);
-  return details;
-}
-
 /** Chooses an option the way a user does: open the labelled dropdown, then click the option. */
 function chooseOption(label: string, option: string) {
   fireEvent.click(screen.getByRole("combobox", { name: label }));
@@ -624,7 +614,7 @@ describe("API key and connection details", () => {
     vi.mocked(api.setApiKey).mockResolvedValue({ ...runningApi, api_key: "" });
     render(page(storeWith(privateModel)));
 
-    const deleteTrigger = await screen.findByRole("button", { name: "Delete key" });
+    const deleteTrigger = await screen.findByRole("button", { name: "Delete saved key" });
     await waitFor(() => expect(deleteTrigger).toBeEnabled());
     fireEvent.click(deleteTrigger);
 
@@ -634,9 +624,9 @@ describe("API key and connection details", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(api.setApiKey).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete key" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete saved key" }));
     const confirmDialog = await screen.findByRole("dialog");
-    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Delete key" }));
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: "Delete saved key" }));
     await waitFor(() => expect(api.setApiKey).toHaveBeenCalledWith(""));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(document.querySelector(".sr-only[role='status']")).toHaveTextContent("API key deleted");
@@ -644,8 +634,41 @@ describe("API key and connection details", () => {
     // With no key saved, the page still queries models and says so.
     await waitFor(() => expect(api.localModels).toHaveBeenCalledWith(API_URL, ""));
     expect(await screen.findByText(/No API key is saved/)).toBeVisible();
-    expect(screen.getByRole("button", { name: "Delete key" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete saved key" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Copy API key" })).toBeDisabled();
+  });
+
+  it("discards an unsaved typed or generated key on Reset to saved while keeping the stored key intact", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    vi.mocked(api.apiServerStatus).mockResolvedValue(runningApi);
+    render(page(storeWith(privateModel)));
+
+    const keyInput = await screen.findByLabelText("API key");
+    await waitFor(() => expect(keyInput).toBeEnabled());
+    const reset = screen.getByRole("button", { name: "Reset to saved" });
+    const save = screen.getByRole("button", { name: "Save key" });
+    expect(reset).toBeDisabled();
+
+    fireEvent.change(keyInput, { target: { value: "unsaved-draft-key" } });
+    expect(reset).toBeEnabled();
+    expect(save).toBeEnabled();
+    fireEvent.click(reset);
+    expect(keyInput).toHaveValue("");
+    expect(reset).toBeDisabled();
+    expect(save).toBeDisabled();
+    expect(api.setApiKey).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Generate random key" }));
+    expect(reset).toBeEnabled();
+    fireEvent.click(reset);
+    expect(keyInput).toHaveValue("");
+    expect(reset).toBeDisabled();
+    expect(save).toBeDisabled();
+    expect(api.setApiKey).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy API key" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(SECRET));
   });
 
   it("keeps Save key disabled after clearing or entering whitespace so deletion still requires confirmation", async () => {
@@ -689,7 +712,6 @@ describe("API key and connection details", () => {
     vi.mocked(api.apiServerStatus).mockResolvedValue(runningApi);
     const { container } = render(page(storeWith()));
     await screen.findByRole("button", { name: "Stop API" });
-    openDisclosure("API reference & examples");
 
     const endpoints = () => Array.from(container.querySelectorAll(".api-endpoints tbody code"), code => code.textContent).sort();
     expect(endpoints()).toEqual([
@@ -724,7 +746,6 @@ describe("API port", () => {
       return Object.assign(store.cfg!, typeof patch === 'function' ? patch(store.cfg!) : patch);
     });
     render(page(store));
-    openDisclosure('Server settings');
     const port = await screen.findByRole('spinbutton', { name: 'API port' });
     await waitFor(() => expect(port).toBeEnabled());
     fireEvent.change(port, { target: { value: '9090' } });
@@ -744,7 +765,6 @@ describe("API port", () => {
   it("saves the port for the next API start without restarting anything", async () => {
     const store = storeWith();
     render(page(store));
-    openDisclosure("Server settings");
     const port = await screen.findByRole("spinbutton", { name: "API port" });
     await waitFor(() => expect(port).toBeEnabled());
 
@@ -766,7 +786,6 @@ describe("API port", () => {
     vi.mocked(store.updateConfig).mockImplementation(async (patch) => { order.push("save-config"); return Object.assign(store.cfg!, typeof patch === "function" ? patch(store.cfg!) : patch); });
     render(page(store));
 
-    openDisclosure("Server settings");
     const port = await screen.findByRole("spinbutton", { name: "API port" });
     await waitFor(() => expect(port).toBeEnabled());
     fireEvent.change(port, { target: { value: "9090" } });
@@ -783,7 +802,6 @@ describe("API port", () => {
     vi.mocked(api.apiServerStatus).mockResolvedValue(runningApi);
     render(page(storeWith(undefined, { cfg: { ...createTestStore().cfg!, port: 9191 } })));
 
-    openDisclosure("Server settings");
     expect(await screen.findByText(/Port 9191 is saved, but the API is still listening on 8080/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Restart API" }));
     await waitFor(() => expect(api.startApiServer).toHaveBeenCalledOnce());
@@ -794,7 +812,6 @@ describe("API port", () => {
     const store = storeWith();
     vi.mocked(store.updateConfig).mockRejectedValueOnce(new Error("Configuration was not saved"));
     render(page(store));
-    openDisclosure("Server settings");
     const port = await screen.findByRole("spinbutton", { name: "API port" });
     await waitFor(() => expect(port).toBeEnabled());
 
@@ -808,7 +825,6 @@ describe("API port", () => {
 
   it("rejects ports outside 1-65535", async () => {
     render(page(storeWith()));
-    openDisclosure("Server settings");
     const port = await screen.findByRole("spinbutton", { name: "API port" });
     await waitFor(() => expect(port).toBeEnabled());
     for (const value of ["0", "65536", "1.5", ""]) {

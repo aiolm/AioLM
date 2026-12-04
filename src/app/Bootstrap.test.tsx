@@ -106,7 +106,7 @@ describe("Bootstrap migration boundary", () => {
     expect(await screen.findByRole("main")).toHaveTextContent("Application ready");
     expect(moduleLoaded.mock.calls.map(([name]) => name).sort()).toEqual(["app", "i18n", "preferences"]);
     expect(loadPreferences).toHaveBeenCalledTimes(1);
-    expect(loadFont).toHaveBeenCalledWith('14px "Pretendard Variable"');
+    expect(loadFont).toHaveBeenCalledWith('14px "SUIT Variable"');
     expect(applyTheme).toHaveBeenCalledWith("dark");
     expect(applyTypography).toHaveBeenCalledWith(document.documentElement, {
       locale: "ko",
@@ -169,6 +169,6 @@ describe("Bootstrap migration boundary", () => {
     loadFont.mockReturnValueOnce(pendingFont.promise);
     await renderBootstrap();
     expect(await screen.findByRole("main")).toHaveTextContent("Application ready");
-    expect(loadFont).toHaveBeenCalledWith('14px "Pretendard Variable"');
+    expect(loadFont).toHaveBeenCalledWith('14px "SUIT Variable"');
   });
 });

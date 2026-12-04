@@ -12,6 +12,8 @@ import { resetPendingDownloadsStoreForTests } from "../shared/state/pendingDownl
 import { setSessionActivity } from "../shared/state/sessionActivity";
 import type { ModelSettingsDialogProps } from "../features/model-settings/ModelSettingsDialog";
 import type { ViewId } from "../shared/types/navigation";
+import { CHAT_WORKSPACE_KEY } from "../features/chat/history/chatHistory";
+import { projectFromConfig, writeProjects } from "../features/projects/projectStore";
 
 let store: AppStore;
 let showBenchmarkCancel = false;
@@ -28,11 +30,11 @@ vi.mock("../features/onboarding/Onboarding", async importOriginal => {
 });
 vi.mock("../shared/state/store", () => ({ useAppStore: () => store }));
 let chatRenders = 0;
-vi.mock("../features/chat/Chat", () => ({ default: () => { chatRenders += 1; return <input aria-label="Conversation draft" />; } }));
-vi.mock("../features/projects/Projects", () => ({ default: ({ onOpenTuning }: { onOpenTuning: () => void }) => <><input aria-label="Project draft" /><button onClick={onOpenTuning}>Project parameters</button></> }));
+vi.mock("../features/chat/Chat", () => ({ default: ({ threadRequest }: { threadRequest?: { id: string; revision: number } | null }) => { chatRenders += 1; return <input aria-label="Conversation draft" data-thread-id={threadRequest?.id ?? ""} />; } }));
+vi.mock("../features/projects/Projects", () => ({ default: ({ onOpenTuning, projectRequest }: { onOpenTuning: () => void; projectRequest?: { id: string; revision: number } | null }) => <><input aria-label="Project draft" data-project-id={projectRequest?.id ?? ""} /><button onClick={onOpenTuning}>Project parameters</button></> }));
 vi.mock("../features/models/Models", () => ({ default: () => <p>Model library</p> }));
 vi.mock('../features/models/ModelWorkspace', () => ({ default: ({ section }: { section: { id: string } }) => <><p>Model library</p>{section.id === 'tuning' && <p>Parameter form</p>}{section.id === 'profiles' && <p>Saved profiles</p>}</> }));
-vi.mock("../features/runtimes/Runtimes", () => ({ default: ({ onOpenProfiles }: { onOpenProfiles: () => void }) => <button onClick={onOpenProfiles}>Saved runtime settings</button> }));
+vi.mock("../features/runtimes/Runtimes", () => ({ default: ({ onOpenProfiles, engineRequest }: { onOpenProfiles: () => void; engineRequest?: { provider?: string; revision: number } }) => <button data-engine-provider={engineRequest?.provider ?? ""} onClick={onOpenProfiles}>Saved runtime settings</button> }));
 vi.mock("../features/discover/Discover", () => ({ default: () => <p>Discover content</p> }));
 vi.mock("../features/developer/Developer", () => ({ default: ({ onNavigate }: { onNavigate?: (view: ViewId) => void }) => <><p>API server content</p><button onClick={() => onNavigate?.("models")}>Load a model</button></> }));
 vi.mock("../features/bench/Bench", () => ({ default: function Bench() {
@@ -508,35 +510,50 @@ describe("Workspace navigation", () => {
     expect(mainTab("Inference engines")).toHaveAttribute("aria-current", "page");
   });
 
-  it("collapses the desktop sidebar to a named icon rail that survives page changes", async () => {
+  it("starts collapsed as a named icon rail, floats on hover, and pins open when toggled", async () => {
     const { container } = mount();
-    const collapse = screen.getByRole("button", { name: "Collapse sidebar" });
-    expect(collapse).toHaveAttribute("aria-expanded", "true");
-    const sidebar = document.getElementById(collapse.getAttribute("aria-controls")!)!;
-    expect(sidebar).toContainElement(collapse);
+    const toggle = screen.getByRole("button", { name: "Expand sidebar" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    const sidebar = document.getElementById(toggle.getAttribute("aria-controls")!)!;
+    expect(sidebar).toContainElement(toggle);
     expect(container.querySelectorAll(`[id="${sidebar.id}"]`)).toHaveLength(1);
-    collapse.focus();
-    fireEvent.click(collapse);
-    expect(collapse).toHaveAccessibleName("Expand sidebar");
-    expect(collapse).toHaveAttribute("aria-expanded", "false");
-    expect(collapse).toHaveFocus();
     expect(container.querySelector(".app-shell")).toHaveClass("app-shell--rail");
+
     const rail = within(sidebar).getByRole("navigation", { name: "Primary navigation" });
     expect(within(rail).getAllByRole("button")).toHaveLength(9);
     expect(within(rail).getByRole("heading", { name: "Workspace" })).toBeInTheDocument();
     expect(within(rail).getByRole("button", { name: "Chat" })).toHaveAttribute("aria-current", "page");
+
     fireEvent.click(within(rail).getByRole("button", { name: "Projects" }));
     expect(await screen.findByLabelText("Project draft")).toBeVisible();
     expect(within(rail).getByRole("button", { name: "Projects" })).toHaveAttribute("aria-current", "page");
     expect(within(rail).getByRole("button", { name: "Projects" })).toHaveAttribute("title", "Projects");
-    expect(screen.getByRole("button", { name: "Expand sidebar" })).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+
     const drawerLinks = container.querySelectorAll(".aiolm-drawer .aiolm-nav-link");
     expect(drawerLinks).toHaveLength(9);
     drawerLinks.forEach(link => expect(link).not.toHaveAttribute("title"));
-    fireEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
-    expect(collapse).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.pointerEnter(sidebar, { pointerType: "mouse" });
+    await waitFor(() => expect(sidebar).toHaveClass("is-floating"));
+    expect(container.querySelector(".app-shell")).toHaveClass("app-shell--rail");
+    expect(within(rail).getByRole("button", { name: "Projects" })).not.toHaveAttribute("title");
+    fireEvent.pointerLeave(sidebar, { pointerType: "mouse" });
+    await waitFor(() => expect(sidebar).not.toHaveClass("is-floating"));
+    expect(within(rail).getByRole("button", { name: "Projects" })).toHaveAttribute("title", "Projects");
+
+    toggle.focus();
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAccessibleName("Collapse sidebar");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(toggle).toHaveFocus();
     expect(container.querySelector(".app-shell")).not.toHaveClass("app-shell--rail");
     expect(within(rail).getByRole("button", { name: "Projects" })).not.toHaveAttribute("title");
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAccessibleName("Expand sidebar");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(container.querySelector(".app-shell")).toHaveClass("app-shell--rail");
   });
 
   it("provides a single global unload action even during model load", async () => {
@@ -615,20 +632,21 @@ describe("Workspace navigation", () => {
       await screen.findByLabelText("Conversation draft");
       await waitFor(() => expect(syncSpy).toHaveBeenCalledWith("en", "stopped", null));
 
-      fireEvent.keyDown(window, { key: "b", ctrlKey: true });
       expect(container.querySelector(".app-shell")).toHaveClass("app-shell--rail");
+      fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+      expect(container.querySelector(".app-shell")).not.toHaveClass("app-shell--rail");
 
       fireEvent.keyDown(window, { key: "n", ctrlKey: true });
       expect(newThreadListener).toHaveBeenCalledTimes(1);
 
       const input = screen.getByLabelText("Conversation draft");
       fireEvent.keyDown(input, { key: "b", ctrlKey: true });
-      expect(container.querySelector(".app-shell")).toHaveClass("app-shell--rail");
+      expect(container.querySelector(".app-shell")).not.toHaveClass("app-shell--rail");
       fireEvent.keyDown(input, { key: "n", ctrlKey: true });
       expect(newThreadListener).toHaveBeenCalledTimes(2);
 
       fireEvent.keyDown(window, { key: "b", ctrlKey: true });
-      expect(container.querySelector(".app-shell")).not.toHaveClass("app-shell--rail");
+      expect(container.querySelector(".app-shell")).toHaveClass("app-shell--rail");
 
       fireEvent.keyDown(window, { key: ",", ctrlKey: true });
       expect(mainTab("Settings")).toHaveAttribute("aria-current", "page");
@@ -652,17 +670,83 @@ describe("Workspace navigation", () => {
 
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     expect(dialog).not.toHaveAttribute("open");
-    expect(screen.queryByRole("searchbox", { name: /Jump to workspace/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("searchbox", { name: /Search workspaces/ })).not.toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
-    const searchReopened = await screen.findByRole("searchbox", { name: /Jump to workspace/ });
+    const reopenedDialog = await screen.findByRole("dialog", { name: "Command palette" });
+    const searchReopened = within(reopenedDialog).getByRole("searchbox", { name: /Search workspaces/ });
     expect(searchReopened).not.toBe(search);
+    expect(within(reopenedDialog).getByRole("button", { name: /New chat/ })).toBeInTheDocument();
+    expect(within(reopenedDialog).getByRole("button", { name: /Select model/ })).toBeInTheDocument();
+    expect(within(reopenedDialog).getByRole("button", { name: /^Start$/ })).toBeInTheDocument();
+    for (const omitted of ["Toggle sidebar", "Runtime & GPU settings", "Performance & tuning", "Profiles", "Auxiliary models & LoRA", "Reduce motion", "llama.cpp"]) {
+      expect(within(reopenedDialog).queryByRole("button", { name: new RegExp(omitted) })).not.toBeInTheDocument();
+    }
     fireEvent.change(searchReopened, { target: { value: "settings" } });
     fireEvent.keyDown(searchReopened, { key: "Enter" });
 
     expect(await screen.findByRole("tab", { name: "Appearance" }, { timeout: 5000 })).toBeVisible();
     expect(screen.queryByRole("dialog", { name: "Command palette" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("searchbox", { name: /Jump to workspace/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("searchbox", { name: /Search workspaces/ })).not.toBeInTheDocument();
+  });
+
+  it("deep-links from Ctrl+K to detailed settings, inference engines, saved chats, and projects", async () => {
+    localStorage.setItem(CHAT_WORKSPACE_KEY, JSON.stringify({
+      activeThreadId: "thread-other",
+      threads: [
+        { id: "thread-other", title: "Default topic", systemPrompt: "", createdAt: 1000, updatedAt: 1000, messages: [{ role: "user", content: "Hello" }] },
+        { id: "thread-cmd", title: "Synthetic chat thread", systemPrompt: "", createdAt: 1500, updatedAt: 2000, messages: [{ role: "user", content: "Inspect GGUF quantization" }] },
+      ],
+    }));
+    const sampleProject = projectFromConfig("Docs Helper", "Documentation reviewer", store.cfg!, [], [], "Review docs cleanly.", 1000);
+    sampleProject.id = "project-cmd";
+    writeProjects([sampleProject]);
+
+    mount();
+    await screen.findByLabelText("Conversation draft");
+
+    // 1. Jump to detailed setting ("Reduce motion") -> Settings / Appearance tab -> focuses switch
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    let dialog = await screen.findByRole("dialog", { name: "Command palette" });
+    fireEvent.change(within(dialog).getByRole("searchbox"), { target: { value: "Reduce motion" } });
+    const reduceMotionBtn = within(dialog).getByRole("button", { name: /Reduce motion/ });
+    expect(reduceMotionBtn).toBeInTheDocument();
+    fireEvent.keyDown(within(dialog).getByRole("searchbox"), { key: "Enter" });
+
+    const reduceMotionSwitch = await screen.findByRole("switch", { name: "Reduce motion" }, { timeout: 5000 });
+    expect(reduceMotionSwitch).toBeVisible();
+    await waitFor(() => expect(reduceMotionSwitch).toHaveFocus());
+
+    // 2. Jump to inference engine ("llama.cpp")
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    dialog = await screen.findByRole("dialog", { name: "Command palette" });
+    fireEvent.change(within(dialog).getByRole("searchbox"), { target: { value: "llama.cpp" } });
+    expect(within(dialog).getByRole("button", { name: /llama\.cpp/ })).toBeInTheDocument();
+    fireEvent.keyDown(within(dialog).getByRole("searchbox"), { key: "Enter" });
+
+    const runtimesBtn = await screen.findByRole("button", { name: "Saved runtime settings" }, { timeout: 5000 });
+    expect(runtimesBtn).toHaveAttribute("data-engine-provider", "llama.cpp");
+
+    // 3. Jump to saved chat thread ("Synthetic chat thread")
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    dialog = await screen.findByRole("dialog", { name: "Command palette" });
+    fireEvent.change(within(dialog).getByRole("searchbox"), { target: { value: "Synthetic chat thread" } });
+    expect(await within(dialog).findByRole("button", { name: /Synthetic chat thread/ })).toBeInTheDocument();
+    fireEvent.keyDown(within(dialog).getByRole("searchbox"), { key: "Enter" });
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("Conversation draft")).toHaveAttribute("data-thread-id", "thread-cmd");
+    });
+
+    // 4. Jump to saved project ("Docs Helper")
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    dialog = await screen.findByRole("dialog", { name: "Command palette" });
+    fireEvent.change(within(dialog).getByRole("searchbox"), { target: { value: "Docs Helper" } });
+    expect(within(dialog).getByRole("button", { name: /Docs Helper/ })).toBeInTheDocument();
+    fireEvent.keyDown(within(dialog).getByRole("searchbox"), { key: "Enter" });
+
+    const projectDraft = await screen.findByLabelText("Project draft", undefined, { timeout: 5000 });
+    expect(projectDraft).toHaveAttribute("data-project-id", "project-cmd");
   });
 
   it('keeps first-run settings untouched when the setup module fails and retries by reloading', async () => {

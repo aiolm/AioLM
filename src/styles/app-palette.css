@@ -1,64 +1,78 @@
-/* Indigo-Slate Studio palette with distinct surface depth, crisp 3-tier ink
-   hierarchy, and theme-appropriate indigo accents. Brand gradients belong to
-   primary actions and selected navigation only. */
+/* Studio Graphite Dark & Porcelain Studio Light palette paired with prism accents
+   (13.png): cobalt, cyan, and orchid. Balanced lifted graphite surfaces with crisp
+   WCAG AA contrast and calm selection clarity. */
 :root,
 :root[data-theme="light"] {
-  --ui-bg: #F8FAFC;
+  --ui-bg: #F4F6FA;
   --ui-surface: #FFFFFF;
   --ui-panel: #FFFFFF;
-  --ui-sidebar: #F1F5F9;
+  --ui-header: #FFFFFF;
+  --ui-sidebar: #ECEFF6;
   --ui-panel-raised: #FFFFFF;
   --ui-menu-bg: #FFFFFF;
-  --ui-input: #F1F5F9;
-  --ui-field-fill: #F8FAFC;
-  --ui-surface-muted: #EEF2F7;
-  --ui-input-hover: #E2E8F0;
-  --ui-field-fill-hover: #F1F5F9;
-  --ui-nav-hover: #E2E8F0;
+  --ui-input: #F0F3F9;
+  --ui-field-fill: #F6F8FC;
+  --ui-surface-muted: #F0F3F9;
+  --ui-input-hover: #E5EAF4;
+  --ui-field-fill-hover: #ECF0F8;
+  --ui-nav-hover: #E2E7F2;
 
-  --ui-ink: #0F172A;
-  --ui-muted: #475569;
-  --ui-muted-deep: #334155;
-  --ui-faint: #526071;
+  --ui-ink: #111827;
+  --ui-muted: #52607A;
+  --ui-muted-deep: #374151;
+  --ui-faint: #56647E;
 
-  --ui-border: #E2E8F0;
-  --ui-border-strong: #94A3B8;
-  --ui-border-strongest: #64748B;
+  --ui-border: rgba(18, 28, 52, 0.10);
+  --ui-border-strong: #828FA6;
+  --ui-border-strongest: #606F89;
 
-  --ui-accent: #4338CA;
-  --ui-focus: #4F46E5;
-  --ui-accent-solid: #4F46E5;
-  --ui-accent-solid-hover: #4338CA;
-  --ui-accent-solid-active: #3730A3;
+  --ui-accent: #3B5BDB;
+  --ui-focus: #3B5BDB;
+  --ui-accent-solid: #3B5BDB;
+  --ui-accent-solid-hover: #324FC7;
+  --ui-accent-solid-active: #2A43AD;
   --ui-on-accent: #FFFFFF;
-  --ui-accent-soft: #EEF2FF;
-  --ui-accent-soft-hover: #E0E7FF;
-  --ui-border-accent: #A5B4FC;
+  --ui-accent-soft: #E9EFFD;
+  --ui-accent-soft-hover: #DCE6FC;
+  --ui-border-accent: #95AEF6;
+  --ui-cyan: #0284C7;
+  --ui-orchid: #B84A98;
 
-  --ui-nav-active: #E0E7FF;
-  --ui-row-hover: #F8FAFC;
-  --ui-rail-muted: #475569;
-  --ui-rail-gradient: linear-gradient(180deg in srgb, #F1F5F9, #EEF2F9);
-  --ui-selected-gradient: linear-gradient(108deg in srgb, #E0E7FF, #E8EDFF);
-  --ui-primary-gradient: linear-gradient(135deg in srgb, #4F46E5, #554CEB);
+  --ui-nav-active: #E9EFFD;
+  --ui-row-hover: #F5F8FD;
+  --ui-rail-muted: #52607A;
+  --ui-rail-gradient: linear-gradient(180deg in oklab, #ECEFF6, #E7EBF4);
+  --ui-selected-gradient: none;
+  --ui-primary-gradient: linear-gradient(180deg in oklab, #4465E6, #3B5BDB);
   --ui-primary-hover-veil: rgb(0 0 0 / 6%);
   --ui-primary-active-veil: rgb(0 0 0 / 12%);
 
-  --ui-action-ink: #4338CA;
-  --ui-action-ink-hover: #3730A3;
-  --ui-action-secondary-fill: #E8EEF7;
-  --ui-action-secondary-fill-hover: #DCE4F2;
-  --ui-publisher-fill: #F3E8FF;
-  --ui-secondary-ink: #1E293B;
-  --ui-support-color: #7C3AED;
+  --ui-action-ink: #3B5BDB;
+  --ui-action-ink-hover: #2E48BA;
+  --ui-action-secondary-fill: #E9EEF7;
+  --ui-action-secondary-fill-hover: #DDE5F3;
+  --ui-publisher-fill: #F5EBF8;
+  --ui-secondary-ink: #1F2937;
+  --ui-support-color: #93387A;
 
-  --tone-info-ink: #3730A3;
-  --tone-info-bg: #EEF2FF;
-  --tone-neutral-ink: #475569;
-  --tone-neutral-bg: #F1F5F9;
-  --tone-success-ink: #047857;
+  --ui-bubble-user: #DCE6FF;
+  --ui-bubble-user-line: rgba(59, 91, 219, 0.28);
+  --ui-bubble-ai: #FFFFFF;
+  --ui-bubble-ai-line: rgba(18, 28, 52, 0.12);
+
+  --ui-code-bg: #1A1E27;
+  --ui-code-bar: #212632;
+  --ui-code-ink: #E6EAF4;
+  --ui-code-muted: #A4AFC4;
+  --ui-code-border: rgba(218, 228, 255, 0.12);
+
+  --tone-info-ink: #2E4AC2;
+  --tone-info-bg: #E9EFFD;
+  --tone-neutral-ink: #4A5872;
+  --tone-neutral-bg: #EEF1F7;
+  --tone-success-ink: #15803D;
   --tone-success-bg: #ECFDF5;
-  --tone-warning-ink: #92400E;
+  --tone-warning-ink: #9A4808;
   --tone-warning-bg: #FFFBEB;
   --tone-error-ink: #B91C1C;
   --tone-error-bg: #FEF2F2;
@@ -74,65 +88,79 @@
 }
 
 :root[data-theme="dark"] {
-  --ui-bg: #0B0F17;
-  --ui-surface: #131924;
-  --ui-panel: #131924;
-  --ui-sidebar: #0F141F;
-  --ui-panel-raised: #192130;
-  --ui-menu-bg: #192130;
-  --ui-input: #171F2E;
-  --ui-field-fill: #151C2A;
-  --ui-surface-muted: #1B2436;
-  --ui-input-hover: #232E45;
-  --ui-field-fill-hover: #1E283D;
-  --ui-nav-hover: #1D263A;
+  --ui-bg: #181B23;
+  --ui-surface: #20242F;
+  --ui-panel: #20242F;
+  --ui-header: #161922;
+  --ui-sidebar: #14171E;
+  --ui-panel-raised: #262B38;
+  --ui-menu-bg: #242936;
+  --ui-input: #1B1F2A;
+  --ui-field-fill: #1C202B;
+  --ui-surface-muted: #262B38;
+  --ui-input-hover: #2A3040;
+  --ui-field-fill-hover: #252B39;
+  --ui-nav-hover: #262C3C;
 
-  --ui-ink: #F1F5F9;
-  --ui-muted: #B4C0D4;
-  --ui-muted-deep: #CBD5E1;
-  --ui-faint: #8F9DB3;
+  --ui-ink: #F2F5FA;
+  --ui-muted: #A4AEC2;
+  --ui-muted-deep: #CAD3E3;
+  --ui-faint: #8C98B0;
 
-  --ui-border: #263147;
-  --ui-border-strong: #475569;
-  --ui-border-strongest: #94A3B8;
+  --ui-border: rgba(218, 228, 255, 0.10);
+  --ui-border-strong: #67748F;
+  --ui-border-strongest: #94A1BA;
 
-  --ui-accent: #A5B4FC;
-  --ui-focus: #818CF8;
-  --ui-accent-solid: #829EFF;
-  --ui-accent-solid-hover: #9AB0FF;
-  --ui-accent-solid-active: #708CF8;
-  --ui-on-accent: #0B1020;
-  --ui-accent-soft: #1E2644;
-  --ui-accent-soft-hover: #273259;
-  --ui-border-accent: #4F5D99;
+  --ui-accent: #82A0FF;
+  --ui-focus: #7C9BFF;
+  --ui-accent-solid: #486AE8;
+  --ui-accent-solid-hover: #3D5FDE;
+  --ui-accent-solid-active: #3454CC;
+  --ui-on-accent: #FFFFFF;
+  --ui-accent-soft: #252E44;
+  --ui-accent-soft-hover: #2D3854;
+  --ui-border-accent: #5C77C9;
+  --ui-cyan: #47C5FF;
+  --ui-orchid: #DF82C6;
 
-  --ui-nav-active: #242E52;
-  --ui-row-hover: #182030;
-  --ui-rail-muted: #9BA8BE;
-  --ui-rail-gradient: linear-gradient(180deg in srgb, #101624, #0D121D);
-  --ui-selected-gradient: linear-gradient(108deg in srgb, #242E52, #2B3661);
-  --ui-primary-gradient: linear-gradient(135deg in srgb, #829EFF, #708CF8);
-  --ui-primary-hover-veil: rgb(255 255 255 / 10%);
-  --ui-primary-active-veil: rgb(255 255 255 / 18%);
+  --ui-nav-active: #252E44;
+  --ui-row-hover: #252A37;
+  --ui-rail-muted: #9FA9BC;
+  --ui-rail-gradient: none;
+  --ui-selected-gradient: none;
+  --ui-primary-gradient: linear-gradient(180deg in oklab, #5173F0, #4668E8);
+  --ui-primary-hover-veil: rgb(255 255 255 / 6%);
+  --ui-primary-active-veil: rgb(0 0 0 / 12%);
 
-  --ui-action-ink: #A5B4FC;
-  --ui-action-ink-hover: #C7D2FE;
-  --ui-action-secondary-fill: #222C42;
-  --ui-action-secondary-fill-hover: #2B3752;
-  --ui-publisher-fill: #2B2342;
-  --ui-secondary-ink: #DDD6FE;
-  --ui-support-color: #C4B5FD;
+  --ui-action-ink: #93AEFF;
+  --ui-action-ink-hover: #BACBFF;
+  --ui-action-secondary-fill: #272E3F;
+  --ui-action-secondary-fill-hover: #30394E;
+  --ui-publisher-fill: #32263C;
+  --ui-secondary-ink: #E2D5F0;
+  --ui-support-color: #DF82C6;
 
-  --tone-info-ink: #C7D2FE;
-  --tone-info-bg: #1F294D;
-  --tone-neutral-ink: #CBD5E1;
-  --tone-neutral-bg: #1F283B;
-  --tone-success-ink: #A7F3D0;
-  --tone-success-bg: #13382D;
+  --ui-bubble-user: #2D4071;
+  --ui-bubble-user-line: rgba(130, 165, 255, 0.34);
+  --ui-bubble-ai: #222733;
+  --ui-bubble-ai-line: rgba(218, 228, 255, 0.11);
+
+  --ui-code-bg: #151821;
+  --ui-code-bar: #1B1F2B;
+  --ui-code-ink: #E4E9F4;
+  --ui-code-muted: #98A3B8;
+  --ui-code-border: rgba(218, 228, 255, 0.10);
+
+  --tone-info-ink: #B7C8FF;
+  --tone-info-bg: #232D4B;
+  --tone-neutral-ink: #CBD5E5;
+  --tone-neutral-bg: #272D3B;
+  --tone-success-ink: #86EFAC;
+  --tone-success-bg: #18362B;
   --tone-warning-ink: #FDE68A;
-  --tone-warning-bg: #3E2B12;
+  --tone-warning-bg: #3D2E16;
   --tone-error-ink: #FECACA;
-  --tone-error-bg: #451C22;
+  --tone-error-bg: #452128;
 
   --tone-error-action-ink: #FEE2E2;
   --tone-error-action-fill: #5F262D;
@@ -159,10 +187,10 @@
   --ui-soft-ink: var(--ui-ink);
   --ui-mono-bg: var(--ui-input);
   --ui-mono-ink: var(--ui-ink);
-  --tone-error-border: color-mix(in srgb, var(--tone-error-ink) 35%, var(--tone-error-bg));
-  --tone-warning-border: color-mix(in srgb, var(--tone-warning-ink) 35%, var(--tone-warning-bg));
-  --tone-info-border: color-mix(in srgb, var(--tone-info-ink) 35%, var(--tone-info-bg));
-  --tone-success-border: color-mix(in srgb, var(--tone-success-ink) 35%, var(--tone-success-bg));
+  --tone-error-border: color-mix(in oklab, var(--tone-error-ink) 35%, var(--tone-error-bg));
+  --tone-warning-border: color-mix(in oklab, var(--tone-warning-ink) 35%, var(--tone-warning-bg));
+  --tone-info-border: color-mix(in oklab, var(--tone-info-ink) 35%, var(--tone-info-bg));
+  --tone-success-border: color-mix(in oklab, var(--tone-success-ink) 35%, var(--tone-success-bg));
   --ui-danger-hover: var(--tone-error-action-fill-hover);
   --ui-status-warning-dot: var(--tone-warning-ink);
   --ui-status-success-dot: var(--tone-success-ink);

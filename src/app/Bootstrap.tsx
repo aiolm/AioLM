@@ -64,7 +64,7 @@ export default function Bootstrap() {
       phase = "startup";
 
       if (typeof document !== "undefined" && document.fonts?.load) {
-        void document.fonts.load('14px "Pretendard Variable"').catch(() => undefined);
+        void document.fonts.load('14px "SUIT Variable"').catch(() => undefined);
       }
 
       const [{ default: App }, { default: ErrorBoundary }, { preferences, i18nModule }, { applyTheme }, { applyTypography }] = await Promise.all([

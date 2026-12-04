@@ -1,101 +1,175 @@
-/* API server: status + one Start/Stop, available models, connection values,
-   then closed settings/reference disclosures. */
-.api-server-page { height: 100%; min-height: 0; }
-.api-server-content { width: 100%; min-width: 0; padding-bottom: 32px; }
+/* API server: generous card rhythm, integrated URL + port address bar, spacious
+   two-row API key controls, unboxed docs, and zero Start/Stop layout shift. */
+.api-server-page { height: 100%; min-height: 0; padding-block: 24px 40px; }
+.api-server-content { width: 100%; min-inline-size: 0; display: grid; gap: 24px; align-content: start; }
+.api-server-content > * { min-inline-size: 0; }
+.api-page-heading { align-items: center; min-height: 60px; padding-block-end: 18px; margin-block-end: 0; }
 .api-page-heading h1 { margin: 0; }
-.api-page-heading p { max-width: 72ch; margin: 4px 0 0; color: var(--ui-muted); font-size: var(--ui-text-support); line-height: 1.55; }
-.api-server-control { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; margin: 0 0 8px; padding: 12px 16px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-panel); background: var(--ui-panel); }
+.api-page-heading p { max-inline-size: 66ch; margin: 4px 0 0; color: var(--ui-muted); font-size: var(--ui-text-support); line-height: 1.5; }
+.api-server-control { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex: 0 1 auto; min-inline-size: 0; margin: 0; padding: 0; border: 0; background: transparent; }
 .api-server-control > button { flex-shrink: 0; }
-.api-server-control .developer-api-status { display: grid; justify-items: start; gap: 4px; min-width: 0; }
-.api-server-control .developer-api-status p { margin: 0; color: var(--ui-muted); font-size: var(--ui-text-support); line-height: 1.5; }
+.api-server-control .developer-api-status { display: inline-flex; align-items: center; gap: 10px; min-inline-size: 0; }
+.api-server-control .developer-api-status p { margin: 0; max-inline-size: 34rem; color: var(--ui-muted); font-size: var(--ui-text-support); line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.api-section { min-width: 0; padding: 24px 0; border-bottom: 1px solid var(--ui-border); }
+.api-section { min-inline-size: 0; padding: 24px 26px; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-panel); background: var(--ui-panel); box-shadow: var(--ui-elev-1); }
 .api-connection { container: api-connection / inline-size; }
-.api-section h2 { display: flex; align-items: center; gap: 8px; min-height: 32px; margin: 0; color: var(--ui-ink); font-size: var(--ui-text-section); font-weight: 600; line-height: 1.4; }
-.api-section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-height: 32px; }
+.api-section h2,
+.api-examples h2 { display: flex; align-items: center; gap: 8px; min-height: 32px; margin: 0; color: var(--ui-ink); font-size: var(--ui-text-section); font-weight: 600; line-height: 1.4; }
+.api-section-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; min-height: 36px; }
 .api-model-count { font-variant-numeric: tabular-nums; }
 .api-inline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.api-hint { max-inline-size: 80ch; margin: 4px 0 0; color: var(--ui-muted); font-size: var(--ui-text-support); line-height: 1.5; overflow-wrap: break-word; }
+.api-hint { max-inline-size: 80ch; margin: 6px 0 0; color: var(--ui-muted); font-size: var(--ui-text-support); line-height: 1.5; overflow-wrap: break-word; }
 
-.api-model-list { max-height: clamp(12rem, 40dvh, 40rem); overflow: auto; margin: 12px 0 0; padding: 0; border: 1px solid var(--ui-border); border-radius: var(--ui-radius-panel); list-style: none; }
-.api-model-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 8px 16px; }
+.api-model-list { flex: 1 1 0; min-height: 0; max-height: clamp(14rem, 42dvh, 30rem); overflow: auto; scrollbar-gutter: stable; overscroll-behavior: contain; margin: 16px 0 0; padding: 0; border: 0; border-top: 1px solid var(--ui-border); border-radius: 0; list-style: none; }
+.api-model-list li { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 52px; padding: 10px 4px; }
 .api-model-list li + li { border-top: 1px solid var(--ui-border); }
-.api-model-list code { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--ui-ink); font-size: var(--ui-text-support); overflow-wrap: anywhere; }
+.api-model-list code { display: inline-flex; align-items: center; gap: 8px; min-inline-size: 0; color: var(--ui-ink); font-size: var(--ui-text-support); overflow-wrap: anywhere; }
 .api-model-list button { flex-shrink: 0; }
 
-.api-format-field { display: grid; grid-template-columns: 128px minmax(0, 1fr); align-items: center; gap: 4px 16px; margin: 12px 0; color: var(--ui-ink); font-size: var(--ui-text-support); }
-.api-format-field .app-custom-select-container { width: 100%; max-width: 224px; }
-.api-format-field p { grid-column: 2; margin: 0; }
-/* Label, value and copy share the list's columns, so every copy button lines up
-   at the width of the longest localized label, and label/value start on the
-   same edges as the format field above. Rows are divided, not boxed, so the
-   tracks carry no padding offset. Without subgrid each row keeps the same
-   three columns on its own. */
-.api-connection-values { display: grid; grid-template-columns: 128px minmax(0, 1fr) max-content; column-gap: 16px; margin: 0; border-block: 1px solid var(--ui-border); }
-.api-connection-values > div { display: grid; grid-column: 1 / -1; grid-template-columns: 128px minmax(0, 1fr) max-content; grid-template-columns: subgrid; align-items: center; gap: 4px 16px; min-height: 52px; padding-block: 8px; }
-.api-connection-values > div + div { border-top: 1px solid var(--ui-border); }
-.api-connection-values dt { color: var(--ui-muted); font-size: var(--ui-text-support); }
-.api-connection-values dd { display: grid; grid-column: 2 / -1; grid-template-columns: minmax(0, 1fr) max-content; grid-template-columns: subgrid; align-items: center; gap: 12px 16px; min-width: 0; margin: 0; }
-.api-connection-values code { min-width: 0; color: var(--ui-ink); font-size: var(--ui-text-support); overflow-wrap: anywhere; }
-.api-connection-values > div > dd > button { justify-self: end; }
-.api-key-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.api-key-input { flex: 1 1 14rem; min-width: 0; max-width: 22rem; }
-.api-key-actions { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
-.api-key-hint { margin-top: 8px; }
+.api-format-inline { display: inline-flex; align-items: center; gap: 10px; color: var(--ui-muted); font-size: var(--ui-text-support); }
+.api-format-inline label { white-space: nowrap; }
+.api-format-inline .app-custom-select-container { width: 136px; max-width: 100%; }
 
-.api-disclosure { min-width: 0; border-bottom: 1px solid var(--ui-border); }
-.api-disclosure > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-inline: -8px; padding: 16px 8px; border-radius: var(--ui-radius-control); color: var(--ui-ink); font-size: var(--ui-text); font-weight: 550; cursor: pointer; }
-.api-disclosure > summary:hover { background: var(--ui-nav-hover); }
-.api-disclosure > summary::after { flex: none; float: none; margin: 0; }
-.api-disclosure > summary::marker { color: var(--ui-muted); }
-.api-disclosure-content { padding: 0 0 24px; }
-.api-disclosure-content > .api-port-form { max-width: 544px; }
-.api-port-pending { margin-top: 8px; }
-.api-example-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: var(--ui-text-support); }
-.api-example-toolbar .app-custom-select-container { width: 160px; max-width: 100%; }
-.api-example-toolbar button { margin-inline-start: auto; }
+/* Stacked connection fields keep generous vertical breathing room (Gestalt proximity). */
+.api-connection-values { display: grid; gap: 0; margin: 18px 0 0; border-top: 1px solid var(--ui-border); }
+.api-connection-field { display: grid; gap: 8px; padding-block: 18px; min-inline-size: 0; }
+.api-connection-field:last-child { padding-block-end: 0; }
+.api-connection-field + .api-connection-field { border-top: 1px solid var(--ui-border); }
+.api-connection-values dt,
+.api-connection-values dt label { color: var(--ui-muted); font-size: var(--ui-text-support); font-weight: 550; line-height: 1.4; }
+.api-connection-values dd { margin: 0; min-inline-size: 0; }
+
+/* Unified Base URL + inline port address bar */
+.api-url-form { display: grid; gap: 10px; min-inline-size: 0; }
+.api-url-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-inline-size: 0; }
+.api-address-bar {
+  flex: 1 1 18rem;
+  min-inline-size: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  min-height: 38px;
+  padding: 4px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-input);
+  font-family: var(--font-mono);
+  font-size: var(--ui-text-support);
+  line-height: 1.4;
+  transition: border-color var(--ui-duration-fast) var(--ui-ease);
+}
+.api-address-bar:focus-within { border-color: var(--ui-focus); }
+.api-address-bar:has(.api-address-port-input[aria-invalid="true"]) { border-color: var(--tone-error-ink); }
+.api-address-segment { color: var(--ui-muted-deep); white-space: nowrap; }
+.api-address-port-input {
+  inline-size: 4.5rem;
+  min-height: 28px;
+  height: 28px;
+  margin-inline: 2px;
+  padding: 2px 8px;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-panel-raised);
+  color: var(--ui-ink);
+  font-family: var(--font-mono);
+  font-size: var(--ui-text-support);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  appearance: textfield;
+  -moz-appearance: textfield;
+  transition: background-color var(--ui-duration-fast) var(--ui-ease),
+    border-color var(--ui-duration-fast) var(--ui-ease);
+}
+.api-address-port-input::-webkit-inner-spin-button,
+.api-address-port-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.api-address-port-input:hover:not(:disabled, :focus) {
+  border-color: var(--ui-accent);
+  background: var(--ui-field-fill-hover);
+}
+.api-address-port-input:focus-visible {
+  border-color: var(--ui-focus);
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 1px;
+}
+.api-address-port-input:disabled {
+  color: var(--ui-faint);
+  background: var(--ui-surface-muted);
+  border-color: var(--ui-border);
+  cursor: not-allowed;
+}
+.api-address-port-input[aria-invalid="true"] { border-color: var(--tone-error-ink); }
+.api-port-fallback { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.api-port-label { color: var(--ui-muted); font-size: var(--ui-text-support); white-space: nowrap; }
+.api-port-input { inline-size: 5rem; min-height: 38px; height: 38px; }
+.api-url-row > .app-button,
+.api-key-primary > .app-button { flex-shrink: 0; min-height: 38px; min-inline-size: 8.25rem; }
+.api-url-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-height: 32px; min-inline-size: 0; }
+.api-port-status { flex: 1 1 12rem; min-inline-size: 0; }
+.api-port-caption,
+.api-port-error { margin: 0; font-size: var(--ui-text-caption); line-height: 1.4; }
+.api-port-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; flex-shrink: 0; }
+.api-port-actions > .app-button { min-height: 32px; height: 32px; padding-block: 4px; }
+.api-port-pending { margin-block-start: 2px; }
+
+/* Spacious two-row API key control */
+.api-key-edit { display: grid; gap: 10px; min-inline-size: 0; }
+.api-key-primary { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-inline-size: 0; }
+.api-key-input { flex: 1 1 14rem; min-inline-size: 0; min-height: 38px; height: 38px; }
+.api-key-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.api-key-draft-actions,
+.api-key-persist-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.api-key-hint { margin: 0; font-size: var(--ui-text-caption); line-height: 1.5; }
+
+/* API docs & endpoints */
+.api-examples { min-inline-size: 0; padding: 24px 2px 0; border-top: 1px solid var(--ui-border); }
+.api-example-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; font-size: var(--ui-text-support); color: var(--ui-muted); }
+.api-example-toolbar .app-custom-select-container { width: 140px; max-width: 100%; }
 /* Code keeps its own lines and scrolls inside the block instead of breaking
    shell continuations and URLs at arbitrary characters. */
-.api-code { margin: 12px 0; padding: 16px; max-height: clamp(16rem, 55dvh, 48rem); overflow: auto; overscroll-behavior-inline: contain; border: 0; border-radius: var(--ui-radius-control); background: var(--ui-mono-bg); color: var(--ui-mono-ink); font-size: var(--ui-text-support); line-height: 1.6; white-space: pre; }
+.api-examples-grid { display: grid; gap: 24px; margin-block-start: 16px; min-inline-size: 0; }
+.api-code { color-scheme: only dark; margin: 0; padding: 20px 22px; max-height: clamp(16rem, 46dvh, 36rem); overflow: auto; overscroll-behavior-inline: contain; border: 1px solid var(--ui-code-border); border-radius: var(--ui-radius-control); background: var(--ui-code-bg); color: var(--ui-code-ink); font-size: var(--ui-text-support); line-height: 1.7; white-space: pre; }
 .api-code:focus-visible { outline-offset: -2px; }
 .api-endpoints { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--ui-text-support); text-align: start; }
-.api-endpoints th, .api-endpoints td { padding: 8px; border-bottom: 1px solid var(--ui-border); overflow-wrap: break-word; text-align: start; vertical-align: top; }
+.api-endpoints th, .api-endpoints td { padding: 9px 12px; border-bottom: 1px solid var(--ui-border); overflow-wrap: break-word; text-align: start; vertical-align: top; line-height: 1.45; }
 .api-endpoints th:first-child, .api-endpoints td:first-child { padding-inline-start: 0; }
 .api-endpoints th:last-child, .api-endpoints td:last-child { padding-inline-end: 0; }
 .api-endpoints th { color: var(--ui-muted); font-weight: 500; }
 .api-endpoints th:first-child { width: 112px; }
 .api-endpoints code { overflow-wrap: anywhere; }
 
-@container api-connection (max-width: 479px) {
-  .api-connection-values { grid-template-columns: 112px minmax(0, 1fr); }
-  .api-connection-values > div { grid-template-columns: 112px minmax(0, 1fr); grid-template-columns: subgrid; align-items: start; padding-block: 10px; }
-  .api-connection-values dd { grid-column: 2; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .api-connection-values > div > dd > button,
-  .api-connection-values .api-key-actions { justify-self: start; justify-content: flex-start; }
+@container api-connection (max-width: 460px) {
+  .api-url-row > .app-button,
+  .api-key-primary > .app-button { min-inline-size: auto; }
+  .api-key-toolbar { justify-content: flex-start; }
 }
 
-/* Keep model inventory beside connection values only when both panes fit;
-   disclosures and feedback retain the full workspace width. */
-@container workspace (min-width: 1100px) {
-  .api-server-content { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); column-gap: 24px; align-items: stretch; }
-  .api-server-content > * { grid-column: 1 / -1; min-width: 0; }
-  .api-server-content > .api-models { grid-column: 1; }
+@container workspace (max-width: 1059px) {
+  .api-server-control .developer-api-status { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .api-server-control .developer-api-status p { white-space: normal; }
+}
+
+/* Keep model inventory locked to the connection card height so populating the list
+   scrolls inside .api-model-list without shifting .api-examples below. */
+@container workspace (min-width: 860px) {
+  .api-server-content { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 24px; align-items: stretch; }
+  .api-server-content > * { grid-column: 1 / -1; min-inline-size: 0; }
+  .api-server-content > .api-models { grid-column: 1; height: 0; min-height: 100%; display: flex; flex-direction: column; overflow: clip; }
+  .api-server-content > .api-models .api-model-list { max-height: none; }
   .api-server-content > .api-connection { grid-column: 2; }
-  .api-server-content > .api-models, .api-server-content > .api-connection { border-bottom: 0; }
-  .api-server-content > details.api-disclosure:first-of-type { border-top: 1px solid var(--ui-border); }
+}
+
+@container workspace (min-width: 960px) {
+  .api-examples-grid { grid-template-columns: minmax(0, 1.55fr) minmax(0, 0.85fr); align-items: start; gap: 28px; }
 }
 
 @container workspace (max-width: 599px) {
-  .api-server-control { align-items: stretch; flex-direction: column; }
-  .api-server-control > button { align-self: flex-start; }
+  .api-section { padding: 18px; }
+  .api-server-control { align-items: flex-start; flex-direction: column; width: 100%; }
   .api-section-heading { align-items: flex-start; flex-direction: column; }
-  .api-format-field { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .api-format-field p { grid-column: 1; }
-  .api-connection-values { display: block; }
-  .api-connection-values > div { grid-template-columns: minmax(0, 1fr); gap: 8px; padding-block: 12px; }
-  .api-connection-values dd { grid-column: auto; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .api-connection-values > div > dd > button { justify-self: start; }
-  .api-key-actions { justify-content: flex-start; }
   .api-model-list li { align-items: flex-start; flex-direction: column; }
-  .api-example-toolbar button { margin-inline-start: 0; }
 }

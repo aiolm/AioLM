@@ -3,39 +3,42 @@
 :root[data-theme="light"] {
   color-scheme: light;
   --ui-overlay: rgb(15 23 42 / 42%);
-  --ui-elev-1: 0 1px 2px rgb(15 23 42 / 5%), 0 1px 1px rgb(15 23 42 / 3%);
-  --ui-elev-bar: 0 1px 3px rgb(15 23 42 / 5%);
+  --ui-elev-1: 0 1px 3px rgb(15 23 42 / 5%), inset 0 1px 0 rgb(255 255 255 / 80%);
+  --ui-elev-bar: 0 1px 2px rgb(15 23 42 / 4%);
   --ui-elev-menu: 0 10px 30px -4px rgb(15 23 42 / 12%), 0 4px 10px -2px rgb(15 23 42 / 6%);
+  --ui-elev-sidebar-float: 10px 0 28px -4px rgb(15 23 42 / 14%), 2px 0 8px -2px rgb(15 23 42 / 6%);
   --ui-elev-2: 0 20px 56px -12px rgb(15 23 42 / 22%), 0 4px 16px -4px rgb(15 23 42 / 8%);
   --ui-action-edge: none;
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --ui-overlay: rgb(2 6 23 / 68%);
-  --ui-elev-1: 0 1px 2px rgb(0 0 0 / 24%), inset 0 1px 0 rgb(255 255 255 / 3%);
-  --ui-elev-bar: 0 1px 3px rgb(0 0 0 / 28%);
-  --ui-elev-menu: 0 12px 32px -4px rgb(0 0 0 / 52%), 0 0 0 1px rgb(255 255 255 / 5%);
-  --ui-elev-2: 0 24px 64px -12px rgb(0 0 0 / 68%), 0 0 0 1px rgb(255 255 255 / 6%);
+  --ui-overlay: rgb(6 9 16 / 68%);
+  --ui-elev-1: 0 1px 2px rgb(0 0 0 / 20%), inset 0 1px 0 rgb(255 255 255 / 3.5%);
+  --ui-elev-bar: 0 1px 2px rgb(0 0 0 / 24%);
+  --ui-elev-menu: 0 12px 32px -4px rgb(0 0 0 / 48%), 0 0 0 1px rgb(255 255 255 / 6%);
+  --ui-elev-sidebar-float: 14px 0 36px -4px rgb(0 0 0 / 52%), 2px 0 10px -2px rgb(0 0 0 / 28%);
+  --ui-elev-2: 0 24px 64px -12px rgb(0 0 0 / 64%), 0 0 0 1px rgb(255 255 255 / 7%);
   --ui-action-edge: none;
 }
 
 :root {
-  --ui-radius-sm: 6px;
-  --ui-radius-md: 8px;
-  --ui-radius-lg: 12px;
-  --ui-radius-xl: 16px;
+  --ui-radius-sm: 5px;
+  --ui-radius-md: 7px;
+  --ui-radius-lg: 10px;
+  --ui-radius-xl: 14px;
   --ui-radius-pill: 999px;
-  --ui-radius-control: 8px;
-  --ui-radius-menu: 10px;
-  --ui-radius-panel: 14px;
-  --ui-radius-dialog: 16px;
+  --ui-radius-control: 7px;
+  --ui-radius-menu: 9px;
+  --ui-radius-panel: 10px;
+  --ui-radius-dialog: 14px;
 
+  --ui-header-height: 52px;
   --ui-control: 36px;
   --ui-menu-row: 36px;
   --ui-nav-row: 40px;
   --ui-page-padding: 16px;
-  --ui-canvas-padding: 24px;
+  --ui-canvas-padding: 20px;
   --ui-row-space: 12px;
   --ui-control-pad-block: 6px;
   --ui-control-pad-inline: 12px;
@@ -44,14 +47,14 @@
   --ui-duration-fast: 120ms;
   --ui-duration-normal: 180ms;
 
-  --ui-text: 14px;
+  --ui-text: 0.875rem;
   --ui-text-leading: 1.5;
-  --ui-text-support: 12px;
+  --ui-text-support: 0.8125rem;
   --ui-text-support-leading: 1.5;
-  --ui-text-caption: 11px;
-  --ui-text-title: 24px;
-  --ui-text-section: 18px;
-  --ui-text-group: 14px;
+  --ui-text-caption: 0.75rem;
+  --ui-text-title: 1.375rem;
+  --ui-text-section: 1rem;
+  --ui-text-group: 0.875rem;
 
   --ui-success: var(--tone-success-ink);
   --ui-warning: var(--tone-warning-ink);
@@ -64,7 +67,7 @@
   --ui-bg-elevated: var(--ui-surface-muted);
   --ui-bg-elevated-strong: var(--ui-border);
   --ui-secondary-hover: var(--ui-input-hover);
-  --font-chat-code: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-chat-code: var(--font-mono);
 }
 
 :root[data-density="compact"] {

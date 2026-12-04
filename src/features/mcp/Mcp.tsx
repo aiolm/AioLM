@@ -3,7 +3,7 @@ import McpView from "./McpView";
 import { useMcpController } from "./useMcpController";
 import "./mcp.css";
 
-export default function McpPanel(_props: { store: AppStore }) {
-  const controller = useMcpController();
+export default function McpPanel({ serverRequest = null }: { store: AppStore; serverRequest?: { id: string; revision: number } | null }) {
+  const controller = useMcpController(serverRequest);
   return <McpView controller={controller} />;
 }

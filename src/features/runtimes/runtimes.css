@@ -1,21 +1,27 @@
 /* Engines: inventory, add journey and engine detail are single columns. The
    detail reads engine context, a compact device strip, backend or environment
    rows, then quiet advanced tools. */
-.runtimes-main {
+.runtimes-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+  min-width: 0;
+}
+
+.runtimes-rail,
+.runtimes-stage {
   display: flex;
   flex-direction: column;
   gap: 16px;
   min-width: 0;
 }
 
-.runtime-profiles-link {
+.runtimes-main {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 6px;
-  color: var(--ui-muted);
-  font-size: var(--ui-text-support);
-  line-height: var(--ui-text-support-leading);
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
 }
 
 /* Inventory: the three-step guide exists only while nothing is installed;
@@ -90,7 +96,7 @@
 }
 
 .adapter-toolbar__search {
-  flex: 1 1 16rem;
+  flex: 1 1 10rem;
   width: auto;
   min-width: 0;
 }
@@ -114,15 +120,31 @@
 
 /* Cached inventory rows stay resilient when hidden lists return to view. */
 .adapter-row {
-  padding: 8px 0;
+  position: relative;
+  padding: 6px 8px;
   border-bottom: 1px solid var(--ui-border);
+  border-radius: 0;
+  transition: background-color var(--ui-duration-fast) var(--ui-ease);
+}
+
+.adapter-row.is-selected {
+  background: var(--ui-nav-active);
+  box-shadow: inset 3px 0 0 var(--ui-accent);
+  border-radius: var(--ui-radius-control);
+}
+
+@media (forced-colors: active) {
+  .adapter-row.is-selected {
+    box-shadow: none;
+    border-inline-start: 3px solid Highlight;
+  }
 }
 
 .adapter-row__head {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 6px 16px;
+  gap: 6px 12px;
 }
 
 .adapter-row__open {
@@ -130,7 +152,7 @@
   gap: 2px;
   min-width: 0;
   min-height: var(--ui-control);
-  margin-inline-start: -8px;
+  margin-inline-start: 0;
   padding: 6px 8px;
   border: 0;
   border-radius: var(--ui-radius-control);
@@ -1401,6 +1423,95 @@
   margin-top: 4px;
   font-family: var(--font-mono);
   overflow-wrap: anywhere;
+}
+
+.runtimes-overview {
+  display: grid;
+  gap: 12px;
+}
+
+.runtimes-overview__list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-control);
+  overflow: clip;
+}
+
+.runtimes-overview__item {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  background: var(--ui-surface);
+}
+
+.runtimes-overview__item + .runtimes-overview__item {
+  border-top: 1px solid var(--ui-border);
+}
+
+.runtimes-overview__item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.runtimes-overview__item-head strong {
+  color: var(--ui-ink);
+  font-size: var(--ui-text);
+  font-weight: 600;
+}
+
+.runtimes-overview__item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-caption);
+  min-width: 0;
+}
+
+.runtimes-overview__item-meta code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--ui-faint);
+}
+
+@container workspace (min-width: 900px) {
+  .runtimes-workspace {
+    grid-template-columns: clamp(300px, 32cqi, 380px) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+
+  .runtimes-rail {
+    position: sticky;
+    top: 0;
+    max-height: calc(100dvh - 156px);
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+    overscroll-behavior: contain;
+  }
+
+  .runtimes-rail .adapter-row__head {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 8px;
+  }
+
+  .runtimes-rail .adapter-row__badges {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}
+
+@container workspace (max-width: 899px) {
+  .runtimes-workspace.is-detail-open .runtimes-rail {
+    display: none;
+  }
 }
 
 @media (max-width: 479px) {

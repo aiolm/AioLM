@@ -72,11 +72,11 @@ export function DiscoverToolbar({ controller }: { controller: DiscoverController
           <h1 className="app-page-title">{providerCopy[locale].discoverTitle}</h1>
           <p className="app-page-description">{providerCopy[locale].discoverDescription}</p>
         </div>
-        <div className="app-card discover-destination">
-          <div className="text-xs">{t("panel.destination")}</div>
-          <div className="max-w-[18rem] app-text-wrap text-xs ui-color-ink" title={destinationLabel}>
+        <div className="discover-destination">
+          <span className="discover-destination__label">{t("panel.destination")}</span>
+          <span className="discover-destination__path font-mono" title={destinationLabel}>
             {destinationLabel}
-          </div>
+          </span>
         </div>
       </header>
 

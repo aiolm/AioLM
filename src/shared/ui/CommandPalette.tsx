@@ -1,17 +1,31 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { commandPaletteCopy } from "../i18n/commandPaletteCopy";
+import { commandPaletteCopy, type CommandPaletteCopy } from "../i18n/commandPaletteCopy";
 import { useI18n } from "../i18n/i18n";
 import "./CommandPalette.css";
+
+export type CommandPaletteGroup =
+  | "views"
+  | "actions"
+  | "chats"
+  | "models"
+  | "engines"
+  | "projects"
+  | "mcp"
+  | "profiles"
+  | "settings";
 
 export type CommandPaletteItem = {
   id: string;
   label: string;
-  group: "views" | "actions";
+  group: CommandPaletteGroup;
+  subtitle?: string;
   keywords?: string;
   shortcut?: string;
   current?: boolean;
   disabled?: boolean;
+  /** Indexed only while searching so the resting open state stays compact. */
+  searchOnly?: boolean;
   onSelect: () => void;
 };
 
@@ -20,6 +34,75 @@ type CommandPaletteProps = {
   items: CommandPaletteItem[];
   onClose: () => void;
 };
+
+const GROUP_ORDER: readonly CommandPaletteGroup[] = [
+  "views",
+  "actions",
+  "chats",
+  "engines",
+  "models",
+  "projects",
+  "mcp",
+  "profiles",
+  "settings",
+];
+
+const GROUP_PRIORITY: Record<CommandPaletteGroup, number> = {
+  views: 9,
+  actions: 8,
+  chats: 7,
+  engines: 6,
+  models: 5,
+  projects: 4,
+  mcp: 3,
+  profiles: 2,
+  settings: 1,
+};
+
+const MAX_RESULTS_PER_DYNAMIC_GROUP: Partial<Record<CommandPaletteGroup, number>> = {
+  chats: 12,
+  models: 12,
+  settings: 20,
+};
+
+function groupLabelFor(group: CommandPaletteGroup, copy: CommandPaletteCopy): string {
+  switch (group) {
+    case "views": return copy.groupViews;
+    case "actions": return copy.groupActions;
+    case "chats": return copy.groupChats;
+    case "models": return copy.groupModels;
+    case "engines": return copy.groupEngines;
+    case "projects": return copy.groupProjects;
+    case "mcp": return copy.groupMcp;
+    case "profiles": return copy.groupProfiles;
+    case "settings": return copy.groupSettings;
+  }
+}
+
+function hasWordPrefix(text: string, needle: string): boolean {
+  const index = text.indexOf(needle);
+  if (index < 0) return false;
+  if (index === 0) return true;
+  return /[\s·:/_-]/.test(text[index - 1] ?? "");
+}
+
+function scoreCommandPaletteItem(item: CommandPaletteItem, normalizedQuery: string, tokens: string[]): number {
+  const label = item.label.toLocaleLowerCase();
+  const subtitle = (item.subtitle ?? "").toLocaleLowerCase();
+  const keywords = (item.keywords ?? "").toLocaleLowerCase();
+  const combined = `${label} ${subtitle} ${keywords}`;
+  if (!tokens.every((token) => combined.includes(token))) return -1;
+
+  if (label === normalizedQuery) return 1000;
+  if (label.startsWith(normalizedQuery)) return 850;
+  if (hasWordPrefix(label, normalizedQuery)) return 750;
+  if (label.includes(normalizedQuery)) return 650;
+  if (tokens.length > 1 && tokens.every((token) => label.includes(token))) return 550;
+  if (tokens.some((token) => label.includes(token))) return 400;
+  if (subtitle.includes(normalizedQuery) || tokens.every((token) => subtitle.includes(token))) return 300;
+  if (keywords.includes(normalizedQuery) || tokens.every((token) => keywords.includes(token))) return 220;
+  return 150;
+}
 
 export default function CommandPalette({ open, items, onClose }: CommandPaletteProps) {
   const { locale } = useI18n();
@@ -34,26 +117,60 @@ export default function CommandPalette({ open, items, onClose }: CommandPaletteP
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
 
-  const filtered = useMemo(() => {
-    const term = query.trim().toLowerCase();
-    if (!term) return items;
-    return items.filter((item) => {
-      const haystack = `${item.label} ${item.keywords ?? ""}`.toLowerCase();
-      return haystack.includes(term);
-    });
-  }, [items, query]);
+  const sections = useMemo(() => {
+    const normalized = query.trim().toLocaleLowerCase();
+    if (!normalized) {
+      const result: Array<{ group: CommandPaletteGroup; label: string; items: CommandPaletteItem[]; baseOffset: number }> = [];
+      let offset = 0;
+      for (const group of GROUP_ORDER) {
+        const groupItems = items.filter((item) => item.group === group && !item.searchOnly);
+        if (groupItems.length === 0) continue;
+        result.push({ group, label: groupLabelFor(group, copy), items: groupItems, baseOffset: offset });
+        offset += groupItems.length;
+      }
+      return result;
+    }
 
-  const viewItems = useMemo(
-    () => filtered.filter((item) => item.group === "views"),
-    [filtered],
-  );
-  const actionItems = useMemo(
-    () => filtered.filter((item) => item.group === "actions"),
-    [filtered],
-  );
+    const tokens = normalized.split(/\s+/).filter(Boolean);
+    const buckets = new Map<CommandPaletteGroup, Array<{ item: CommandPaletteItem; score: number; order: number }>>();
+    items.forEach((item, order) => {
+      const score = scoreCommandPaletteItem(item, normalized, tokens);
+      if (score < 0) return;
+      const list = buckets.get(item.group) ?? [];
+      list.push({ item, score, order });
+      buckets.set(item.group, list);
+    });
+
+    const sortedGroups = [...buckets.entries()]
+      .map(([group, entries]) => {
+        entries.sort((left, right) => right.score - left.score || left.order - right.order);
+        const cap = MAX_RESULTS_PER_DYNAMIC_GROUP[group];
+        const sliced = cap ? entries.slice(0, cap) : entries;
+        return {
+          group,
+          topScore: entries[0]?.score ?? 0,
+          items: sliced.map((entry) => entry.item),
+        };
+      })
+      .sort((left, right) => right.topScore - left.topScore || GROUP_PRIORITY[right.group] - GROUP_PRIORITY[left.group]);
+
+    const result: Array<{ group: CommandPaletteGroup; label: string; items: CommandPaletteItem[]; baseOffset: number }> = [];
+    let offset = 0;
+    for (const entry of sortedGroups) {
+      result.push({
+        group: entry.group,
+        label: groupLabelFor(entry.group, copy),
+        items: entry.items,
+        baseOffset: offset,
+      });
+      offset += entry.items.length;
+    }
+    return result;
+  }, [items, query, copy]);
+
   const orderedItems = useMemo(
-    () => [...viewItems, ...actionItems],
-    [viewItems, actionItems],
+    () => sections.flatMap((section) => section.items),
+    [sections],
   );
 
   const resolvedActiveIndex = useMemo(() => {
@@ -114,36 +231,6 @@ export default function CommandPalette({ open, items, onClose }: CommandPaletteP
     if (dialogRef.current?.open) dialogRef.current.close();
     onClose();
     item.onSelect();
-  };
-
-  const renderGroup = (groupItems: CommandPaletteItem[], label: string, groupId: string, baseOffset: number) => {
-    if (groupItems.length === 0) return null;
-    return (
-      <section className="aiolm-palette__group" aria-labelledby={groupId}>
-        <h2 id={groupId} className="aiolm-palette__group-title">{label}</h2>
-        {groupItems.map((item, idx) => {
-          const globalIndex = baseOffset + idx;
-          const active = globalIndex === resolvedActiveIndex;
-          return (
-            <button
-              key={item.id}
-              ref={(node) => { itemRefs.current[item.id] = node; }}
-              type="button"
-              className={`aiolm-palette__item${active ? " is-active" : ""}`}
-              aria-current={item.current ? "page" : undefined}
-              disabled={item.disabled}
-              onMouseEnter={() => { if (!item.disabled) setActiveIndex(globalIndex); }}
-              onClick={() => selectItem(item)}
-            >
-              <span className="aiolm-palette__item-label">{item.label}</span>
-              <span className="aiolm-palette__item-meta">
-                {item.shortcut && <kbd className="aiolm-kbd">{item.shortcut}</kbd>}
-              </span>
-            </button>
-          );
-        })}
-      </section>
-    );
   };
 
   return createPortal(
@@ -211,10 +298,40 @@ export default function CommandPalette({ open, items, onClose }: CommandPaletteP
             {orderedItems.length === 0 ? (
               <p className="aiolm-palette__empty">{copy.empty}</p>
             ) : (
-              <>
-                {renderGroup(viewItems, copy.groupViews, `${id}-views`, 0)}
-                {renderGroup(actionItems, copy.groupActions, `${id}-actions`, viewItems.length)}
-              </>
+              sections.map((section) => {
+                const groupId = `${id}-${section.group}`;
+                return (
+                  <section key={section.group} className="aiolm-palette__group" aria-labelledby={groupId}>
+                    <h2 id={groupId} className="aiolm-palette__group-title">{section.label}</h2>
+                    {section.items.map((item, idx) => {
+                      const globalIndex = section.baseOffset + idx;
+                      const active = globalIndex === resolvedActiveIndex;
+                      return (
+                        <button
+                          key={item.id}
+                          ref={(node) => { itemRefs.current[item.id] = node; }}
+                          type="button"
+                          className={`aiolm-palette__item${active ? " is-active" : ""}`}
+                          aria-current={item.current ? "page" : undefined}
+                          disabled={item.disabled}
+                          onMouseEnter={() => { if (!item.disabled) setActiveIndex(globalIndex); }}
+                          onClick={() => selectItem(item)}
+                        >
+                          <span className="aiolm-palette__item-main">
+                            <span className="aiolm-palette__item-label">{item.label}</span>
+                            {item.subtitle && (
+                              <span className="aiolm-palette__item-subtitle">{item.subtitle}</span>
+                            )}
+                          </span>
+                          <span className="aiolm-palette__item-meta">
+                            {item.shortcut && <kbd className="aiolm-kbd">{item.shortcut}</kbd>}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </section>
+                );
+              })
             )}
           </div>
           <div className="aiolm-palette__footer">

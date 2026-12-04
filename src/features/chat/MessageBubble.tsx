@@ -59,11 +59,18 @@ export function MessageBubble({
   return (
     <div className={`chat-message-row ${!stream && !activeReply ? "chat-message-completed " : ""}flex ${isUser ? "justify-end" : "justify-start"}`}>
       <div className={`chat-message ${compact ? "chat-message-compact " : ""}${isUser ? "chat-message-user" : "chat-message-assistant"}`}>
-        <div className="min-w-0">
+        {!isUser && <div className="chat-message-model flex min-w-0 items-center gap-1.5 text-xs ui-color-muted">
+          {message.model && <ModelIcon model={message.model} />}
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            <span className="sr-only">{translate(locale, "ui.responseModel")}: </span>
+            {message.model ? <ModelName model={message.model} /> : translate(locale, "ui.responseModelUnknown")}
+          </span>
+        </div>}
+        <div className={isUser ? "chat-bubble-user min-w-0" : "chat-bubble-assistant min-w-0"}>
         {message.role === "assistant" && message.reasoning && (
           // React applies `open` only when the setting changes, so a block the
           // reader folded or unfolded stays that way through streaming updates.
-          <details open={expandReasoning} className="chat-reasoning mb-2.5 app-card app-card--muted app-card--tight text-xs leading-relaxed ui-color-muted">
+          <details open={expandReasoning} className="chat-reasoning">
             <summary className="cursor-pointer select-none font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-focus)] ui-color-faint" >{text("thinking")}</summary>
             {/* The body collapses on click too, so a long trace can be put away
                 from wherever the reader's eye already is. Copying text out of it
@@ -132,29 +139,22 @@ export function MessageBubble({
             )}
           </div>
         )}
-        {!isUser && <div className="chat-message-model mt-2 flex min-w-0 items-center gap-1.5 text-xs ui-color-muted">
-          {message.model && <ModelIcon model={message.model} />}
-          <span className="min-w-0 [overflow-wrap:anywhere]">
-            <span className="sr-only">{translate(locale, "ui.responseModel")}: </span>
-            {message.model ? <ModelName model={message.model} /> : translate(locale, "ui.responseModelUnknown")}
-          </span>
-        </div>}
         {/* One closing row for the answer: measurements along the left, actions
             at the right edge. */}
         {message.role === "assistant" && (message.metrics || message.content || (showLastActions && (onRegenerate || (message.finishReason === 'length' && onContinue)))) && <div className="chat-message-footer">
           {message.metrics && <ResponseMetrics metrics={message.metrics} locale={locale} />}
           <div className="chat-message-actions">
             {showLastActions && message.finishReason === 'length' && onContinue && (
-              <button type="button" onClick={onContinue} disabled={regenerateDisabled} className="app-button app-button--secondary app-button--sm">
+              <button type="button" onClick={onContinue} disabled={regenerateDisabled} className="app-button app-button--ghost app-button--sm">
                 {text("continueGenerating")}
               </button>
             )}
             {showLastActions && onRegenerate && (
-              <button type="button" onClick={onRegenerate} disabled={regenerateDisabled} className="app-button app-button--secondary app-button--sm" data-icon="refresh">
+              <button type="button" onClick={onRegenerate} disabled={regenerateDisabled} className="app-button app-button--ghost app-button--sm" data-icon="refresh">
                 {text("regenerate")}
               </button>
             )}
-            {message.content && <button type="button" onClick={() => onCopy(index, message.content)} className="chat-message-copy app-button app-button--secondary app-button--sm" data-icon="copy" aria-label={copied ? text("copied") : text("copy")}>{copied ? text("copied") : text("copy")}</button>}
+            {message.content && <button type="button" onClick={() => onCopy(index, message.content)} className="chat-message-copy app-button app-button--ghost app-button--sm" data-icon="copy" aria-label={copied ? text("copied") : text("copy")}>{copied ? text("copied") : text("copy")}</button>}
           </div>
         </div>}
       </div>

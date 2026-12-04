@@ -40,7 +40,27 @@ export default function ModelsPanel(props: ModelsPanelProps) {
   const liveCatalogName = models?.find((model) => model.path === liveModel)?.name;
   return (
     <div className={`app-page-scroll models-panel relative flex h-full min-h-0 min-w-0 flex-col${compact ? ' models-panel--compact' : ''}`} data-testid="models-scroll-region">
-      <header className="app-page-header"><div><h1 className="app-page-title">{t("section.library")}</h1>{compact && <p className="app-page-description">{copy.hint}</p>}</div></header>
+      <header className="app-page-header">
+        <div>
+          <h1 className="app-page-title">{t("section.library")}</h1>
+          {compact && <p className="app-page-description">{copy.hint}</p>}
+        </div>
+        <div className="models-folder" aria-busy={folderAction !== 'idle'}>
+          <div className="models-folder-actions min-w-0 items-center gap-2">
+            <label htmlFor="models-dir" className="text-xs text-muted">{t("panel.modelsDirectory")}</label>
+            <input
+              id="models-dir"
+              value={normalizeDisplayPath(dir)}
+              readOnly
+              className="app-input min-w-0"
+              placeholder="models"
+            />
+            <div className="models-folder-buttons">
+              <button type="button" data-icon="folder" onClick={() => void browse()} disabled={modelUpdates.busy || scanning || folderAction !== 'idle'} className="app-button app-button--secondary app-button--sm shrink-0"><StableLabel value={folderAction === 'saving' ? copy.saving : folderAction === 'choosing' ? t('status.working') : t("panel.browse")} labels={[copy.saving, t('status.working'), t("panel.browse")]} /></button>
+            </div>
+          </div>
+        </div>
+      </header>
 
       <PanelFeedback>
         {folderError && <FeedbackBanner tone="error" onDismiss={() => setFolderError(null)}>{folderError}</FeedbackBanner>}
@@ -61,23 +81,7 @@ export default function ModelsPanel(props: ModelsPanelProps) {
 
       {children}
 
-      <div className="models-folder" aria-busy={folderAction !== 'idle'}>
-      <div className="models-folder-actions min-w-0 items-center gap-2.5">
-        <label htmlFor="models-dir" className="text-sm text-muted">{t("panel.modelsDirectory")}</label>
-        <input
-          id="models-dir"
-          value={normalizeDisplayPath(dir)}
-          readOnly
-          className="app-input min-w-0"
-          placeholder="models"
-        />
-        <div className="models-folder-buttons">
-        <button type="button" data-icon="folder" onClick={() => void browse()} disabled={modelUpdates.busy || scanning || folderAction !== 'idle'} className="app-button app-button--secondary shrink-0"><StableLabel value={folderAction === 'saving' ? copy.saving : folderAction === 'choosing' ? t('status.working') : t("panel.browse")} labels={[copy.saving, t('status.working'), t("panel.browse")]} /></button>
-        </div>
-      </div>
-      </div>
-
-      {!compact && serverRunning && <div className="mt-4 app-card" >
+      {!compact && serverRunning && <div className="mt-2 app-card" >
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="app-eyebrow">{isServerRunning(store.status.state) ? copy.running : store.status.state === 'starting' ? copy.starting : copy.stopping}</div>
@@ -108,58 +112,58 @@ export default function ModelsPanel(props: ModelsPanelProps) {
           </FeedbackBanner>
         )}
 
-      <div className="models-list-header">
+      <div className="models-toolbar">
         <div className="models-list-heading"><h2>{t("panel.models")}</h2>{models && <span className="models-list-count">{visible.length}</span>}</div>
-        <div className="models-list-actions">
-          <label className="models-list-toggle" ><input type="checkbox" checked={showVision} onChange={(event) => setShowVision(event.target.checked)} /> {t("panel.visionModels")}</label>
-          {scanning ? <button type="button" onClick={cancelScan} className="app-button app-button--secondary"><StableLabel value={t("panel.cancelScan")} labels={[t("panel.retry"), t("panel.rescan")]} /></button> : <button type="button" data-icon="refresh" onClick={() => setScanRequest((current) => current + 1)} disabled={modelUpdates.busy || folderAction !== 'idle'} className="app-button app-button--secondary"><StableLabel value={scanError ? t("panel.retry") : t("panel.rescan")} labels={[t("panel.retry"), t("panel.rescan"), t("panel.cancelScan")]} /></button>}
-          <button type="button" data-icon="refresh" onClick={modelUpdates.refresh} disabled={!active || !updateCatalog || scanning || modelUpdates.checking || modelUpdates.busy || folderAction !== 'idle'} className="app-button app-button--secondary"><StableLabel value={modelUpdates.checking ? updatesCopy.checking : updatesCopy.check} labels={[updatesCopy.checking, updatesCopy.check]} /></button>
-        </div>
-      </div>
-      <div className="models-list-controls">
-        <div className="app-search-field models-list-filter">
-          <input
-            ref={modelFilterInput}
-            value={modelQuery}
-            onChange={(event) => setModelQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape' && modelQuery.length > 0) {
-                event.preventDefault();
-                event.stopPropagation();
-                setModelQuery('');
-              }
-            }}
-            placeholder={t("panel.modelFilterPlaceholder")}
-            aria-label={t("panel.searchModels")}
-            className="app-input"
+        <div className="models-list-controls">
+          <div className="app-search-field models-list-filter">
+            <input
+              ref={modelFilterInput}
+              value={modelQuery}
+              onChange={(event) => setModelQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && modelQuery.length > 0) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setModelQuery('');
+                }
+              }}
+              placeholder={t("panel.modelFilterPlaceholder")}
+              aria-label={t("panel.searchModels")}
+              className="app-input"
+            />
+            {modelQuery && (
+              <button
+                type="button"
+                onClick={() => { setModelQuery(''); modelFilterInput.current?.focus(); }}
+                className="app-search-clear app-icon-button app-icon-button--sm"
+                aria-label={sortCopy.clearSearch}
+                title={sortCopy.clearSearch}
+              >
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 3 9 9M9 3 3 9" /></svg>
+              </button>
+            )}
+          </div>
+          <CustomSelect size="sm" ariaLabel={providerCopy[locale].engine} value={providerFilter} onChange={value => setProviderFilter(value)} options={[{ value: 'all', label: providerCopy[locale].all }, ...api.registeredProviderIds().map(provider => ({ value: provider, label: api.providerDisplayName(provider) }))]} />
+          <CustomSelect
+            size="sm"
+            ariaLabel={sortCopy.label}
+            value={modelSort}
+            onChange={setModelSort}
+            options={[
+              { value: 'default', label: sortCopy.default },
+              { value: 'loaded', label: sortCopy.loaded },
+              { value: 'name', label: sortCopy.name },
+              { value: 'size-desc', label: sortCopy.sizeDesc },
+              { value: 'size-asc', label: sortCopy.sizeAsc },
+            ]}
           />
-          {modelQuery && (
-            <button
-              type="button"
-              onClick={() => { setModelQuery(''); modelFilterInput.current?.focus(); }}
-              className="app-search-clear app-icon-button app-icon-button--sm"
-              aria-label={sortCopy.clearSearch}
-              title={sortCopy.clearSearch}
-            >
-              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 3 9 9M9 3 3 9" /></svg>
-            </button>
-          )}
         </div>
-        <CustomSelect ariaLabel={providerCopy[locale].engine} value={providerFilter} onChange={value => setProviderFilter(value)} options={[{ value: 'all', label: providerCopy[locale].all }, ...api.registeredProviderIds().map(provider => ({ value: provider, label: api.providerDisplayName(provider) }))]} />
-        <CustomSelect
-          ariaLabel={sortCopy.label}
-          value={modelSort}
-          onChange={setModelSort}
-          options={[
-            { value: 'default', label: sortCopy.default },
-            { value: 'loaded', label: sortCopy.loaded },
-            { value: 'name', label: sortCopy.name },
-            { value: 'size-desc', label: sortCopy.sizeDesc },
-            { value: 'size-asc', label: sortCopy.sizeAsc },
-          ]}
-        />
+        <div className="models-list-actions">
+          <label className="models-list-toggle"><input type="checkbox" checked={showVision} onChange={(event) => setShowVision(event.target.checked)} /> {t("panel.visionModels")}</label>
+          {scanning ? <button type="button" onClick={cancelScan} className="app-button app-button--secondary app-button--sm"><StableLabel value={t("panel.cancelScan")} labels={[t("panel.retry"), t("panel.rescan")]} /></button> : <button type="button" data-icon="refresh" onClick={() => setScanRequest((current) => current + 1)} disabled={modelUpdates.busy || folderAction !== 'idle'} className="app-button app-button--secondary app-button--sm"><StableLabel value={scanError ? t("panel.retry") : t("panel.rescan")} labels={[t("panel.retry"), t("panel.rescan"), t("panel.cancelScan")]} /></button>}
+          <button type="button" data-icon="refresh" onClick={modelUpdates.refresh} disabled={!active || !updateCatalog || scanning || modelUpdates.checking || modelUpdates.busy || folderAction !== 'idle'} title={updatesCopy.incremental} className="app-button app-button--secondary app-button--sm"><StableLabel value={modelUpdates.checking ? updatesCopy.checking : updatesCopy.check} labels={[updatesCopy.checking, updatesCopy.check]} /></button>
+        </div>
       </div>
-      <p className="mb-2 text-xs ui-color-muted">{updatesCopy.incremental}</p>
 
       <ConfirmDialog
         open={pendingConfirm !== null}
