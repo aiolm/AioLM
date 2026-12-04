@@ -100,28 +100,6 @@ pub(crate) fn select_vram_totals(
     )
 }
 
-pub(crate) fn merge_gpu_telemetry(
-    mut primary: Vec<GpuTelemetry>,
-    fallback: Vec<GpuTelemetry>,
-) -> Vec<GpuTelemetry> {
-    if primary.is_empty() {
-        let mut out = fallback;
-        for (index, gpu) in out.iter_mut().enumerate() {
-            gpu.index = index;
-        }
-        return out;
-    }
-    for gpu in fallback {
-        if gpu.vendor != "nvidia" {
-            primary.push(gpu);
-        }
-    }
-    for (index, gpu) in primary.iter_mut().enumerate() {
-        gpu.index = index;
-    }
-    primary
-}
-
 #[cfg(windows)]
 mod win {
     use super::*;
@@ -531,6 +509,7 @@ pub(crate) use win::WindowsGpuMonitor;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::telemetry::system::merge_gpu_telemetry;
 
     #[test]
     fn parses_pdh_luids_and_engine_keys() {

@@ -41,9 +41,20 @@ pub(crate) fn next_stream_epoch() -> u64 {
 
 /// Resolve which committed sequence number a delta should continue after.
 /// `None` means the client must discard what it holds and take a full resync.
-pub(crate) fn resume_after(cursor: Option<StreamCursor>, epoch: u64, last_seq: u64) -> Option<u64> {
+///
+/// Every ring numbers its entries consecutively, so when the oldest entry it
+/// still holds (`oldest_seq`) is past the one after the cursor, entries the
+/// client never received were evicted (for example while the window was
+/// minimized) and appending would leave a silent gap.
+pub(crate) fn resume_after(
+    cursor: Option<StreamCursor>,
+    epoch: u64,
+    last_seq: u64,
+    oldest_seq: Option<u64>,
+) -> Option<u64> {
     cursor
         .filter(|cursor| cursor.epoch == epoch && cursor.seq <= last_seq)
+        .filter(|cursor| oldest_seq.is_none_or(|oldest| oldest <= cursor.seq.saturating_add(1)))
         .map(|cursor| cursor.seq)
 }
 
@@ -67,7 +78,7 @@ pub(crate) fn history_delta<T: Clone>(
     cursor: Option<StreamCursor>,
     seq_of: impl Fn(&T) -> u64,
 ) -> HistoryDelta<T> {
-    let after = resume_after(cursor, epoch, last_seq);
+    let after = resume_after(cursor, epoch, last_seq, ring.front().map(&seq_of));
     let from = after.unwrap_or(0);
     HistoryDelta {
         epoch,
@@ -198,26 +209,31 @@ impl EventLogRing {
     pub fn delta(&self, cursor: Option<StreamCursor>, limit: usize) -> EventDelta {
         let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let cap = limit.min(MAX_EVENT_LOG_ENTRIES);
-        let after = resume_after(cursor, guard.epoch, guard.next_seq);
+        let after = resume_after(
+            cursor,
+            guard.epoch,
+            guard.next_seq,
+            guard.entries.front().map(|entry| entry.seq),
+        );
         let from = after.unwrap_or(0);
-        let entries = if cap == 0 {
+        let fresh: Vec<TelemetryEvent> = if cap == 0 {
             Vec::new()
         } else {
-            keep_tail(
-                guard
-                    .entries
-                    .iter()
-                    .filter(|entry| entry.seq > from)
-                    .cloned()
-                    .collect(),
-                cap,
-            )
+            guard
+                .entries
+                .iter()
+                .filter(|entry| entry.seq > from)
+                .cloned()
+                .collect()
         };
+        // More new events than the client takes would drop the middle ones:
+        // send the newest window as a resync instead of an append.
+        let overflow = fresh.len() > cap;
         EventDelta {
             epoch: guard.epoch,
             last_seq: guard.next_seq,
-            reset: after.is_none(),
-            entries,
+            reset: after.is_none() || overflow,
+            entries: keep_tail(fresh, cap),
         }
     }
 
@@ -382,20 +398,25 @@ impl TerminalInner {
 
     fn delta(&self, session_id: &str, cursor: Option<StreamCursor>, limit: usize) -> TerminalDelta {
         let cap = limit.min(MAX_TERMINAL_LINES);
-        let after = resume_after(cursor, self.epoch, self.next_seq);
-        let (lines, pending) = if cap == 0 {
+        let after = resume_after(
+            cursor,
+            self.epoch,
+            self.next_seq,
+            self.lines.front().map(|line| line.seq),
+        );
+        let (committed, pending) = if cap == 0 {
             (Vec::new(), Vec::new())
         } else {
-            (
-                keep_tail(self.committed_after(after), cap),
-                self.pending_lines(),
-            )
+            (self.committed_after(after), self.pending_lines())
         };
+        // As with events, more new lines than the client keeps is a resync.
+        let overflow = committed.len() > cap;
+        let lines = keep_tail(committed, cap);
         TerminalDelta {
             session_id: session_id.to_owned(),
             epoch: self.epoch,
             last_seq: self.next_seq,
-            reset: after.is_none(),
+            reset: after.is_none() || overflow,
             lines,
             pending,
         }
@@ -613,6 +634,70 @@ mod tests {
         let tail = ring.delta(None, 3);
         assert_eq!(tail.entries.len(), 3);
         assert_eq!(tail.entries[2].message, "bulk 9");
+    }
+
+    #[test]
+    fn history_delta_resyncs_when_unseen_points_were_evicted() {
+        let ring: VecDeque<u64> = (11..=20).collect();
+        let cursor = |seq| Some(StreamCursor { epoch: 7, seq });
+        // The next point the client expects is still held: append.
+        let contiguous = history_delta(&ring, 7, 20, cursor(10), |point| *point);
+        assert!(!contiguous.reset);
+        assert_eq!(contiguous.points, (11..=20).collect::<Vec<_>>());
+        // Points 6..=10 were evicted before the client saw them: replace.
+        let gap = history_delta(&ring, 7, 20, cursor(5), |point| *point);
+        assert!(gap.reset);
+        assert_eq!(gap.points, (11..=20).collect::<Vec<_>>());
+        // Nothing new is not a gap.
+        let idle = history_delta(&ring, 7, 20, cursor(20), |point| *point);
+        assert!(!idle.reset);
+        assert!(idle.points.is_empty());
+    }
+
+    #[test]
+    fn event_and_terminal_deltas_resync_after_eviction_or_overflow() {
+        let ring = EventLogRing::default();
+        ring.record("info", "app", None, "seen");
+        let seen = ring.delta(None, 100);
+        let cursor = StreamCursor {
+            epoch: seen.epoch,
+            seq: seen.last_seq,
+        };
+        for index in 0..5 {
+            ring.record("info", "app", None, format!("new {index}"));
+        }
+        // Five new events with room for three: the newest three replace the list.
+        let overflow = ring.delta(Some(cursor), 3);
+        assert!(overflow.reset);
+        assert_eq!(overflow.entries.len(), 3);
+        assert_eq!(overflow.entries[2].message, "new 4");
+        let fits = ring.delta(Some(cursor), 5);
+        assert!(!fits.reset);
+        assert_eq!(fits.entries.len(), 5);
+        for index in 0..MAX_EVENT_LOG_ENTRIES {
+            ring.record("info", "app", None, format!("flood {index}"));
+        }
+        let evicted = ring.delta(Some(cursor), MAX_EVENT_LOG_ENTRIES);
+        assert!(evicted.reset);
+
+        let buffer = TerminalBuffer::default();
+        buffer.push_chunk(true, "first\n");
+        let first = buffer.delta("default", None, 300);
+        let cursor = StreamCursor {
+            epoch: first.epoch,
+            seq: first.last_seq,
+        };
+        buffer.push_chunk(true, "a\nb\nc\n");
+        let overflow = buffer.delta("default", Some(cursor), 2);
+        assert!(overflow.reset);
+        assert_eq!(overflow.lines.len(), 2);
+        assert_eq!(overflow.lines[1].text, "c");
+        let fits = buffer.delta("default", Some(cursor), 3);
+        assert!(!fits.reset);
+        for index in 0..MAX_TERMINAL_LINES {
+            buffer.push_chunk(true, &format!("line {index}\n"));
+        }
+        assert!(buffer.delta("default", Some(cursor), 300).reset);
     }
 
     #[test]

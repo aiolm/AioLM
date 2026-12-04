@@ -569,9 +569,35 @@ fn platform_gpus(
     let mut guard = windows_gpu.lock().unwrap_or_else(|e| e.into_inner());
     let monitor = guard.get_or_insert_with(super::windows_gpu::WindowsGpuMonitor::new);
     match monitor.as_mut() {
-        Some(monitor) => super::windows_gpu::merge_gpu_telemetry(nvidia, monitor.sample()),
+        Some(monitor) => merge_gpu_telemetry(nvidia, monitor.sample()),
         None => nvidia,
     }
+}
+
+/// Combine nvidia-smi rows with a platform source (Windows DXGI/PDH, Linux DRM).
+/// NVIDIA cards keep their nvidia-smi rows, which carry temperature and power;
+/// the platform source adds every other vendor's card. Indexes are renumbered.
+#[cfg(any(windows, target_os = "linux", test))]
+pub(crate) fn merge_gpu_telemetry(
+    mut primary: Vec<GpuTelemetry>,
+    fallback: Vec<GpuTelemetry>,
+) -> Vec<GpuTelemetry> {
+    if primary.is_empty() {
+        let mut out = fallback;
+        for (index, gpu) in out.iter_mut().enumerate() {
+            gpu.index = index;
+        }
+        return out;
+    }
+    for gpu in fallback {
+        if gpu.vendor != "nvidia" {
+            primary.push(gpu);
+        }
+    }
+    for (index, gpu) in primary.iter_mut().enumerate() {
+        gpu.index = index;
+    }
+    primary
 }
 
 /// Linux: nvidia-smi rows for NVIDIA cards plus DRM sysfs for every other
@@ -584,7 +610,7 @@ fn platform_gpus(
 ) -> Vec<GpuTelemetry> {
     let drm =
         super::unix_gpu::read_drm_cards(std::path::Path::new("/sys/class/drm"), &hardware.gpus);
-    super::windows_gpu::merge_gpu_telemetry(nvidia, drm)
+    merge_gpu_telemetry(nvidia, drm)
 }
 
 /// macOS: IOAccelerator performance statistics (utilization, GPU-held memory,
