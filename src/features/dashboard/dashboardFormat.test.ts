@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { DashboardSnapshot, SessionTelemetry } from "../../shared/api/telemetry";
+import type { DashboardSnapshot, GpuTelemetry, SessionTelemetry } from "../../shared/api/telemetry";
 import {
   filterThroughputHistory,
   formatClockTime,
@@ -8,7 +8,10 @@ import {
   formatPercent,
   formatTps,
   formatUptime,
+  gpuHistorySeries,
+  pickActiveGpuIndex,
   pickDefaultSessionId,
+  resolveGpuIndex,
   selectScopedThroughput,
   sumSessionRss,
 } from "./dashboardFormat";
@@ -137,5 +140,54 @@ describe("dashboard formatting helpers", () => {
     expect(pickDefaultSessionId([s2, s1], null)).toBe("default");
     expect(pickDefaultSessionId([s2, s1], "extra-1")).toBe("extra-1");
     expect(pickDefaultSessionId([s2], "missing")).toBe("extra-1");
+  });
+});
+
+describe("dashboard GPU selection", () => {
+  const GIB = 1024 ** 3;
+  function gpu(index: number, overrides: Partial<GpuTelemetry> = {}): GpuTelemetry {
+    return { index, name: `Synthetic GPU ${index}`, vendor: "amd", ...overrides };
+  }
+
+  it("follows the GPU holding the most VRAM, then the busiest, then the first", () => {
+    expect(pickActiveGpuIndex([])).toBeNull();
+    expect(pickActiveGpuIndex([gpu(0)])).toBe(0);
+    expect(
+      pickActiveGpuIndex([gpu(0, { vramUsedBytes: 2 * GIB }), gpu(1, { vramUsedBytes: 9 * GIB })]),
+    ).toBe(1);
+    expect(
+      pickActiveGpuIndex([gpu(0, { utilizationPercent: 3 }), gpu(1, { utilizationPercent: 40 })]),
+    ).toBe(1);
+    expect(pickActiveGpuIndex([gpu(0), gpu(1)])).toBe(0);
+  });
+
+  it("keeps a chosen GPU only while it is still reported", () => {
+    const gpus = [gpu(0, { vramUsedBytes: GIB }), gpu(1, { vramUsedBytes: 4 * GIB })];
+    expect(resolveGpuIndex(gpus, null)).toBe(1);
+    expect(resolveGpuIndex(gpus, 0)).toBe(0);
+    expect(resolveGpuIndex(gpus, 7)).toBe(1);
+  });
+
+  it("charts per-GPU values on multi-GPU samples and host totals otherwise", () => {
+    const history = [
+      {
+        timestampMs: 1,
+        vramUsedBytes: 6 * GIB,
+        vramTotalBytes: 16 * GIB,
+        gpuUtilizationPercent: 30,
+        gpus: [
+          { index: 0, vramUsedBytes: 2 * GIB, vramTotalBytes: 8 * GIB, utilizationPercent: 10 },
+          { index: 1, vramUsedBytes: 4 * GIB, vramTotalBytes: 8 * GIB, utilizationPercent: 50 },
+        ],
+      },
+      { timestampMs: 2, vramUsedBytes: 4 * GIB, vramTotalBytes: 8 * GIB, gpuUtilizationPercent: 20 },
+    ];
+    expect(gpuHistorySeries(history, 1)).toEqual({ vramPercent: [50, 50], utilization: [50, 20] });
+    expect(gpuHistorySeries(history, 0)).toEqual({ vramPercent: [25, 50], utilization: [10, 20] });
+    expect(gpuHistorySeries(history, null)).toEqual({ vramPercent: [37.5, 50], utilization: [30, 20] });
+    expect(gpuHistorySeries([{ timestampMs: 3, vramUsedBytes: GIB }], null)).toEqual({
+      vramPercent: [null],
+      utilization: [null],
+    });
   });
 });

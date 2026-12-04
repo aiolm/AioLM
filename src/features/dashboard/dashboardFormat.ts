@@ -1,5 +1,7 @@
 import type {
   DashboardSnapshot,
+  GpuTelemetry,
+  ResourcePoint,
   SessionTelemetry,
   ThroughputPoint,
   ThroughputStats,
@@ -175,4 +177,79 @@ export function pickDefaultSessionId(
   const primary = sessions.find((session) => session.id === "default");
   if (primary) return primary.id;
   return sessions[0]?.id ?? null;
+}
+
+function finitePositive(value: number | null | undefined): number | null {
+  return value !== null && value !== undefined && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function usagePercent(
+  used: number | null | undefined,
+  total: number | null | undefined,
+): number | null {
+  const usedValue = used !== null && used !== undefined && Number.isFinite(used) ? used : null;
+  const totalValue = finitePositive(total);
+  if (usedValue === null || totalValue === null) return null;
+  return Math.min(100, Math.max(0, (usedValue / totalValue) * 100));
+}
+
+/**
+ * The GPU doing the work: the one holding the most VRAM, then the busiest,
+ * then the first reported. Returns `null` when no GPU is reported.
+ */
+export function pickActiveGpuIndex(gpus: readonly GpuTelemetry[]): number | null {
+  if (gpus.length === 0) return null;
+  let best = gpus[0]!;
+  for (const gpu of gpus.slice(1)) {
+    const usedDelta = (finitePositive(gpu.vramUsedBytes) ?? 0) - (finitePositive(best.vramUsedBytes) ?? 0);
+    if (usedDelta > 0) {
+      best = gpu;
+    } else if (usedDelta === 0) {
+      const utilDelta =
+        (finitePositive(gpu.utilizationPercent) ?? 0) - (finitePositive(best.utilizationPercent) ?? 0);
+      if (utilDelta > 0) best = gpu;
+    }
+  }
+  return best.index;
+}
+
+/** Keep the user's GPU choice while that GPU is still reported, otherwise follow the active one. */
+export function resolveGpuIndex(
+  gpus: readonly GpuTelemetry[],
+  chosenIndex: number | null,
+): number | null {
+  if (chosenIndex !== null && gpus.some((gpu) => gpu.index === chosenIndex)) {
+    return chosenIndex;
+  }
+  return pickActiveGpuIndex(gpus);
+}
+
+export interface GpuSeries {
+  vramPercent: (number | null)[];
+  utilization: (number | null)[];
+}
+
+/**
+ * VRAM-usage and compute-load chart series for one GPU. Multi-GPU samples
+ * carry per-GPU values; single-GPU samples only the host totals, which then
+ * belong to that GPU.
+ */
+export function gpuHistorySeries(
+  history: readonly ResourcePoint[],
+  gpuIndex: number | null,
+): GpuSeries {
+  const vramPercent: (number | null)[] = [];
+  const utilization: (number | null)[] = [];
+  for (const point of history) {
+    const perGpu = point.gpus && point.gpus.length > 0 ? point.gpus : null;
+    if (perGpu && gpuIndex !== null) {
+      const entry = perGpu.find((gpu) => gpu.index === gpuIndex);
+      vramPercent.push(usagePercent(entry?.vramUsedBytes, entry?.vramTotalBytes));
+      utilization.push(entry?.utilizationPercent ?? null);
+    } else {
+      vramPercent.push(usagePercent(point.vramUsedBytes, point.vramTotalBytes));
+      utilization.push(point.gpuUtilizationPercent ?? null);
+    }
+  }
+  return { vramPercent, utilization };
 }

@@ -1,8 +1,9 @@
 //! Bounded in-memory rings for structured telemetry events and per-session raw
 //! child stdout/stderr terminal lines.
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(crate) const MAX_EVENT_LOG_ENTRIES: usize = 500;
@@ -14,6 +15,79 @@ pub(crate) fn now_epoch_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64
+}
+
+/// Position a Dashboard stream client has already received from one ring.
+///
+/// `epoch` names the ring instance: it changes whenever the ring is cleared or
+/// recreated (and differs across app restarts), so a stale cursor is detected
+/// instead of silently skipping or duplicating entries. `seq` is the last
+/// committed entry sequence number the client holds.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct StreamCursor {
+    pub epoch: u64,
+    pub seq: u64,
+}
+
+/// Hands out ring epochs. Seeded from the wall clock so epochs issued after an
+/// app restart never collide with ones a still-open webview remembers.
+pub(crate) fn next_stream_epoch() -> u64 {
+    static COUNTER: OnceLock<AtomicU64> = OnceLock::new();
+    COUNTER
+        .get_or_init(|| AtomicU64::new(now_epoch_ms().max(1)))
+        .fetch_add(1, Ordering::Relaxed)
+}
+
+/// Resolve which committed sequence number a delta should continue after.
+/// `None` means the client must discard what it holds and take a full resync.
+pub(crate) fn resume_after(cursor: Option<StreamCursor>, epoch: u64, last_seq: u64) -> Option<u64> {
+    cursor
+        .filter(|cursor| cursor.epoch == epoch && cursor.seq <= last_seq)
+        .map(|cursor| cursor.seq)
+}
+
+/// Chart history points recorded after a client's [`StreamCursor`].
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryDelta<T> {
+    pub epoch: u64,
+    pub last_seq: u64,
+    /// Replace the held history with `points` instead of appending.
+    pub reset: bool,
+    pub points: Vec<T>,
+}
+
+/// Build a history delta from a bounded ring whose entries carry ascending
+/// sequence numbers.
+pub(crate) fn history_delta<T: Clone>(
+    ring: &VecDeque<T>,
+    epoch: u64,
+    last_seq: u64,
+    cursor: Option<StreamCursor>,
+    seq_of: impl Fn(&T) -> u64,
+) -> HistoryDelta<T> {
+    let after = resume_after(cursor, epoch, last_seq);
+    let from = after.unwrap_or(0);
+    HistoryDelta {
+        epoch,
+        last_seq,
+        reset: after.is_none(),
+        points: ring
+            .iter()
+            .filter(|point| seq_of(point) > from)
+            .cloned()
+            .collect(),
+    }
+}
+
+/// Keep only the newest `cap` entries of a delta.
+fn keep_tail<T>(mut items: Vec<T>, cap: usize) -> Vec<T> {
+    let skip = items.len().saturating_sub(cap);
+    if skip > 0 {
+        items.drain(..skip);
+    }
+    items
 }
 
 fn bounded_line(text: &str) -> String {
@@ -37,10 +111,32 @@ pub struct TelemetryEvent {
     pub message: String,
 }
 
-#[derive(Default)]
+/// Structured events recorded after a client's [`StreamCursor`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EventDelta {
+    pub epoch: u64,
+    pub last_seq: u64,
+    /// The client's cursor was stale (ring cleared, app restarted, or first
+    /// request): replace the held list with `entries` instead of appending.
+    pub reset: bool,
+    pub entries: Vec<TelemetryEvent>,
+}
+
 struct EventRingInner {
+    epoch: u64,
     next_seq: u64,
     entries: VecDeque<TelemetryEvent>,
+}
+
+impl Default for EventRingInner {
+    fn default() -> Self {
+        Self {
+            epoch: next_stream_epoch(),
+            next_seq: 0,
+            entries: VecDeque::new(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -97,9 +193,38 @@ impl EventLogRing {
         filtered.into_iter().skip(skip).collect()
     }
 
+    /// Events after `cursor`, at most `limit` (newest kept). A stale or missing
+    /// cursor yields the newest `limit` events with `reset` set.
+    pub fn delta(&self, cursor: Option<StreamCursor>, limit: usize) -> EventDelta {
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let cap = limit.min(MAX_EVENT_LOG_ENTRIES);
+        let after = resume_after(cursor, guard.epoch, guard.next_seq);
+        let from = after.unwrap_or(0);
+        let entries = if cap == 0 {
+            Vec::new()
+        } else {
+            keep_tail(
+                guard
+                    .entries
+                    .iter()
+                    .filter(|entry| entry.seq > from)
+                    .cloned()
+                    .collect(),
+                cap,
+            )
+        };
+        EventDelta {
+            epoch: guard.epoch,
+            last_seq: guard.next_seq,
+            reset: after.is_none(),
+            entries,
+        }
+    }
+
     pub fn clear(&self) {
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         guard.entries.clear();
+        guard.epoch = next_stream_epoch();
     }
 }
 
@@ -112,18 +237,47 @@ pub struct TerminalLine {
     pub text: String,
 }
 
+/// Terminal output of one session after a client's [`StreamCursor`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalDelta {
+    pub session_id: String,
+    pub epoch: u64,
+    pub last_seq: u64,
+    /// Replace the held lines with `lines` instead of appending.
+    pub reset: bool,
+    /// Newly committed (newline-terminated) lines; the cursor advances past them.
+    pub lines: Vec<TerminalLine>,
+    /// Unfinished in-flight lines, shown after `lines` and replaced wholesale on
+    /// every delta. They never advance the cursor, so the completed line that
+    /// later takes their sequence number is still delivered.
+    pub pending: Vec<TerminalLine>,
+}
+
 #[derive(Default)]
 struct StreamCarry {
     text: String,
     last_ended_cr: bool,
 }
 
-#[derive(Default)]
 struct TerminalInner {
+    epoch: u64,
     next_seq: u64,
     lines: VecDeque<TerminalLine>,
     stdout: StreamCarry,
     stderr: StreamCarry,
+}
+
+impl Default for TerminalInner {
+    fn default() -> Self {
+        Self {
+            epoch: next_stream_epoch(),
+            next_seq: 0,
+            lines: VecDeque::new(),
+            stdout: StreamCarry::default(),
+            stderr: StreamCarry::default(),
+        }
+    }
 }
 
 impl TerminalInner {
@@ -176,12 +330,33 @@ impl TerminalInner {
         }
     }
 
-    fn snapshot_lines(&self, since_seq: Option<u64>, limit: Option<usize>) -> Vec<TerminalLine> {
-        let cap = limit.unwrap_or(MAX_TERMINAL_LINES).min(MAX_TERMINAL_LINES);
-        if cap == 0 {
-            return Vec::new();
+    /// Unfinished in-flight lines (no trailing newline yet), numbered after the
+    /// last committed line without advancing `next_seq`, so the completed line
+    /// replaces them cleanly later.
+    fn pending_lines(&self) -> Vec<TerminalLine> {
+        let synthetic_seq = self.next_seq.saturating_add(1);
+        let mut pending = Vec::new();
+        if !self.stdout.text.is_empty() {
+            pending.push(TerminalLine {
+                seq: synthetic_seq,
+                timestamp_ms: now_epoch_ms(),
+                stream: "stdout".into(),
+                text: bounded_line(&self.stdout.text),
+            });
         }
-        let mut combined: Vec<TerminalLine> = match since_seq {
+        if !self.stderr.text.is_empty() {
+            pending.push(TerminalLine {
+                seq: synthetic_seq.saturating_add(1),
+                timestamp_ms: now_epoch_ms(),
+                stream: "stderr".into(),
+                text: bounded_line(&self.stderr.text),
+            });
+        }
+        pending
+    }
+
+    fn committed_after(&self, after: Option<u64>) -> Vec<TerminalLine> {
+        match after {
             Some(seq) => self
                 .lines
                 .iter()
@@ -189,30 +364,41 @@ impl TerminalInner {
                 .cloned()
                 .collect(),
             None => self.lines.iter().cloned().collect(),
-        };
-        // Surface an unfinished in-flight line if no trailing newline arrived yet,
-        // without advancing `seq` so the completed line replaces it cleanly later.
+        }
+    }
+
+    fn snapshot_lines(&self, since_seq: Option<u64>, limit: Option<usize>) -> Vec<TerminalLine> {
+        let cap = limit.unwrap_or(MAX_TERMINAL_LINES).min(MAX_TERMINAL_LINES);
+        if cap == 0 {
+            return Vec::new();
+        }
+        let mut combined = self.committed_after(since_seq);
         let synthetic_seq = self.next_seq.saturating_add(1);
         if since_seq.is_none_or(|seq| synthetic_seq > seq) {
-            if !self.stdout.text.is_empty() {
-                combined.push(TerminalLine {
-                    seq: synthetic_seq,
-                    timestamp_ms: now_epoch_ms(),
-                    stream: "stdout".into(),
-                    text: bounded_line(&self.stdout.text),
-                });
-            }
-            if !self.stderr.text.is_empty() {
-                combined.push(TerminalLine {
-                    seq: synthetic_seq.saturating_add(1),
-                    timestamp_ms: now_epoch_ms(),
-                    stream: "stderr".into(),
-                    text: bounded_line(&self.stderr.text),
-                });
-            }
+            combined.extend(self.pending_lines());
         }
-        let skip = combined.len().saturating_sub(cap);
-        combined.into_iter().skip(skip).collect()
+        keep_tail(combined, cap)
+    }
+
+    fn delta(&self, session_id: &str, cursor: Option<StreamCursor>, limit: usize) -> TerminalDelta {
+        let cap = limit.min(MAX_TERMINAL_LINES);
+        let after = resume_after(cursor, self.epoch, self.next_seq);
+        let (lines, pending) = if cap == 0 {
+            (Vec::new(), Vec::new())
+        } else {
+            (
+                keep_tail(self.committed_after(after), cap),
+                self.pending_lines(),
+            )
+        };
+        TerminalDelta {
+            session_id: session_id.to_owned(),
+            epoch: self.epoch,
+            last_seq: self.next_seq,
+            reset: after.is_none(),
+            lines,
+            pending,
+        }
     }
 }
 
@@ -235,11 +421,22 @@ impl TerminalBuffer {
         guard.snapshot_lines(since_seq, limit)
     }
 
+    pub fn delta(
+        &self,
+        session_id: &str,
+        cursor: Option<StreamCursor>,
+        limit: usize,
+    ) -> TerminalDelta {
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        guard.delta(session_id, cursor, limit)
+    }
+
     pub fn clear(&self) {
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         guard.lines.clear();
         guard.stdout = StreamCarry::default();
         guard.stderr = StreamCarry::default();
+        guard.epoch = next_stream_epoch();
     }
 }
 
@@ -274,6 +471,34 @@ impl TerminalRegistry {
         buffer
             .map(|buf| buf.lines(since_seq, limit))
             .unwrap_or_default()
+    }
+
+    /// Terminal delta for one session. A session that never produced output has
+    /// no buffer yet: report an empty reset so the client drops stale lines.
+    pub fn delta(
+        &self,
+        session_id: &str,
+        cursor: Option<StreamCursor>,
+        limit: usize,
+    ) -> TerminalDelta {
+        let key = normalize_session_key(session_id);
+        let buffer = self
+            .sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(key)
+            .cloned();
+        match buffer {
+            Some(buf) => buf.delta(key, cursor, limit),
+            None => TerminalDelta {
+                session_id: key.to_owned(),
+                epoch: 0,
+                last_seq: 0,
+                reset: true,
+                lines: Vec::new(),
+                pending: Vec::new(),
+            },
+        }
     }
 
     pub fn clear(&self, session_id: &str) {
@@ -317,7 +542,12 @@ mod tests {
     fn event_log_bounds_capacity_and_filters_by_seq() {
         let ring = EventLogRing::default();
         for index in 0..(MAX_EVENT_LOG_ENTRIES + 25) {
-            ring.record("info", "session", Some("default"), format!("event #{index}"));
+            ring.record(
+                "info",
+                "session",
+                Some("default"),
+                format!("event #{index}"),
+            );
         }
         let all = ring.list(None, None);
         assert_eq!(all.len(), MAX_EVENT_LOG_ENTRIES);
@@ -332,6 +562,100 @@ mod tests {
         assert!(ring.list(None, None).is_empty());
         let after_clear = ring.record("warn", "api", None, "restarted");
         assert!(after_clear.seq > 525);
+    }
+
+    #[test]
+    fn event_delta_appends_after_cursor_and_resets_on_stale_epoch() {
+        let ring = EventLogRing::default();
+        ring.record("info", "app", None, "first");
+        ring.record("info", "app", None, "second");
+
+        let initial = ring.delta(None, 100);
+        assert!(initial.reset);
+        assert_eq!(initial.entries.len(), 2);
+        assert_eq!(initial.last_seq, 2);
+
+        let cursor = StreamCursor {
+            epoch: initial.epoch,
+            seq: initial.last_seq,
+        };
+        let idle = ring.delta(Some(cursor), 100);
+        assert!(!idle.reset);
+        assert!(idle.entries.is_empty());
+
+        ring.record("warn", "api", Some("extra-1"), "third");
+        let next = ring.delta(Some(cursor), 100);
+        assert!(!next.reset);
+        assert_eq!(next.entries.len(), 1);
+        assert_eq!(next.entries[0].message, "third");
+
+        // Clearing starts a new epoch, so the old cursor resyncs to the empty ring.
+        ring.clear();
+        let cleared = ring.delta(Some(cursor), 100);
+        assert!(cleared.reset);
+        assert_ne!(cleared.epoch, initial.epoch);
+        assert!(cleared.entries.is_empty());
+
+        // A cursor ahead of the ring (e.g. from before an app restart) also resyncs.
+        let ahead = ring.delta(
+            Some(StreamCursor {
+                epoch: cleared.epoch,
+                seq: 9_999,
+            }),
+            100,
+        );
+        assert!(ahead.reset);
+
+        // The limit keeps the newest entries.
+        for index in 0..10 {
+            ring.record("info", "app", None, format!("bulk {index}"));
+        }
+        let tail = ring.delta(None, 3);
+        assert_eq!(tail.entries.len(), 3);
+        assert_eq!(tail.entries[2].message, "bulk 9");
+    }
+
+    #[test]
+    fn terminal_delta_separates_pending_line_from_committed_cursor() {
+        let registry = TerminalRegistry::default();
+        let missing = registry.delta("extra-1", None, 300);
+        assert!(missing.reset);
+        assert!(missing.lines.is_empty());
+
+        let buffer = registry.buffer_for("extra-1");
+        buffer.push_chunk(true, "ready\nloading 10%");
+        let first = registry.delta("extra-1", None, 300);
+        assert!(first.reset);
+        assert_eq!(first.session_id, "extra-1");
+        assert_eq!(first.lines.len(), 1);
+        assert_eq!(first.lines[0].text, "ready");
+        assert_eq!(first.pending.len(), 1);
+        assert_eq!(first.pending[0].text, "loading 10%");
+        assert_eq!(first.last_seq, 1);
+
+        let cursor = StreamCursor {
+            epoch: first.epoch,
+            seq: first.last_seq,
+        };
+        buffer.push_chunk(true, " done\n");
+        let second = registry.delta("extra-1", Some(cursor), 300);
+        assert!(!second.reset);
+        assert_eq!(second.lines.len(), 1);
+        assert_eq!(second.lines[0].text, "loading 10% done");
+        assert!(second.pending.is_empty());
+
+        // Clearing or removing the session changes the epoch and forces a resync.
+        registry.clear("extra-1");
+        let cleared = registry.delta("extra-1", Some(cursor), 300);
+        assert!(cleared.reset);
+        assert!(cleared.lines.is_empty());
+        registry.remove("extra-1");
+        registry
+            .buffer_for("extra-1")
+            .push_chunk(false, "restarted\n");
+        let recreated = registry.delta("extra-1", Some(cursor), 300);
+        assert!(recreated.reset);
+        assert_eq!(recreated.lines[0].text, "restarted");
     }
 
     #[test]

@@ -28,7 +28,17 @@ export interface GpuTelemetry {
   powerLimitWatts?: number | null;
 }
 
+/** One GPU's share of a resource sample; recorded only on multi-GPU hosts. */
+export interface GpuHistoryPoint {
+  index: number;
+  vramUsedBytes?: number | null;
+  vramTotalBytes?: number | null;
+  utilizationPercent?: number | null;
+}
+
 export interface ResourcePoint {
+  /** Ascending sampler sequence number (stream cursor). */
+  seq?: number;
   timestampMs: number;
   cpuPercent?: number | null;
   ramUsedBytes?: number | null;
@@ -38,9 +48,11 @@ export interface ResourcePoint {
   gpuUtilizationPercent?: number | null;
   gpuTemperatureC?: number | null;
   gpuPowerWatts?: number | null;
+  gpus?: GpuHistoryPoint[];
 }
 
-export interface SystemTelemetry {
+/** Current host CPU/RAM/GPU readings without chart history. */
+export interface SystemStatus {
   cpuPercent?: number | null;
   cpuName: string;
   logicalCores: number;
@@ -48,6 +60,9 @@ export interface SystemTelemetry {
   ramTotalBytes?: number | null;
   ramPercent?: number | null;
   gpus: GpuTelemetry[];
+}
+
+export interface SystemTelemetry extends SystemStatus {
   history: ResourcePoint[];
 }
 
@@ -64,6 +79,8 @@ export interface ThroughputStats {
 }
 
 export interface ThroughputPoint {
+  /** Ascending tracker sequence number (stream cursor). */
+  seq?: number;
   timestampMs: number;
   sessionId: string;
   source: string;
@@ -116,9 +133,68 @@ export interface DashboardSnapshot {
   events: TelemetryEvent[];
 }
 
+/** Position already received from one backend ring; a new `epoch` means the ring was cleared or recreated. */
+export interface StreamCursor {
+  epoch: number;
+  seq: number;
+}
+
+/** What the Dashboard already holds; a missing or stale cursor makes that part a full resync. */
+export interface DashboardStreamCursor {
+  resources?: StreamCursor;
+  throughput?: StreamCursor;
+  events?: StreamCursor;
+  terminalSessionId?: string;
+  terminal?: StreamCursor;
+  eventLimit?: number;
+  terminalLimit?: number;
+}
+
+export interface HistoryDelta<T> {
+  epoch: number;
+  lastSeq: number;
+  /** Replace held points with `points` instead of appending. */
+  reset: boolean;
+  points: T[];
+}
+
+export interface EventDelta {
+  epoch: number;
+  lastSeq: number;
+  reset: boolean;
+  entries: TelemetryEvent[];
+}
+
+export interface TerminalDelta {
+  sessionId: string;
+  epoch: number;
+  lastSeq: number;
+  reset: boolean;
+  /** Newly committed lines; the cursor advances past them. */
+  lines: TerminalLine[];
+  /** Unfinished in-flight lines, replaced wholesale on every frame. */
+  pending: TerminalLine[];
+}
+
+export interface DashboardStreamFrame {
+  timestampMs: number;
+  api: ApiListenerSnapshot;
+  system: SystemStatus;
+  resourceHistory: HistoryDelta<ResourcePoint>;
+  throughput: ThroughputStats;
+  throughputHistory: HistoryDelta<ThroughputPoint>;
+  sessions: SessionTelemetry[];
+  events: EventDelta;
+  terminal?: TerminalDelta | null;
+}
+
 /** Fetches an aggregated host, GPU, throughput, session, and event snapshot for the Dashboard. */
 export const dashboardSnapshot = (phase: LayoutReadPhase = "refresh"): Promise<DashboardSnapshot> =>
   invoke<DashboardSnapshot>("dashboard_snapshot", undefined, phase);
+
+/** Fetches current readings plus only the chart points, events, and terminal lines after `cursor`. */
+export const dashboardStream = (cursor: DashboardStreamCursor): Promise<DashboardStreamFrame> =>
+  invoke<DashboardStreamFrame>("dashboard_stream", { cursor }, "refresh");
 
 /** Lists structured runtime, session, and API gateway events recorded since `sinceSeq`. */
 export const telemetryEvents = (options?: { sinceSeq?: number; limit?: number }): Promise<TelemetryEvent[]> =>

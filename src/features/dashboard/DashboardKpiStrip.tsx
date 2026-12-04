@@ -1,10 +1,14 @@
+import { useId, useState } from "react";
 import type { DashboardSnapshot } from "../../shared/api/telemetry";
 import type { DashboardCopy } from "../../shared/i18n/dashboardCopy";
+import { CustomSelect } from "../../shared/ui/CustomSelect";
 import DashboardLineChart from "./DashboardLineChart";
 import {
   formatGibPair,
   formatGibWithUnit,
   formatPercent,
+  gpuHistorySeries,
+  resolveGpuIndex,
   sumSessionRss,
 } from "./dashboardFormat";
 
@@ -17,8 +21,13 @@ export default function DashboardKpiStrip({
   snapshot,
   copy,
 }: DashboardKpiStripProps) {
+  const gpuSelectId = useId();
+  // `null` follows the active GPU; a pick sticks while that GPU is reported.
+  const [chosenGpuIndex, setChosenGpuIndex] = useState<number | null>(null);
   const system = snapshot?.system;
-  const primaryGpu = system?.gpus[0];
+  const gpus = system?.gpus ?? [];
+  const gpuIndex = resolveGpuIndex(gpus, chosenGpuIndex);
+  const primaryGpu = gpus.find((gpu) => gpu.index === gpuIndex);
   const resourceHistory = system?.history ?? [];
 
   const vramPair = formatGibPair(primaryGpu?.vramUsedBytes, primaryGpu?.vramTotalBytes);
@@ -28,19 +37,9 @@ export default function DashboardKpiStrip({
   const gpuUtilPct = primaryGpu?.utilizationPercent ?? null;
   const cpuPct = system?.cpuPercent ?? null;
 
-  const vramPercentSeries = resourceHistory.map((point) => {
-    if (
-      point.vramUsedBytes !== null &&
-      point.vramUsedBytes !== undefined &&
-      point.vramTotalBytes !== null &&
-      point.vramTotalBytes !== undefined &&
-      point.vramTotalBytes > 0
-    ) {
-      return Math.min(100, Math.max(0, (point.vramUsedBytes / point.vramTotalBytes) * 100));
-    }
-    return null;
-  });
-  const gpuUtilSeries = resourceHistory.map((point) => point.gpuUtilizationPercent ?? null);
+  const gpuSeries = gpuHistorySeries(resourceHistory, gpus.length > 1 ? gpuIndex : null);
+  const vramPercentSeries = gpuSeries.vramPercent;
+  const gpuUtilSeries = gpuSeries.utilization;
 
   const ramPercentSeries = resourceHistory.map((point) => {
     if (
@@ -101,7 +100,24 @@ export default function DashboardKpiStrip({
           <span className="dashboard-hw-amount app-mono">
             {vramPair.used} / {vramPair.total} GiB
           </span>
-          {primaryGpu?.name ? <span className="dashboard-hw-sub">{primaryGpu.name}</span> : null}
+          {gpus.length > 1 && gpuIndex !== null ? (
+            <CustomSelect
+              id={gpuSelectId}
+              size="sm"
+              className="dashboard-gpu-select"
+              ariaLabel={copy.gpuSelectLabel}
+              value={gpuIndex}
+              options={gpus.map((gpu) => ({
+                value: gpu.index,
+                label: copy.gpuOptionLabel
+                  .replace("{index}", String(gpu.index))
+                  .replace("{name}", gpu.name),
+              }))}
+              onChange={setChosenGpuIndex}
+            />
+          ) : primaryGpu?.name ? (
+            <span className="dashboard-hw-sub">{primaryGpu.name}</span>
+          ) : null}
         </div>
         <div className="dashboard-meter" aria-hidden="true">
           <div
@@ -146,7 +162,10 @@ export default function DashboardKpiStrip({
             {gpuSensorParts.length > 0 ? gpuSensorParts.join(" · ") : copy.engineUtilHint}
           </span>
           {primaryGpu?.vendor ? (
-            <span className="dashboard-hw-sub">{primaryGpu.vendor.toUpperCase()}</span>
+            <span className="dashboard-hw-sub">
+              {gpus.length > 1 ? `GPU ${primaryGpu.index} · ` : ""}
+              {primaryGpu.vendor.toUpperCase()}
+            </span>
           ) : null}
         </div>
         <div className="dashboard-meter" aria-hidden="true">
@@ -191,9 +210,12 @@ export default function DashboardKpiStrip({
           <span className="dashboard-hw-amount app-mono">
             {ramPair.used} / {ramPair.total} GiB
           </span>
-          <span className="dashboard-hw-sub app-mono">
-            {copy.modelRssLabel} {formatGibWithUnit(totalRss)}
-          </span>
+          {/* Only shown while a loaded model process holds memory. */}
+          {totalRss !== null ? (
+            <span className="dashboard-hw-sub app-mono" title={copy.modelRamHint}>
+              {copy.modelRamLabel} {formatGibWithUnit(totalRss)}
+            </span>
+          ) : null}
         </div>
         <div className="dashboard-meter" aria-hidden="true">
           <div

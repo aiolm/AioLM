@@ -29,6 +29,23 @@ pub(crate) async fn dashboard_snapshot(
         .map_err(|error| AppError::internal(format!("telemetry snapshot task failed: {error}")))
 }
 
+/// Incremental Dashboard update: current readings plus only the chart points,
+/// events and terminal lines recorded after the client's cursors.
+#[tauri::command]
+pub(crate) async fn dashboard_stream(
+    state: State<'_, AppState>,
+    cursor: Option<telemetry::DashboardStreamCursor>,
+) -> Result<telemetry::DashboardStreamFrame, AppError> {
+    let mut cursor = cursor.unwrap_or_default();
+    if let Some(session_id) = cursor.terminal_session_id.as_deref() {
+        cursor.terminal_session_id = Some(validate_session_id(session_id)?);
+    }
+    let sources = telemetry::SnapshotSources::from(state.inner());
+    tokio::task::spawn_blocking(move || telemetry::build_dashboard_frame_from(&sources, &cursor))
+        .await
+        .map_err(|error| AppError::internal(format!("telemetry stream task failed: {error}")))
+}
+
 #[tauri::command]
 pub(crate) fn telemetry_events(
     state: State<'_, AppState>,

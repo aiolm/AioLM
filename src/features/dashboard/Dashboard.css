@@ -149,6 +149,11 @@
   overflow-wrap: anywhere;
 }
 
+.dashboard-gpu-select {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .dashboard-meter {
   position: relative;
   height: 4px;

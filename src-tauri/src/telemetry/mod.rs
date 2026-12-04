@@ -3,16 +3,25 @@
 pub mod logs;
 pub mod system;
 pub mod throughput;
+pub(crate) mod unix_gpu;
 pub(crate) mod windows_gpu;
 
 use crate::server::{self, Lifecycle, ServerState};
 use crate::session::DEFAULT_SESSION_ID;
 use crate::state::AppState;
-use logs::{now_epoch_ms, EventLogRing, TelemetryEvent, TerminalLine, TerminalRegistry};
-use serde::Serialize;
+use logs::{
+    now_epoch_ms, EventDelta, EventLogRing, HistoryDelta, StreamCursor, TelemetryEvent,
+    TerminalDelta, TerminalLine, TerminalRegistry, MAX_EVENT_LOG_ENTRIES, MAX_TERMINAL_LINES,
+};
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
-use system::{SystemSampler, SystemTelemetry};
+use system::{ResourcePoint, SystemSampler, SystemStatus, SystemTelemetry};
 use throughput::{InferenceReport, ThroughputPoint, ThroughputStats, ThroughputTracker};
+
+/// Events included in a full snapshot or a stream resync by default.
+const DEFAULT_STREAM_EVENTS: usize = 100;
+/// Terminal lines included in a stream resync by default.
+const DEFAULT_STREAM_TERMINAL_LINES: usize = 300;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -51,6 +60,38 @@ pub struct DashboardSnapshot {
     pub throughput_history: Vec<ThroughputPoint>,
     pub sessions: Vec<SessionTelemetry>,
     pub events: Vec<TelemetryEvent>,
+}
+
+/// What a Dashboard stream client already holds. Every cursor is optional; a
+/// missing or stale cursor makes that part of the frame a full resync.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DashboardStreamCursor {
+    pub resources: Option<StreamCursor>,
+    pub throughput: Option<StreamCursor>,
+    pub events: Option<StreamCursor>,
+    /// Session whose raw terminal to follow; no terminal delta when absent.
+    pub terminal_session_id: Option<String>,
+    pub terminal: Option<StreamCursor>,
+    pub event_limit: Option<usize>,
+    pub terminal_limit: Option<usize>,
+}
+
+/// One incremental Dashboard update: current readings in full (they are
+/// small), but chart history, events and terminal output only as deltas, so a
+/// once-per-second refresh no longer re-sends hundreds of unchanged lines.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DashboardStreamFrame {
+    pub timestamp_ms: u64,
+    pub api: ApiListenerSnapshot,
+    pub system: SystemStatus,
+    pub resource_history: HistoryDelta<ResourcePoint>,
+    pub throughput: ThroughputStats,
+    pub throughput_history: HistoryDelta<ThroughputPoint>,
+    pub sessions: Vec<SessionTelemetry>,
+    pub events: EventDelta,
+    pub terminal: Option<TerminalDelta>,
 }
 
 #[derive(Default)]
@@ -231,9 +272,10 @@ fn api_listener_snapshot(sources: &SnapshotSources) -> ApiListenerSnapshot {
     }
 }
 
-/// Build a complete telemetry snapshot for the Dashboard without holding any
-/// `ServerState` lock across OS process-memory or GPU queries.
-pub(crate) fn build_dashboard_snapshot_from(sources: &SnapshotSources) -> DashboardSnapshot {
+/// Capture every session's state and process-tree RSS without holding any
+/// `ServerState` lock across OS process-memory queries. Also returns the ids
+/// of sessions that are ready to serve (for live throughput sums).
+fn collect_sessions(sources: &SnapshotSources) -> (Vec<SessionTelemetry>, Vec<String>) {
     let mut raw_sessions = Vec::new();
     let (default_meta, default_teardown) = {
         let mut server = sources
@@ -298,10 +340,18 @@ pub(crate) fn build_dashboard_snapshot_from(sources: &SnapshotSources) -> Dashbo
             }
         })
         .collect();
+    (sessions, live_ids)
+}
 
+/// Build a complete telemetry snapshot for the Dashboard.
+pub(crate) fn build_dashboard_snapshot_from(sources: &SnapshotSources) -> DashboardSnapshot {
+    let (sessions, live_ids) = collect_sessions(sources);
     let system = sources.telemetry.system.sample();
     let (throughput, throughput_history) = sources.telemetry.throughput.aggregate(&live_ids);
-    let events = sources.telemetry.events.list(None, Some(100));
+    let events = sources
+        .telemetry
+        .events
+        .list(None, Some(DEFAULT_STREAM_EVENTS));
     let api = api_listener_snapshot(sources);
 
     DashboardSnapshot {
@@ -312,6 +362,47 @@ pub(crate) fn build_dashboard_snapshot_from(sources: &SnapshotSources) -> Dashbo
         throughput_history,
         sessions,
         events,
+    }
+}
+
+/// Build one incremental Dashboard stream frame relative to `cursor`.
+pub(crate) fn build_dashboard_frame_from(
+    sources: &SnapshotSources,
+    cursor: &DashboardStreamCursor,
+) -> DashboardStreamFrame {
+    let (sessions, live_ids) = collect_sessions(sources);
+    let (system, resource_history) = sources.telemetry.system.sample_since(cursor.resources);
+    let (throughput, throughput_history) = sources
+        .telemetry
+        .throughput
+        .aggregate_since(&live_ids, cursor.throughput);
+    let event_limit = cursor
+        .event_limit
+        .unwrap_or(DEFAULT_STREAM_EVENTS)
+        .min(MAX_EVENT_LOG_ENTRIES);
+    let events = sources.telemetry.events.delta(cursor.events, event_limit);
+    let terminal_limit = cursor
+        .terminal_limit
+        .unwrap_or(DEFAULT_STREAM_TERMINAL_LINES)
+        .min(MAX_TERMINAL_LINES);
+    let terminal = cursor.terminal_session_id.as_deref().map(|session_id| {
+        sources
+            .telemetry
+            .terminals
+            .delta(session_id, cursor.terminal, terminal_limit)
+    });
+    let api = api_listener_snapshot(sources);
+
+    DashboardStreamFrame {
+        timestamp_ms: now_epoch_ms(),
+        api,
+        system,
+        resource_history,
+        throughput,
+        throughput_history,
+        sessions,
+        events,
+        terminal,
     }
 }
 
@@ -337,5 +428,75 @@ mod tests {
         assert_eq!(snapshot.sessions[0].rss_bytes, None);
         assert_eq!(snapshot.events.len(), 1);
         assert_eq!(snapshot.events[0].message, "Telemetry initialized");
+    }
+
+    #[test]
+    fn dashboard_frame_sends_only_new_events_and_terminal_lines_after_cursor() {
+        let state = AppState::default();
+        let sources = SnapshotSources::from(&state);
+        state
+            .telemetry
+            .record_event("info", "app", None, "Telemetry initialized");
+        state
+            .telemetry
+            .terminal_sink("default")(false, "ggml init\npartial");
+
+        let first = build_dashboard_frame_from(
+            &sources,
+            &DashboardStreamCursor {
+                terminal_session_id: Some("default".into()),
+                ..DashboardStreamCursor::default()
+            },
+        );
+        assert_eq!(first.sessions.len(), 1);
+        assert!(first.resource_history.reset);
+        assert!(!first.resource_history.points.is_empty());
+        assert!(first.events.reset);
+        assert_eq!(first.events.entries.len(), 1);
+        let terminal = first.terminal.as_ref().expect("terminal delta");
+        assert!(terminal.reset);
+        assert_eq!(terminal.lines.len(), 1);
+        assert_eq!(terminal.lines[0].text, "ggml init");
+        assert_eq!(terminal.pending[0].text, "partial");
+
+        state
+            .telemetry
+            .record_event("warn", "session", Some("default"), "Second event");
+        state.telemetry.terminal_sink("default")(false, " done\n");
+        let cursor = DashboardStreamCursor {
+            resources: Some(StreamCursor {
+                epoch: first.resource_history.epoch,
+                seq: first.resource_history.last_seq,
+            }),
+            throughput: Some(StreamCursor {
+                epoch: first.throughput_history.epoch,
+                seq: first.throughput_history.last_seq,
+            }),
+            events: Some(StreamCursor {
+                epoch: first.events.epoch,
+                seq: first.events.last_seq,
+            }),
+            terminal_session_id: Some("default".into()),
+            terminal: Some(StreamCursor {
+                epoch: terminal.epoch,
+                seq: terminal.last_seq,
+            }),
+            ..DashboardStreamCursor::default()
+        };
+        let second = build_dashboard_frame_from(&sources, &cursor);
+        assert!(!second.resource_history.reset);
+        assert!(!second.throughput_history.reset);
+        assert!(!second.events.reset);
+        assert_eq!(second.events.entries.len(), 1);
+        assert_eq!(second.events.entries[0].message, "Second event");
+        let terminal = second.terminal.expect("terminal delta");
+        assert!(!terminal.reset);
+        assert_eq!(terminal.lines.len(), 1);
+        assert_eq!(terminal.lines[0].text, "partial done");
+        assert!(terminal.pending.is_empty());
+
+        // No terminal is streamed unless a session is requested.
+        let without_terminal = build_dashboard_frame_from(&sources, &DashboardStreamCursor::default());
+        assert!(without_terminal.terminal.is_none());
     }
 }

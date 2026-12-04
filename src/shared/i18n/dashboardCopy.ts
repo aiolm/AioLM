@@ -7,7 +7,10 @@ export interface DashboardCopy {
     gpuLoadTitle: string;
     ramTitle: string;
     cpuTitle: string;
-    modelRssLabel: string;
+    modelRamLabel: string;
+    modelRamHint: string;
+    gpuSelectLabel: string;
+    gpuOptionLabel: string;
     threadsCount: string;
     engineUtilHint: string;
     gpuSensorUnavailable: string;
@@ -91,7 +94,10 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       gpuLoadTitle: "GPU compute",
       ramTitle: "Host RAM",
       cpuTitle: "CPU",
-      modelRssLabel: "Model RSS",
+      modelRamLabel: "Model RAM",
+      modelRamHint: "Resident memory held by loaded model processes",
+      gpuSelectLabel: "GPU shown",
+      gpuOptionLabel: "GPU {index} · {name}",
       threadsCount: "{count} threads",
       engineUtilHint: "Active GPU engine max",
       gpuSensorUnavailable: "Live GPU sensors unavailable",
@@ -173,7 +179,10 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       gpuLoadTitle: "GPU 연산",
       ramTitle: "호스트 RAM",
       cpuTitle: "CPU",
-      modelRssLabel: "모델 RSS",
+      modelRamLabel: "모델 RAM 점유",
+      modelRamHint: "로드된 모델 프로세스가 점유한 상주 메모리",
+      gpuSelectLabel: "표시할 GPU",
+      gpuOptionLabel: "GPU {index} · {name}",
       threadsCount: "{count} 스레드",
       engineUtilHint: "활성 GPU 엔진 최대치",
       gpuSensorUnavailable: "실시간 GPU 센서 미지원",
@@ -255,7 +264,10 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       gpuLoadTitle: "GPU 演算",
       ramTitle: "ホスト RAM",
       cpuTitle: "CPU",
-      modelRssLabel: "モデル RSS",
+      modelRamLabel: "モデル RAM 使用量",
+      modelRamHint: "読み込み済みモデルのプロセスが占有する常駐メモリ",
+      gpuSelectLabel: "表示する GPU",
+      gpuOptionLabel: "GPU {index} · {name}",
       threadsCount: "{count} スレッド",
       engineUtilHint: "アクティブ GPU エンジン最大値",
       gpuSensorUnavailable: "ライブ GPU センサー未対応",
@@ -337,7 +349,10 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       gpuLoadTitle: "GPU 计算",
       ramTitle: "主机内存",
       cpuTitle: "CPU",
-      modelRssLabel: "模型 RSS",
+      modelRamLabel: "模型 RAM 占用",
+      modelRamHint: "已加载模型进程占用的常驻内存",
+      gpuSelectLabel: "显示的 GPU",
+      gpuOptionLabel: "GPU {index} · {name}",
       threadsCount: "{count} 线程",
       engineUtilHint: "活跃 GPU 引擎峰值",
       gpuSensorUnavailable: "实时 GPU 传感器不可用",

@@ -1,6 +1,6 @@
 //! Live host CPU/RAM and GPU telemetry sampler with bounded history and
 //! safe OS/hardware fallbacks (returning `None` instead of fabricated values).
-use super::logs::now_epoch_ms;
+use super::logs::{history_delta, next_stream_epoch, now_epoch_ms, HistoryDelta, StreamCursor};
 use serde::Serialize;
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -24,9 +24,22 @@ pub struct GpuTelemetry {
     pub power_limit_watts: Option<f64>,
 }
 
+/// One GPU's share of a [`ResourcePoint`], recorded only on multi-GPU hosts so
+/// the Dashboard can chart the GPU the user selects.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GpuHistoryPoint {
+    pub index: usize,
+    pub vram_used_bytes: Option<u64>,
+    pub vram_total_bytes: Option<u64>,
+    pub utilization_percent: Option<f64>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResourcePoint {
+    /// Ascending per-sampler sequence number used as the Dashboard stream cursor.
+    pub seq: u64,
     pub timestamp_ms: u64,
     pub cpu_percent: Option<f64>,
     pub ram_used_bytes: Option<u64>,
@@ -36,11 +49,15 @@ pub struct ResourcePoint {
     pub gpu_utilization_percent: Option<f64>,
     pub gpu_temperature_c: Option<f64>,
     pub gpu_power_watts: Option<f64>,
+    /// Per-GPU values; empty (and omitted) when fewer than two GPUs report.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub gpus: Vec<GpuHistoryPoint>,
 }
 
+/// Current host CPU/RAM/GPU readings without chart history.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SystemTelemetry {
+pub struct SystemStatus {
     pub cpu_percent: Option<f64>,
     pub cpu_name: String,
     pub logical_cores: u32,
@@ -48,6 +65,13 @@ pub struct SystemTelemetry {
     pub ram_total_bytes: Option<u64>,
     pub ram_percent: Option<f64>,
     pub gpus: Vec<GpuTelemetry>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemTelemetry {
+    #[serde(flatten)]
+    pub status: SystemStatus,
     pub history: Vec<ResourcePoint>,
 }
 
@@ -61,10 +85,19 @@ struct CachedSample {
     sampled_at: Instant,
 }
 
+/// External GPU query tools found missing once are not spawned again.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct GpuProbeFlags {
+    nvidia_smi_missing: bool,
+    ioreg_missing: bool,
+}
+
 struct SamplerState {
     hardware: crate::hardware::DeviceProfile,
     last_cpu_times: Option<(u64, u64, u64)>,
-    nvidia_smi_missing: bool,
+    probes: GpuProbeFlags,
+    history_epoch: u64,
+    next_point_seq: u64,
     history: VecDeque<ResourcePoint>,
     last_sample: Option<CachedSample>,
 }
@@ -74,9 +107,24 @@ impl SamplerState {
         Self {
             hardware: crate::hardware::detect(),
             last_cpu_times: None,
-            nvidia_smi_missing: false,
+            probes: GpuProbeFlags::default(),
+            history_epoch: next_stream_epoch(),
+            next_point_seq: 0,
             history: VecDeque::with_capacity(MAX_RESOURCE_HISTORY),
             last_sample: None,
+        }
+    }
+
+    fn status(&self) -> SystemStatus {
+        let cached = self.last_sample.as_ref();
+        SystemStatus {
+            cpu_percent: cached.and_then(|sample| sample.cpu_percent),
+            cpu_name: self.hardware.cpu.name.clone(),
+            logical_cores: self.hardware.cpu.logical_cores,
+            ram_used_bytes: cached.and_then(|sample| sample.ram_used_bytes),
+            ram_total_bytes: cached.and_then(|sample| sample.ram_total_bytes),
+            ram_percent: cached.and_then(|sample| sample.ram_percent),
+            gpus: cached.map(|sample| sample.gpus.clone()).unwrap_or_default(),
         }
     }
 }
@@ -102,35 +150,48 @@ impl SystemSampler {
         }
     }
 
+    /// Current readings plus the full bounded chart history.
     pub fn sample(&self) -> SystemTelemetry {
+        let guard = self.refreshed_state();
+        SystemTelemetry {
+            status: guard.status(),
+            history: guard.history.iter().cloned().collect(),
+        }
+    }
+
+    /// Current readings plus only the chart points after `cursor`.
+    pub fn sample_since(
+        &self,
+        cursor: Option<StreamCursor>,
+    ) -> (SystemStatus, HistoryDelta<ResourcePoint>) {
+        let guard = self.refreshed_state();
+        let delta = history_delta(
+            &guard.history,
+            guard.history_epoch,
+            guard.next_point_seq,
+            cursor,
+            |point| point.seq,
+        );
+        (guard.status(), delta)
+    }
+
+    /// Take a new sample unless the cached one is younger than
+    /// `MIN_SAMPLE_INTERVAL`. Sampling happens only while a client asks, so no
+    /// sensors are polled while the Dashboard is closed.
+    fn refreshed_state(&self) -> std::sync::MutexGuard<'_, SamplerState> {
         let now = Instant::now();
         {
             let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(cached) = guard
-                .last_sample
-                .as_ref()
-                .filter(|sample| now.saturating_duration_since(sample.sampled_at) < MIN_SAMPLE_INTERVAL)
-            {
-                return SystemTelemetry {
-                    cpu_percent: cached.cpu_percent,
-                    cpu_name: guard.hardware.cpu.name.clone(),
-                    logical_cores: guard.hardware.cpu.logical_cores,
-                    ram_used_bytes: cached.ram_used_bytes,
-                    ram_total_bytes: cached.ram_total_bytes,
-                    ram_percent: cached.ram_percent,
-                    gpus: cached.gpus.clone(),
-                    history: guard.history.iter().cloned().collect(),
-                };
+            if guard.last_sample.as_ref().is_some_and(|sample| {
+                now.saturating_duration_since(sample.sampled_at) < MIN_SAMPLE_INTERVAL
+            }) {
+                return guard;
             }
         }
 
-        let (prev_cpu_times, hardware, try_nvidia_smi) = {
+        let (prev_cpu_times, hardware, probes) = {
             let guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
-            (
-                guard.last_cpu_times,
-                guard.hardware.clone(),
-                !guard.nvidia_smi_missing,
-            )
+            (guard.last_cpu_times, guard.hardware.clone(), guard.probes)
         };
 
         let (cpu_percent, next_cpu_times) = sample_cpu_percent(prev_cpu_times);
@@ -139,14 +200,14 @@ impl SystemSampler {
             (Some(used), Some(total)) if total > 0 => Some((used as f64) / (total as f64) * 100.0),
             _ => None,
         };
-        let (gpus, nvidia_missing) = sample_gpus(
+        let (gpus, probes_after) = sample_gpus(
             &hardware,
-            try_nvidia_smi,
+            probes,
             #[cfg(windows)]
             &self.windows_gpu,
         );
 
-        let point = build_resource_point(
+        let mut point = build_resource_point(
             now_epoch_ms(),
             cpu_percent,
             ram_used_bytes,
@@ -158,9 +219,10 @@ impl SystemSampler {
         if let Some(times) = next_cpu_times {
             guard.last_cpu_times = Some(times);
         }
-        if nvidia_missing {
-            guard.nvidia_smi_missing = true;
-        }
+        guard.probes.nvidia_smi_missing |= probes_after.nvidia_smi_missing;
+        guard.probes.ioreg_missing |= probes_after.ioreg_missing;
+        guard.next_point_seq = guard.next_point_seq.saturating_add(1);
+        point.seq = guard.next_point_seq;
         guard.history.push_back(point);
         while guard.history.len() > MAX_RESOURCE_HISTORY {
             guard.history.pop_front();
@@ -170,20 +232,10 @@ impl SystemSampler {
             ram_used_bytes,
             ram_total_bytes,
             ram_percent,
-            gpus: gpus.clone(),
+            gpus,
             sampled_at: Instant::now(),
         });
-
-        SystemTelemetry {
-            cpu_percent,
-            cpu_name: guard.hardware.cpu.name.clone(),
-            logical_cores: guard.hardware.cpu.logical_cores,
-            ram_used_bytes,
-            ram_total_bytes,
-            ram_percent,
-            gpus,
-            history: guard.history.iter().cloned().collect(),
-        }
+        guard
     }
 }
 
@@ -226,7 +278,22 @@ fn build_resource_point(
         }
     }
 
+    let per_gpu = if gpus.len() > 1 {
+        gpus.iter()
+            .map(|gpu| GpuHistoryPoint {
+                index: gpu.index,
+                vram_used_bytes: gpu.vram_used_bytes,
+                vram_total_bytes: gpu.vram_total_bytes,
+                utilization_percent: gpu.utilization_percent,
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+
     ResourcePoint {
+        // Assigned when the point is committed to the sampler history.
+        seq: 0,
         timestamp_ms,
         cpu_percent,
         ram_used_bytes,
@@ -236,14 +303,12 @@ fn build_resource_point(
         gpu_utilization_percent: (util_count > 0).then(|| util_sum / (util_count as f64)),
         gpu_temperature_c: max_temp,
         gpu_power_watts: has_power.then_some(power_sum),
+        gpus: per_gpu,
     }
 }
 
 #[cfg(any(windows, test))]
-fn compute_windows_cpu_percent(
-    prev: (u64, u64, u64),
-    curr: (u64, u64, u64),
-) -> Option<f64> {
+fn compute_windows_cpu_percent(prev: (u64, u64, u64), curr: (u64, u64, u64)) -> Option<f64> {
     let d_idle = curr.0.checked_sub(prev.0)?;
     let d_kernel = curr.1.checked_sub(prev.1)?;
     let d_user = curr.2.checked_sub(prev.2)?;
@@ -261,7 +326,8 @@ fn sample_cpu_percent(prev: Option<(u64, u64, u64)>) -> (Option<f64>, Option<(u6
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::Threading::GetSystemTimes;
 
-    let filetime_u64 = |ft: FILETIME| ((ft.dwHighDateTime as u64) << 32) | (ft.dwLowDateTime as u64);
+    let filetime_u64 =
+        |ft: FILETIME| ((ft.dwHighDateTime as u64) << 32) | (ft.dwLowDateTime as u64);
     let mut idle = FILETIME::default();
     let mut kernel = FILETIME::default();
     let mut user = FILETIME::default();
@@ -343,7 +409,11 @@ fn sample_ram_usage() -> (Option<u64>, Option<u64>) {
 fn parse_linux_meminfo_usage(meminfo: &str) -> (Option<u64>, Option<u64>) {
     let parse_kb = |prefix: &str| -> Option<u64> {
         let line = meminfo.lines().find(|line| line.starts_with(prefix))?;
-        let kib = line[prefix.len()..].split_whitespace().next()?.parse::<u64>().ok()?;
+        let kib = line[prefix.len()..]
+            .split_whitespace()
+            .next()?
+            .parse::<u64>()
+            .ok()?;
         kib.checked_mul(1024)
     };
     let total = parse_kb("MemTotal:");
@@ -370,13 +440,13 @@ fn sample_ram_usage() -> (Option<u64>, Option<u64>) {
 
 fn parse_optional_f64(raw: &str) -> Option<f64> {
     let trimmed = raw.trim();
-    if trimmed.is_empty()
-        || trimmed.starts_with('[')
-        || trimmed.eq_ignore_ascii_case("n/a")
-    {
+    if trimmed.is_empty() || trimmed.starts_with('[') || trimmed.eq_ignore_ascii_case("n/a") {
         return None;
     }
-    trimmed.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0)
+    trimmed
+        .parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite() && *v >= 0.0)
 }
 
 fn parse_mib_bytes(raw: &str) -> Option<u64> {
@@ -419,7 +489,12 @@ fn query_nvidia_smi() -> (Vec<GpuTelemetry>, bool) {
         "--query-gpu=index,name,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw,power.limit",
         "--format=csv,noheader,nounits",
     ]);
-    match crate::procutil::capture_stdout_cancellable(&mut command, GPU_QUERY_TIMEOUT, 64 * 1024, None) {
+    match crate::procutil::capture_stdout_cancellable(
+        &mut command,
+        GPU_QUERY_TIMEOUT,
+        64 * 1024,
+        None,
+    ) {
         Ok(output) if output.status.success() => {
             let stdout = String::from_utf8_lossy(&output.stdout);
             (parse_nvidia_smi_csv(&stdout), false)
@@ -428,82 +503,6 @@ fn query_nvidia_smi() -> (Vec<GpuTelemetry>, bool) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => (Vec::new(), true),
         Err(_) => (Vec::new(), false),
     }
-}
-
-#[cfg(target_os = "linux")]
-fn query_linux_drm_sysfs() -> Vec<GpuTelemetry> {
-    let Ok(entries) = std::fs::read_dir("/sys/class/drm") else {
-        return Vec::new();
-    };
-    let mut cards: Vec<(usize, std::path::PathBuf)> = entries
-        .flatten()
-        .filter_map(|entry| {
-            let name = entry.file_name();
-            let s = name.to_str()?;
-            let suffix = s.strip_prefix("card")?;
-            let index = suffix.parse::<usize>().ok()?;
-            Some((index, entry.path().join("device")))
-        })
-        .collect();
-    cards.sort_by_key(|(index, _)| *index);
-
-    let mut out = Vec::new();
-    for (index, dev) in cards {
-        let vendor_id = std::fs::read_to_string(dev.join("vendor"))
-            .ok()
-            .and_then(|v| u16::from_str_radix(v.trim().trim_start_matches("0x"), 16).ok())
-            .map(crate::hardware::GpuVendor::from_pci)
-            .unwrap_or(crate::hardware::GpuVendor::Unknown);
-        let vram_used_bytes = std::fs::read_to_string(dev.join("mem_info_vram_used"))
-            .ok()
-            .and_then(|s| s.trim().parse::<u64>().ok());
-        let vram_total_bytes = std::fs::read_to_string(dev.join("mem_info_vram_total"))
-            .ok()
-            .and_then(|s| s.trim().parse::<u64>().ok());
-        let utilization_percent = std::fs::read_to_string(dev.join("gpu_busy_percent"))
-            .ok()
-            .and_then(|s| s.trim().parse::<f64>().ok());
-
-        let mut temperature_c = None;
-        let mut power_watts = None;
-        if let Ok(hwmons) = std::fs::read_dir(dev.join("hwmon")) {
-            for hw in hwmons.flatten() {
-                let p = hw.path();
-                if temperature_c.is_none() {
-                    temperature_c = std::fs::read_to_string(p.join("temp1_input"))
-                        .ok()
-                        .and_then(|s| s.trim().parse::<f64>().ok())
-                        .map(|milli| milli / 1000.0);
-                }
-                if power_watts.is_none() {
-                    power_watts = std::fs::read_to_string(p.join("power1_average"))
-                        .ok()
-                        .and_then(|s| s.trim().parse::<f64>().ok())
-                        .map(|micro| micro / 1_000_000.0);
-                }
-            }
-        }
-
-        if vram_used_bytes.is_some()
-            || vram_total_bytes.is_some()
-            || utilization_percent.is_some()
-            || temperature_c.is_some()
-            || power_watts.is_some()
-        {
-            out.push(GpuTelemetry {
-                index,
-                name: format!("GPU {index}"),
-                vendor: vendor_id.as_str().to_owned(),
-                vram_used_bytes,
-                vram_total_bytes,
-                utilization_percent,
-                temperature_c,
-                power_watts,
-                power_limit_watts: None,
-            });
-        }
-    }
-    out
 }
 
 fn static_gpu_fallback(hardware: &crate::hardware::DeviceProfile) -> Vec<GpuTelemetry> {
@@ -527,55 +526,91 @@ fn static_gpu_fallback(hardware: &crate::hardware::DeviceProfile) -> Vec<GpuTele
 
 fn sample_gpus(
     hardware: &crate::hardware::DeviceProfile,
-    try_nvidia_smi: bool,
+    mut probes: GpuProbeFlags,
     #[cfg(windows)] windows_gpu: &Mutex<Option<Option<super::windows_gpu::WindowsGpuMonitor>>>,
-) -> (Vec<GpuTelemetry>, bool) {
+) -> (Vec<GpuTelemetry>, GpuProbeFlags) {
     let has_nvidia = hardware
         .gpus
         .iter()
         .any(|gpu| gpu.vendor == crate::hardware::GpuVendor::Nvidia);
-    let mut nvidia_missing = false;
     let mut nvidia = Vec::new();
-    if try_nvidia_smi && (has_nvidia || hardware.gpus.is_empty()) {
+    if !probes.nvidia_smi_missing && (has_nvidia || hardware.gpus.is_empty()) {
         let (rows, missing) = query_nvidia_smi();
-        nvidia_missing = missing;
+        probes.nvidia_smi_missing |= missing;
         nvidia = rows;
     }
-    #[cfg(windows)]
-    {
-        let needs_windows_gpus = nvidia.is_empty() || hardware.gpus.len() > nvidia.len();
-        if needs_windows_gpus {
-            let mut guard = windows_gpu.lock().unwrap_or_else(|e| e.into_inner());
-            let monitor = guard.get_or_insert_with(super::windows_gpu::WindowsGpuMonitor::new);
-            if let Some(monitor) = monitor.as_mut() {
-                let win_gpus = monitor.sample();
-                let merged = super::windows_gpu::merge_gpu_telemetry(nvidia, win_gpus);
-                if !merged.is_empty() {
-                    return (merged, nvidia_missing);
-                }
-                return (static_gpu_fallback(hardware), nvidia_missing);
-            }
-        }
-        if !nvidia.is_empty() {
-            return (nvidia, nvidia_missing);
-        }
+    let live = platform_gpus(
+        hardware,
+        nvidia,
+        &mut probes,
+        #[cfg(windows)]
+        windows_gpu,
+    );
+    if live.is_empty() {
+        (static_gpu_fallback(hardware), probes)
+    } else {
+        (live, probes)
     }
-    #[cfg(not(windows))]
-    {
-        if !nvidia.is_empty() {
-            return (nvidia, nvidia_missing);
-        }
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let drm = query_linux_drm_sysfs();
-        if !drm.is_empty() {
-            return (drm, nvidia_missing);
-        }
-    }
-    (static_gpu_fallback(hardware), nvidia_missing)
 }
 
+/// Windows: DXGI adapters with PDH engine/memory counters, merged after the
+/// richer nvidia-smi rows.
+#[cfg(windows)]
+fn platform_gpus(
+    hardware: &crate::hardware::DeviceProfile,
+    nvidia: Vec<GpuTelemetry>,
+    _probes: &mut GpuProbeFlags,
+    windows_gpu: &Mutex<Option<Option<super::windows_gpu::WindowsGpuMonitor>>>,
+) -> Vec<GpuTelemetry> {
+    let needs_windows_gpus = nvidia.is_empty() || hardware.gpus.len() > nvidia.len();
+    if !needs_windows_gpus {
+        return nvidia;
+    }
+    let mut guard = windows_gpu.lock().unwrap_or_else(|e| e.into_inner());
+    let monitor = guard.get_or_insert_with(super::windows_gpu::WindowsGpuMonitor::new);
+    match monitor.as_mut() {
+        Some(monitor) => super::windows_gpu::merge_gpu_telemetry(nvidia, monitor.sample()),
+        None => nvidia,
+    }
+}
+
+/// Linux: nvidia-smi rows for NVIDIA cards plus DRM sysfs for every other
+/// vendor's card (for example an AMD or Intel iGPU next to a GeForce).
+#[cfg(target_os = "linux")]
+fn platform_gpus(
+    hardware: &crate::hardware::DeviceProfile,
+    nvidia: Vec<GpuTelemetry>,
+    _probes: &mut GpuProbeFlags,
+) -> Vec<GpuTelemetry> {
+    let drm =
+        super::unix_gpu::read_drm_cards(std::path::Path::new("/sys/class/drm"), &hardware.gpus);
+    super::windows_gpu::merge_gpu_telemetry(nvidia, drm)
+}
+
+/// macOS: IOAccelerator performance statistics (utilization, GPU-held memory,
+/// and on discrete AMD GPUs dedicated VRAM and temperature).
+#[cfg(target_os = "macos")]
+fn platform_gpus(
+    hardware: &crate::hardware::DeviceProfile,
+    nvidia: Vec<GpuTelemetry>,
+    probes: &mut GpuProbeFlags,
+) -> Vec<GpuTelemetry> {
+    if !nvidia.is_empty() || probes.ioreg_missing {
+        return nvidia;
+    }
+    let (accelerators, missing) = super::unix_gpu::query_ioreg_accelerators(GPU_QUERY_TIMEOUT);
+    probes.ioreg_missing |= missing;
+    super::unix_gpu::accelerators_to_telemetry(accelerators, &hardware.gpus)
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+fn platform_gpus(
+    _hardware: &crate::hardware::DeviceProfile,
+    nvidia: Vec<GpuTelemetry>,
+    _probes: &mut GpuProbeFlags,
+) -> Vec<GpuTelemetry> {
+    nvidia
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -606,7 +641,10 @@ mod tests {
         // => busy = 400, total = 500 => 80%
         let pct = compute_windows_cpu_percent((1000, 2000, 3000), (1100, 2300, 3200));
         assert_eq!(pct, Some(80.0));
-        assert_eq!(compute_windows_cpu_percent((10, 20, 30), (10, 20, 30)), None);
+        assert_eq!(
+            compute_windows_cpu_percent((10, 20, 30), (10, 20, 30)),
+            None
+        );
     }
 
     #[test]
@@ -631,6 +669,58 @@ mod tests {
         let second = sampler.sample();
         assert_eq!(first.history.len(), 1);
         assert_eq!(second.history.len(), 1);
-        assert!(second.ram_total_bytes.is_some());
+        assert_eq!(first.history[0].seq, 1);
+        assert!(second.status.ram_total_bytes.is_some());
+
+        // A stream client already holding point 1 receives no duplicate.
+        let (_, full) = sampler.sample_since(None);
+        assert!(full.reset);
+        assert_eq!(full.points.len(), 1);
+        let (status, delta) = sampler.sample_since(Some(StreamCursor {
+            epoch: full.epoch,
+            seq: full.last_seq,
+        }));
+        assert!(!delta.reset);
+        assert!(delta.points.is_empty());
+        assert_eq!(status, second.status);
+    }
+
+    fn synthetic_gpu(index: usize, used_gib: u64, util: f64) -> GpuTelemetry {
+        GpuTelemetry {
+            index,
+            name: format!("Synthetic GPU {index}"),
+            vendor: "amd".into(),
+            vram_used_bytes: Some(used_gib << 30),
+            vram_total_bytes: Some(16 << 30),
+            utilization_percent: Some(util),
+            temperature_c: Some(50.0 + index as f64),
+            power_watts: Some(100.0),
+            power_limit_watts: None,
+        }
+    }
+
+    #[test]
+    fn resource_points_keep_per_gpu_values_only_on_multi_gpu_hosts() {
+        let single = build_resource_point(1, Some(10.0), None, None, &[synthetic_gpu(0, 4, 50.0)]);
+        assert!(single.gpus.is_empty());
+        assert_eq!(single.vram_used_bytes, Some(4 << 30));
+        let json = serde_json::to_value(&single).unwrap();
+        assert!(json.get("gpus").is_none());
+
+        let multi = build_resource_point(
+            2,
+            None,
+            None,
+            None,
+            &[synthetic_gpu(0, 4, 50.0), synthetic_gpu(1, 8, 10.0)],
+        );
+        assert_eq!(multi.vram_used_bytes, Some(12 << 30));
+        assert_eq!(multi.vram_total_bytes, Some(32 << 30));
+        assert_eq!(multi.gpu_utilization_percent, Some(30.0));
+        assert_eq!(multi.gpu_temperature_c, Some(51.0));
+        assert_eq!(multi.gpus.len(), 2);
+        assert_eq!(multi.gpus[1].index, 1);
+        assert_eq!(multi.gpus[1].vram_used_bytes, Some(8 << 30));
+        assert_eq!(multi.gpus[1].utilization_percent, Some(10.0));
     }
 }

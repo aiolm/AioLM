@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../../shared/api/index";
+import { watchWindowMinimized } from "../../shared/api/desktop";
 import { errorMessage } from "../../shared/api/errors";
 import type { AppStore } from "../../shared/state/store";
 import { pickDefaultSessionId } from "./dashboardFormat";
+import {
+  applyStreamFrame,
+  buildStreamCursor,
+  emptyStreamState,
+  visibleTerminalLines,
+  type DashboardStreamState,
+} from "./dashboardStream";
 
 const POLL_INTERVAL_MS = 1000;
-const TERMINAL_LINES_LIMIT = 300;
 
 export interface UseDashboardTelemetryOptions {
   active: boolean;
@@ -13,6 +20,30 @@ export interface UseDashboardTelemetryOptions {
   onOpenModels: () => void;
   onOpenDefaultSettings: () => void;
   onOpenSessionSettings: (sessionId: string) => void;
+}
+
+/** Tracks whether the native window is minimized; stays `false` outside the desktop app. */
+function useWindowMinimized(enabled: boolean): boolean {
+  const [minimized, setMinimized] = useState(false);
+  useEffect(() => {
+    if (!enabled || !api.isNativeRuntimeAvailable()) return undefined;
+    let live = true;
+    let stop: (() => void) | undefined;
+    watchWindowMinimized((value) => {
+      if (live) setMinimized(value);
+    }).then(
+      (unlisten) => {
+        if (live) stop = unlisten;
+        else unlisten();
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [enabled]);
+  return enabled && minimized;
 }
 
 export function useDashboardTelemetry({
@@ -33,10 +64,17 @@ export function useDashboardTelemetry({
   const [busySessionId, setBusySessionId] = useState<string | null>(null);
   const [unloadingAll, setUnloadingAll] = useState(false);
 
+  // The stream only runs while the Dashboard tab is shown and the window is
+  // neither minimized nor hidden, so no sensors are sampled in the background.
+  const minimized = useWindowMinimized(active);
+  const streaming = active && !minimized;
+
+  const streamRef = useRef<DashboardStreamState>(emptyStreamState());
   const inFlightRef = useRef(false);
+  const rerunRef = useRef<{ force: boolean } | null>(null);
   const mountedRef = useRef(true);
-  const activeRef = useRef(active);
-  activeRef.current = active;
+  const streamingRef = useRef(streaming);
+  streamingRef.current = streaming;
   const pausedRef = useRef(consolePaused);
   pausedRef.current = consolePaused;
 
@@ -65,47 +103,65 @@ export function useDashboardTelemetry({
   const terminalSessionIdRef = useRef(resolvedTerminalSessionId);
   terminalSessionIdRef.current = resolvedTerminalSessionId;
 
-  const fetchCycle = useCallback(async (forceConsoleUpdate = false) => {
-    if (!activeRef.current || !api.isNativeRuntimeAvailable()) return;
-    if (inFlightRef.current) return;
-    inFlightRef.current = true;
-    const requestedSessionId = terminalSessionIdRef.current || "default";
-    try {
-      const [nextSnapshot, nextLines] = await Promise.all([
-        api.dashboardSnapshot("refresh"),
-        api
-          .telemetryTerminalLines(requestedSessionId, { limit: TERMINAL_LINES_LIMIT })
-          .catch(() => [] as api.TerminalLine[]),
-      ]);
-      if (!mountedRef.current || !activeRef.current) return;
-      setSnapshot(nextSnapshot);
-      setPollError(null);
-
-      setSelectedSessionId((current) => pickDefaultSessionId(nextSnapshot.sessions, current));
-
-      const effectiveTerminalId = pickDefaultSessionId(
-        nextSnapshot.sessions,
-        terminalSessionIdRef.current,
-      );
-      let finalLines = nextLines;
-      if (effectiveTerminalId && effectiveTerminalId !== requestedSessionId) {
-        finalLines = await api
-          .telemetryTerminalLines(effectiveTerminalId, { limit: TERMINAL_LINES_LIMIT })
-          .catch(() => nextLines);
-        if (!mountedRef.current || !activeRef.current) return;
-      }
-
-      if (forceConsoleUpdate || !pausedRef.current) {
-        setDisplayedEvents(nextSnapshot.events);
-        setTerminalLines(finalLines);
-      }
-    } catch (cause) {
-      if (!mountedRef.current || !activeRef.current) return;
-      setPollError(errorMessage(cause));
-    } finally {
-      inFlightRef.current = false;
-    }
+  const publishConsole = useCallback((state: DashboardStreamState) => {
+    setDisplayedEvents(state.events);
+    setTerminalLines(visibleTerminalLines(state));
   }, []);
+
+  /**
+   * Request one incremental frame. Overlapping requests are coalesced into a
+   * single follow-up so a session switch is never lost behind a slow frame.
+   */
+  const fetchCycle = useCallback(
+    async (forceConsoleUpdate = false): Promise<void> => {
+      if (!streamingRef.current || !api.isNativeRuntimeAvailable()) return;
+      if (inFlightRef.current) {
+        rerunRef.current = { force: forceConsoleUpdate || (rerunRef.current?.force ?? false) };
+        return;
+      }
+      inFlightRef.current = true;
+      const requestedSessionId = terminalSessionIdRef.current || "default";
+      let followUp = false;
+      try {
+        const frame = await api.dashboardStream(
+          buildStreamCursor(streamRef.current, requestedSessionId),
+        );
+        if (!mountedRef.current) return;
+        const next = applyStreamFrame(streamRef.current, frame);
+        streamRef.current = next;
+        if (!streamingRef.current) return;
+        setSnapshot(next.snapshot);
+        setPollError(null);
+        setSelectedSessionId((current) => pickDefaultSessionId(frame.sessions, current));
+
+        if (forceConsoleUpdate || !pausedRef.current) {
+          publishConsole(next);
+        }
+
+        // The followed terminal depends on which sessions exist; once the
+        // first frame reveals an active session, follow it right away.
+        const effectiveTerminalId = pickDefaultSessionId(
+          frame.sessions,
+          terminalSessionIdRef.current,
+        );
+        if (effectiveTerminalId && effectiveTerminalId !== requestedSessionId) {
+          terminalSessionIdRef.current = effectiveTerminalId;
+          followUp = true;
+        }
+      } catch (cause) {
+        if (!mountedRef.current || !streamingRef.current) return;
+        setPollError(errorMessage(cause));
+      } finally {
+        inFlightRef.current = false;
+        const queued = rerunRef.current;
+        rerunRef.current = null;
+        if (mountedRef.current && (queued || followUp)) {
+          void fetchCycle(queued?.force ?? followUp);
+        }
+      }
+    },
+    [publishConsole],
+  );
 
   useEffect(() => {
     mountedRef.current = true;
@@ -115,7 +171,7 @@ export function useDashboardTelemetry({
   }, []);
 
   useEffect(() => {
-    if (!active || !api.isNativeRuntimeAvailable()) return undefined;
+    if (!streaming || !api.isNativeRuntimeAvailable()) return undefined;
 
     const tick = () => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") {
@@ -124,6 +180,8 @@ export function useDashboardTelemetry({
       void fetchCycle(false);
     };
 
+    // Refresh immediately on (re)activation so returning to the Dashboard
+    // shows current charts, events and terminal output without waiting.
     tick();
     const timerId = window.setInterval(tick, POLL_INTERVAL_MS);
     const onVisibilityChange = () => {
@@ -137,41 +195,31 @@ export function useDashboardTelemetry({
       window.clearInterval(timerId);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [active, fetchCycle]);
+  }, [streaming, fetchCycle]);
+
+  const followTerminal = useCallback(
+    (sessionId: string) => {
+      terminalSessionIdRef.current = sessionId;
+      void fetchCycle(true);
+    },
+    [fetchCycle],
+  );
 
   const selectTerminalSession = useCallback(
     (sessionId: string) => {
       setTerminalSessionOverride(sessionId);
-      terminalSessionIdRef.current = sessionId;
-      if (!activeRef.current || !api.isNativeRuntimeAvailable()) return;
-      void api
-        .telemetryTerminalLines(sessionId, { limit: TERMINAL_LINES_LIMIT })
-        .then((lines) => {
-          if (mountedRef.current && terminalSessionIdRef.current === sessionId) {
-            setTerminalLines(lines);
-          }
-        })
-        .catch(() => undefined);
+      followTerminal(sessionId);
     },
-    [],
+    [followTerminal],
   );
 
   const selectSession = useCallback(
     (sessionId: string) => {
       setSelectedSessionId(sessionId);
       setTerminalSessionOverride(null);
-      terminalSessionIdRef.current = sessionId;
-      if (!activeRef.current || !api.isNativeRuntimeAvailable()) return;
-      void api
-        .telemetryTerminalLines(sessionId, { limit: TERMINAL_LINES_LIMIT })
-        .then((lines) => {
-          if (mountedRef.current && terminalSessionIdRef.current === sessionId) {
-            setTerminalLines(lines);
-          }
-        })
-        .catch(() => undefined);
+      followTerminal(sessionId);
     },
-    [],
+    [followTerminal],
   );
 
   const toggleConsolePaused = useCallback(() => {
@@ -179,11 +227,13 @@ export function useDashboardTelemetry({
       const next = !prev;
       pausedRef.current = next;
       if (!next) {
+        // Show everything accumulated while paused, then catch up.
+        publishConsole(streamRef.current);
         void fetchCycle(true);
       }
       return next;
     });
-  }, [fetchCycle]);
+  }, [fetchCycle, publishConsole]);
 
   const refreshNow = useCallback(() => {
     void fetchCycle(true);
@@ -278,6 +328,8 @@ export function useDashboardTelemetry({
     try {
       await api.telemetryClearEvents();
       if (!mountedRef.current) return;
+      // The backend starts a new event epoch, so the next frame resyncs to empty.
+      streamRef.current = { ...streamRef.current, events: [] };
       setDisplayedEvents([]);
       setSnapshot((current) => (current ? { ...current, events: [] } : current));
     } catch (cause) {
@@ -291,6 +343,7 @@ export function useDashboardTelemetry({
     try {
       await api.telemetryClearTerminal(targetId);
       if (mountedRef.current) {
+        streamRef.current = { ...streamRef.current, terminalLines: [], terminalPending: [] };
         setTerminalLines([]);
       }
     } catch (cause) {

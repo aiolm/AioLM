@@ -388,6 +388,7 @@ pub fn run() {
             commands::server::apply_request_settings,
             commands::server::server_status,
             commands::telemetry::dashboard_snapshot,
+            commands::telemetry::dashboard_stream,
             commands::telemetry::telemetry_events,
             commands::telemetry::telemetry_clear_events,
             commands::telemetry::telemetry_terminal_lines,

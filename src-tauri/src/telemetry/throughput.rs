@@ -1,6 +1,6 @@
 //! Real-time and rolling-average Prefill (pp) / Decode (tg) throughput
 //! aggregation shared by internal chat streams and external API gateway traffic.
-use super::logs::now_epoch_ms;
+use super::logs::{history_delta, next_stream_epoch, now_epoch_ms, HistoryDelta, StreamCursor};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
@@ -42,6 +42,8 @@ pub struct ThroughputStats {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThroughputPoint {
+    /// Ascending per-tracker sequence number used as the Dashboard stream cursor.
+    pub seq: u64,
     pub timestamp_ms: u64,
     pub session_id: String,
     pub source: String,
@@ -65,8 +67,9 @@ struct SessionThroughput {
     last_history_live_at: Option<Instant>,
 }
 
-#[derive(Default)]
 struct TrackerInner {
+    history_epoch: u64,
+    next_history_seq: u64,
     sessions: HashMap<String, SessionThroughput>,
     global_pp_samples: VecDeque<f64>,
     global_tg_samples: VecDeque<f64>,
@@ -76,6 +79,24 @@ struct TrackerInner {
     global_total_prompt_tokens: u64,
     global_total_decode_tokens: u64,
     history: VecDeque<ThroughputPoint>,
+}
+
+impl Default for TrackerInner {
+    fn default() -> Self {
+        Self {
+            history_epoch: next_stream_epoch(),
+            next_history_seq: 0,
+            sessions: HashMap::new(),
+            global_pp_samples: VecDeque::new(),
+            global_tg_samples: VecDeque::new(),
+            global_last_pp_tps: None,
+            global_last_tg_tps: None,
+            global_completed_requests: 0,
+            global_total_prompt_tokens: 0,
+            global_total_decode_tokens: 0,
+            history: VecDeque::new(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -117,7 +138,12 @@ impl ThroughputTracker {
         let now = Instant::now();
         let timestamp_ms = now_epoch_ms();
         let session_id = normalize_session_id(&report.session_id);
-        let source = if report.source == "api" { "api" } else { "chat" }.to_owned();
+        let source = if report.source == "api" {
+            "api"
+        } else {
+            "chat"
+        }
+        .to_owned();
         let phase = if report.phase == "complete" {
             "complete"
         } else {
@@ -196,7 +222,10 @@ impl ThroughputTracker {
         }
 
         if push_history_point {
+            guard.next_history_seq = guard.next_history_seq.saturating_add(1);
+            let seq = guard.next_history_seq;
             guard.history.push_back(ThroughputPoint {
+                seq,
                 timestamp_ms,
                 session_id,
                 source,
@@ -255,47 +284,71 @@ impl ThroughputTracker {
         }
     }
 
-    pub fn aggregate(&self, live_session_ids: &[String]) -> (ThroughputStats, Vec<ThroughputPoint>) {
-        let now = Instant::now();
+    pub fn aggregate(
+        &self,
+        live_session_ids: &[String],
+    ) -> (ThroughputStats, Vec<ThroughputPoint>) {
         let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-
-        let mut live_pp_sum = 0.0_f64;
-        let mut has_live_pp = false;
-        let mut live_tg_sum = 0.0_f64;
-        let mut has_live_tg = false;
-
-        for id in live_session_ids {
-            if let Some(session) = guard.sessions.get(id) {
-                let fresh = session.live_updated_at.is_some_and(|updated| {
-                    now.saturating_duration_since(updated) <= LIVE_STALE_AFTER
-                });
-                if !fresh {
-                    continue;
-                }
-                if let Some(pp) = session.live_pp_tps {
-                    live_pp_sum += pp;
-                    has_live_pp = true;
-                }
-                if let Some(tg) = session.live_tg_tps {
-                    live_tg_sum += tg;
-                    has_live_tg = true;
-                }
-            }
-        }
-
-        let stats = ThroughputStats {
-            live_pp_tps: has_live_pp.then_some(live_pp_sum),
-            live_tg_tps: has_live_tg.then_some(live_tg_sum),
-            last_pp_tps: guard.global_last_pp_tps,
-            last_tg_tps: guard.global_last_tg_tps,
-            avg_pp_tps: average_samples(&guard.global_pp_samples),
-            avg_tg_tps: average_samples(&guard.global_tg_samples),
-            completed_requests: guard.global_completed_requests,
-            total_prompt_tokens: guard.global_total_prompt_tokens,
-            total_decode_tokens: guard.global_total_decode_tokens,
-        };
+        let stats = aggregate_stats(&guard, live_session_ids);
         let history = guard.history.iter().cloned().collect();
         (stats, history)
+    }
+
+    /// Aggregate stats plus only the history points after `cursor`.
+    pub fn aggregate_since(
+        &self,
+        live_session_ids: &[String],
+        cursor: Option<StreamCursor>,
+    ) -> (ThroughputStats, HistoryDelta<ThroughputPoint>) {
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let stats = aggregate_stats(&guard, live_session_ids);
+        let delta = history_delta(
+            &guard.history,
+            guard.history_epoch,
+            guard.next_history_seq,
+            cursor,
+            |point| point.seq,
+        );
+        (stats, delta)
+    }
+}
+
+fn aggregate_stats(guard: &TrackerInner, live_session_ids: &[String]) -> ThroughputStats {
+    let now = Instant::now();
+    let mut live_pp_sum = 0.0_f64;
+    let mut has_live_pp = false;
+    let mut live_tg_sum = 0.0_f64;
+    let mut has_live_tg = false;
+
+    for id in live_session_ids {
+        if let Some(session) = guard.sessions.get(id) {
+            let fresh = session
+                .live_updated_at
+                .is_some_and(|updated| now.saturating_duration_since(updated) <= LIVE_STALE_AFTER);
+            if !fresh {
+                continue;
+            }
+            if let Some(pp) = session.live_pp_tps {
+                live_pp_sum += pp;
+                has_live_pp = true;
+            }
+            if let Some(tg) = session.live_tg_tps {
+                live_tg_sum += tg;
+                has_live_tg = true;
+            }
+        }
+    }
+
+    ThroughputStats {
+        live_pp_tps: has_live_pp.then_some(live_pp_sum),
+        live_tg_tps: has_live_tg.then_some(live_tg_sum),
+        last_pp_tps: guard.global_last_pp_tps,
+        last_tg_tps: guard.global_last_tg_tps,
+        avg_pp_tps: average_samples(&guard.global_pp_samples),
+        avg_tg_tps: average_samples(&guard.global_tg_samples),
+        completed_requests: guard.global_completed_requests,
+        total_prompt_tokens: guard.global_total_prompt_tokens,
+        total_decode_tokens: guard.global_total_decode_tokens,
     }
 }
 
@@ -308,7 +361,9 @@ pub(crate) struct ExtractedTimings {
 }
 
 fn positive_f64(value: Option<&Value>) -> Option<f64> {
-    value.and_then(Value::as_f64).filter(|v| v.is_finite() && *v > 0.0)
+    value
+        .and_then(Value::as_f64)
+        .filter(|v| v.is_finite() && *v > 0.0)
 }
 
 fn token_u64(value: Option<&Value>) -> Option<u64> {
@@ -428,6 +483,22 @@ mod tests {
         assert_eq!(stats.live_tg_tps, Some(100.0));
         assert_eq!(stats.completed_requests, 0);
         assert_eq!(history.len(), 2);
+        assert_eq!(history[0].seq, 1);
+        assert_eq!(history[1].seq, 2);
+
+        // The stream delta only carries points after the client's cursor.
+        let (_, full) = tracker.aggregate_since(&active, None);
+        assert!(full.reset);
+        assert_eq!(full.points.len(), 2);
+        let cursor = StreamCursor {
+            epoch: full.epoch,
+            seq: 1,
+        };
+        let (delta_stats, delta) = tracker.aggregate_since(&active, Some(cursor));
+        assert!(!delta.reset);
+        assert_eq!(delta_stats, stats);
+        assert_eq!(delta.points.len(), 1);
+        assert_eq!(delta.points[0].session_id, "extra");
 
         tracker.record(InferenceReport {
             session_id: "default".into(),

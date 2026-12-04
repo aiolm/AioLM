@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "./transport.ts";
 import {
   dashboardSnapshot,
+  dashboardStream,
   telemetryClearEvents,
   telemetryClearTerminal,
   telemetryEvents,
@@ -22,6 +23,16 @@ describe("telemetry IPC api", () => {
   it("invokes dashboard_snapshot with refresh phase by default", async () => {
     await dashboardSnapshot();
     expect(invoke).toHaveBeenCalledWith("dashboard_snapshot", undefined, "refresh");
+  });
+
+  it("invokes dashboard_stream with the cursor object", async () => {
+    const cursor = {
+      events: { epoch: 7, seq: 12 },
+      terminalSessionId: "extra-1",
+      terminal: { epoch: 9, seq: 30 },
+    };
+    await dashboardStream(cursor);
+    expect(invoke).toHaveBeenCalledWith("dashboard_stream", { cursor }, "refresh");
   });
 
   it("omits undefined sequence/limit options for telemetry_events and terminal lines", async () => {

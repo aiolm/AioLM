@@ -44,3 +44,26 @@ export async function frameWindow(): Promise<FrameWindow> {
     setTheme: theme => invoke<void>('window_theme', { theme }),
   };
 }
+
+/**
+ * Report whether the main window is minimized now and after every change.
+ * Minimizing and restoring arrive as resizes on Windows and Linux; focus
+ * changes cover platforms that minimize without one. Resolves to a function
+ * that stops watching.
+ */
+export function watchWindowMinimized(onChange: (minimized: boolean) => void): Promise<UnlistenFn> {
+  return withNativeRuntime(async () => {
+    const window = getCurrentWindow();
+    const sync = () => { void window.isMinimized().then(onChange, () => undefined); };
+    sync();
+    const stopResized = await window.onResized(sync);
+    const stopFocus = await window.onFocusChanged(sync).catch((error: unknown) => {
+      stopResized();
+      throw error;
+    });
+    return () => {
+      stopResized();
+      stopFocus();
+    };
+  });
+}

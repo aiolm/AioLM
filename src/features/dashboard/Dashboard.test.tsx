@@ -1,7 +1,13 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as desktop from "../../shared/api/desktop";
 import * as api from "../../shared/api/index";
-import type { DashboardSnapshot, TerminalLine } from "../../shared/api/telemetry";
+import type {
+  DashboardSnapshot,
+  DashboardStreamCursor,
+  DashboardStreamFrame,
+  TerminalLine,
+} from "../../shared/api/telemetry";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { createTestStore } from "../../testing/appStore";
 import Dashboard from "./Dashboard";
@@ -152,11 +158,49 @@ const terminalLinesBySession: Record<string, TerminalLine[]> = {
   ],
 };
 
+/** A full-resync stream frame carrying the snapshot's state and the followed session's terminal. */
+function frameFromSnapshot(
+  snapshot: DashboardSnapshot,
+  cursor: DashboardStreamCursor,
+): DashboardStreamFrame {
+  const { history, ...system } = snapshot.system;
+  const sessionId = cursor.terminalSessionId;
+  const lines = sessionId ? terminalLinesBySession[sessionId] ?? [] : [];
+  return {
+    timestampMs: snapshot.timestampMs,
+    api: snapshot.api,
+    system,
+    resourceHistory: { epoch: 1, lastSeq: history.length, reset: true, points: history },
+    throughput: snapshot.throughput,
+    throughputHistory: {
+      epoch: 1,
+      lastSeq: snapshot.throughputHistory.length,
+      reset: true,
+      points: snapshot.throughputHistory,
+    },
+    sessions: snapshot.sessions,
+    events: { epoch: 1, lastSeq: snapshot.events.length, reset: true, entries: snapshot.events },
+    terminal: sessionId
+      ? { sessionId, epoch: 1, lastSeq: lines.length, reset: true, lines, pending: [] }
+      : null,
+  };
+}
+
+function streamSnapshots(...snapshots: DashboardSnapshot[]) {
+  let call = 0;
+  vi.mocked(api.dashboardStream).mockImplementation(async (cursor) => {
+    const snapshot = snapshots[Math.min(call, snapshots.length - 1)]!;
+    call += 1;
+    return frameFromSnapshot(snapshot, cursor);
+  });
+}
+
 describe("Dashboard panel", () => {
   beforeEach(() => {
     vi.spyOn(api, "isNativeRuntimeAvailable").mockReturnValue(true);
-    vi.spyOn(api, "dashboardSnapshot").mockResolvedValue(buildSyntheticSnapshot());
-    vi.spyOn(api, "telemetryTerminalLines").mockImplementation(async (sessionId) => terminalLinesBySession[sessionId] ?? []);
+    vi.spyOn(api, "dashboardStream").mockImplementation(async (cursor) =>
+      frameFromSnapshot(buildSyntheticSnapshot(), cursor),
+    );
     vi.spyOn(api, "telemetryClearEvents").mockResolvedValue(undefined);
     vi.spyOn(api, "telemetryClearTerminal").mockResolvedValue(undefined);
     vi.spyOn(api, "sessionStop").mockResolvedValue(undefined);
@@ -252,9 +296,7 @@ describe("Dashboard panel", () => {
       },
     };
 
-    vi.mocked(api.dashboardSnapshot)
-      .mockResolvedValueOnce(warmingUp)
-      .mockResolvedValue(settledUnavailable);
+    streamSnapshots(warmingUp, settledUnavailable);
 
     renderDashboard();
     const hwGrid = await screen.findByTestId("dashboard-hardware-grid");
@@ -270,7 +312,7 @@ describe("Dashboard panel", () => {
     const { rerender, store, onOpenModels, onNavigate } = renderDashboard(true);
     await screen.findByText("listening on 127.0.0.1:8081");
 
-    const callsWhenActive = vi.mocked(api.dashboardSnapshot).mock.calls.length;
+    const callsWhenActive = vi.mocked(api.dashboardStream).mock.calls.length;
     expect(callsWhenActive).toBeGreaterThanOrEqual(1);
 
     const pauseBtn = screen.getByRole("button", { name: "Pause" });
@@ -309,13 +351,116 @@ describe("Dashboard panel", () => {
           />
         </I18nProvider>,
       );
-      const countAfterDeactivate = vi.mocked(api.dashboardSnapshot).mock.calls.length;
+      const countAfterDeactivate = vi.mocked(api.dashboardStream).mock.calls.length;
       await act(async () => {
         vi.advanceTimersByTime(3500);
       });
-      expect(vi.mocked(api.dashboardSnapshot).mock.calls.length).toBe(countAfterDeactivate);
+      expect(vi.mocked(api.dashboardStream).mock.calls.length).toBe(countAfterDeactivate);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("follows the GPU holding the most VRAM on multi-GPU hosts and lets the user switch GPUs", async () => {
+    const base = buildSyntheticSnapshot();
+    const gpus = [
+      { index: 0, name: "Synthetic iGPU", vendor: "intel", vramUsedBytes: 1 * GIB, vramTotalBytes: 8 * GIB, utilizationPercent: 5 },
+      { index: 1, name: "Synthetic dGPU", vendor: "nvidia", vramUsedBytes: 18 * GIB, vramTotalBytes: 24 * GIB, utilizationPercent: 90 },
+    ];
+    const multiGpu: DashboardSnapshot = {
+      ...base,
+      system: {
+        ...base.system,
+        gpus,
+        history: buildHistoryPoints(4).map((point) => ({
+          ...point,
+          gpus: gpus.map(({ index, vramUsedBytes, vramTotalBytes, utilizationPercent }) => ({
+            index,
+            vramUsedBytes,
+            vramTotalBytes,
+            utilizationPercent,
+          })),
+        })),
+      },
+    };
+    streamSnapshots(multiGpu);
+
+    renderDashboard();
+    const hwGrid = await screen.findByTestId("dashboard-hardware-grid");
+    const selector = await within(hwGrid).findByRole("combobox", { name: "GPU shown" });
+    expect(selector).toHaveTextContent("GPU 1 · Synthetic dGPU");
+    expect(within(hwGrid).getByText("75.0%")).toBeVisible();
+    expect(within(hwGrid).getByText("90%")).toBeVisible();
+    expect(within(hwGrid).getByText("GPU 1 · NVIDIA")).toBeVisible();
+
+    fireEvent.click(selector);
+    fireEvent.click(await screen.findByRole("option", { name: "GPU 0 · Synthetic iGPU" }));
+    await waitFor(() => expect(within(hwGrid).getByText("12.5%")).toBeVisible());
+    expect(within(hwGrid).getByText("5%")).toBeVisible();
+    expect(within(hwGrid).getByText("GPU 0 · INTEL")).toBeVisible();
+  });
+
+  it("labels model process memory as Model RAM and hides it while no model is loaded", async () => {
+    const base = buildSyntheticSnapshot();
+    const idle: DashboardSnapshot = {
+      ...base,
+      sessions: base.sessions.map((session) => ({ ...session, state: "stopped", rssBytes: null })),
+    };
+    streamSnapshots(base, idle);
+
+    renderDashboard();
+    const hwGrid = await screen.findByTestId("dashboard-hardware-grid");
+    const ramLabel = await within(hwGrid).findByText("Model RAM 6.00 GiB");
+    expect(ramLabel).toHaveAttribute("title", "Resident memory held by loaded model processes");
+    expect(within(hwGrid).queryByText(/Model RSS/)).toBeNull();
+
+    await waitFor(() => expect(within(hwGrid).queryByText(/Model RAM/)).toBeNull(), { timeout: 2500 });
+    expect(within(hwGrid).queryByText("—")).toBeNull();
+  });
+
+  it("pauses the stream while the window is minimized and refreshes as soon as it is restored", async () => {
+    let reportMinimized: ((minimized: boolean) => void) | undefined;
+    vi.spyOn(desktop, "watchWindowMinimized").mockImplementation(async (onChange) => {
+      reportMinimized = onChange;
+      onChange(false);
+      return () => undefined;
+    });
+
+    renderDashboard();
+    await screen.findByText("listening on 127.0.0.1:8081");
+    await waitFor(() => expect(reportMinimized).toBeDefined());
+
+    vi.useFakeTimers();
+    try {
+      act(() => reportMinimized!(true));
+      const countWhileMinimized = vi.mocked(api.dashboardStream).mock.calls.length;
+      await act(async () => {
+        vi.advanceTimersByTime(3500);
+      });
+      expect(vi.mocked(api.dashboardStream).mock.calls.length).toBe(countWhileMinimized);
+
+      await act(async () => {
+        reportMinimized!(false);
+      });
+      expect(vi.mocked(api.dashboardStream).mock.calls.length).toBe(countWhileMinimized + 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("requests only new data after the first frame by sending the received cursors", async () => {
+    renderDashboard();
+    await screen.findByText("listening on 127.0.0.1:8081");
+
+    await waitFor(() => expect(vi.mocked(api.dashboardStream).mock.calls.length).toBeGreaterThanOrEqual(2), {
+      timeout: 2500,
+    });
+    const [firstCursor] = vi.mocked(api.dashboardStream).mock.calls[0]!;
+    expect(firstCursor.events).toBeUndefined();
+    expect(firstCursor.terminalSessionId).toBe("default");
+    const [nextCursor] = vi.mocked(api.dashboardStream).mock.calls.at(-1)!;
+    expect(nextCursor.events).toEqual({ epoch: 1, seq: 2 });
+    expect(nextCursor.resources).toEqual({ epoch: 1, seq: 4 });
+    expect(nextCursor.terminal).toEqual({ epoch: 1, seq: 2 });
   });
 });
