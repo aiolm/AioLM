@@ -17,6 +17,29 @@ const base: XlsxTable = {
   creator: "AioLM",
 };
 
+/** Read one part of the package, inflating it when it was deflated. */
+async function partText(bytes: Uint8Array, name: string): Promise<string> {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const end = bytes.length - 22;
+  let offset = view.getUint32(end + 16, true);
+  for (let index = 0; index < view.getUint16(end + 10, true); index += 1) {
+    const method = view.getUint16(offset + 10, true);
+    const size = view.getUint32(offset + 20, true);
+    const nameLength = view.getUint16(offset + 28, true);
+    const local = view.getUint32(offset + 42, true);
+    if (new TextDecoder().decode(bytes.subarray(offset + 46, offset + 46 + nameLength)) === name) {
+      const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+      const payload = bytes.slice(start, start + size);
+      if (method === 0) return new TextDecoder().decode(payload);
+      const source = new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(payload); controller.close(); } });
+      const stream = source.pipeThrough(new DecompressionStream("deflate-raw"));
+      return new Response(stream).text();
+    }
+    offset += 46 + nameLength;
+  }
+  throw new Error(`missing part ${name}`);
+}
+
 async function reopen(table: XlsxTable) {
   const workbook = new Workbook();
   await workbook.xlsx.load(await xlsxTable(table));
@@ -72,6 +95,23 @@ describe("xlsxTable", () => {
     expect(sheet.name).not.toMatch(/[\\/?*[\]:]/);
     expect(sheet.views[0]).toMatchObject({ state: "frozen", xSplit: 0, ySplit: 1 });
     expect(sheet.autoFilter).toBe("A1:B1");
+  });
+
+  it("counts every string cell in the shared string table and keeps each text once", async () => {
+    const bytes = await xlsxTable({ ...base, rows: [
+      { values: ["same", 1], height: 20 },
+      { values: ["same", "n/a"], height: 20 },
+      { values: ["other", null], height: 20 },
+    ] });
+    const strings = await partText(bytes, "xl/sharedStrings.xml");
+    // Two header labels plus four text cells; "same" is stored once.
+    expect(strings).toContain('count="6" uniqueCount="5"');
+    expect(strings.match(/<si>/g)).toHaveLength(5);
+  });
+
+  it("drops the XML noncharacters U+FFFE and U+FFFF from text", async () => {
+    const workbook = await reopen({ ...base, rows: [{ values: ["a￾b￿c", 1], height: 20 }] });
+    expect(workbook.worksheets[0]!.getCell(2, 1).value).toBe("abc");
   });
 
   it("writes a readable package without compression support", async () => {

@@ -53,7 +53,7 @@ const STYLE_BODY = 2;
 const INVALID_SHEET_CHARS = /[\\/?*[\]:]/g;
 
 // XML 1.0 forbids most C0 controls even when escaped.
-const INVALID_XML_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/g;
+const INVALID_XML_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;
 
 function escapeXml(text: string): string {
   return text
@@ -142,7 +142,10 @@ export async function xlsxTable(table: XlsxTable): Promise<Uint8Array> {
 
   const strings: string[] = [];
   const stringIndex = new Map<string, number>();
+  // `count` is every string cell; `uniqueCount` is the table length.
+  let stringRefs = 0;
   const shared = (text: string) => {
+    stringRefs += 1;
     let index = stringIndex.get(text);
     if (index === undefined) {
       index = strings.length;
@@ -203,7 +206,7 @@ export async function xlsxTable(table: XlsxTable): Promise<Uint8Array> {
 
   const sharedStrings =
     XML_HEADER +
-    `<sst xmlns="${MAIN_NS}" count="${strings.length}" uniqueCount="${strings.length}">${strings
+    `<sst xmlns="${MAIN_NS}" count="${stringRefs}" uniqueCount="${strings.length}">${strings
       .map((text) => `<si><t xml:space="preserve">${escapeXml(text)}</t></si>`)
       .join("")}</sst>`;
 
