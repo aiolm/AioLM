@@ -1,5 +1,11 @@
 //! Vendor-agnostic Windows live GPU telemetry via DXGI adapter enumeration
 //! and Windows Performance Data Helper (PDH) GPU counters.
+//!
+//! The PDH parsing helpers are plain functions so their tests run on every
+//! platform; only the Windows build calls them outside tests.
+#![cfg_attr(not(windows), allow(dead_code))]
+
+#[cfg(any(windows, test))]
 use super::system::GpuTelemetry;
 use std::collections::HashMap;
 

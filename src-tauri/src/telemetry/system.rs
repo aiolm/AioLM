@@ -435,7 +435,7 @@ fn sample_ram_usage() -> (Option<u64>, Option<u64>) {
 
 #[cfg(not(any(windows, target_os = "linux")))]
 fn sample_ram_usage() -> (Option<u64>, Option<u64>) {
-    (None, crate::performance_memory::system_memory_bytes())
+    (None, crate::hardware_memory::system_memory_bytes())
 }
 
 fn parse_optional_f64(raw: &str) -> Option<f64> {
