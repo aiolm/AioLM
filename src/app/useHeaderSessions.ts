@@ -235,6 +235,16 @@ export function useHeaderSessions({ store, active, startDefault, stopDefault }: 
     ? modelDisplayName(session.model) || copy.defaultTag
     : session.name, [copy.defaultTag]);
 
+  // A load reads the switch as shown, even while its save is still in flight.
+  const allowConcurrent = concurrentDraft?.value ?? !(store.cfg?.stop_existing_sessions_on_load ?? true);
+  const setAllowConcurrent = (next: boolean) => {
+    const draft = { value: next };
+    setConcurrentDraft(draft);
+    void store.updateConfig({ stop_existing_sessions_on_load: !next })
+      .catch(failure => setError(errorMessage(failure)))
+      .finally(() => setConcurrentDraft(current => current === draft ? null : current));
+  };
+
   const stopOne = async (session: HeaderSession) => {
     setBusy(session.id, true);
     try {
@@ -297,7 +307,7 @@ export function useHeaderSessions({ store, active, startDefault, stopDefault }: 
         store,
         cfg,
         t,
-        stopExisting: cfg?.stop_existing_sessions_on_load ?? true,
+        stopExisting: !allowConcurrent,
         editing: null,
         hasUnsavedChanges: false,
         currentEdit: { current: { selectedId: "", editing: null } },
@@ -316,15 +326,6 @@ export function useHeaderSessions({ store, active, startDefault, stopDefault }: 
     } finally {
       setBusy(id, false);
     }
-  };
-
-  const allowConcurrent = concurrentDraft?.value ?? !(store.cfg?.stop_existing_sessions_on_load ?? true);
-  const setAllowConcurrent = (next: boolean) => {
-    const draft = { value: next };
-    setConcurrentDraft(draft);
-    void store.updateConfig({ stop_existing_sessions_on_load: !next })
-      .catch(failure => setError(errorMessage(failure)))
-      .finally(() => setConcurrentDraft(current => current === draft ? null : current));
   };
 
   return {

@@ -144,7 +144,7 @@ export default function HeaderSessionSwitcher({ controller, triggerModel, trigge
             className="app-icon-button app-icon-button--sm"
             aria-label={formatHeaderSessionText(copy.loadNamed, { name })}
             title={formatHeaderSessionText(copy.loadNamed, { name })}
-            disabled={busy || (!session.isDefault && !session.model.trim())}
+            disabled={busy || controller.concurrentPending || (!session.isDefault && !session.model.trim())}
             onClick={() => void controller.startSession(session.id)}
           >
             <PlayIcon />

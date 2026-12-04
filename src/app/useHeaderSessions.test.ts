@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import * as api from "../shared/api/index";
+import * as sessionLoad from "../features/models/sessionLoad";
 import { I18nProvider } from "../shared/i18n/i18n";
 import { setSessionActivity } from "../shared/state/sessionActivity";
 import type { AppStore } from "../shared/state/store";
@@ -172,6 +173,24 @@ describe("useHeaderSessions", () => {
     expect(view.result.current.allowConcurrent).toBe(false);
     await act(async () => { view.result.current.setAllowConcurrent(true); });
     expect(store.updateConfig).toHaveBeenCalledWith({ stop_existing_sessions_on_load: false });
+    view.unmount();
+  });
+
+  it("loads with the concurrent choice as shown while its save is still pending", async () => {
+    const store = createTestStore({ stop_existing_sessions_on_load: true });
+    store.cfg = { ...store.cfg!, sessions: [definition("coder")] };
+    let finishSave: () => void = () => {};
+    vi.mocked(store.updateConfig).mockImplementation(() => new Promise(resolve => { finishSave = () => resolve(store.cfg!); }));
+    const load = vi.spyOn(sessionLoad, "loadSession").mockResolvedValue(undefined);
+    const view = mount(store, []);
+    act(() => view.result.current.setAllowConcurrent(true));
+    expect(view.result.current.allowConcurrent).toBe(true);
+    expect(view.result.current.concurrentPending).toBe(true);
+    // The saved config still says "stop existing"; the load must follow the switch.
+    expect(store.getConfig()?.stop_existing_sessions_on_load).toBe(true);
+    await act(async () => { await view.result.current.startSession("coder"); });
+    expect(load).toHaveBeenCalledWith(expect.objectContaining({ id: "coder" }), expect.objectContaining({ stopExisting: false }));
+    await act(async () => { finishSave(); });
     view.unmount();
   });
 });

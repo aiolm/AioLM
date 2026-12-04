@@ -22,7 +22,7 @@ import { PanelBoundary } from "../shared/ui/ErrorBoundary";
 import { navigationGroups, navigationText, type ViewId } from "./navigation";
 import AppHeader from "./AppHeader";
 import AppSidebar from "./AppSidebar";
-import { headerTrayState, isLiveSessionState, sessionStopBlocked, useHeaderSessions, type HeaderSession } from "./useHeaderSessions";
+import { headerTrayState, isErrorSessionState, isLiveSessionState, sessionStopBlocked, useHeaderSessions, type HeaderSession } from "./useHeaderSessions";
 import { formatHeaderSessionText, headerSessionsCopy } from "../shared/i18n/headerSessionsCopy";
 import { sessionDefinitionFromStatus } from "../shared/runtime/sessionUtils";
 import InitialSurface, { SurfaceLoading } from "../shared/ui/InitialSurface";
@@ -431,14 +431,23 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   const isStopAction = serverState === "running" || serverState === "starting";
   const isStoppingOrBusy = serverState === "stopping" || (serverBusy && !isStopAction);
   const serverActionLabel = isStopAction ? t("action.stop") : isStoppingOrBusy ? t("status.working") : t("action.start");
-  // A live named session in focus is unloaded on its own; otherwise the action is the default slot's.
-  const headerTargetsSession = !focusedSession.isDefault && focusedLive;
+  // A named session in focus, live or failed, is controlled on its own so the
+  // action never targets a different model than the header names; otherwise the
+  // action is the default slot's.
+  const focusedFailed = !focusedSession.isDefault && isErrorSessionState(focusedSession.state);
+  const headerTargetsSession = !focusedSession.isDefault && (focusedLive || focusedFailed);
   const focusedBusy = headerSessions.busyIds.has(focusedSession.id);
   const focusedCanStop = focusedSession.state === "running" || focusedSession.state === "starting";
-  const headerStops = headerTargetsSession ? focusedCanStop : isStopAction;
+  // A saved failed session is retried; one that was never saved can only be cleared.
+  const focusedRetry = focusedFailed && Boolean(focusedSession.definition?.models.primary_model.trim());
+  const headerStops = headerTargetsSession ? (focusedFailed ? !focusedRetry : focusedCanStop) : isStopAction;
   const headerStopBlocked = headerStops && (headerTargetsSession || focusedSession.isDefault) && sessionStopBlocked(focusedSession);
-  const headerActionLabel = headerTargetsSession ? (focusedCanStop && !focusedBusy ? t("action.stop") : t("status.working")) : serverActionLabel;
-  const canControlHeader = !headerStopBlocked && (headerTargetsSession ? focusedCanStop && !focusedBusy : Boolean(store.cfg) && !isStoppingOrBusy);
+  const headerActionLabel = headerTargetsSession
+    ? focusedBusy || focusedSession.state === "stopping" ? t("status.working") : focusedRetry ? t("action.start") : t("action.stop")
+    : serverActionLabel;
+  const canControlHeader = !headerStopBlocked && (headerTargetsSession
+    ? !focusedBusy && (focusedFailed ? !(focusedRetry && headerSessions.concurrentPending) : focusedCanStop)
+    : Boolean(store.cfg) && !isStoppingOrBusy);
   const headerCopy = headerSessionsCopy[locale];
   // A live named session that was never saved is described from its summary, as the model library does.
   const openHeaderSessionSettings = (session: HeaderSession, section: "model" | "runtime") => {
@@ -447,7 +456,9 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
     const definition = session.definition ?? (cfg && session.summary ? sessionDefinitionFromStatus(session.summary, cfg) : undefined);
     modelSettings.open({ target: { kind: "session", sessionId: session.id }, section, ...(definition ? { definition } : {}) });
   };
-  const headerActionAriaLabel = headerStops && liveModelName ? formatHeaderSessionText(headerCopy.stopNamed, { name: liveModelName }) : undefined;
+  const headerActionAriaLabel = !liveModelName ? undefined
+    : headerStops ? formatHeaderSessionText(headerCopy.stopNamed, { name: liveModelName })
+      : focusedRetry ? formatHeaderSessionText(headerCopy.loadNamed, { name: liveModelName }) : undefined;
   const headerActionTitle = headerStopBlocked
     ? formatHeaderSessionText(headerCopy.stopBlocked, { name: liveModelName || headerCopy.defaultTag, count: focusedSession.activeRequests })
     : headerActionAriaLabel;
@@ -519,7 +530,9 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
         onOpenModels={openModels}
         onOpenSessionSettings={session => openHeaderSessionSettings(session, "model")}
         onOpenRuntimeSettings={() => openHeaderSessionSettings(focusedSession, "runtime")}
-        onToggleServer={() => void (headerTargetsSession ? headerSessions.stopSession(focusedSession.id) : isStopAction ? stopDefaultSession() : startDefaultSession())}
+        onToggleServer={() => void (headerTargetsSession
+          ? focusedRetry ? headerSessions.startSession(focusedSession.id) : headerSessions.stopSession(focusedSession.id)
+          : isStopAction ? stopDefaultSession() : startDefaultSession())}
         paletteOpen={paletteOpen}
         paletteTriggerLabel={paletteCopy.trigger}
         paletteShortcut={paletteShortcut}

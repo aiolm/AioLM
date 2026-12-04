@@ -2,6 +2,7 @@ import type { ComponentProps, ReactNode, RefObject } from "react";
 import type * as api from "../shared/api/index";
 import { modelStatusKey } from "../shared/lib/serverLifecycle";
 import { modelActions } from "../shared/i18n/modelActions";
+import { headerSessionsCopy } from "../shared/i18n/headerSessionsCopy";
 import { useI18n } from "../shared/i18n/i18n";
 import ActivityCenter from "../shared/ui/centers/ActivityCenter";
 import DownloadsCenter from "../shared/ui/DownloadsCenter";
@@ -107,7 +108,7 @@ export default function AppHeader({
         <span className="aiolm-location">{title}</span>
       </div>
 
-      <div className="aiolm-runtime-context" role="group" aria-label={modelCopy.defaultScope}>
+      <div className="aiolm-runtime-context" role="group" aria-label={headerSessionsCopy[locale].title}>
         <LaunchStatusCenter
           statusLabel={t(modelStatusKey(serverState))}
           statusLabels={serverStatusLabels}

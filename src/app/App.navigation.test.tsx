@@ -6,6 +6,7 @@ import { createTestStore } from "../testing/appStore";
 import type { AppStore } from "../shared/state/store";
 import App from "./App";
 import * as api from "../shared/api/index";
+import * as sessionLoad from "../features/models/sessionLoad";
 import { finishTask, getTaskSnapshot, registerTask, removeTask, updateTask } from "../shared/state/taskRegistry";
 import { LocalTaskCancelButton } from "../shared/ui/TaskCancellation";
 import { resetPendingDownloadsStoreForTests } from "../shared/state/pendingDownloadsStore";
@@ -284,7 +285,7 @@ describe("Workspace navigation", () => {
     store = createTestStore({ active_model: 'models/next.gguf' });
     store.status = { state: 'running', model: 'models/loaded.gguf' };
     mount();
-    const execution = screen.getByRole('group', { name: 'Default execution' });
+    const execution = screen.getByRole('group', { name: 'Model sessions' });
     expect(execution.querySelector('.aiolm-context-scope')).toBeNull();
     expect(within(execution).getByTestId('launch-status-trigger')).toHaveTextContent('model loaded');
     expect(within(execution).getByRole('button', { name: 'Unload loaded.gguf' })).toBeEnabled();
@@ -657,6 +658,40 @@ describe("Workspace navigation", () => {
     expect(store.stop).not.toHaveBeenCalled();
     expect(await screen.findByRole("button", { name: "Choose model" })).toBeVisible();
     await waitFor(() => expect(syncSpy).toHaveBeenLastCalledWith("en", "stopped", null));
+  });
+
+  it("aims the header action at a failed named session it shows instead of the default slot", async () => {
+    vi.spyOn(api, "isNativeRuntimeAvailable").mockReturnValue(true);
+    vi.spyOn(api, "syncTrayState").mockResolvedValue(undefined);
+    const load = vi.spyOn(sessionLoad, "loadSession").mockResolvedValue(undefined);
+    const unload = vi.spyOn(api, "sessionUnload").mockResolvedValue(undefined);
+    const summaries = vi.spyOn(api, "sessionSummaryList").mockResolvedValue([
+      { id: "coder", name: "coder", state: "failed", model: "models/coder.gguf" },
+    ]);
+    const coder: api.SessionDefinition = {
+      id: "coder", name: "coder", enabled: true,
+      models: { primary_model: "models/coder.gguf", mmproj: "", draft_model: "" },
+      gpu: { gpu_ids: [], main_gpu: null, split_mode: "none", tensor_split: [], draft_gpu_id: null },
+    };
+    store.cfg = { ...store.cfg!, sessions: [coder] };
+    store.status = { state: "stopped" };
+    const view = mount();
+
+    // A saved failure is retried as that session, never by starting the default model.
+    const retry = await screen.findByRole("button", { name: "Load coder.gguf" });
+    await act(async () => { fireEvent.click(retry); });
+    expect(load).toHaveBeenCalledWith(coder, expect.objectContaining({ stopExisting: true }));
+    expect(store.start).not.toHaveBeenCalled();
+    view.unmount();
+
+    // A failure that was never saved cannot be retried from the header, only cleared.
+    summaries.mockResolvedValue([{ id: "vision", name: "vision", state: "crashed", model: "models/vision.gguf" }]);
+    mount();
+    const clear = await screen.findByRole("button", { name: "Unload vision.gguf" });
+    await act(async () => { fireEvent.click(clear); });
+    expect(unload).toHaveBeenCalledWith("vision");
+    expect(store.start).not.toHaveBeenCalled();
+    expect(store.stop).not.toHaveBeenCalled();
   });
 
   it("supports global keyboard shortcuts (Ctrl+,, Ctrl+B, Ctrl+N) and syncs native tray presentation", async () => {
