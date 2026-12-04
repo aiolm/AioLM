@@ -12,13 +12,14 @@ use super::state::{
     configured_server_url, read_first_state, recorded_server_port, serialized_state,
     state_paths_for, validate_state_url, CommandLock, HeadlessState,
 };
-use super::*;
 use aiolm_lib::config;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::{env, fs};
 
+#[cfg(windows)]
+use super::isolate_standard_handles;
 #[cfg(any(windows, unix))]
 use super::process::terminate_pid;
 #[cfg(unix)]
