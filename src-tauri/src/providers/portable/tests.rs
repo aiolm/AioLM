@@ -1,4 +1,29 @@
+use super::archive::{read_archive_files, short_nonce};
+use super::freeze::required_packages;
+use super::manifest::safe_archive_path;
+use super::platform::{current_arch, current_os, normalize_arch};
 use super::*;
+use crate::providers::python_env::{
+    run_logged, LoggedOperation, StagingCleanup, MANIFEST as RUNTIME_MANIFEST_FILE,
+    MANIFEST_FORMAT as RUNTIME_MANIFEST_FORMAT,
+};
+use crate::providers::{metal_env, python_env, ProviderId};
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+#[cfg(test)]
+use super::archive::{provider_root, read_archive, sha256_bytes};
+#[cfg(test)]
+use super::bundle::inventory_wheels;
+#[cfg(test)]
+use super::freeze::MLX_LM_UPSTREAM;
+#[cfg(test)]
+use crate::providers::python_env::MAX_OUTPUT_LINE;
 
 fn synthetic_platform() -> PortablePlatform {
     PortablePlatform {
