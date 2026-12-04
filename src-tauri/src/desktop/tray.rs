@@ -180,6 +180,7 @@ pub(crate) fn restore_main_window<R: Runtime>(app: &AppHandle<R>) {
                 if let Ok(native) = restore.gtk_window() {
                     native.present_with_time(gtk::current_event_time());
                 }
+                super::window_state::apply_pending_maximize(&restore);
             });
         }
         #[cfg(not(target_os = "linux"))]
@@ -187,6 +188,7 @@ pub(crate) fn restore_main_window<R: Runtime>(app: &AppHandle<R>) {
             let _ = window.show();
             let _ = window.unminimize();
             let _ = window.set_focus();
+            super::window_state::apply_pending_maximize(&window);
         }
     }
 }

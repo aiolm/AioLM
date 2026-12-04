@@ -40,7 +40,7 @@ pub(crate) use desktop::desktop_notifications;
 #[cfg(windows)]
 use desktop::startup;
 pub use desktop::window_appearance;
-pub(crate) use desktop::{app_origin, attachment_drop, native_confirm, tray};
+pub(crate) use desktop::{app_origin, attachment_drop, native_confirm, tray, window_state};
 pub(crate) use jobs::{cancellation, download_jobs, launch_jobs};
 pub use performance_bench::memory as performance_memory;
 #[cfg(target_os = "macos")]
@@ -243,7 +243,11 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
     let app = builder
         .manage(AppState::default())
-        .on_window_event(attachment_drop::on_window_event)
+        .manage(window_state::WindowStateTracker::default())
+        .on_window_event(|window, event| {
+            attachment_drop::on_window_event(window, event);
+            window_state::on_window_event(window, event);
+        })
         .invoke_handler(tauri::generate_handler![
             window_chrome,
             window_identity,
@@ -445,14 +449,10 @@ pub fn run() {
                 if let Err(error) = window.set_decorations(false) {
                     eprintln!("could not remove the native title bar: {error}");
                 }
-                // Open maximized: the workspaces are laid out to use the whole
-                // display, and the configured 1280x800 size remains the restored
-                // size. Maximizing while still hidden, after the frame is removed,
-                // makes the first visible frame fill the work area instead of the
-                // window growing after it appears.
-                if let Err(error) = window.maximize() {
-                    eprintln!("could not maximize the initial window: {error}");
-                }
+                // Restore the previous window size (or the 1280x800 default on
+                // first launch) before the first visible frame appears, and
+                // maximize only when the previous session ended maximized.
+                window_state::restore_main_window(&window, start_minimized);
                 // A sign-in launch of `--start-minimized` keeps the window as
                 // it was built: hidden. Only the tray icon, installed below,
                 // brings it back. The webview still loads, so the API server
@@ -501,6 +501,7 @@ pub fn run() {
     if let Err(error) = app.state::<AppState>().init_persistent_api_key() {
         eprintln!("could not initialize persistent API key: {error}");
     }
+    window_state::enable_persistence(app.handle());
     // Installers from earlier successful updates outlive the process that
     // launched them; reclaim their staging once no installer can be using it.
     std::thread::spawn(app_update::purge_stale_update_directories);
@@ -593,6 +594,7 @@ pub fn run() {
             app_handle.exit(0);
         }
         RunEvent::Exit => {
+            window_state::flush(app_handle);
             if let Some(state) = app_handle.try_state::<AppState>() {
                 state.begin_normal_exit();
                 shutdown_managed_processes(&state);

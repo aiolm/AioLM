@@ -7,3 +7,4 @@ pub(crate) mod native_confirm;
 pub(crate) mod startup;
 pub(crate) mod tray;
 pub mod window_appearance;
+pub(crate) mod window_state;
