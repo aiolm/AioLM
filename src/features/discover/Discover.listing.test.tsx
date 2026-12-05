@@ -227,6 +227,38 @@ describe("Discover listing and installed files", () => {
     await waitFor(() => expect(store.updateConfig).toHaveBeenCalledWith({ active_model: "/library/hf/owner/model/model.gguf" }));
   });
 
+  it("marks a file installed when a download started elsewhere completes while the list is open", async () => {
+    vi.mocked(api.hfModelFiles).mockResolvedValue(ggufOnly([
+      { path: "model.gguf", size_bytes: 1000, is_mmproj: false, download_url: "" },
+    ]));
+    render(<I18nProvider initialLocale="en"><DiscoverPanel store={createTestStore()} /></I18nProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: /owner\/model/ }));
+    expect(await screen.findByRole("button", { name: "Download: model.gguf" })).toBeInTheDocument();
+    // A resume from the download center, or one begun before this panel opened.
+    act(() => { registerTask({ id: "model-download:elsewhere", kind: "model-download", downloadKind: "gguf", repoId: "owner/model",
+      filePath: "model.gguf", label: "model.gguf", interruptible: true, pausable: true, cancel: () => undefined }); });
+    vi.mocked(api.hfInstalledFiles).mockResolvedValue([
+      { path: "model.gguf", local_path: "/library/hf/owner/model/model.gguf", size_bytes: 1000, missing_shards: [] },
+    ]);
+    act(() => { finishTask("model-download:elsewhere", "completed"); });
+    expect(await screen.findByRole("button", { name: "Installed: model.gguf" })).toBeDisabled();
+  });
+
+  it("offers the download again once the library deletes the file", async () => {
+    vi.mocked(api.hfModelFiles).mockResolvedValue(ggufOnly([
+      { path: "model.gguf", size_bytes: 1000, is_mmproj: false, download_url: "" },
+    ]));
+    vi.mocked(api.hfInstalledFiles).mockResolvedValue([
+      { path: "model.gguf", local_path: "/library/hf/owner/model/model.gguf", size_bytes: 1000, missing_shards: [] },
+    ]);
+    render(<I18nProvider initialLocale="en"><DiscoverPanel store={createTestStore()} /></I18nProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: /owner\/model/ }));
+    expect(await screen.findByRole("button", { name: "Installed: model.gguf" })).toBeDisabled();
+    vi.mocked(api.hfInstalledFiles).mockResolvedValue([]);
+    act(() => { window.dispatchEvent(new Event(MODEL_CATALOG_CHANGED)); });
+    await clickDownload("Download: model.gguf");
+  });
+
   it("never marks another repository's file of the same name installed", async () => {
     vi.mocked(api.hfSearchModels).mockResolvedValue([listed("owner/first"), listed("owner/second")]);
     vi.mocked(api.hfModelFiles).mockResolvedValue(ggufOnly([

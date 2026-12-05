@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import * as api from '../../shared/api/index';
 import { matches, type InstalledLookup, type DiscoverFeedback } from './discoverControllerTypes';
+import { MODEL_CATALOG_CHANGED } from '../model-settings/useModelCatalog';
+import { getModelDownloadSnapshot, subscribeTasks } from '../../shared/state/taskRegistry';
+
+/** Model downloads that have completed, each finish counted once. */
+function completedDownloads(): Set<string> {
+  return new Set(getModelDownloadSnapshot()
+    .filter(task => task.state === 'completed')
+    .map(task => `${task.id}:${task.finishedAt ?? ''}`));
+}
 
 /** Catalog requests and installed answers are stamped with their repository identity. */
 export function useDiscoverCatalog({ active, modelsDir, resetFeedback, setIncludeCompanions, setError }: {
@@ -34,6 +43,26 @@ export function useDiscoverCatalog({ active, modelsDir, resetFeedback, setInclud
   const searchGeneration = useRef(0);
   const inspectGeneration = useRef(0);
   const installedGeneration = useRef(0);
+
+  // Files reach the disk from more places than this panel's own transfers: a
+  // download resumed from the download center, one started before the panel
+  // was last opened, a model update, or a deletion from the library. Whatever
+  // finishes, read the open repository's marks again so its rows say
+  // "Installed" (or offer the download again) at once.
+  useEffect(() => {
+    const refresh = () => setInstalledRevision((revision) => revision + 1);
+    let finished = completedDownloads();
+    const unsubscribe = subscribeTasks(() => {
+      const next = completedDownloads();
+      if ([...next].some((key) => !finished.has(key))) refresh();
+      finished = next;
+    });
+    window.addEventListener(MODEL_CATALOG_CHANGED, refresh);
+    return () => {
+      unsubscribe();
+      window.removeEventListener(MODEL_CATALOG_CHANGED, refresh);
+    };
+  }, []);
   const queryRef = useRef(query);
   queryRef.current = query;
   const sortRef = useRef(sort);
