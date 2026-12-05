@@ -341,7 +341,7 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
   };
 
   const removeModel = async (model: api.GgufModel) => {
-    if (modelUpdates.busy || serverRunning || modelUsage(model)) {
+    if (modelUpdates.isUpdating(model.path) || serverRunning || modelUsage(model)) {
       notify(t("ui.stopBeforeDelete"));
       return;
     }
@@ -351,7 +351,6 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
     }
     const remove = async () => {
       setPendingConfirm(null);
-      if (hasActiveModelDownload()) return;
       // A benchmark may have started while the confirmation was open.
       if (benchmarkActive()) {
         notify(t("ui.stopBenchmarkBeforeDelete"));

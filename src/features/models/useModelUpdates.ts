@@ -142,6 +142,13 @@ export function useModelUpdates({ active, directory, catalog, blocked }: {
     updateError: eligible && failure?.catalog === catalog ? failure.message : undefined,
     updating,
     busy,
+    /**
+     * Whether `path` is being updated, the only download that blocks deleting
+     * it here. Other downloads may run on: the backend refuses a deletion only
+     * when it overlaps a transfer's files, and says so.
+     */
+    isUpdating: (path: string) => updating === path
+      || downloadTasks.some(task => isDownloadTaskActive(task) && task.downloadKind === 'update' && task.filePath === path),
     refresh,
     update,
   };

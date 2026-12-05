@@ -1,12 +1,13 @@
 import { useRef, useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../../shared/api/index';
 import type { AppConfig } from '../../shared/api/types';
 import type { AppStore } from '../../shared/state/store';
 import { createConfigSaveQueue } from '../../shared/state/configSaveQueue';
 import { I18nProvider } from '../../shared/i18n/i18n';
 import { testConfig } from '../../testing/appStore';
+import { getTaskSnapshot, registerTask, removeTask } from '../../shared/state/taskRegistry';
 import { defined } from '../../testing/assertDefined';
 import ModelsPanel from './Models';
 
@@ -115,6 +116,34 @@ beforeEach(() => {
   localStorage.clear();
   vi.mocked(api.isNativeRuntimeAvailable).mockReturnValue(true);
   vi.mocked(api.sessionList).mockResolvedValue([]);
+});
+
+describe('model deletion beside downloads', () => {
+  const download = (filePath: string, downloadKind: 'gguf' | 'update') => registerTask({
+    id: `model-download:`, kind: 'model-download', downloadKind, label: filePath, filePath,
+    repoId: 'synthetic/repo', interruptible: true, pausable: true, cancel: () => undefined,
+  });
+  afterEach(() => { act(() => { for (const task of getTaskSnapshot()) removeTask(task.id); }); });
+
+  it('deletes a library model while another model downloads', async () => {
+    const f = fixture(beta);
+    render(<f.View />);
+    act(() => { download('synthetic/other.gguf', 'gguf'); });
+    await beginAlphaDeletion();
+    await act(async () => { f.release(); await f.guarded; });
+    await waitFor(() => expect(f.removed).toEqual(new Set([alpha])));
+  });
+
+  it('keeps a model from deletion only while that model itself is updating', async () => {
+    const f = fixture(beta);
+    render(<f.View />);
+    act(() => { download(alpha, 'update'); });
+    const updating = await screen.findByRole('button', { name: 'Delete: alpha.gguf' });
+    await waitFor(() => expect(updating).toBeDisabled());
+    expect(screen.getByRole('button', { name: 'Delete: beta.gguf' })).toBeEnabled();
+    act(() => { removeTask(`model-download:`); });
+    await waitFor(() => expect(updating).toBeEnabled());
+  });
 });
 
 describe('model deletion and current saved selection', () => {
