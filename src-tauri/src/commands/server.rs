@@ -149,7 +149,7 @@ pub(crate) async fn prepare_launch_for_operation(
 }
 
 fn ensure_launch_allowed(state: &AppState, launch_cancel: &AtomicBool) -> Result<(), AppError> {
-    if state.runtime_busy.load(Ordering::Acquire) {
+    if state.runtime_changing() {
         return Err(AppError::busy(
             "a runtime operation is in progress; wait for it to finish before starting the server",
         ));

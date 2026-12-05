@@ -156,6 +156,40 @@ describe('provider runtime removal', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('removes an installed runtime while a new environment downloads, but not during an export', async () => {
+    savePreferences({ ...defaultPreferences(), advanced: { confirmDestructiveActions: false } });
+    const install = deferred<api.PortableRuntimeManifest>();
+    mocked.providerInstall.mockReturnValue(install.promise);
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: 'Install isolated environment 0.31.0' }));
+    await waitFor(() => expect(mocked.providerInstall).toHaveBeenCalledOnce());
+    const remove = screen.getByRole('button', { name: 'Remove' });
+    expect(remove).toBeEnabled();
+    fireEvent.click(remove);
+    await waitFor(() => expect(mocked.providerRemove).toHaveBeenCalledExactlyOnceWith('vllm', 'portable-0-31-0-synthetic'));
+    // The install keeps running and still owns its cancel.
+    expect(environmentTask()?.state).toBe('running');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeVisible();
+    install.reject(new Error('stopped'));
+    await waitFor(() => expect(environmentTask()?.state).toBe('failed'));
+
+    const exported = deferred<api.PortableExportInfo>();
+    mocked.providerPortableExport.mockReturnValue(exported.promise);
+    fireEvent.click(await exportButton());
+    await waitFor(() => expect(mocked.providerPortableExport).toHaveBeenCalledOnce());
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeDisabled();
+    exported.reject(new Error('stopped'));
+  });
+
+  it('removes while another runtime downloads elsewhere, unless that work is exclusive', async () => {
+    const panel = (removalBlocked: boolean) => <I18nProvider initialLocale="en"><ProviderEnvironments active operationBusy removalBlocked={removalBlocked} /></I18nProvider>;
+    const view = render(panel(false));
+    expect(await screen.findByRole('button', { name: 'Remove' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Import Python runtime bundle' })).toBeDisabled();
+    view.rerender(panel(true));
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeDisabled();
+  });
+
   it('does not remove after approval if a model session became busy while confirmation was open', async () => {
     const panel = (resourcesInUse: boolean) => <I18nProvider initialLocale="en"><ProviderEnvironments active resourcesInUse={resourcesInUse} /></I18nProvider>;
     const view = render(panel(false));

@@ -172,7 +172,7 @@ fn begin_deep_verification(state: &AppState) -> Result<tokio::sync::MutexGuard<'
     if state.exiting.load(Ordering::Acquire) {
         return Err(AppError::cancelled("application is exiting"));
     }
-    if state.runtime_busy.load(Ordering::Acquire) {
+    if state.runtime_changing() {
         return Err(AppError::busy(
             "wait for the runtime operation to finish before deep verification",
         ));

@@ -23,7 +23,7 @@ import { isIpcErrorKind } from '../../../shared/api/ipcError';
 
 const TASK_ID = 'provider-environment-operation';
 
-export default function ProviderEnvironments({ active, provider: selectedProvider, initialCatalog, initialRuntimes, revision: refreshRevision = 0, cfg, resourcesInUse = false, operationBusy = false, onBusyChange, onRemoved }: { active: boolean; provider?: api.ProviderId; initialCatalog?: api.ProviderDescription[]; initialRuntimes?: api.RuntimeInstance[]; revision?: number; cfg?: api.AppConfig | null; resourcesInUse?: boolean; operationBusy?: boolean; onBusyChange?: (busy: boolean) => void; onRemoved?: () => Promise<void> | void }) {
+export default function ProviderEnvironments({ active, provider: selectedProvider, initialCatalog, initialRuntimes, revision: refreshRevision = 0, cfg, resourcesInUse = false, operationBusy = false, removalBlocked = operationBusy, onBusyChange, onRemoved }: { active: boolean; provider?: api.ProviderId; initialCatalog?: api.ProviderDescription[]; initialRuntimes?: api.RuntimeInstance[]; revision?: number; cfg?: api.AppConfig | null; resourcesInUse?: boolean; operationBusy?: boolean; /** Runtime work elsewhere that keeps runtimes from being removed; a download install does not. */ removalBlocked?: boolean; onBusyChange?: (busy: boolean) => void; onRemoved?: () => Promise<void> | void }) {
   const { locale, t } = useI18n(); const copy = providerCopy[locale];
   const translate = useRef(t);
   translate.current = t;
@@ -34,8 +34,15 @@ export default function ProviderEnvironments({ active, provider: selectedProvide
   const [pendingRemoval, setPendingRemoval] = useState<api.RuntimeInstance | null>(null);
   const removalCopy = runtimeAdapterCopy[locale];
   const removalReferences = pendingRemoval ? providerRuntimeReferences(cfg, pendingRemoval.provider, pendingRemoval.id) : [];
-  const lockReason = resourcesInUse ? t('ui.stopSessionsBeforeRuntime') : operationBusy ? runtimeAutoCopy[locale].operationLocked : undefined;
-  const blocked = resourcesInUse || operationBusy;
+  // A removal runs on its own, beside an install: the install writes a new
+  // runtime under a fresh id, so it never touches one that is being removed.
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [installing, setInstalling] = useState(false);
+  const removalLock = useRef(false);
+  const lockReason = resourcesInUse ? t('ui.stopSessionsBeforeRuntime') : operationBusy || removing !== null ? runtimeAutoCopy[locale].operationLocked : undefined;
+  const blocked = resourcesInUse || operationBusy || removing !== null;
+  const removalAllowed = !resourcesInUse && !removalBlocked && removing === null && (!busy || installing);
+  const removalLockReason = resourcesInUse ? t('ui.stopSessionsBeforeRuntime') : removalAllowed ? undefined : runtimeAutoCopy[locale].operationLocked;
   const operationLock = useRef<{ cancelRequested: boolean } | null>(null);
   const [cancellable, setCancellable] = useState(false);
   const [progress, setProgress] = useState(''); const [revision, setRevision] = useState(0);
@@ -54,7 +61,8 @@ export default function ProviderEnvironments({ active, provider: selectedProvide
     void Promise.all([api.providerCatalog(), api.providerRuntimes()]).then(([catalog, runtimes]) => { if (current) { setCatalog(catalog); setRuntimes(runtimes); } }).catch(cause => { if (current) setError(errorMessage(cause)); });
     return () => { current = false; };
   }, [active, revision, refreshRevision]);
-  useEffect(() => { onBusyChange?.(busy); }, [busy, onBusyChange]);
+  const panelBusy = busy || removing !== null;
+  useEffect(() => { onBusyChange?.(panelBusy); }, [panelBusy, onBusyChange]);
   useEffect(() => {
     if ((!active && !busy) || !api.isNativeRuntimeAvailable()) return;
     let closed = false; let unlisten: (() => void) | undefined;
@@ -80,11 +88,11 @@ export default function ProviderEnvironments({ active, provider: selectedProvide
       setError(message);
     }
   };
-  const run = async (label: string, operation: () => Promise<unknown>, options: { cancellable?: boolean; notifyDownload?: boolean; inventory?: boolean } = {}) => {
+  const run = async (label: string, operation: () => Promise<unknown>, options: { cancellable?: boolean; notifyDownload?: boolean; inventory?: boolean; install?: boolean } = {}) => {
     if (operationLock.current || blocked) return;
     const currentOperation = { cancelRequested: false };
     operationLock.current = currentOperation;
-    setBusy(true); setCancellable(options.cancellable ?? false); setError(''); setProgress(''); setResult('');
+    setBusy(true); setCancellable(options.cancellable ?? false); setInstalling(options.install ?? false); setError(''); setProgress(''); setResult('');
     registerTask({ id: TASK_ID, kind: 'runtime', label, interruptible: true,
       ...(options.cancellable ? { cancel: () => cancelOperation(currentOperation) } : {}),
       ...(options.notifyDownload ? { downloadKind: 'runtime' as const, notifyOnComplete: 'download' as const } : {}) });
@@ -95,7 +103,7 @@ export default function ProviderEnvironments({ active, provider: selectedProvide
       if (!cancelled) setError(message);
       finishTask(TASK_ID, cancelled ? 'cancelled' : 'failed', message);
     }
-    finally { operationLock.current = null; setBusy(false); setCancellable(false); }
+    finally { operationLock.current = null; setBusy(false); setCancellable(false); setInstalling(false); }
   };
   const runPortableExport = (providerId: api.ProviderId, runtimeId: string, label: string) =>
     void run(label, async () => {
@@ -107,15 +115,25 @@ export default function ProviderEnvironments({ active, provider: selectedProvide
       const imported = await api.providerPortableImport();
       setResult(`${t('ui.importProviderRuntimeBundle')} · ${providerDisplayName(imported.provider)} · ${imported.id}`);
     }, { cancellable: true, inventory: true });
-  const removeRuntime = (runtime: api.RuntimeInstance) => run(`${providerDisplayName(runtime.provider)} · ${copy.remove}`, async () => {
+  const removeRuntime = async (runtime: api.RuntimeInstance) => {
+    if (removalLock.current || !removalAllowed) return;
+    removalLock.current = true;
+    setRemoving(runtime.id); setError('');
     try {
       await api.providerRemove(runtime.provider, runtime.id);
       await onRemoved?.();
+      setRevision(value => value + 1);
+      notifyRuntimeInventoryChanged();
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      removalLock.current = false;
+      setRemoving(null);
+      setPendingRemoval(null);
     }
-    finally { setPendingRemoval(null); }
-  }, { inventory: true });
+  };
   const requestRemoval = (runtime: api.RuntimeInstance) => {
-    if (operationLock.current || blocked) return;
+    if (!removalAllowed) return;
     if (shouldConfirmDestructive()) setPendingRemoval(runtime);
     else void removeRuntime(runtime);
   };
@@ -137,7 +155,7 @@ export default function ProviderEnvironments({ active, provider: selectedProvide
           {external && <p className="app-section-hint">{runtimeAdapterCopy[locale].capabilities}</p>}
         </div>
         {!external && <div className="app-page-actions">
-          <button type="button" className="app-button app-button--primary" disabled={busy || blocked || !provider.availability.supported} title={lockReason ?? (!provider.availability.supported ? `${copy.unsupported} ${provider.availability.detail}`.trim() : undefined)} onClick={() => void run(`${providerDisplayName(provider.id)} · ${copy.install}`, () => api.providerInstall(provider.id, python.trim() || undefined), { cancellable: true, notifyDownload: true, inventory: true })}>{copy.install}{provider.availability.supported && provider.managed_version ? ` ${provider.managed_version}` : ''}</button>
+          <button type="button" className="app-button app-button--primary" disabled={busy || blocked || !provider.availability.supported} title={lockReason ?? (!provider.availability.supported ? `${copy.unsupported} ${provider.availability.detail}`.trim() : undefined)} onClick={() => void run(`${providerDisplayName(provider.id)} · ${copy.install}`, () => api.providerInstall(provider.id, python.trim() || undefined), { cancellable: true, notifyDownload: true, inventory: true, install: true })}>{copy.install}{provider.availability.supported && provider.managed_version ? ` ${provider.managed_version}` : ''}</button>
           <button type="button" className="app-button app-button--secondary" disabled={busy || blocked || !python.trim() || !provider.availability.supported} title={lockReason ?? (!provider.availability.supported ? `${copy.unsupported} ${provider.availability.detail}`.trim() : !python.trim() ? copy.python : undefined)} onClick={() => void run(`${provider.engine} · ${copy.register}`, () => api.providerRegister(provider.id, python.trim()), { inventory: true })}>{copy.register}</button>
         </div>}
       </div>
@@ -150,7 +168,7 @@ export default function ProviderEnvironments({ active, provider: selectedProvide
         </span>
         <div className="app-page-actions">
           {!external && <button type="button" className="app-button app-button--secondary app-button--sm" disabled={busy || blocked} title={lockReason} onClick={() => runPortableExport(provider.id, runtime.id, `${provider.engine} · ${t('ui.exportProviderRuntimeBundle')}`)}>{t('ui.exportProviderRuntimeBundle')}</button>}
-          <button type="button" className="app-button app-button--ghost app-button--danger app-button--sm" disabled={busy || blocked} title={lockReason} onClick={() => requestRemoval(runtime)}>{copy.remove}</button>
+          <button type="button" className="app-button app-button--ghost app-button--danger app-button--sm" disabled={!removalAllowed} title={removalLockReason} onClick={() => requestRemoval(runtime)}>{copy.remove}</button>
         </div>
       </div>)}
       {providerRuntimes.length === 0 && <p className="app-section-hint">{copy.noRuntimes}</p>}
@@ -167,8 +185,8 @@ export default function ProviderEnvironments({ active, provider: selectedProvide
     </div>}
     {error && <FeedbackBanner tone="error">{error}</FeedbackBanner>}
     <ConfirmDialog open={pendingRemoval !== null} title={t('ui.removeRuntimeTitle')} confirmLabel={copy.remove}
-      busy={busy} confirmDisabled={blocked} onConfirm={() => { if (pendingRemoval) void removeRuntime(pendingRemoval); }}
-      onCancel={() => { if (!busy) setPendingRemoval(null); }}
+      busy={removing !== null} confirmDisabled={!removalAllowed && removing === null} onConfirm={() => { if (pendingRemoval) void removeRuntime(pendingRemoval); }}
+      onCancel={() => { if (removing === null) setPendingRemoval(null); }}
       description={pendingRemoval ? <div className="runtime-removal-notice">
         <p>{normalizeDisplayText(`${providerDisplayName(pendingRemoval.provider)} · ${runtimeInstanceLabel(pendingRemoval, locale)}`)}</p>
         <p>{pendingRemoval.installation === 'managed' ? removalCopy.removeManaged : removalCopy.removeExternal}</p>
@@ -177,7 +195,7 @@ export default function ProviderEnvironments({ active, provider: selectedProvide
           <p className="app-section-hint">{removalCopy.removeAffected}</p>
           <RuntimeRemovalTargets t={t} references={removalReferences} />
         </>}
-        {lockReason && <p>{lockReason}</p>}
+        {removalLockReason && removing === null && <p>{removalLockReason}</p>}
       </div> : ''} />
   </section>;
 }

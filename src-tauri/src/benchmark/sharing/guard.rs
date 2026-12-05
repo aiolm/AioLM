@@ -20,7 +20,7 @@ fn non_operation_measurement_active(state: &AppState) -> bool {
     if state.exiting.load(Ordering::Acquire) {
         return true;
     }
-    if state.runtime_busy.load(Ordering::Acquire) {
+    if state.runtime_changing() {
         return true;
     }
     match state.bench_process.try_lock() {

@@ -57,6 +57,17 @@ export function useRuntimesController(store: AppStore, active: boolean, native =
   const ownedRuntimeBusy = bundleBusy || prBusy || rows.some((row) => row.busy);
   const runtimeBusy = ownedRuntimeBusy
     || tasks.some(task => task.id === 'runtime-operation' && (task.state === 'running' || task.state === 'cancelling'));
+  // A download install leaves every other runtime removable; the backend
+  // refuses only the build it writes. Anything else keeps all of them.
+  const downloadingRuntime = bundleBusy || prBusy ? undefined : tasks.find(
+    (task) =>
+      task.id === "runtime-operation"
+      && task.downloadKind === "runtime"
+      && (task.state === "running" || task.state === "cancelling"),
+  )?.runtimeRef;
+  const exclusiveRuntimeBusy = runtimeBusy && !downloadingRuntime;
+  const removalBlocked = (backend: string, build: string) => exclusiveRuntimeBusy
+    || (!!downloadingRuntime && sameRuntimeBuild(downloadingRuntime, backend, build));
   const hasFailedRuntimeDownload = tasks.some(
     (task) =>
       task.id === "runtime-operation"
@@ -225,7 +236,7 @@ export function useRuntimesController(store: AppStore, active: boolean, native =
   };
 
   const performUninstall = async (backend: string, build: string) => {
-    if (uninstallBusy || runtimeBusy) return;
+    if (uninstallBusy || removalBlocked(backend, build)) return;
     if (serverRunning) {
       setPendingUninstall(null);
       flashT(t("ui.stopBeforeRemoveRuntime"));
@@ -250,7 +261,7 @@ export function useRuntimesController(store: AppStore, active: boolean, native =
   };
 
   const uninstall = async (backend: string, build: string) => {
-    if (runtimeBusy) return;
+    if (removalBlocked(backend, build)) return;
     if (serverRunning) {
       flashT(t("ui.stopBeforeRemoveRuntime"));
       return;
@@ -275,10 +286,15 @@ export function useRuntimesController(store: AppStore, active: boolean, native =
     prBackend, setPrBackend, prBackendTouched,
     prSource, setPrSource, prBusy, bundleBusy, bundleProgress, activePrBackend, prReviewBusy,
     prPreview, setPrPreview, pendingUninstall, setPendingUninstall, uninstallBusy, cancelBusy,
-    device, showAll, toggleShowAll, serverRunning, sessionsInUse, runtimeBusy, ownedRuntimeBusy,
+    device, showAll, toggleShowAll, serverRunning, sessionsInUse, runtimeBusy, ownedRuntimeBusy, exclusiveRuntimeBusy, removalBlocked,
     hasFailedRuntimeDownload, activeDownloadSpeedBps,
     refresh,
     cancelInstall, exportRuntime, importRuntime, install,
     reviewPullRequest, installPullRequest, uninstall, confirmUninstall,
   };
+}
+
+/** Builds live in directories, so names differing only in case are one build. */
+function sameRuntimeBuild(ref: { backend: string; build: string }, backend: string, build: string): boolean {
+  return ref.backend.toLowerCase() === backend.toLowerCase() && ref.build.toLowerCase() === build.toLowerCase();
 }

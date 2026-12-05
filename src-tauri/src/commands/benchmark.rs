@@ -171,7 +171,7 @@ pub(crate) async fn run_performance_bench_with_progress(
         .and_then(|()| {
             cfg.normalize();
             cfg.validate().map_err(AppError::validation)?;
-            if state.runtime_busy.load(Ordering::Acquire) || state.exiting.load(Ordering::Acquire) {
+            if state.runtime_changing() || state.exiting.load(Ordering::Acquire) {
                 return Err(AppError::busy(
                     "wait for the runtime operation to finish before benchmarking",
                 ));

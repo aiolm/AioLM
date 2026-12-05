@@ -49,7 +49,7 @@ pub(crate) async fn runtime_auto_connect(
     prepared: auto::PreparedConnection,
 ) -> Result<auto::ConnectedRuntime, crate::error::AppError> {
     let _operation = Operation::acquire()?;
-    let _busy = super::runtimes::RuntimeBusyGuard::acquire(&state.runtime_busy)?;
+    let _busy = super::runtimes::RuntimeBusyGuard::acquire(&state)?;
     let _mutation = super::runtimes::runtime_change_gate(&state)?;
     if super::runtimes::runtime_resources_in_use(&state)? {
         return Err(crate::error::AppError::busy(

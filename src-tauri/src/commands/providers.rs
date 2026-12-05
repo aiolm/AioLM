@@ -72,7 +72,7 @@ pub(crate) async fn provider_register(
     provider_id: String,
     python: String,
 ) -> Result<providers::python_env::PythonRuntimeManifest, AppError> {
-    let _busy = super::runtimes::RuntimeBusyGuard::acquire(&state.runtime_busy)?;
+    let _busy = super::runtimes::RuntimeBusyGuard::acquire(&state)?;
     let _operation = super::runtimes::runtime_change_gate(&state)?;
     if super::runtimes::runtime_resources_in_use(&state)? {
         return Err(AppError::busy(
@@ -125,7 +125,7 @@ pub(crate) async fn provider_install(
     provider_id: String,
     python: Option<String>,
 ) -> Result<providers::python_env::PythonRuntimeManifest, AppError> {
-    let _busy = super::runtimes::RuntimeBusyGuard::acquire(&state.runtime_busy)?;
+    let _busy = super::runtimes::RuntimeBusyGuard::acquire_install(&state, None)?;
     {
         let _operation = super::runtimes::runtime_change_gate(&state)?;
         if super::runtimes::runtime_resources_in_use(&state)? {
@@ -156,7 +156,10 @@ pub(crate) async fn provider_remove(
     provider_id: String,
     runtime_id: String,
 ) -> Result<(), AppError> {
-    let _busy = super::runtimes::RuntimeBusyGuard::acquire(&state.runtime_busy)?;
+    let _removal = super::runtimes::RuntimeRemovalGuard::acquire(
+        &state,
+        super::runtimes::provider_runtime_key(&provider_id, &runtime_id),
+    )?;
     {
         let _operation = super::runtimes::runtime_change_gate(&state)?;
         if super::runtimes::runtime_resources_in_use(&state)? {
@@ -213,7 +216,7 @@ pub(crate) async fn provider_portable_export(
         ));
     }
     providers::python_env::validate_id(&runtime_id)?;
-    let _busy = super::runtimes::RuntimeBusyGuard::acquire(&state.runtime_busy)?;
+    let _busy = super::runtimes::RuntimeBusyGuard::acquire(&state)?;
     {
         let _operation = super::runtimes::runtime_change_gate(&state)?;
         if super::runtimes::runtime_resources_in_use(&state)? {
@@ -275,7 +278,7 @@ pub(crate) async fn provider_portable_import(
     state: State<'_, AppState>,
     app: tauri::AppHandle,
 ) -> Result<providers::python_env::PythonRuntimeManifest, AppError> {
-    let _busy = super::runtimes::RuntimeBusyGuard::acquire(&state.runtime_busy)?;
+    let _busy = super::runtimes::RuntimeBusyGuard::acquire(&state)?;
     {
         let _operation = super::runtimes::runtime_change_gate(&state)?;
         if super::runtimes::runtime_resources_in_use(&state)? {
@@ -953,7 +956,7 @@ pub(crate) async fn runtime_adapter_register(
     state: State<'_, AppState>,
     manifest_path: String,
 ) -> Result<providers::registry::RuntimeManifest, AppError> {
-    let _busy = super::runtimes::RuntimeBusyGuard::acquire(&state.runtime_busy)?;
+    let _busy = super::runtimes::RuntimeBusyGuard::acquire(&state)?;
     let _operation = super::runtimes::runtime_change_gate(&state)?;
     if super::runtimes::runtime_resources_in_use(&state)? {
         return Err(AppError::busy(
@@ -1059,7 +1062,7 @@ pub(crate) async fn runtime_entrypoint_register(
     report_help_pending: Option<bool>,
     resume_help: Option<bool>,
 ) -> Result<providers::registry::RuntimeManifest, EntrypointRegisterError> {
-    let _busy = super::runtimes::RuntimeBusyGuard::acquire(&state.runtime_busy)?;
+    let _busy = super::runtimes::RuntimeBusyGuard::acquire(&state)?;
     let _operation = super::runtimes::runtime_change_gate(&state)?;
     if super::runtimes::runtime_resources_in_use(&state)? {
         return Err(EntrypointRegisterError::Message(AppError::busy(

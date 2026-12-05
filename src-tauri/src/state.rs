@@ -18,8 +18,10 @@ pub(crate) struct AppState {
     pub(crate) operation: Arc<tokio::sync::Mutex<()>>,
     /// Runtime mutations (install, uninstall, select, activation) are
     /// mutually exclusive without holding the global operation mutex for the
-    /// duration of a multi-minute build.
+    /// duration of a multi-minute build, except that a runtime can be removed
+    /// while a download installs a different one; see [`RuntimeWork`].
     pub(crate) runtime_busy: Arc<AtomicBool>,
+    pub(crate) runtime_work: Arc<RuntimeWork>,
     pub(crate) bench_cancel: Arc<AtomicBool>,
     pub(crate) bench_process: Arc<Mutex<Option<crate::procutil::ProcessHandle>>>,
     pub(crate) runtime_cancel: Arc<AtomicBool>,
@@ -66,6 +68,7 @@ impl Default for AppState {
             config_write: Arc::new(tokio::sync::Mutex::new(())),
             operation: Arc::new(tokio::sync::Mutex::new(())),
             runtime_busy: Arc::new(AtomicBool::new(false)),
+            runtime_work: Arc::new(RuntimeWork::default()),
             bench_cancel: Arc::new(AtomicBool::new(false)),
             bench_process: Arc::new(Mutex::new(None)),
             runtime_cancel: Arc::new(AtomicBool::new(false)),
@@ -187,7 +190,40 @@ fn load_or_create_api_key(path: &Path) -> Result<Arc<str>, AppError> {
     Ok(key)
 }
 
+/// Runtime work that may overlap. A download install holding `runtime_busy`
+/// names the runtime it writes, and removals of other runtimes run beside it:
+/// a download can take many minutes and only ever writes its own target.
+/// Every other runtime operation stays exclusive, of installs and removals
+/// alike, and a removal in progress still keeps models from starting.
+#[derive(Debug, Default)]
+pub(crate) struct RuntimeWork {
+    inner: Mutex<RuntimeWorkInner>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct RuntimeWorkInner {
+    /// Set while a download install holds `runtime_busy`: the key of the
+    /// runtime it writes, or `None` when it creates a runtime under a fresh
+    /// id that no removal can name.
+    pub(crate) installing: Option<Option<String>>,
+    /// Keys of the runtimes being removed.
+    pub(crate) removing: Vec<String>,
+}
+
+impl RuntimeWork {
+    pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, RuntimeWorkInner> {
+        self.inner.lock().unwrap_or_else(|error| error.into_inner())
+    }
+}
+
 impl AppState {
+    /// A runtime is being installed, changed or removed, so nothing may start
+    /// a model or measurement on the runtime files now.
+    pub(crate) fn runtime_changing(&self) -> bool {
+        self.runtime_busy.load(std::sync::atomic::Ordering::Acquire)
+            || !self.runtime_work.lock().removing.is_empty()
+    }
+
     pub(crate) fn current_api_key(&self) -> Arc<str> {
         self.api_key.current()
     }

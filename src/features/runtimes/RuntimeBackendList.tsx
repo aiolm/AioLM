@@ -11,6 +11,7 @@ interface Props {
   device: api.DeviceReport | null;
   serverRunning: boolean;
   runtimeBusy: boolean;
+  removalBlocked?: (backend: string, build: string) => boolean;
   prBusy: boolean;
   bundleBusy: boolean;
   cancelBusy: boolean;

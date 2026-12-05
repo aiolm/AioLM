@@ -18,6 +18,8 @@ export interface RuntimeBackendRowProps {
   device: api.DeviceReport | null;
   serverRunning: boolean;
   runtimeBusy: boolean;
+  /** Whether this build may not be removed now; defaults to any runtime work. */
+  removalBlocked?: (backend: string, build: string) => boolean;
   prBusy: boolean;
   bundleBusy: boolean;
   cancelBusy: boolean;
@@ -32,7 +34,7 @@ export interface RuntimeBackendRowProps {
  * its install action on the same line, then installed versions as indented rows
  * with an aligned size and inline Remove action. */
 export default function RuntimeBackendRow({
-  t, locale, row, device, serverRunning, runtimeBusy, prBusy, bundleBusy, cancelBusy, downloadSpeedBps,
+  t, locale, row, device, serverRunning, runtimeBusy, removalBlocked = () => runtimeBusy, prBusy, bundleBusy, cancelBusy, downloadSpeedBps,
   onBlockedAction, onCancelInstall, onInstall, onUninstall,
 }: RuntimeBackendRowProps) {
   const state = stateOf(locale, row);
@@ -112,7 +114,10 @@ export default function RuntimeBackendRow({
 
       {row.installed.length > 0 && <ul className="runtime-versions" aria-label={t("ui.installedBuilds", { label: backendName })}>
         {row.installed.map((item) => {
-          const uninstallBlockedReason = row.busy ? undefined : serverRunning ? t("ui.stopBeforeRemoveRuntime") : runtimeBusy ? t("ui.runtimeOperationInProgress") : null;
+          const removalHeld = removalBlocked(row.backend, item.build);
+          // The row's own exclusive work (a PR build) disables Remove outright, as
+          // before; a download of another build leaves it usable.
+          const uninstallBlockedReason = row.busy && removalHeld ? undefined : serverRunning ? t("ui.stopBeforeRemoveRuntime") : removalHeld ? t("ui.runtimeOperationInProgress") : null;
           const version = normalizeDisplayText(formatRuntimeVersion(item.build, item.version));
           return <li key={item.build} className="runtime-version" title={normalizeDisplayPath(item.dir)}>
             <span className="runtime-version__name" title={normalizeDisplayText(item.source?.commit ? prSourceTitle(locale, item.source) : item.version?.commit ? `commit ${item.version.commit}` : item.build)}>
@@ -121,7 +126,7 @@ export default function RuntimeBackendRow({
             </span>
             <span className="runtime-version__size">{formatMebibytes(item.size_mb)}</span>
             <span className="runtime-version__actions">
-              <button type="button" data-icon="delete" onClick={() => uninstallBlockedReason ? onBlockedAction?.(uninstallBlockedReason) : onUninstall(row.backend, item.build)} disabled={row.busy} aria-disabled={uninstallBlockedReason ? "true" : undefined} title={uninstallBlockedReason ?? undefined} aria-label={`${t("panel.remove")}: ${backendName} ${version}`} className="app-button app-button--ghost app-button--danger app-button--sm">{t("panel.remove")}</button>
+              <button type="button" data-icon="delete" onClick={() => uninstallBlockedReason ? onBlockedAction?.(uninstallBlockedReason) : onUninstall(row.backend, item.build)} disabled={row.busy && removalHeld} aria-disabled={uninstallBlockedReason ? "true" : undefined} title={uninstallBlockedReason ?? undefined} aria-label={`${t("panel.remove")}: ${backendName} ${version}`} className="app-button app-button--ghost app-button--danger app-button--sm">{t("panel.remove")}</button>
             </span>
           </li>;
         })}

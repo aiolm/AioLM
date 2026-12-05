@@ -703,6 +703,42 @@ describe("RuntimesPanel pull-request builds", () => {
     expect(await screen.findByRole("button", { name: "Review PR" })).toBeEnabled();
   });
 
+  it("removes another build while a download installs the newest one, but not the build being written", async () => {
+    mocked.rtList.mockResolvedValue([
+      { backend: "cuda", build: "b10000", dir: "C:/runtimes/cuda-b10000", size_mb: 512 },
+      { backend: "cuda", build: "b10638", dir: "C:/runtimes/cuda-b10638-partial", size_mb: 1 },
+    ]);
+    mocked.rtLatest.mockImplementation(async (backend: string) => ({
+      build: backend === "cuda" ? "b10638" : "b10000",
+      file_name: `llama-bin-win--x64.zip`,
+      url: "https://example.invalid/runtime.zip",
+    }));
+    mocked.rtUninstall.mockResolvedValue(undefined);
+    renderPanel();
+    // A download in progress, registered as the download center's resume does.
+    registerTask({ id: "runtime-operation", kind: "runtime", downloadKind: "runtime", label: "llama.cpp · CUDA · b10638",
+      interruptible: true, pausable: true, runtimeRef: { backend: "cuda", build: "b10638" }, cancel: () => undefined });
+    const older = await screen.findByRole("button", { name: "Remove: CUDA (NVIDIA) b10000" });
+    await waitFor(() => expect(older).not.toHaveAttribute("aria-disabled"));
+    expect(older).toBeEnabled();
+    const writing = screen.getByRole("button", { name: "Remove: CUDA (NVIDIA) b10638" });
+    expect(writing).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(writing);
+    expect(screen.getByRole("alert")).toHaveTextContent("Another runtime operation is in progress");
+    fireEvent.click(older);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove runtime" }));
+    await waitFor(() => expect(mocked.rtUninstall).toHaveBeenCalledExactlyOnceWith("cuda", "b10000"));
+  });
+
+  it("keeps every build from removal while a runtime bundle is exported", async () => {
+    registerTask({ id: "runtime-operation", kind: "runtime", label: "Export", interruptible: true, cancel: () => undefined });
+    renderPanel();
+    const remove = await screen.findByRole("button", { name: "Remove: CUDA (NVIDIA) b10638" });
+    await waitFor(() => expect(remove).toHaveAttribute("aria-disabled", "true"));
+    fireEvent.click(remove);
+    expect(mocked.rtUninstall).not.toHaveBeenCalled();
+  });
+
   it("removes the build the default execution uses after naming what loses its runtime", async () => {
     // The runtime a model launches with lives in its profile, so a build is no
     // longer withheld for being the one in use. Removing it clears it from

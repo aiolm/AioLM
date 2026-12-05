@@ -8,6 +8,26 @@ use tauri::{Emitter, State};
 
 pub(super) struct RuntimeBusyGuard {
     busy: Arc<AtomicBool>,
+    work: Arc<crate::state::RuntimeWork>,
+    install: bool,
+}
+
+/// Holds one runtime's removal; see [`crate::state::RuntimeWork`].
+pub(super) struct RuntimeRemovalGuard {
+    work: Arc<crate::state::RuntimeWork>,
+    target: String,
+}
+
+/// The key a llama.cpp build is installed and removed under. Builds live in
+/// directories, so names that differ only in case are the same build on a
+/// case-insensitive file system.
+pub(super) fn llama_runtime_key(backend: &str, build: &str) -> String {
+    format!("llama.cpp:{}/{}", backend.trim(), build.trim()).to_lowercase()
+}
+
+/// The key a provider runtime is removed under.
+pub(super) fn provider_runtime_key(provider: &str, runtime_id: &str) -> String {
+    format!("{}:{}", provider.trim(), runtime_id.trim()).to_lowercase()
 }
 
 pub(super) fn runtime_resources_in_use(state: &AppState) -> Result<bool, String> {
@@ -52,16 +72,105 @@ pub(super) fn runtime_change_gate(
 }
 
 impl RuntimeBusyGuard {
-    pub(super) fn acquire(busy: &Arc<AtomicBool>) -> Result<Self, AppError> {
-        busy.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .map(|_| Self { busy: busy.clone() })
-            .map_err(|_| AppError::busy("another runtime operation is already in progress"))
+    /// Claim exclusive runtime work. Refused while another runtime operation
+    /// or a removal runs.
+    pub(super) fn acquire(state: &AppState) -> Result<Self, AppError> {
+        Self::claim(state, None)
+    }
+
+    /// Claim a download install of the runtime `target` names (`None` for a
+    /// runtime created under a fresh id). Removals of other runtimes may run
+    /// beside it; one of `target` itself refuses it.
+    pub(super) fn acquire_install(
+        state: &AppState,
+        target: Option<String>,
+    ) -> Result<Self, AppError> {
+        Self::claim(state, Some(target))
+    }
+
+    fn claim(state: &AppState, install: Option<Option<String>>) -> Result<Self, AppError> {
+        state
+            .runtime_busy
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| AppError::busy("another runtime operation is already in progress"))?;
+        let mut guard = Self {
+            busy: state.runtime_busy.clone(),
+            work: state.runtime_work.clone(),
+            install: false,
+        };
+        let refusal = {
+            let mut work = state.runtime_work.lock();
+            match install {
+                None if !work.removing.is_empty() => Some(AppError::busy(
+                    "wait for the runtime removal to finish before changing runtimes",
+                )),
+                Some(Some(target)) if work.removing.contains(&target) => Some(AppError::busy(
+                    "this runtime is being removed; install it again once the removal finishes",
+                )),
+                None => None,
+                Some(target) => {
+                    work.installing = Some(target);
+                    guard.install = true;
+                    None
+                }
+            }
+        };
+        match refusal {
+            // Dropping the guard hands `runtime_busy` back.
+            Some(error) => Err(error),
+            None => Ok(guard),
+        }
     }
 }
 
 impl Drop for RuntimeBusyGuard {
     fn drop(&mut self) {
+        // Withdraw the install target before the flag, so a removal never
+        // sees the flag set without knowing whether it may run beside it.
+        if self.install {
+            self.work.lock().installing = None;
+        }
         self.busy.store(false, Ordering::Release);
+    }
+}
+
+impl RuntimeRemovalGuard {
+    /// Claim the removal of `target`: refused while exclusive runtime work
+    /// runs, or a download installs `target` itself.
+    pub(super) fn acquire(state: &AppState, target: String) -> Result<Self, AppError> {
+        let mut work = state.runtime_work.lock();
+        if work.removing.contains(&target) {
+            return Err(AppError::busy("this runtime is already being removed"));
+        }
+        if state.runtime_busy.load(Ordering::Acquire) {
+            match &work.installing {
+                Some(Some(installing)) if *installing == target => {
+                    return Err(AppError::busy(
+                        "stop or pause this runtime's download before removing it",
+                    ))
+                }
+                Some(_) => {}
+                None => {
+                    return Err(AppError::busy(
+                        "another runtime operation is already in progress",
+                    ))
+                }
+            }
+        }
+        work.removing.push(target.clone());
+        Ok(Self {
+            work: state.runtime_work.clone(),
+            target,
+        })
+    }
+}
+
+impl Drop for RuntimeRemovalGuard {
+    fn drop(&mut self) {
+        let mut work = self.work.lock();
+        if let Some(index) = work.removing.iter().position(|item| *item == self.target) {
+            work.removing.swap_remove(index);
+        }
     }
 }
 
@@ -116,7 +225,8 @@ pub(crate) async fn rt_install(
     backend: String,
     build: String,
 ) -> Result<runtime::InstalledRuntime, AppError> {
-    let _runtime_busy = RuntimeBusyGuard::acquire(&state.runtime_busy)?;
+    let _runtime_busy =
+        RuntimeBusyGuard::acquire_install(&state, Some(llama_runtime_key(&backend, &build)))?;
     {
         let _operation = runtime_change_gate(&state)?;
         if runtime_resources_in_use(&state)? {
@@ -166,7 +276,7 @@ pub(crate) async fn rt_install_pr(
     source: String,
     confirmed_commit: String,
 ) -> Result<runtime::InstalledRuntime, AppError> {
-    let _runtime_busy = RuntimeBusyGuard::acquire(&state.runtime_busy)?;
+    let _runtime_busy = RuntimeBusyGuard::acquire(&state)?;
     {
         let _operation = runtime_change_gate(&state)?;
         if runtime_resources_in_use(&state)? {
@@ -195,7 +305,7 @@ pub(crate) async fn rt_export(
     backend: String,
     build: String,
 ) -> Result<runtime::RuntimeBundleInfo, AppError> {
-    let _runtime_busy = RuntimeBusyGuard::acquire(&state.runtime_busy)?;
+    let _runtime_busy = RuntimeBusyGuard::acquire(&state)?;
     {
         let _operation = runtime_change_gate(&state)?;
         if runtime_resources_in_use(&state)? {
@@ -244,7 +354,7 @@ pub(crate) async fn rt_import(
     state: State<'_, AppState>,
     app: tauri::AppHandle,
 ) -> Result<runtime::InstalledRuntime, AppError> {
-    let _runtime_busy = RuntimeBusyGuard::acquire(&state.runtime_busy)?;
+    let _runtime_busy = RuntimeBusyGuard::acquire(&state)?;
     {
         let _operation = runtime_change_gate(&state)?;
         if runtime_resources_in_use(&state)? {
@@ -310,7 +420,7 @@ pub(crate) async fn rt_discard_pending_download(
     state: State<'_, AppState>,
     id: String,
 ) -> Result<(), AppError> {
-    let _runtime_busy = RuntimeBusyGuard::acquire(&state.runtime_busy)?;
+    let _runtime_busy = RuntimeBusyGuard::acquire(&state)?;
     tokio::task::spawn_blocking(move || runtime::discard_pending_download(&id))
         .await
         .map_err(|error| {
@@ -326,7 +436,7 @@ pub(crate) async fn rt_uninstall(
     backend: String,
     build: String,
 ) -> Result<(), AppError> {
-    let _runtime_busy = RuntimeBusyGuard::acquire(&state.runtime_busy)?;
+    let _removal = RuntimeRemovalGuard::acquire(&state, llama_runtime_key(&backend, &build))?;
     {
         let _operation = runtime_change_gate(&state)?;
         if runtime_resources_in_use(&state)? {
@@ -468,11 +578,12 @@ mod tests {
 
     #[test]
     fn runtime_busy_guard_releases_on_every_exit_path() {
-        let busy = Arc::new(AtomicBool::new(false));
+        let state = AppState::default();
+        let busy = state.runtime_busy.clone();
         for _ in 0..3 {
             {
-                let guard = super::RuntimeBusyGuard::acquire(&busy).expect("acquire runtime");
-                let error = super::RuntimeBusyGuard::acquire(&busy)
+                let guard = super::RuntimeBusyGuard::acquire(&state).expect("acquire runtime");
+                let error = super::RuntimeBusyGuard::acquire(&state)
                     .err()
                     .expect("busy guard");
                 assert_eq!(error.kind, crate::error::ErrorKind::Busy);
@@ -486,5 +597,92 @@ mod tests {
             }
             assert!(!busy.load(std::sync::atomic::Ordering::Acquire));
         }
+    }
+
+    fn removal(
+        state: &AppState,
+        backend: &str,
+        build: &str,
+    ) -> Result<RuntimeRemovalGuard, AppError> {
+        RuntimeRemovalGuard::acquire(state, llama_runtime_key(backend, build))
+    }
+
+    #[test]
+    fn a_runtime_can_be_removed_while_a_download_installs_another() {
+        let state = AppState::default();
+        let download =
+            RuntimeBusyGuard::acquire_install(&state, Some(llama_runtime_key("cuda", "b200")))
+                .expect("a download install starts");
+        let older = removal(&state, "cuda", "b100").expect("another build of the backend");
+        let other = removal(&state, "vulkan", "b200").expect("another backend");
+        let provider = RuntimeRemovalGuard::acquire(&state, provider_runtime_key("vllm", "env-a"))
+            .expect("a provider runtime");
+        // A removal in progress still keeps models from starting.
+        drop(download);
+        assert!(state.runtime_changing());
+        drop((older, other, provider));
+        assert!(!state.runtime_changing());
+    }
+
+    #[test]
+    fn the_build_a_download_writes_cannot_be_removed_and_vice_versa() {
+        let state = AppState::default();
+        let download =
+            RuntimeBusyGuard::acquire_install(&state, Some(llama_runtime_key("cuda", "b200")))
+                .unwrap();
+        let error = removal(&state, "CUDA", "B200").err().expect("same build");
+        assert_eq!(error.kind, crate::error::ErrorKind::Busy);
+        assert!(error.message.contains("download"), "{}", error.message);
+        drop(download);
+
+        let removing = removal(&state, "cuda", "b200").unwrap();
+        let error =
+            RuntimeBusyGuard::acquire_install(&state, Some(llama_runtime_key("cuda", "b200")))
+                .err()
+                .expect("install of a build being removed");
+        assert_eq!(error.kind, crate::error::ErrorKind::Busy);
+        // The refused install handed the flag back.
+        assert!(!state.runtime_busy.load(Ordering::Acquire));
+        let other =
+            RuntimeBusyGuard::acquire_install(&state, Some(llama_runtime_key("cuda", "b300")))
+                .expect("a different build installs beside the removal");
+        drop((other, removing));
+        assert!(!state.runtime_changing());
+    }
+
+    #[test]
+    fn exclusive_runtime_work_and_removals_still_exclude_each_other() {
+        let state = AppState::default();
+        let exclusive = RuntimeBusyGuard::acquire(&state).unwrap();
+        assert!(
+            removal(&state, "cuda", "b100").is_err(),
+            "removal during exclusive work"
+        );
+        drop(exclusive);
+
+        let removing = removal(&state, "cuda", "b100").unwrap();
+        assert!(
+            removal(&state, "cuda", "b100").is_err(),
+            "the same removal twice"
+        );
+        let error = RuntimeBusyGuard::acquire(&state)
+            .err()
+            .expect("exclusive during a removal");
+        assert_eq!(error.kind, crate::error::ErrorKind::Busy);
+        assert!(!state.runtime_busy.load(Ordering::Acquire));
+        drop(removing);
+        assert!(RuntimeBusyGuard::acquire(&state).is_ok());
+    }
+
+    #[test]
+    fn a_fresh_provider_install_leaves_every_existing_runtime_removable() {
+        let state = AppState::default();
+        let install = RuntimeBusyGuard::acquire_install(&state, None).unwrap();
+        let removing = RuntimeRemovalGuard::acquire(&state, provider_runtime_key("vllm", "env-a"))
+            .expect("existing runtime removable during a fresh install");
+        drop(removing);
+        drop(install);
+        assert!(state.runtime_work.lock().installing.is_none());
+        assert!(!state.runtime_changing());
     }
 }

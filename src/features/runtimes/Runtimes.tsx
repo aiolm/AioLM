@@ -273,7 +273,7 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, on
             ? <FeedbackBanner tone="warning">{copy.missing}</FeedbackBanner>
             : <>
           <RuntimeDeviceCard t={t} device={rt.device} deviceSummary={deviceSummary} />
-          {!llama && <ProviderEnvironments active={active} provider={selected} initialCatalog={inventory.catalog} initialRuntimes={inventory.runtimes} revision={providerRevision} cfg={store.cfg} resourcesInUse={rt.serverRunning} operationBusy={rt.runtimeBusy || adapterBusy} onBusyChange={setProviderBusy} onRemoved={() => { void store.loadConfig(); }} />}
+          {!llama && <ProviderEnvironments active={active} provider={selected} initialCatalog={inventory.catalog} initialRuntimes={inventory.runtimes} revision={providerRevision} cfg={store.cfg} resourcesInUse={rt.serverRunning} operationBusy={rt.runtimeBusy || adapterBusy} removalBlocked={rt.exclusiveRuntimeBusy || adapterBusy} onBusyChange={setProviderBusy} onRemoved={() => { void store.loadConfig(); }} />}
           {llama && <>
           {rt.failure && rt.hasFailedRuntimeDownload && (
             <FeedbackBanner tone="error" title={t("error.wrong")} onDismiss={() => rt.setFailure(null)}>{rt.failure}</FeedbackBanner>
@@ -297,6 +297,7 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, on
             device={rt.device}
             serverRunning={rt.serverRunning}
             runtimeBusy={rt.runtimeBusy}
+            removalBlocked={rt.removalBlocked}
             prBusy={rt.prBusy}
             bundleBusy={rt.bundleBusy}
             cancelBusy={rt.cancelBusy}
@@ -363,7 +364,7 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, on
               references={runtimeReferences(store.cfg, rt.pendingUninstall.backend, rt.pendingUninstall.build)} />
           : ""}
         confirmLabel={t("ui.removeRuntime")}
-        confirmDisabled={rt.serverRunning || rt.runtimeBusy}
+        confirmDisabled={rt.serverRunning || (rt.pendingUninstall !== null && rt.removalBlocked(rt.pendingUninstall.backend, rt.pendingUninstall.build))}
         busy={rt.uninstallBusy}
         onConfirm={() => void rt.confirmUninstall()}
         onCancel={() => { if (!rt.uninstallBusy) rt.setPendingUninstall(null); }}
