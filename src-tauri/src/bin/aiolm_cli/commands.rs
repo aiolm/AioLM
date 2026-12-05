@@ -26,6 +26,7 @@ fn runtime_select_value(backend: &str, build: &str) -> Result<Value, String> {
         runtime::validate_runtime_identifiers(backend, build)?;
     }
     let _command_lock = acquire_command_lock()?;
+    let _config_lock = config::concurrent::lock(config::concurrent::CLI_WAIT)?;
     let mut cfg = config::load_result()?;
     // First-time selection must validate and save both fields as one change.
     if let Some(provider) = provider {
@@ -53,6 +54,8 @@ fn runtime_select_value(backend: &str, build: &str) -> Result<Value, String> {
 
 fn delete_model_value(path: &str) -> Result<Value, String> {
     let _command_lock = acquire_command_lock()?;
+    // Held through the removal, so the app cannot select the model in between.
+    let _config_lock = config::concurrent::lock(config::concurrent::CLI_WAIT)?;
     let cfg = config::load_result()?;
     let root = Path::new(&cfg.models_dir);
     let requested = Path::new(path);

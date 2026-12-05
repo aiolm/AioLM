@@ -450,7 +450,7 @@ pub(crate) async fn rt_uninstall(
     // The runtime a model launches with is part of its profile, so removing the
     // build has to reach every profile naming it. Done after the files are gone:
     // a failed uninstall must leave the settings describing what is still there.
-    let _config_write = state.config_write.lock().await;
+    let _config_write = state.lock_config().await?;
     tokio::task::spawn_blocking(move || {
         let mut cfg = config::load_result()?;
         if config::profiles::forget_runtime(&mut cfg, &removed_backend, &removed_build) {

@@ -9,7 +9,9 @@ export interface ConfigSaveOptions {
 export function createConfigSaveQueue<T extends object>(
   getCurrent: () => T | null,
   publish: (value: T) => void,
-  persist: (value: T, options?: ConfigSaveOptions) => Promise<T>,
+  // `previous` is the settings `value` was made from, so the backend can apply
+  // only this change over settings another process saved meanwhile.
+  persist: (value: T, options: ConfigSaveOptions | undefined, previous: T) => Promise<T>,
   onFailure: (error: unknown) => void,
 ): (patch: ConfigPatch<T>, options?: ConfigSaveOptions) => Promise<T> {
   let tail: Promise<unknown> = Promise.resolve();
@@ -27,7 +29,7 @@ export function createConfigSaveQueue<T extends object>(
       const next = { ...previous, ...resolvedPatch };
       publish(next);
       try {
-        const saved = await persist(next, options);
+        const saved = await persist(next, options, previous);
         publish(saved);
         return saved;
       } catch (error) {

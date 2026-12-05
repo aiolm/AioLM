@@ -39,6 +39,7 @@
 
 - `config set`은 자격 증명과 알 수 없는 필드를 거부합니다.
 - `config set`은 저장 전에 변경 후 설정 전체를 검증합니다. 두 배치 크기를 모두 명시했다면 `ubatch_size`는 `batch_size`를 넘을 수 없습니다. 둘 다 줄일 때는 `ubatch_size`부터 낮추세요.
+- `config set`과 `runtime select`는 열려 있는 데스크톱 앱이 설정을 저장하는 중이면 기다렸다가 저장합니다. 앱은 이후 창에서 저장할 때 그 창에서 바꾼 항목만 반영하므로 CLI 변경이 유지됩니다. 같은 항목을 양쪽에서 바꾸면 앱의 값이 남습니다.
 - `config get`은 자격 증명처럼 보이는 값을 가립니다. `server_args`, `chat_options`, `lora_adapters`는 설정 시 JSON 값이 필요합니다.
 - `models delete`는 `models_dir` 내부의 비활성 `.gguf`/`.mmproj` 파일과 앱 소유 모델 스냅샷을 삭제할 수 있습니다. 스냅샷 목록에 없는 사용자 파일을 보존하고 실행 중 모델과 보조 모델의 삭제를 차단합니다.
 

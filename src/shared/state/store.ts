@@ -49,7 +49,7 @@ function loadMigratedConfig(): Promise<api.AppConfig> {
     const library = migrateProfileLibrary(loaded);
     if (JSON.stringify(library) === JSON.stringify(loaded.settings_profiles)) return loaded;
     library.revision += 1;
-    return normalizeAppConfig(await api.saveConfig({ ...loaded, settings_profiles: library }));
+    return normalizeAppConfig(await api.saveConfig({ ...loaded, settings_profiles: library }, undefined, loaded));
   };
   // Serialize initialization in this window; Web Locks cover other windows.
   const pending = configurationLoads.catch(() => undefined).then(() => (
@@ -157,7 +157,7 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
       saveConfigQueue.current = createConfigSaveQueue(
         () => cfgRef.current,
         publishConfigSnapshot,
-        (next, saveOptions) => api.saveConfig(next, saveOptions?.deletionRecord),
+        (next, saveOptions, previous) => api.saveConfig(next, saveOptions?.deletionRecord, previous),
         (error) => setActionError(`Configuration was not saved: ${errorMessage(error)}`),
       );
     }

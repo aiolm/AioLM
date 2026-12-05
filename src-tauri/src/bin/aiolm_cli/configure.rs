@@ -159,6 +159,8 @@ fn parse_provider_options(
 
 pub(super) fn config_set_value(key: &str, value: &str) -> Result<Value, String> {
     let _command_lock = acquire_command_lock()?;
+    // The desktop app writes the same file; wait for it rather than interleave.
+    let _config_lock = config::concurrent::lock(config::concurrent::CLI_WAIT)?;
     let mut cfg = config::load_result()?;
     apply_config_override(&mut cfg, key, value).map_err(|error| {
         if matches!(key, "active_backend" | "active_build") {

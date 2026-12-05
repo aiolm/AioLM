@@ -76,7 +76,8 @@ fn concurrent_migration_reuses_an_identical_backup_and_is_idempotent() {
         let migrated_bytes = fs::read(&path).unwrap();
         load_from_path(&path).unwrap();
         assert_eq!(fs::read(&path).unwrap(), migrated_bytes);
-        assert_eq!(fs::read_dir(&directory).unwrap().count(), 2);
+        // The settings, the pre-migration backup and the lock the migration wrote under.
+        assert_eq!(fs::read_dir(&directory).unwrap().count(), 3);
         fs::remove_dir_all(directory).unwrap();
     }
 }
@@ -1569,6 +1570,8 @@ mod configuration_contract_tests {
         }
         if old_case {
             expected_names.push(backup.file_name().unwrap().to_string_lossy().into_owned());
+            // Migrating writes the file, so it takes the settings lock beside it.
+            expected_names.push("config.lock".to_owned());
         }
         expected_names.sort();
         assert_eq!(

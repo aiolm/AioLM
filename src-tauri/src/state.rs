@@ -216,7 +216,27 @@ impl RuntimeWork {
     }
 }
 
+pub(crate) struct ConfigWriteGuard {
+    _file: crate::config::concurrent::ConfigFileLock,
+    _write: tokio::sync::OwnedMutexGuard<()>,
+}
+
 impl AppState {
+    /// Take the right to change the settings file: this process's writers
+    /// first, then other AioLM processes such as `aiolm-cli`.
+    pub(crate) async fn lock_config(&self) -> Result<ConfigWriteGuard, AppError> {
+        let write = self.config_write.clone().lock_owned().await;
+        let file = tokio::task::spawn_blocking(|| {
+            crate::config::concurrent::lock(crate::config::concurrent::APP_WAIT)
+        })
+        .await
+        .map_err(|error| AppError::internal(format!("settings lock task failed: {error}")))??;
+        Ok(ConfigWriteGuard {
+            _file: file,
+            _write: write,
+        })
+    }
+
     /// A runtime is being installed, changed or removed, so nothing may start
     /// a model or measurement on the runtime files now.
     pub(crate) fn runtime_changing(&self) -> bool {

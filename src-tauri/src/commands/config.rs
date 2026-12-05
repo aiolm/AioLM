@@ -26,13 +26,20 @@ pub(crate) async fn save_config(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     cfg: config::AppConfig,
+    base: Option<config::AppConfig>,
     deletion_record: Option<String>,
 ) -> Result<config::AppConfig, AppError> {
-    let _config_write = state.config_write.lock().await;
+    let _config_write = state.lock_config().await?;
     let latest = tokio::task::spawn_blocking(config::load_result)
         .await
         .map_err(|error| AppError::internal(format!("settings load task failed: {error}")))??;
-    let mut cfg = cfg;
+    // `base` is the settings the window applied its change to. Another writer,
+    // such as `aiolm-cli`, may have saved since: keep what it wrote and apply
+    // only the window's own change.
+    let mut cfg = match base {
+        Some(base) => config::concurrent::merge_app_save(&latest, &base, &cfg)?,
+        None => cfg,
+    };
     crate::commands::runtimes::realign_saved_gpu_placement(&latest, &mut cfg).await;
     let prepared = config::profiles::prepare_config_update(&latest, &cfg)?;
     if prepared.close_to_tray && !latest.close_to_tray && !crate::tray::host_available() {

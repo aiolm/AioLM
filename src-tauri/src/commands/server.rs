@@ -134,7 +134,7 @@ pub(crate) async fn prepare_launch_for_operation(
     };
     ensure_launch_allowed(state, launch_cancel)?;
     if persist {
-        let _config_write = state.config_write.lock().await;
+        let _config_write = state.lock_config().await?;
         ensure_launch_allowed(state, launch_cancel)?;
         let latest = config::load_result()?;
         cfg = config::save(

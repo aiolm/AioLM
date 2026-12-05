@@ -6,6 +6,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
+pub mod concurrent;
 pub mod execution;
 pub mod profiles;
 
@@ -1212,6 +1213,14 @@ fn load_from_path_inner(path: &Path, migration_locked: bool) -> Result<AppConfig
     // Recovery and migration both write on an otherwise lock-free read path.
     // Re-read under the lock: another reader may already have migrated the file.
     if !migration_locked && !path.exists() {
+        // Another process may be writing: take its lock first, then this
+        // process's, the order every settings writer uses.
+        let _file = if legacy_backups(path)?.is_empty() {
+            // Nothing to recover, so nothing is written: leave the folder as is.
+            None
+        } else {
+            concurrent::lock_for_read_write(path)?
+        };
         let _guard = MIGRATION_LOCK
             .lock()
             .unwrap_or_else(|error| error.into_inner());
@@ -1234,6 +1243,7 @@ fn load_from_path_inner(path: &Path, migration_locked: bool) -> Result<AppConfig
     let original_version = cfg.config_version;
     let was_old = original_version < CURRENT_CONFIG_VERSION;
     if was_old && !migration_locked {
+        let _file = concurrent::lock_for_read_write(path)?;
         let _guard = MIGRATION_LOCK
             .lock()
             .unwrap_or_else(|error| error.into_inner());
@@ -1261,18 +1271,18 @@ fn load_from_path_inner(path: &Path, migration_locked: bool) -> Result<AppConfig
     Ok(migrated)
 }
 
-pub(crate) fn recover_legacy_backup(path: &Path) -> Result<bool, AppError> {
+fn legacy_backups(path: &Path) -> Result<Vec<fs::DirEntry>, AppError> {
     let Some(parent) = path.parent() else {
-        return Ok(false);
+        return Ok(Vec::new());
     };
     if !parent.is_dir() {
-        return Ok(false);
+        return Ok(Vec::new());
     }
     let Some(name) = path.file_name().and_then(|value| value.to_str()) else {
-        return Ok(false);
+        return Ok(Vec::new());
     };
     let prefix = format!(".{name}.backup-");
-    let mut candidates = fs::read_dir(parent)
+    Ok(fs::read_dir(parent)
         .map_err(|error| AppError::io("failed to inspect config backups", &error))?
         .filter_map(Result::ok)
         .filter(|entry| {
@@ -1281,7 +1291,11 @@ pub(crate) fn recover_legacy_backup(path: &Path) -> Result<bool, AppError> {
                 .to_str()
                 .is_some_and(|value| value.starts_with(&prefix))
         })
-        .collect::<Vec<_>>();
+        .collect())
+}
+
+pub(crate) fn recover_legacy_backup(path: &Path) -> Result<bool, AppError> {
+    let mut candidates = legacy_backups(path)?;
     candidates.sort_by_key(|entry| {
         entry
             .metadata()

@@ -406,6 +406,9 @@ fn recover_at(path: &Path, config_path: &Path) -> Result<(), AppError> {
 /// Run once by the desktop app as it starts, before anything reads the
 /// settings. The CLI never runs it, since the app may be mid-deletion.
 pub(crate) fn recover() -> Result<(), AppError> {
+    // Puts a released selection back in the settings, which a CLI command may
+    // be writing at the same moment.
+    let _config_file = config::concurrent::lock(config::concurrent::APP_WAIT)?;
     recover_at(&journal_path(), &config::config_path())
 }
 

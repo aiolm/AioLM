@@ -39,6 +39,7 @@
 
 - `config set` 会拒绝类似凭证的字段和未知字段。
 - 每次 `config set` 都会在保存前验证修改后的配置。若显式设置了两个批次大小，`ubatch_size` 不得超过 `batch_size`；同时减小两者时，请先降低 `ubatch_size`。
+- 当打开的桌面应用正在保存设置时，`config set` 和 `runtime select` 会等待其完成后再保存。应用之后从窗口保存时只应用在窗口中更改的项目，因此 CLI 的更改会保留。双方更改同一项目时，以应用的值为准。
 - `config get` 会隐藏类似凭证的值；设置 `server_args`、`chat_options`、`lora_adapters` 时需要 JSON 值。
 - `models delete` 可删除 `models_dir` 内未激活的 `.gguf`/`.mmproj` 文件和应用拥有的模型快照。它保留清单外的用户文件，并拒绝删除正在使用的模型及辅助模型。
 

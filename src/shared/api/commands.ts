@@ -18,8 +18,13 @@ export const getConfig = () => invoke<AppConfig>("get_config");
 export const getLaunchAtLogin = () => invoke<boolean>("launch_at_login");
 /** Registers or removes AioLM's startup entry and returns the state that took effect. */
 export const setLaunchAtLogin = (enabled: boolean) => invoke<boolean>("set_launch_at_login", { enabled });
-/** `deletionRecord` marks the save that releases a model deletion's selection, so it is recorded before it is written. */
-export const saveConfig = (cfg: AppConfig, deletionRecord?: string) => invoke<AppConfig>("save_config", { cfg, ...(deletionRecord ? { deletionRecord } : {}) });
+/**
+ * `base` is the settings `cfg` was changed from: the backend applies only that change over the
+ * settings file, which another process may have written since. `deletionRecord` marks the save
+ * that releases a model deletion's selection, so it is recorded before it is written.
+ */
+export const saveConfig = (cfg: AppConfig, deletionRecord?: string, base?: AppConfig) =>
+  invoke<AppConfig>("save_config", { cfg, ...(base ? { base } : {}), ...(deletionRecord ? { deletionRecord } : {}) });
 export const syncTrayState = (locale: string, modelState: string, modelName?: string | null) =>
   invoke<void>("sync_tray_state", { locale, modelState, modelName: modelName ?? null });
 export const projectExportJson = (contents: string, fileName?: string) =>

@@ -74,6 +74,20 @@ it("sends a deletion record only with the save that carries it, through the exec
   expect(vi.mocked(api.saveConfig).mock.calls.map(call => call[1])).toEqual(['record-1', undefined]);
 });
 
+it("sends each save with the settings it changed, so the backend applies only that change", async () => {
+  const { result } = renderHook(() => useAppStore({ pollIntervalMs: 60_000 }));
+  await waitFor(() => expect(result.current.bootState).toBe('ready'));
+  const before = defined(result.current.cfg);
+  vi.mocked(api.saveConfig).mockClear();
+  await act(async () => { await result.current.updateConfig({ ctx_size: 12288 }); });
+  await act(async () => { await result.current.updateConfig({ port: 9001 }); });
+  const [first, second] = vi.mocked(api.saveConfig).mock.calls;
+  expect(defined(first)[0]).toMatchObject({ ctx_size: 12288 });
+  expect(defined(first)[2]).toEqual(before);
+  expect(defined(second)[2]).toMatchObject({ ctx_size: 12288, port: before.port });
+  expect(defined(second)[0]).toMatchObject({ ctx_size: 12288, port: 9001 });
+});
+
 it("publishes migrated profiles only after their native save succeeds", async () => {
   const original = JSON.stringify({ version: 1, models: { 'archived.gguf': { temperature: 0.3 } } });
   localStorage.setItem('aiolm-model-execution', original);

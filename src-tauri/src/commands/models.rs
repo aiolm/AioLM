@@ -517,7 +517,7 @@ pub(crate) async fn delete_model(
     let _operation = claim_deletion(&state)?;
     // Held until the files are gone: a settings save that selects the target
     // again cannot land between the check below and the removal.
-    let _config_write = state.config_write.lock().await;
+    let _config_write = state.lock_config().await?;
     let cfg = config::load_result()?;
     // Downloads no longer hold the operation gate, so reserve the paths
     // against in-progress transfers before any bytes are removed.
