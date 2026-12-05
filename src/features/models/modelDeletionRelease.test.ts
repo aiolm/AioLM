@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AppConfig, ModelDeletionPlan, SessionDefinition } from '../../shared/api/types';
 import type { SettingsProfile, SettingsProfileLibrary } from '../../shared/config/settingsProfiles';
 import { testConfig } from '../../testing/appStore';
-import { referenceCleanup, releaseSelection, restoreSelection, speculativeEnabled } from './modelDeletionRelease';
+import { recordedRelease, referenceCleanup, releaseSelection, restoreSelection, speculativeEnabled } from './modelDeletionRelease';
 
 const deleted = '/models/draft.gguf';
 const other = '/models/other.gguf';
@@ -48,6 +48,15 @@ describe('releasing the saved selection before a deletion', () => {
     expect(restoreSelection(afterRelease, release)).toEqual({ spec_draft_model: deleted, spec_type: 'draft' });
     const changedSince = config({ spec_draft_model: '/models/newer.gguf', spec_type: 'none' });
     expect(restoreSelection(changedSince, release)).toEqual({ spec_type: 'draft' });
+  });
+
+  it('records each value the release changed with what it replaced, and nothing for no release', () => {
+    const release = releaseSelection(config(), plan({ spec_draft_model: deleted }));
+    expect(recordedRelease(release)).toEqual({
+      spec_draft_model: { previous: deleted, written: '' },
+      spec_type: { previous: 'draft', written: 'none' },
+    });
+    expect(recordedRelease(undefined)).toEqual({});
   });
 });
 

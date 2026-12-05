@@ -38,6 +38,7 @@ import { normalizeDisplayText } from "../shared/lib/displayPaths";
 import { DraftGuardProvider } from '../shared/state/draftGuard';
 import { previewExecution } from '../shared/state/modelExecutionState';
 import { useExecutionStore } from '../features/models/useExecutionStore';
+import { usePendingDeletionCleanup } from '../features/models/usePendingDeletionCleanup';
 import { executionText } from '../shared/i18n/executionI18n';
 import type { ExecutionSection } from '../features/models/ModelWorkspace';
 import { ModelSettingsProvider, useModelSettings, MANAGE_MODEL_RUNTIMES } from '../features/model-settings/ModelSettingsProvider';
@@ -180,6 +181,9 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   // navigates away from the page that started it.
   useModelDownloadTask();
   useRuntimeProgressTask();
+  // A deletion the last run left with references to clean is finished here,
+  // whichever page opens first.
+  usePendingDeletionCleanup(store);
   const copy = navigationText[locale];
   useEffect(() => {
     const dialog = menuRef.current;

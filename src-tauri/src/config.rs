@@ -1204,7 +1204,7 @@ pub fn load_result() -> Result<AppConfig, AppError> {
     load_from_path(&path)
 }
 
-fn load_from_path(path: &Path) -> Result<AppConfig, AppError> {
+pub(crate) fn load_from_path(path: &Path) -> Result<AppConfig, AppError> {
     load_from_path_inner(path, false)
 }
 
@@ -1419,7 +1419,7 @@ pub fn save(cfg: &AppConfig) -> Result<AppConfig, AppError> {
     save_to_path(cfg, &config_path())
 }
 
-fn save_to_path(cfg: &AppConfig, path: &Path) -> Result<AppConfig, AppError> {
+pub(crate) fn save_to_path(cfg: &AppConfig, path: &Path) -> Result<AppConfig, AppError> {
     let mut safe = cfg.clone();
     safe.normalize();
     safe = migrate(safe).map_err(AppError::validation)?;

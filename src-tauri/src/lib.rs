@@ -327,6 +327,9 @@ pub fn run() {
             commands::models::delete_model,
             commands::models::model_deletion_plan,
             commands::models::missing_model_paths,
+            commands::model_deletion_journal::model_deletion_journal_begin,
+            commands::model_deletion_journal::model_deletion_journal_finish,
+            commands::model_deletion_journal::model_deletion_journal_pending,
             commands::models::pick_models_dir,
             commands::models::pick_lora_adapter,
             commands::discover::hf_search_models,
@@ -513,6 +516,11 @@ pub fn run() {
         eprintln!("could not initialize persistent API key: {error}");
     }
     window_state::enable_persistence(app.handle());
+    // Settle a model deletion the last run left unfinished before anything
+    // reads the settings: no command can run yet, and the CLI never does this.
+    if let Err(error) = commands::model_deletion_journal::recover() {
+        eprintln!("could not settle an unfinished model deletion: {error}");
+    }
     // Installers from earlier successful updates outlive the process that
     // launched them; reclaim their staging once no installer can be using it.
     std::thread::spawn(app_update::purge_stale_update_directories);

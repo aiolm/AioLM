@@ -158,3 +158,18 @@ export interface ModelDeletionPlan {
   /** Reusable settings profiles whose projector or draft model names the deleted model. */
   profile_entries: { id: string; mmproj: string | null; spec_draft_model: string | null }[];
 }
+
+/** A saved value a deletion's release changed: what it held and what the release wrote. */
+export interface ReleasedValue {
+  previous: string;
+  written: string;
+}
+
+export type ReleasedSelection = Partial<Record<'active_model' | 'mmproj' | 'spec_draft_model' | 'spec_type', ReleasedValue>>;
+
+/** A deletion an earlier run finished whose references are still to clean. */
+export interface PendingModelDeletionCleanup {
+  id: string;
+  paths: string[];
+  plan: ModelDeletionPlan;
+}

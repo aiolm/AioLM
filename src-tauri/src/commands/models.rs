@@ -355,7 +355,7 @@ fn deletion_target(
 }
 
 /// A saved session whose model bundle names the deletion target.
-#[derive(serde::Serialize, Debug, Default, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq)]
 pub(crate) struct SessionDeletionBinding {
     pub id: String,
     pub name: String,
@@ -366,7 +366,7 @@ pub(crate) struct SessionDeletionBinding {
 
 /// A settings profile application whose saved projector or draft model names
 /// the deletion target.
-#[derive(serde::Serialize, Debug, Default, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq)]
 pub(crate) struct ProfileSettingBinding {
     pub key: String,
     pub mmproj: Option<String>,
@@ -375,7 +375,7 @@ pub(crate) struct ProfileSettingBinding {
 
 /// A reusable settings profile whose saved projector or draft model names the
 /// deletion target. Applying it later would launch with a missing file.
-#[derive(serde::Serialize, Debug, Default, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq)]
 pub(crate) struct ProfileEntryBinding {
     pub id: String,
     pub mmproj: Option<String>,
@@ -383,7 +383,7 @@ pub(crate) struct ProfileEntryBinding {
 }
 
 /// Settings applied per model (not per session) to a model being deleted.
-#[derive(serde::Serialize, Debug, Default, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq)]
 pub(crate) struct ProfileApplicationBinding {
     pub key: String,
     pub model: String,
@@ -392,7 +392,7 @@ pub(crate) struct ProfileApplicationBinding {
 /// Saved values that name a model file or snapshot about to be deleted. Each
 /// value is the saved string itself, so the caller only changes an entry that
 /// still holds it when its own save runs.
-#[derive(serde::Serialize, Debug, Default, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq)]
 pub(crate) struct DeletionBindings {
     pub active_model: Option<String>,
     pub mmproj: Option<String>,
@@ -512,6 +512,7 @@ pub(crate) async fn delete_model(
     state: State<'_, AppState>,
     path: String,
     paths: Option<Vec<String>>,
+    journal: Option<String>,
 ) -> Result<(), AppError> {
     let _operation = claim_deletion(&state)?;
     // Held until the files are gone: a settings save that selects the target
@@ -532,10 +533,25 @@ pub(crate) async fn delete_model(
     if let Some(problem) = target.selection_problem(&cfg) {
         return Err(AppError::busy(problem));
     }
-    match target {
+    // From here the next start must not put the released selection back, so
+    // record it before the first removal; a record that cannot be written
+    // stops the deletion with nothing removed.
+    if let Some(id) = &journal {
+        super::model_deletion_journal::mark_deleting(id)?;
+    }
+    let result = match target {
         DeletionTarget::Snapshot(directory) => delete_snapshot(&directory),
         DeletionTarget::Files(files) => remove_files(&files),
+    };
+    if let (Some(id), Err(error)) = (&journal, &result) {
+        if error.code != Some(DELETION_INCOMPLETE) {
+            // Nothing was removed: the release may still be undone.
+            if let Err(record) = super::model_deletion_journal::mark_released(id) {
+                eprintln!("could not update the model deletion record: {record}");
+            }
+        }
     }
+    result
 }
 
 fn remove_files(files: &[PathBuf]) -> Result<(), AppError> {

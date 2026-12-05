@@ -6,7 +6,7 @@ import { withSessionTransition } from '../state/sessionTransitions.ts';
 import type {
   ApiServerStatus, AppConfig, DeviceReport, ResourceEstimate,
   DownloadedModel, DownloadProgress, HfModel, HfRepositoryInspection, InstalledRuntime,
-  LatestInfo, McpServer, McpTool, McpToolPayload, ModelDeletionPlan, ModelDownloadProgress, ModelMetadata, PendingDownload,
+  LatestInfo, McpServer, McpTool, McpToolPayload, ModelDeletionPlan, ModelDownloadProgress, ModelMetadata, PendingDownload, PendingModelDeletionCleanup, ReleasedSelection,
   PendingRuntimeDownload,
   PullRequestPreview, RuntimeBundleInfo, RuntimeCapabilities, ServerStatus,
   SessionListResult, SessionStatus, SessionSummary,
@@ -27,11 +27,18 @@ export const projectImportJson = () => invoke<string | null>("project_import_jso
 
 export { listModelArtifacts as listModels } from './providers.ts';
 export const cancelModelScan = (scanId: string) => invoke<void>("cancel_model_scan", { scanId });
-export const deleteModel = (path: string, paths?: string[]) => invoke<void>("delete_model", { path, ...(paths ? { paths } : {}) });
+export const deleteModel = (path: string, paths?: string[], journal?: string) => invoke<void>("delete_model", { path, ...(paths ? { paths } : {}), ...(journal ? { journal } : {}) });
 /** What deleting a model would leave pointing at it, after the refusals the deletion itself raises. Changes nothing. */
 export const modelDeletionPlan = (path: string, paths?: string[]) => invoke<ModelDeletionPlan>("model_deletion_plan", { path, ...(paths ? { paths } : {}) });
 /** Saved model paths that no longer exist, checked the way a launch opens them. */
 export const missingModelPaths = (paths: string[]) => invoke<string[]>("missing_model_paths", { paths });
+/** Record a deletion once its release is saved, so a later start can finish or undo it. Returns the record's id. */
+export const beginModelDeletion = (path: string, paths: string[] | undefined, released: ReleasedSelection, plan: ModelDeletionPlan) =>
+  invoke<string>("model_deletion_journal_begin", { path, ...(paths ? { paths } : {}), released, plan });
+/** Drop a deletion's record once its settings changes are saved. Repeating it is harmless. */
+export const finishModelDeletion = (id: string) => invoke<void>("model_deletion_journal_finish", { id });
+/** Deletions an earlier run finished whose references are still to clean. */
+export const pendingModelDeletionCleanups = () => invoke<PendingModelDeletionCleanup[]>("model_deletion_journal_pending");
 export const pickModelsDir = () => invoke<string | null>("pick_models_dir");
 export const pickLoraAdapter = () => invoke<string | null>("pick_lora_adapter");
 /** An empty query lists the catalog itself, which is what Discover opens on. Without a format every repository is listed. */

@@ -23,7 +23,7 @@ import { invalidateModelCatalog, MODEL_CATALOG_CHANGED } from '../model-settings
 import { forgetExecution } from '../../shared/state/modelExecutionState';
 import { ModelDeletionNotice } from './ModelDeletionNotice';
 import { deletionRefusal, modelDeletionCopy } from './modelDeletionCopy';
-import { hasReferences, hasSelection, referenceCleanup, releaseSelection, restoreSelection, type SelectionRelease } from './modelDeletionRelease';
+import { hasReferences, hasSelection, recordedRelease, referenceCleanup, releaseSelection, restoreSelection, type SelectionRelease } from './modelDeletionRelease';
 import type { ModelSortOrder } from './modelSortCopy';
 import { modelUpdatesCopy } from './modelUpdatesCopy';
 import { isCurrentScan, nextScanGeneration } from "./scanGeneration";
@@ -387,27 +387,43 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
             return released.value.patch;
           });
         }
-        try {
-          await api.deleteModel(model.path, model.shards?.files);
-        } catch (error) {
-          const release = released.value;
-          // Nothing was removed unless the backend says so: keep the old selection.
+        const release = released.value;
+        /** Put back what the release saved, keeping any value chosen since; true once nothing is left to undo. */
+        const undoRelease = async () => {
           const current = store.getConfig();
-          if (release && ipcErrorCode(error) !== 'deletion_incomplete' && current && Object.keys(restoreSelection(current, release)).length > 0) {
-            await store.updateConfig(latest => restoreSelection(latest, release)).catch(() => undefined);
-          }
+          if (!release || !current || Object.keys(restoreSelection(current, release)).length === 0) return true;
+          return store.updateConfig(latest => restoreSelection(latest, release)).then(() => true, () => false);
+        };
+        // The record lets the next start undo the release or finish the
+        // cleanup if the app exits part way. It is dropped only once the
+        // settings change it stands for is saved; a record that stays is
+        // settled on the next start.
+        const finish = (id: string) => api.finishModelDeletion(id).catch(() => undefined);
+        let journal: string;
+        try {
+          journal = await api.beginModelDeletion(model.path, model.shards?.files, recordedRelease(release), plan);
+        } catch (error) {
+          await undoRelease();
+          throw error;
+        }
+        try {
+          await api.deleteModel(model.path, model.shards?.files, journal);
+        } catch (error) {
+          // Nothing was removed unless the backend says so: keep the old selection.
+          if (ipcErrorCode(error) === 'deletion_incomplete' || await undoRelease()) await finish(journal);
           throw error;
         }
         forgetExecution(model.path);
         notify(t("ui.deletedModelNamed", { name: formatModelLabel(model.name) }));
         const deleted = model.shards?.files ?? [model.path];
         const current = store.getConfig();
-        if (current && Object.keys(referenceCleanup(current, plan, deleted)).length > 0) {
-          try {
+        try {
+          if (current && Object.keys(referenceCleanup(current, plan, deleted)).length > 0) {
             await store.updateConfig(latest => referenceCleanup(latest, plan, deleted));
-          } catch (error) {
-            notify(deletionCopy.cleanupFailed.replace('{error}', error instanceof Error ? error.message : String(error)));
           }
+          await finish(journal);
+        } catch (error) {
+          notify(deletionCopy.cleanupFailed.replace('{error}', error instanceof Error ? error.message : String(error)));
         }
       } catch (error) {
         notify(`${t("ui.deleteFailed")}: ${refusal(error)}`);

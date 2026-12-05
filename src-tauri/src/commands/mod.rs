@@ -12,6 +12,7 @@ pub(crate) mod files;
 pub(crate) mod gateway;
 pub(crate) mod launch;
 pub(crate) mod mcp;
+pub(crate) mod model_deletion_journal;
 pub(crate) mod models;
 pub(crate) mod notifications;
 pub(crate) mod personalization;

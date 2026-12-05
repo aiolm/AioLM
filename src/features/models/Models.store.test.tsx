@@ -18,6 +18,7 @@ vi.mock("../../shared/api/index", () => ({
   isNativeRuntimeAvailable: () => false,
   listModels: vi.fn(),
   deleteModel: vi.fn(),
+  beginModelDeletion: vi.fn(async () => 'journal-1'), finishModelDeletion: vi.fn(async () => undefined),
   modelDeletionPlan: vi.fn(async () => ({ active_model: null, mmproj: null, spec_draft_model: null, api_listed_models: [], sessions: [], profile_applications: [], profile_settings: [], profile_entries: [] })),
   pickModelsDir: vi.fn(),
   unloadModel: vi.fn(),
@@ -178,7 +179,7 @@ describe("Model library configuration and file operations", () => {
     expect(await screen.findByText("All 2 files belonging to large.gguf will be permanently removed. This cannot be undone.")).toBeInTheDocument();
     expect(mocked.deleteModel).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Delete model" }));
-    await waitFor(() => expect(mocked.deleteModel).toHaveBeenCalledWith(files[0], files));
+    await waitFor(() => expect(mocked.deleteModel).toHaveBeenCalledWith(files[0], files, 'journal-1'));
     expect(await screen.findByText("Deleted: large.gguf")).toBeVisible();
     expect(store.updateConfig).toHaveBeenCalledOnce();
     expect(store.cfg?.active_model).toBe("C:/models/other.gguf");
