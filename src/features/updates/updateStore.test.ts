@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { APP_UPDATE_TASK_ID, createUpdateStore } from "./updateStore";
+import { APP_UPDATE_TASK_ID, AppUpdateCancelled, createUpdateStore } from "./updateStore";
 import { getDownloadCenterSnapshot, getModelDownloadSnapshot, getTaskSnapshot, removeTask } from "../../shared/state/taskRegistry";
 import type { AppUpdateInfo, AppUpdateProgress } from "../../shared/api/appUpdates";
 
@@ -19,7 +19,9 @@ function fixture(native = true) {
   const client = {
     isNative: () => native,
     check: vi.fn(async (): Promise<AppUpdateInfo> => release),
-    install: vi.fn(async (_version: string) => undefined),
+    install: vi.fn(async (_version: string, _operationId: string) => undefined),
+    cancel: vi.fn(async (_operationId: string) => undefined),
+    newOperationId: () => "update-op",
     listen: vi.fn(async (callback: (value: AppUpdateProgress) => void) => { progress = callback; return unlisten; }),
   };
   return { store: createUpdateStore(client), client, unlisten, emit: (value: AppUpdateProgress) => progress?.(value) };
@@ -76,7 +78,7 @@ describe("application update lifecycle", () => {
     const first = store.install();
     expect(store.install()).toBe(first);
     await Promise.resolve();
-    expect(client.install).toHaveBeenCalledExactlyOnceWith("1.1.0");
+    expect(client.install).toHaveBeenCalledExactlyOnceWith("1.1.0", "update-op");
     expect(client.listen).toHaveBeenCalledTimes(1);
     await store.check();
     expect(client.check).toHaveBeenCalledTimes(1);
@@ -167,5 +169,48 @@ describe("application update lifecycle", () => {
     } finally {
       nowSpy.mockRestore();
     }
+  });
+
+  it("cancels a download from the download center and lets the user install again", async () => {
+    const { store, client, emit, unlisten } = fixture();
+    await store.check();
+    let rejectInstall!: (reason?: unknown) => void;
+    client.install.mockImplementationOnce(() => new Promise<undefined>((_, reject) => { rejectInstall = reject; }));
+    client.cancel.mockImplementationOnce(async () => { rejectInstall(new AppUpdateCancelled()); });
+    const install = store.install();
+    await Promise.resolve(); await Promise.resolve();
+    emit({ phase: "downloading", downloaded: 10, total: 100 });
+    const task = getDownloadCenterSnapshot().find(item => item.id === APP_UPDATE_TASK_ID)!;
+    expect(task.cancel).toBeTypeOf("function");
+    await task.cancel!();
+    await install;
+    expect(client.cancel).toHaveBeenCalledExactlyOnceWith("update-op");
+    expect(store.getSnapshot()).toMatchObject({ phase: "cancelled", error: null, progress: null, info: release });
+    expect(getTaskSnapshot().find(item => item.id === APP_UPDATE_TASK_ID)?.state).toBe("cancelled");
+    expect(unlisten).toHaveBeenCalledTimes(1);
+    await store.install();
+    expect(client.install).toHaveBeenCalledTimes(2);
+    expect(store.getSnapshot().phase).toBe("installer-started");
+  });
+
+  it("offers cancel until the installer opens and keeps the install running when the backend refuses", async () => {
+    const { store, client, emit } = fixture();
+    await store.check();
+    let complete!: () => void;
+    client.install.mockImplementationOnce(() => new Promise<undefined>(resolve => { complete = () => resolve(undefined); }));
+    client.cancel.mockRejectedValueOnce(new Error("the installer is already opening"));
+    const install = store.install();
+    await Promise.resolve(); await Promise.resolve();
+    emit({ phase: "verifying", downloaded: 100, total: 100 });
+    await store.cancel();
+    // A refused cancel leaves the install running and says why.
+    expect(getTaskSnapshot().find(item => item.id === APP_UPDATE_TASK_ID)).toMatchObject({ state: "running" });
+    expect(store.getSnapshot()).toMatchObject({ phase: "verifying", error: "the installer is already opening" });
+    emit({ phase: "installing", downloaded: 100, total: 100 });
+    expect(getTaskSnapshot().find(item => item.id === APP_UPDATE_TASK_ID)?.cancel).toBeUndefined();
+    await store.cancel();
+    expect(client.cancel).toHaveBeenCalledTimes(1);
+    complete(); await install;
+    expect(store.getSnapshot().phase).toBe("installer-started");
   });
 });

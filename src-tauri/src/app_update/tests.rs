@@ -679,19 +679,37 @@ async fn an_install_is_refused_before_any_download_when_it_is_not_newer() {
     let before_launch = || {
         panic!("a rejected install must not stop running sessions");
     };
-    let error = install(&progress, "0.1.11", "0.1.11", Some(Box::new(before_launch)))
-        .await
-        .expect_err("installing the running version must be refused");
+    let error = install(
+        &progress,
+        "0.1.11",
+        "0.1.11",
+        Some(Box::new(before_launch)),
+        &InstallCancel::default(),
+    )
+    .await
+    .expect_err("installing the running version must be refused");
     assert_eq!(error.kind, crate::error::ErrorKind::Validation);
     assert!(error.message.contains("is not newer"), "{error}");
-    let error = install(&progress, "0.1.10", "0.1.11", Some(Box::new(before_launch)))
-        .await
-        .expect_err("installing an older version must be refused");
+    let error = install(
+        &progress,
+        "0.1.10",
+        "0.1.11",
+        Some(Box::new(before_launch)),
+        &InstallCancel::default(),
+    )
+    .await
+    .expect_err("installing an older version must be refused");
     assert_eq!(error.kind, crate::error::ErrorKind::Validation);
     assert!(error.message.contains("is not newer"), "{error}");
-    let error = install(&progress, "latest", "0.1.11", Some(Box::new(before_launch)))
-        .await
-        .expect_err("a non-version install target must be refused");
+    let error = install(
+        &progress,
+        "latest",
+        "0.1.11",
+        Some(Box::new(before_launch)),
+        &InstallCancel::default(),
+    )
+    .await
+    .expect_err("a non-version install target must be refused");
     assert_eq!(error.kind, crate::error::ErrorKind::Validation);
     assert!(
         error.message.contains("stable MAJOR.MINOR.PATCH"),
@@ -716,6 +734,7 @@ async fn an_installation_this_app_cannot_identify_is_refused_before_any_release_
         "999.0.0",
         "0.1.11",
         Some(Box::new(before_launch)),
+        &InstallCancel::default(),
     )
     .await
     .expect_err("an unidentified installation must be refused");
@@ -909,11 +928,15 @@ async fn a_launched_installer_keeps_the_latch_closed_until_the_process_exits() {
     let before_launch = || {
         panic!("a rejected install must not stop running sessions");
     };
-    assert!(
-        install(&progress, "0.1.10", "0.1.11", Some(Box::new(before_launch)))
-            .await
-            .is_err()
-    );
+    assert!(install(
+        &progress,
+        "0.1.10",
+        "0.1.11",
+        Some(Box::new(before_launch)),
+        &InstallCancel::default()
+    )
+    .await
+    .is_err());
     assert!(InstallGuard::acquire().is_ok());
 }
 
@@ -1375,4 +1398,91 @@ async fn a_dropped_download_releases_its_body_and_file_and_reports_nothing_more(
         tokio::time::sleep(interval * 5).await;
         assert_eq!(*reports.lock().expect("reports"), vec![1], "{pending}");
     }
+}
+
+#[tokio::test]
+async fn a_cancel_stops_a_download_waiting_on_a_stalled_read_and_closes_its_body() {
+    let (sender, response) = scripted_response();
+    let progress = |_: &str, _: u64, _: Option<u64>| {};
+    let (writer, accepted) = TestWriter::new();
+    let cancel = InstallCancel::default();
+    let download = cancel.unless_cancelled(write_installer(
+        &progress,
+        response,
+        writer,
+        Some(1000),
+        1000,
+        UNHURRIED,
+    ));
+    sender
+        .send(Ok(body_bytes(0, 10)))
+        .expect("send the first bytes");
+    let called_off = async {
+        while accepted_bytes(&accepted).1 < 10 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        cancel.cancel().expect("a download can be cancelled");
+    };
+    // The body never sends another byte, so only the cancel can end it,
+    // and well before any read timeout would.
+    let (result, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(download, called_off)
+    })
+    .await
+    .expect("the cancel ends the stalled download");
+    assert_eq!(result, Err(AppError::cancelled(INSTALL_CANCELLED)));
+    assert!(
+        sender.send(Ok(body_bytes(10, 1))).is_err(),
+        "the cancelled download still holds the response body open"
+    );
+}
+
+#[test]
+fn a_cancel_before_the_launch_wins_and_one_after_it_is_refused() {
+    let called_off = InstallCancel::default();
+    called_off
+        .cancel()
+        .expect("an active install can be cancelled");
+    called_off
+        .cancel()
+        .expect("a repeated cancel is still accepted");
+    assert_eq!(
+        called_off.commit_launch(),
+        Err(AppError::cancelled(INSTALL_CANCELLED)),
+        "a cancel during the hash must stop the install before the shutdown hook"
+    );
+
+    let launching = InstallCancel::default();
+    launching
+        .commit_launch()
+        .expect("an uncancelled install launches");
+    let refused = launching
+        .cancel()
+        .expect_err("a launching installer cannot be called off");
+    assert_eq!(refused.kind, crate::error::ErrorKind::Busy);
+    assert!(!launching.is_cancelled());
+}
+
+#[tokio::test]
+async fn a_cancelled_install_refuses_to_start_its_work_and_hands_the_latch_back() {
+    let _order = install_serialiser().await;
+    let cancel = InstallCancel::default();
+    cancel.cancel().expect("cancel before the work starts");
+    let progress = |_: &str, _: u64, _: Option<u64>| {
+        panic!("a cancelled install must not report progress");
+    };
+    let before_launch = || {
+        panic!("a cancelled install must not stop running sessions");
+    };
+    let error = install(
+        &progress,
+        "999.0.0",
+        "0.1.11",
+        Some(Box::new(before_launch)),
+        &cancel,
+    )
+    .await
+    .expect_err("a cancelled install must not continue");
+    assert_eq!(error.kind, crate::error::ErrorKind::Cancelled);
+    assert!(InstallGuard::acquire().is_ok());
 }

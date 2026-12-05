@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { PanelFeedbackActivity, PanelFeedbackIndicator, PanelFeedbackOutlet, PanelFeedbackProvider } from "../../shared/ui/PanelFeedback";
-import { createUpdateStore } from "./updateStore";
+import { AppUpdateCancelled, createUpdateStore } from "./updateStore";
 import type { AppUpdateInfo, AppUpdateProgress } from "../../shared/api/appUpdates";
 import AppUpdateNotice from "./AppUpdateNotice";
 import AppUpdateSettings from "./AppUpdateSettings";
@@ -16,9 +16,10 @@ const release: AppUpdateInfo = {
 function fixture(info = release, native = true) {
   let emit!: (progress: AppUpdateProgress) => void;
   const check = vi.fn(async () => info);
-  const install = vi.fn(async (_version: string) => undefined);
-  const updater = createUpdateStore({ isNative: () => native, check, install, listen: async callback => { emit = callback; return () => undefined; } });
-  return { updater, check, install, emit: (progress: AppUpdateProgress) => emit(progress) };
+  const install = vi.fn(async (_version: string, _operationId: string) => undefined);
+  const cancel = vi.fn(async (_operationId: string) => undefined);
+  const updater = createUpdateStore({ isNative: () => native, check, install, cancel, newOperationId: () => "update-op", listen: async callback => { emit = callback; return () => undefined; } });
+  return { updater, check, install, cancel, emit: (progress: AppUpdateProgress) => emit(progress) };
 }
 
 describe("application update surfaces", () => {
@@ -85,7 +86,7 @@ describe("application update surfaces", () => {
     expect(install).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Download and install" }));
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Download and install" }));
-    await waitFor(() => expect(install).toHaveBeenCalledExactlyOnceWith("1.1.0"));
+    await waitFor(() => expect(install).toHaveBeenCalledExactlyOnceWith("1.1.0", "update-op"));
     expect(screen.getByRole("button", { name: "Check for updates" })).toBeDisabled();
     act(() => emit({ phase: "downloading", downloaded: 25, total: null }));
     expect(screen.getByRole("progressbar", { name: "Update download progress" })).not.toHaveAttribute("value");
@@ -153,5 +154,31 @@ describe("application update surfaces", () => {
     expect(alert.textContent).toBe("browser launch failed");
     fireEvent.click(releaseBtn);
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+
+  it("cancels the download from settings until the installer opens", async () => {
+    const { updater, install, cancel, emit } = fixture();
+    let stop!: (reason: unknown) => void;
+    install.mockImplementationOnce(() => new Promise((_, reject) => { stop = reject; }));
+    cancel.mockImplementationOnce(async () => { stop(new AppUpdateCancelled()); });
+    render(<I18nProvider initialLocale="en"><AppUpdateSettings updater={updater} /></I18nProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Download and install" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Download and install" }));
+    await waitFor(() => expect(install).toHaveBeenCalledOnce());
+    act(() => emit({ phase: "downloading", downloaded: 25, total: 100 }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Update download cancelled."));
+    expect(cancel).toHaveBeenCalledExactlyOnceWith("update-op");
+    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download and install" })).toBeEnabled();
+
+    install.mockImplementationOnce(() => new Promise(() => undefined));
+    fireEvent.click(screen.getByRole("button", { name: "Download and install" }));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Download and install" }));
+    await waitFor(() => expect(install).toHaveBeenCalledTimes(2));
+    act(() => emit({ phase: "installing", downloaded: 100, total: 100 }));
+    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
   });
 });

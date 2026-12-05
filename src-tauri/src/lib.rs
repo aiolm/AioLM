@@ -303,6 +303,7 @@ pub fn run() {
             commands::benchmark_explorer::read_public_benchmark,
             commands::app_update::check_app_update,
             commands::app_update::install_app_update,
+            commands::app_update::cancel_app_update,
             commands::app_update::open_app_update_release,
             commands::config::migration_paths,
             commands::config::get_config,

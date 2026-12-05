@@ -4,8 +4,16 @@ import { finishTask, getTaskSnapshot, registerTask, updateTask } from '../../sha
 
 export const APP_UPDATE_TASK_ID = "app-update-download";
 
+/** The install was called off before its installer opened. */
+export class AppUpdateCancelled extends Error {
+  constructor() {
+    super("application update cancelled");
+    this.name = "AppUpdateCancelled";
+  }
+}
+
 export interface UpdateState {
-  phase: "idle" | "checking" | "checked" | "error" | "installer-started" | AppUpdateProgress["phase"];
+  phase: "idle" | "checking" | "checked" | "error" | "cancelled" | "installer-started" | AppUpdateProgress["phase"];
   info: AppUpdateInfo | null;
   progress: AppUpdateProgress | null;
   error: string | null;
@@ -16,7 +24,10 @@ export interface UpdateState {
 interface UpdateClient {
   isNative: () => boolean;
   check: () => Promise<AppUpdateInfo>;
-  install: (version: string) => Promise<void>;
+  install: (version: string, operationId: string) => Promise<void>;
+  /** Rejects once the installer is opening: the app is then already closing. */
+  cancel: (operationId: string) => Promise<void>;
+  newOperationId?: () => string;
   listen: (onProgress: (progress: AppUpdateProgress) => void) => Promise<() => void>;
 }
 
@@ -33,6 +44,7 @@ export function createUpdateStore(client: UpdateClient) {
   let startupChecked = false;
   let checking: Promise<void> | null = null;
   let installing: Promise<void> | null = null;
+  let cancelInstall: (() => Promise<void>) | null = null;
   const publish = (patch: Partial<UpdateState>) => {
     state = { ...state, ...patch };
     subscribers.forEach(notify => notify());
@@ -54,6 +66,23 @@ export function createUpdateStore(client: UpdateClient) {
     if (installing) return installing;
     const info = state.info;
     if (!client.isNative() || isUpdateBusy(state.phase) || !info?.available || !info.can_install || !info.latest_version) return Promise.resolve();
+    const operationId = (client.newOperationId ?? (() => crypto.randomUUID()))();
+    let cancelRequested = false;
+    // Offered from the start: a cancel that overtakes the install still
+    // calls it off. Withdrawn once the installer is opening.
+    const cancel = async () => {
+      if (cancelInstall !== cancel || cancelRequested) return;
+      cancelRequested = true;
+      updateTask(APP_UPDATE_TASK_ID, { state: "cancelling" });
+      try {
+        await client.cancel(operationId);
+      } catch (error) {
+        cancelRequested = false;
+        if (cancelInstall === cancel) updateTask(APP_UPDATE_TASK_ID, { state: "running" });
+        throw error;
+      }
+    };
+    cancelInstall = cancel;
     publish({ phase: "downloading", error: null, errorKind: null, progress: null });
     registerTask({
       id: APP_UPDATE_TASK_ID,
@@ -63,6 +92,7 @@ export function createUpdateStore(client: UpdateClient) {
       phase: "downloading",
       received: 0,
       interruptible: true,
+      cancel,
     });
     installing = (async () => {
       let unlisten: (() => void) | undefined;
@@ -76,6 +106,10 @@ export function createUpdateStore(client: UpdateClient) {
           if (!Number.isFinite(progress.downloaded) || progress.downloaded < 0) return;
           const total = progress.total !== null && Number.isFinite(progress.total) && progress.total > 0 ? progress.total : null;
           publish({ phase: progress.phase, progress: { ...progress, total } });
+          if (progress.phase === "installing") {
+            cancelInstall = null;
+            updateTask(APP_UPDATE_TASK_ID, { cancel: undefined });
+          }
           if (progress.phase === "downloading") {
             samples = appendDownloadSample(samples, progress.downloaded, Date.now());
             const currentTask = getTaskSnapshot().find((task) => task.id === APP_UPDATE_TASK_ID);
@@ -97,15 +131,21 @@ export function createUpdateStore(client: UpdateClient) {
             });
           }
         });
-        await client.install(info.latest_version!);
+        await client.install(info.latest_version!, operationId);
         publish({ phase: "installer-started" });
         finishTask(APP_UPDATE_TASK_ID, "completed");
       } catch (error) {
+        if (error instanceof AppUpdateCancelled) {
+          publish({ phase: "cancelled", error: null, errorKind: null, progress: null });
+          finishTask(APP_UPDATE_TASK_ID, "cancelled");
+          return;
+        }
         const message = error instanceof Error ? error.message : String(error);
         publish({ phase: "error", error: message, errorKind: "install", progress: null });
         finishTask(APP_UPDATE_TASK_ID, "failed", message);
       } finally {
         acceptingProgress = false;
+        if (cancelInstall === cancel) cancelInstall = null;
         unlisten?.();
         installing = null;
       }
@@ -124,6 +164,16 @@ export function createUpdateStore(client: UpdateClient) {
       return check();
     },
     install,
+    /** Cancels the running install; a refusal is shown as the update's error. */
+    cancel: async (): Promise<void> => {
+      const running = cancelInstall;
+      if (!running) return;
+      try {
+        await running();
+      } catch (error) {
+        publish({ error: error instanceof Error ? error.message : String(error), errorKind: "install" });
+      }
+    },
     dismiss: () => publish({ dismissedVersion: state.info?.latest_version ?? null }),
   };
 }

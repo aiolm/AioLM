@@ -8,8 +8,9 @@ import ConfirmDialog from "../../shared/ui/ConfirmDialog";
 import FeedbackBanner from "../../shared/ui/FeedbackBanner";
 import ProgressBar from "../../shared/ui/ProgressBar";
 import StableLabel from "../../shared/ui/StableLabel";
+import { LocalTaskCancelButton } from "../../shared/ui/TaskCancellation";
 import { appUpdater, openAppUpdateRelease, useAppUpdate } from "./appUpdater";
-import { isUpdateBusy, type UpdateState } from "./updateStore";
+import { APP_UPDATE_TASK_ID, isUpdateBusy, type UpdateState } from "./updateStore";
 import { updateText } from "./updateText";
 
 // Installation runs download → verification → installer launch. Opening the
@@ -19,7 +20,7 @@ const installStepIndex: Partial<Record<UpdateState["phase"], number>> = { downlo
 
 export default function AppUpdateSettings({ query = "", updater = appUpdater, openRelease = openAppUpdateRelease }: { query?: string; updater?: typeof appUpdater; openRelease?: () => Promise<void> }) {
   const state = useAppUpdate(updater);
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
   const copy = updateText[locale];
   const [confirm, setConfirm] = useState(false);
   const [releaseError, setReleaseError] = useState<string | null>(null);
@@ -36,6 +37,7 @@ export default function AppUpdateSettings({ query = "", updater = appUpdater, op
     : state.phase === "verifying" ? copy.verifying
     : state.phase === "installing" ? copy.installing
     : state.phase === "installer-started" ? copy.started
+    : state.phase === "cancelled" ? copy.cancelled
     : state.phase === "error" ? state.errorKind === "install" ? copy.installFailed : copy.checkFailed
     : info?.available ? copy.available
     : info ? info.latest_version ? copy.upToDate : copy.noRelease
@@ -47,6 +49,8 @@ export default function AppUpdateSettings({ query = "", updater = appUpdater, op
     <div className="settings-control settings-actions">
       <button id="settings-check-update" type="button" className="app-button app-button--secondary" disabled={!native || busy} data-icon="refresh" onClick={() => void updater.check()}><StableLabel value={state.phase === "checking" ? copy.checking : copy.check} labels={[copy.checking, copy.check]} /></button>
       {info?.available && <button type="button" className="app-button app-button--primary" data-icon="download" disabled={!native || busy || !info.can_install} onClick={() => setConfirm(true)}>{copy.install}</button>}
+      {/* Cancelling is possible until the installer opens; then the app is already closing. */}
+      {(state.phase === "downloading" || state.phase === "verifying") && <LocalTaskCancelButton taskId={APP_UPDATE_TASK_ID} className="app-button app-button--danger" onClick={() => void updater.cancel()}>{t("common.cancel")}</LocalTaskCancelButton>}
       {info?.available && <button type="button" className="app-button app-button--secondary" data-icon="open" disabled={!native} onClick={() => {
         setReleaseError(null);
         void openRelease().catch((error: unknown) => setReleaseError(errorMessage(error)));

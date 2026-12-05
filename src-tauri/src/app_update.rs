@@ -18,7 +18,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 
@@ -50,6 +50,74 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(500);
 /// Only one install may download and launch at a time, whatever the renderer
 /// sends: two installers running over the same files is worse than a refusal.
 static INSTALL_RUNNING: AtomicBool = AtomicBool::new(false);
+
+pub const INSTALL_CANCELLED: &str = "application update cancelled";
+
+/// Whether one install can still be called off. Until the verified installer
+/// is about to launch, a cancel stops the release lookup or the download at
+/// once (a hash in progress stops when it finishes) and the staged files are
+/// removed. Launching is the point of no return: the pre-launch shutdown
+/// stops running sessions and the app exits, so from then on a cancel is
+/// refused rather than reported as done while the installer opens anyway.
+#[derive(Debug, Default)]
+pub struct InstallCancel(AtomicU8);
+
+const INSTALL_ACTIVE: u8 = 0;
+const INSTALL_CALLED_OFF: u8 = 1;
+const INSTALL_LAUNCHING: u8 = 2;
+
+impl InstallCancel {
+    /// Call the install off unless its installer is already launching.
+    pub fn cancel(&self) -> Result<(), AppError> {
+        match self.0.compare_exchange(
+            INSTALL_ACTIVE,
+            INSTALL_CALLED_OFF,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        ) {
+            Ok(_) | Err(INSTALL_CALLED_OFF) => Ok(()),
+            Err(_) => Err(AppError::busy(
+                "the installer is already opening, so the update can no longer be cancelled",
+            )),
+        }
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::Acquire) == INSTALL_CALLED_OFF
+    }
+
+    async fn cancelled(&self) {
+        while !self.is_cancelled() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
+    /// Run `work` unless the install is called off first; a cancel drops it
+    /// mid-request or mid-read, closing its connection and file.
+    async fn unless_cancelled<T>(
+        &self,
+        work: impl std::future::Future<Output = Result<T, AppError>>,
+    ) -> Result<T, AppError> {
+        tokio::select! {
+            biased;
+            () = self.cancelled() => Err(AppError::cancelled(INSTALL_CANCELLED)),
+            result = work => result,
+        }
+    }
+
+    /// Pass the point of no return, or report the cancel that came first.
+    pub(crate) fn commit_launch(&self) -> Result<(), AppError> {
+        self.0
+            .compare_exchange(
+                INSTALL_ACTIVE,
+                INSTALL_LAUNCHING,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .map(|_| ())
+            .map_err(|_| AppError::cancelled(INSTALL_CANCELLED))
+    }
+}
 
 /// What the startup notification and the settings panel are told about the
 /// published releases. Serialised in `snake_case`, matching the IPC contract.
@@ -1004,11 +1072,15 @@ pub async fn check(current_version: &str) -> Result<UpdateStatus, AppError> {
 /// force-kill this process. Failures before that point (a download, a hash, a
 /// missing release) return without calling it, leaving running sessions
 /// untouched; if the spawn itself fails the app stays open with an error.
+///
+/// `cancel` calls the install off up to that same point, and is refused from
+/// it on; see [`InstallCancel`].
 pub async fn install(
     progress: ProgressSink<'_>,
     requested_version: &str,
     current_version: &str,
     before_launch: Option<Box<dyn FnOnce() + Send + 'static>>,
+    cancel: &InstallCancel,
 ) -> Result<(), AppError> {
     let guard = InstallGuard::acquire()?;
     let current = parse_version(current_version).map_err(AppError::validation)?;
@@ -1018,11 +1090,12 @@ pub async fn install(
             "{PRODUCT_NAME} {requested} is not newer than the installed {current}"
         )));
     }
-    let kind = installed_kind().await?;
+    let kind = cancel.unless_cancelled(installed_kind()).await?;
     // Unlike the "latest" lookup, a missing tag here is a failure: the
     // renderer asked to install a version that this repository does not
     // publish.
-    let release = fetch_release(&format!("releases/tags/v{requested}"))
+    let release = cancel
+        .unless_cancelled(fetch_release(&format!("releases/tags/v{requested}")))
         .await?
         .ok_or_else(|| {
             AppError::not_found(format!(
@@ -1043,7 +1116,9 @@ pub async fn install(
     let name = installer_asset_name(kind, &requested.to_string());
     let asset = find_asset(&release.assets, &name).map_err(AppError::not_found)?;
     validate_asset_url(&asset.browser_download_url).map_err(AppError::validation)?;
-    let expected = expected_digest(asset, &release.assets).await?;
+    let expected = cancel
+        .unless_cancelled(expected_digest(asset, &release.assets))
+        .await?;
     let limit = if asset.size == 0 {
         MAX_INSTALLER_BYTES
     } else {
@@ -1054,8 +1129,14 @@ pub async fn install(
     let installer = directory.join(&name);
     let result = async {
         progress("downloading", 0, (asset.size > 0).then_some(asset.size));
-        let received =
-            download_installer(progress, &asset.browser_download_url, &installer, limit).await?;
+        let received = cancel
+            .unless_cancelled(download_installer(
+                progress,
+                &asset.browser_download_url,
+                &installer,
+                limit,
+            ))
+            .await?;
         if asset.size > 0 && received != asset.size {
             return Err(AppError::validation(format!(
                 "downloaded installer is {received} bytes, but the release declares {}",
@@ -1074,6 +1155,8 @@ pub async fn install(
                 "installer SHA-256 mismatch: expected {expected}, got {actual}"
             )));
         }
+        // A cancel during the hash lands here, before anything is stopped.
+        cancel.commit_launch()?;
         progress("installing", received, Some(received));
         if let Some(before_launch) = before_launch {
             tokio::task::spawn_blocking(before_launch)

@@ -1,12 +1,86 @@
 //! Application update IPC: the check behind the startup notification and the
-//! settings panel, and the install the user confirms there.
+//! settings panel, and the install the user confirms there, which the user
+//! can cancel until its installer is about to open.
 //! Update validation, missing release/assets, install contention, deadlines
 //! and platform/network failures retain their source kinds across IPC.
 use crate::state::AppState;
 use crate::{app_update, error::AppError};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager};
+
+/// The install in flight, by the renderer's operation id, and a cancel that
+/// arrived before its install did. The renderer offers cancel as soon as it
+/// sends the install, so a cancel can overtake the install command; keeping
+/// it makes that install start already called off instead of running on to
+/// the installer.
+struct UpdateCancels {
+    running: Option<(String, Arc<app_update::InstallCancel>)>,
+    early: Option<String>,
+}
+
+static UPDATE_CANCELS: Mutex<UpdateCancels> = Mutex::new(UpdateCancels {
+    running: None,
+    early: None,
+});
+
+fn update_cancels() -> std::sync::MutexGuard<'static, UpdateCancels> {
+    UPDATE_CANCELS
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+}
+
+fn begin_update_operation(operation_id: &str) -> Arc<app_update::InstallCancel> {
+    let cancel = Arc::new(app_update::InstallCancel::default());
+    let mut cancels = update_cancels();
+    if cancels.early.as_deref() == Some(operation_id) {
+        cancels.early = None;
+        let _ = cancel.cancel();
+    }
+    // A second install while one runs is refused as busy by the install
+    // latch; it must not take over the running install's cancel.
+    if cancels.running.is_none() {
+        cancels.running = Some((operation_id.to_string(), cancel.clone()));
+    }
+    cancel
+}
+
+fn end_update_operation(operation_id: &str) {
+    let mut cancels = update_cancels();
+    if cancels
+        .running
+        .as_ref()
+        .is_some_and(|(running, _)| running == operation_id)
+    {
+        cancels.running = None;
+    }
+}
+
+fn cancel_update_operation(operation_id: &str) -> Result<(), AppError> {
+    let mut cancels = update_cancels();
+    match &cancels.running {
+        Some((running, cancel)) if running == operation_id => cancel.cancel(),
+        _ => {
+            cancels.early = Some(operation_id.to_string());
+            Ok(())
+        }
+    }
+}
+
+fn valid_operation_id(operation_id: &str) -> Result<(), AppError> {
+    if operation_id.is_empty() || operation_id.len() > 128 {
+        return Err(AppError::validation("invalid update operation id"));
+    }
+    Ok(())
+}
+
+/// Call off the update install `operation_id` names. Refused once its
+/// installer is about to open, because the app is then already shutting down.
+#[tauri::command]
+pub(crate) fn cancel_app_update(operation_id: String) -> Result<(), AppError> {
+    valid_operation_id(&operation_id)?;
+    cancel_update_operation(&operation_id)
+}
 
 #[tauri::command]
 pub(crate) async fn check_app_update() -> Result<app_update::UpdateStatus, AppError> {
@@ -40,7 +114,10 @@ fn release_update_gate(state: &AppState, was_exiting: bool) {
 pub(crate) async fn install_app_update(
     app: tauri::AppHandle,
     version: String,
+    operation_id: String,
 ) -> Result<(), AppError> {
+    valid_operation_id(&operation_id)?;
+    let cancel = begin_update_operation(&operation_id);
     let progress = app.clone();
     let shutdown = app.clone();
     // After the installer is verified and before it spawns, gate new starts
@@ -75,8 +152,10 @@ pub(crate) async fn install_app_update(
         &version,
         env!("CARGO_PKG_VERSION"),
         Some(Box::new(before_launch)),
+        &cancel,
     )
     .await;
+    end_update_operation(&operation_id);
     if let Err(error) = result {
         // The hook runs only after verification, immediately before the
         // spawn, so a failure with the hook run is a failed spawn: hand the
@@ -117,6 +196,79 @@ pub(crate) async fn open_app_update_release() -> Result<(), AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The cancel registry is process-wide, as it is in the app.
+    fn cancel_registry() -> std::sync::MutexGuard<'static, ()> {
+        static ORDER: Mutex<()> = Mutex::new(());
+        let order = ORDER.lock().unwrap_or_else(|error| error.into_inner());
+        *update_cancels() = UpdateCancels {
+            running: None,
+            early: None,
+        };
+        order
+    }
+
+    #[test]
+    fn a_cancel_reaches_the_install_it_names() {
+        let _order = cancel_registry();
+        let cancel = begin_update_operation("update-a");
+        cancel_update_operation("update-a").unwrap();
+        assert!(
+            cancel.commit_launch().is_err(),
+            "the install was called off"
+        );
+        end_update_operation("update-a");
+        assert!(update_cancels().running.is_none());
+    }
+
+    #[test]
+    fn a_cancel_that_overtakes_its_install_still_calls_it_off() {
+        let _order = cancel_registry();
+        cancel_update_operation("update-early").unwrap();
+        let other = begin_update_operation("update-other");
+        assert!(
+            other.commit_launch().is_ok(),
+            "another install is unaffected"
+        );
+        end_update_operation("update-other");
+        let cancel = begin_update_operation("update-early");
+        assert!(
+            cancel.commit_launch().is_err(),
+            "the install starts called off"
+        );
+        end_update_operation("update-early");
+        // The early cancel was used once; a later install with a fresh id runs.
+        let next = begin_update_operation("update-next");
+        assert!(next.commit_launch().is_ok());
+        end_update_operation("update-next");
+    }
+
+    #[test]
+    fn a_refused_second_install_cannot_take_over_the_running_install_cancel() {
+        let _order = cancel_registry();
+        let running = begin_update_operation("update-running");
+        let _refused = begin_update_operation("update-second");
+        end_update_operation("update-second");
+        cancel_update_operation("update-running").unwrap();
+        assert!(running.commit_launch().is_err());
+        end_update_operation("update-running");
+    }
+
+    #[test]
+    fn a_launching_install_refuses_its_cancel() {
+        let _order = cancel_registry();
+        let cancel = begin_update_operation("update-launching");
+        cancel.commit_launch().unwrap();
+        let error = cancel_update_operation("update-launching").unwrap_err();
+        assert_eq!(error.kind, crate::error::ErrorKind::Busy);
+        end_update_operation("update-launching");
+    }
+
+    #[test]
+    fn update_operation_ids_are_bounded() {
+        assert!(cancel_app_update(String::new()).is_err());
+        assert!(cancel_app_update("x".repeat(129)).is_err());
+    }
 
     #[test]
     fn the_update_gate_stays_closed_once_the_installer_has_spawned() {
