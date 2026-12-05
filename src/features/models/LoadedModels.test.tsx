@@ -24,6 +24,7 @@ vi.mock("../../shared/api/index", () => ({
   sessionList: vi.fn(async () => []),
   normalizeSessionList: vi.fn((value: unknown): unknown[] => Array.isArray(value) ? value : []),
   sessionStart: vi.fn(), sessionStop: vi.fn(), sessionUnload: vi.fn(),
+  missingModelPaths: vi.fn(async () => []),
   isNativeRuntimeAvailable: vi.fn(() => false), rtList: vi.fn(async () => []), providerRuntimes: vi.fn(async () => []),
 }));
 const mocked = {

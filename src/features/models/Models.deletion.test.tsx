@@ -2,7 +2,9 @@ import { useRef, useState } from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../../shared/api/index';
-import type { AppConfig } from '../../shared/api/types';
+import { IpcError } from '../../shared/api/ipcError';
+import type { AppConfig, ModelDeletionPlan } from '../../shared/api/types';
+import { loadPreferences, savePreferences } from '../../shared/config/preferences';
 import type { AppStore } from '../../shared/state/store';
 import { createConfigSaveQueue } from '../../shared/state/configSaveQueue';
 import { I18nProvider } from '../../shared/i18n/i18n';
@@ -15,12 +17,23 @@ vi.mock('../../shared/api/index', async importOriginal => ({
   ...await importOriginal<typeof import('../../shared/api/index')>(),
   isNativeRuntimeAvailable: vi.fn(() => true),
   listModels: vi.fn(), cancelModelScan: vi.fn(async () => undefined),
-  sessionList: vi.fn(async () => []), deleteModel: vi.fn(),
+  sessionList: vi.fn(async () => []), deleteModel: vi.fn(), modelDeletionPlan: vi.fn(),
 }));
 
 const alpha = '/models/alpha.gguf';
 const beta = '/models/beta.gguf';
 const bindingRefusal = 'select another model/projector/draft before deleting the active file';
+const translatedRefusal = 'This model is selected in your settings. Choose another model, projector or draft model before deleting it.';
+const confirmLabel = /^(Delete model|Release and delete)$/;
+
+/** The backend reads the saved file, so the plan is computed from what was last saved. */
+function planFor(saved: AppConfig, path: string): ModelDeletionPlan {
+  const bound = (value: string) => value === path ? value : null;
+  return {
+    active_model: bound(saved.active_model), mmproj: bound(saved.mmproj), spec_draft_model: bound(saved.spec_draft_model),
+    api_listed_models: [], sessions: [], profile_applications: [], profile_settings: [],
+  };
+}
 const catalog = [alpha, beta].map(path => ({ path, name: path.split('/').pop()!, size_mb: 1, is_vision: false }));
 
 function deferred() {
@@ -29,25 +42,28 @@ function deferred() {
   return { promise, resolve };
 }
 
-function fixture(activeModel = alpha, failure?: string, pauseAfterGuard = false) {
+function fixture(activeModel = alpha, failure?: Error, pauseAfterGuard = false) {
   const initial: AppConfig = { ...structuredClone(testConfig), models_dir: '/models', active_model: activeModel, ctx_size: 8192, temperature: 0.35 };
   let saved = structuredClone(initial);
   const writes: AppConfig[] = [];
   const guardReads: AppConfig[] = [];
   const removed = new Set<string>();
+  const writesAtNativeCall: number[] = [];
   const entry = deferred();
   const guarded = deferred();
   const completion = deferred();
   let nextSaveResponse: { started: ReturnType<typeof deferred>; response: ReturnType<typeof deferred> } | undefined;
   vi.mocked(api.listModels).mockImplementation(async () => ({ models: catalog.filter(model => !removed.has(model.path)), truncated: false }));
+  vi.mocked(api.modelDeletionPlan).mockImplementation(async path => planFor(saved, path));
   vi.mocked(api.deleteModel).mockImplementation(async path => {
+    writesAtNativeCall.push(writes.length);
     await entry.promise;
     const current = structuredClone(saved);
     guardReads.push(current);
     if ([current.active_model, current.mmproj, current.spec_draft_model].includes(path)) throw new Error(bindingRefusal);
     guarded.resolve();
     if (pauseAfterGuard) await completion.promise;
-    if (failure) throw new Error(failure);
+    if (failure) throw failure;
     removed.add(path);
   });
 
@@ -85,7 +101,7 @@ function fixture(activeModel = alpha, failure?: string, pauseAfterGuard = false)
   }
 
   return {
-    initial, View, writes, guardReads, removed, saved: () => structuredClone(saved), release: entry.resolve,
+    initial, View, writes, writesAtNativeCall, guardReads, removed, saved: () => structuredClone(saved), release: entry.resolve,
     guarded: guarded.promise, complete: completion.resolve,
     holdNextSaveResponse() {
       const hold = { started: deferred(), response: deferred() };
@@ -95,13 +111,20 @@ function fixture(activeModel = alpha, failure?: string, pauseAfterGuard = false)
   };
 }
 
+/** The first native deletion request, to wait for whatever it settles with. */
+function firstDeletion(): Promise<void> {
+  const result = defined(vi.mocked(api.deleteModel).mock.results[0]);
+  if (result.type !== 'return') throw new Error('Expected deleteModel to return a promise');
+  return result.value;
+}
+
 async function beginAlphaDeletion() {
   const remove = await screen.findByRole('button', { name: 'Delete: alpha.gguf' });
   await waitFor(() => expect(remove).toBeEnabled());
   fireEvent.click(remove);
-  fireEvent.click(await screen.findByRole('button', { name: 'Delete model' }));
+  fireEvent.click(await screen.findByRole('button', { name: confirmLabel }));
   await waitFor(() => expect(api.deleteModel).toHaveBeenCalledOnce());
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete model' })).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument());
 }
 
 async function selectBeta() {
@@ -147,33 +170,64 @@ describe('model deletion beside downloads', () => {
 });
 
 describe('model deletion and current saved selection', () => {
+  it('confirms what a release changes and saves it before the native deletion starts', async () => {
+    const preferences = loadPreferences();
+    savePreferences({ ...preferences, advanced: { ...preferences.advanced, confirmDestructiveActions: false } });
+    const f = fixture(); render(<f.View />);
+    const remove = await screen.findByRole('button', { name: 'Delete: alpha.gguf' });
+    await waitFor(() => expect(remove).toBeEnabled());
+    fireEvent.click(remove);
+    // Releasing saved settings is confirmed even with confirmations turned off.
+    expect(await screen.findByText('Release the selection and delete?')).toBeVisible();
+    expect(screen.getByText('The default model selection is cleared.')).toBeVisible();
+    expect(api.deleteModel).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Release and delete' }));
+    await waitFor(() => expect(api.deleteModel).toHaveBeenCalledOnce());
+    const released = { ...f.initial, active_model: '' };
+    expect(f.writes).toEqual([released]);
+    expect(f.writesAtNativeCall).toEqual([1]);
+    await act(async () => { f.release(); await defined(vi.mocked(api.deleteModel).mock.results[0]).value; });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete: alpha.gguf' })).not.toBeInTheDocument());
+    expect(f.guardReads).toEqual([released]);
+    expect(f.removed).toEqual(new Set([alpha]));
+    expect(f.saved()).toEqual(released);
+    expect(f.writes).toEqual([released]);
+  });
+
   it('preserves a newer saved selection when deferred native deletion enters after that selection', async () => {
     const f = fixture(); render(<f.View />);
     await beginAlphaDeletion();
     expect(f.guardReads).toEqual([]);
     await selectBeta();
-    await waitFor(() => expect(f.writes).toHaveLength(1));
+    await waitFor(() => expect(f.writes).toHaveLength(2));
     const selected = f.saved();
     expect(selected).toEqual({ ...f.initial, active_model: beta });
-    expect(f.initial.active_model).toBe(alpha);
     await act(async () => { f.release(); await defined(vi.mocked(api.deleteModel).mock.results[0]).value; });
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete: alpha.gguf' })).not.toBeInTheDocument());
     expect(f.guardReads).toEqual([selected]);
     expect(f.removed.has(alpha)).toBe(true);
     expect(f.saved()).toEqual(selected);
+    expect(f.writes).toEqual([{ ...f.initial, active_model: '' }, selected]);
     expect(JSON.parse(screen.getByTestId('saved-model-config').textContent!)).toEqual(selected);
-    expect(f.initial.active_model).toBe(alpha);
   });
 
-  it('retains the selected bound model when native entry refuses its deletion', async () => {
-    const f = fixture(); render(<f.View />);
+  it('restores the released selection when the deletion fails before removing anything', async () => {
+    const f = fixture(alpha, new IpcError('busy', 'Synthetic refusal')); render(<f.View />);
     await beginAlphaDeletion();
-    await act(async () => { f.release(); const result = defined(vi.mocked(api.deleteModel).mock.results[0]); if (result.type !== 'return') throw new Error('Expected deleteModel to return a promise'); await result.value.catch(() => undefined); });
-    expect(await screen.findByText(new RegExp(bindingRefusal))).toBeVisible();
-    expect(f.guardReads).toEqual([f.initial]);
+    await act(async () => { f.release(); await firstDeletion().catch(() => undefined); });
+    expect(await screen.findByText(/Synthetic refusal/)).toBeVisible();
+    await waitFor(() => expect(f.saved()).toEqual(f.initial));
+    expect(f.writes).toEqual([{ ...f.initial, active_model: '' }, f.initial]);
     expect(f.removed.size).toBe(0);
-    expect(f.writes).toEqual([]);
-    expect(f.saved()).toEqual(f.initial);
+  });
+
+  it('keeps the selection released when the deletion failed after removing a file', async () => {
+    const f = fixture(alpha, new IpcError('internal', 'Synthetic partial deletion', 'deletion_incomplete')); render(<f.View />);
+    await beginAlphaDeletion();
+    await act(async () => { f.release(); await firstDeletion().catch(() => undefined); });
+    expect(await screen.findByText(/Synthetic partial deletion/)).toBeVisible();
+    expect(f.writes).toEqual([{ ...f.initial, active_model: '' }]);
+    expect(f.saved()).toEqual({ ...f.initial, active_model: '' });
   });
 
   it('preserves an already saved different selection when deleting an unbound model', async () => {
@@ -187,18 +241,18 @@ describe('model deletion and current saved selection', () => {
     expect(f.saved()).toEqual(f.initial);
   });
 
-  it('preserves a newer saved selection when deletion fails after the binding check', async () => {
-    const f = fixture(alpha, 'Synthetic delete failed'); render(<f.View />);
+  it('keeps a newer saved selection instead of restoring the old one when the deletion fails', async () => {
+    const f = fixture(alpha, new Error('Synthetic delete failed')); render(<f.View />);
     await beginAlphaDeletion();
     await selectBeta();
-    await waitFor(() => expect(f.writes).toHaveLength(1));
+    await waitFor(() => expect(f.writes).toHaveLength(2));
     const selected = f.saved();
-    await act(async () => { f.release(); const result = defined(vi.mocked(api.deleteModel).mock.results[0]); if (result.type !== 'return') throw new Error('Expected deleteModel to return a promise'); await result.value.catch(() => undefined); });
+    await act(async () => { f.release(); await firstDeletion().catch(() => undefined); });
     expect(await screen.findByText(/Synthetic delete failed/)).toBeVisible();
     expect(f.guardReads).toEqual([selected]);
     expect(f.removed.size).toBe(0);
     expect(f.saved()).toEqual(selected);
-    expect(f.initial.active_model).toBe(alpha);
+    expect(f.writes).toEqual([{ ...f.initial, active_model: '' }, selected]);
   });
 
   it('preserves a choice queued before deletion cleanup reaches the save queue', async () => {
@@ -222,12 +276,11 @@ describe('model deletion and current saved selection', () => {
     await act(async () => { held.release(); });
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete: alpha.gguf' })).not.toBeInTheDocument());
     const selected = { ...f.initial, active_model: beta };
-    expect(f.saved()).toEqual(selected);
+    await waitFor(() => expect(f.saved()).toEqual(selected));
     expect(JSON.parse(screen.getByTestId('saved-model-config').textContent!)).toEqual(selected);
-    expect(f.initial.active_model).toBe(alpha);
   });
 
-  it('still clears a rebound current target after an unbound deletion was accepted', async () => {
+  it('clears a selection made again while the deletion ran once the file is gone', async () => {
     const f = fixture(alpha, undefined, true); render(<f.View />);
     await beginAlphaDeletion();
     await selectBeta();
@@ -241,9 +294,8 @@ describe('model deletion and current saved selection', () => {
     await act(async () => { f.complete(); await defined(vi.mocked(api.deleteModel).mock.results[0]).value; });
     await act(async () => { held.release(); });
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete: alpha.gguf' })).not.toBeInTheDocument());
-    expect(f.saved()).toEqual({ ...f.initial, active_model: '' });
+    await waitFor(() => expect(f.saved()).toEqual({ ...f.initial, active_model: '' }));
     expect(f.removed.has(alpha)).toBe(true);
-    expect(f.initial.active_model).toBe(alpha);
   });
 });
 
@@ -270,6 +322,7 @@ function pendingDeletionFixture() {
   }> = [];
 
   vi.mocked(api.listModels).mockImplementation(async () => ({ models: catalog.filter(model => !removed.has(model.path)), truncated: false }));
+  vi.mocked(api.modelDeletionPlan).mockImplementation(async path => planFor(saved, path));
   vi.mocked(api.deleteModel).mockImplementation((path, shards) => {
     // Every invocation owns a request; the boundary must expose duplicates.
     const entry = deferred();
@@ -349,15 +402,15 @@ async function confirmPendingDeletion(path: string) {
   const remove = await screen.findByRole('button', { name: `Delete: ${name}` });
   await waitFor(() => expect(remove).toBeEnabled());
   fireEvent.click(remove);
-  fireEvent.click(await screen.findByRole('button', { name: 'Delete model' }));
-  await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete model' })).not.toBeInTheDocument());
+  fireEvent.click(await screen.findByRole('button', { name: confirmLabel }));
+  await waitFor(() => expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument());
 }
 
 describe('model deletion request ownership', () => {
   it('issues one same-path request before native entry and preserves a newer saved selection', async () => {
     await withPendingDeletionFixture(async f => {
       await confirmPendingDeletion(alpha);
-      expect(api.deleteModel).toHaveBeenCalledTimes(1);
+      await waitFor(() => expect(api.deleteModel).toHaveBeenCalledTimes(1));
       expect(f.requests).toHaveLength(1);
       expect(f.guardReads).toEqual([]);
       await confirmPendingDeletion(alpha);
@@ -367,7 +420,8 @@ describe('model deletion request ownership', () => {
       expect(f.requests).toHaveLength(1);
       expect(f.guardReads).toEqual([]);
       await selectBeta();
-      await waitFor(() => expect(f.writes).toHaveLength(1));
+      await waitFor(() => expect(f.writes).toHaveLength(2));
+      const released = { ...f.initial, active_model: '' };
       const selected = { ...f.initial, active_model: beta };
       expect(f.saved()).toEqual(selected);
       const request = defined(f.requests[0]);
@@ -378,8 +432,7 @@ describe('model deletion request ownership', () => {
       expect(f.removed).toEqual(new Set([alpha]));
       expect(f.saved()).toEqual(selected);
       expect(JSON.parse(screen.getByTestId('saved-model-config').textContent!)).toEqual(selected);
-      expect(f.writes).toEqual([selected]);
-      expect(f.initial.active_model).toBe(alpha);
+      expect(f.writes).toEqual([released, selected]);
     });
   });
 
@@ -387,6 +440,7 @@ describe('model deletion request ownership', () => {
     await withPendingDeletionFixture(async f => {
       await confirmPendingDeletion(alpha);
       await selectBeta();
+      await waitFor(() => expect(f.requests).toHaveLength(1));
       const request = defined(f.requests[0]);
       await act(async () => { request.entry.resolve(); await request.guarded.promise; });
       await confirmPendingDeletion(alpha);
@@ -395,12 +449,13 @@ describe('model deletion request ownership', () => {
       const select = screen.getByRole('button', { name: 'Configure & run: beta.gguf' });
       expect(select).toBeEnabled();
       fireEvent.click(select);
-      await waitFor(() => expect(f.writes).toHaveLength(2));
+      await waitFor(() => expect(f.writes).toHaveLength(3));
       const selected = { ...f.initial, active_model: beta };
       await act(async () => { request.completion.resolve('failure'); await request.native.catch(() => undefined); });
       expect(await screen.findByText(/Synthetic pending delete failed/)).toBeVisible();
       expect(f.saved()).toEqual(selected);
-      expect(f.writes).toEqual([selected, selected]);
+      // The newer selection is kept rather than the released one being restored.
+      expect(f.writes).toEqual([{ ...f.initial, active_model: '' }, selected, selected]);
       expect(f.removed.size).toBe(0);
     });
   });
@@ -410,12 +465,13 @@ describe('model deletion request ownership', () => {
       await confirmPendingDeletion(alpha);
       await selectBeta();
       const selected = { ...f.initial, active_model: beta };
+      await waitFor(() => expect(f.requests).toHaveLength(1));
       const first = defined(f.requests[0]);
       await act(async () => { first.entry.resolve(); await first.guarded.promise; });
       await act(async () => { first.completion.resolve('failure'); await first.native.catch(() => undefined); });
       expect(await screen.findByText(/Synthetic pending delete failed/)).toBeVisible();
       await confirmPendingDeletion(alpha);
-      expect(api.deleteModel).toHaveBeenCalledTimes(2);
+      await waitFor(() => expect(api.deleteModel).toHaveBeenCalledTimes(2));
       expect(f.requests.map(request => request.path)).toEqual([alpha, alpha]);
       const retry = defined(f.requests[1]);
       await act(async () => { retry.entry.resolve(); await retry.guarded.promise; });
@@ -423,24 +479,26 @@ describe('model deletion request ownership', () => {
       await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete: alpha.gguf' })).not.toBeInTheDocument());
       expect(f.guardReads).toEqual([{ path: alpha, config: selected }, { path: alpha, config: selected }]);
       expect(f.saved()).toEqual(selected);
-      expect(f.writes).toEqual([selected]);
+      expect(f.writes).toEqual([{ ...f.initial, active_model: '' }, selected]);
       expect(f.removed).toEqual(new Set([alpha]));
     });
   });
 
-  it('allows a different target while the first waits and still refuses the bound target', async () => {
+  it('refuses a target selected again after its release while another deletion finishes', async () => {
     await withPendingDeletionFixture(async f => {
       await confirmPendingDeletion(alpha);
       await selectBeta();
       await confirmPendingDeletion(beta);
-      expect(api.deleteModel).toHaveBeenCalledTimes(2);
+      await waitFor(() => expect(api.deleteModel).toHaveBeenCalledTimes(2));
       expect(f.requests.map(request => request.path)).toEqual([alpha, beta]);
-      expect(f.guardReads).toEqual([]);
+      // Beta was released, then chosen again before its deletion entered.
+      await selectBeta();
+      const released = { ...f.initial, active_model: '' };
       const selected = { ...f.initial, active_model: beta };
-      // Beta is still bound. Its independent request must refuse before success.
+      await waitFor(() => expect(f.writes).toEqual([released, selected, released, selected]));
       const bound = defined(f.requests[1]);
       await act(async () => { bound.entry.resolve(); await bound.native.catch(() => undefined); });
-      expect(await screen.findByText(new RegExp(bindingRefusal))).toBeVisible();
+      expect(await screen.findByText(new RegExp(translatedRefusal))).toBeVisible();
       expect(f.guardReads).toEqual([{ path: beta, config: selected }]);
       expect(f.removed.size).toBe(0);
       const first = defined(f.requests[0]);
@@ -450,29 +508,32 @@ describe('model deletion request ownership', () => {
       expect(screen.getByRole('button', { name: 'Delete: beta.gguf' })).toBeEnabled();
       expect(f.removed).toEqual(new Set([alpha]));
       expect(f.saved()).toEqual(selected);
-      expect(f.writes).toEqual([selected]);
+      expect(f.writes).toEqual([released, selected, released, selected]);
     });
   });
 
-  it('releases ownership after bound-model refusal so a later unbound retry can proceed', async () => {
+  it('releases ownership after a refusal so a later retry can proceed', async () => {
     await withPendingDeletionFixture(async f => {
       await confirmPendingDeletion(alpha);
+      await waitFor(() => expect(f.requests).toHaveLength(1));
+      // Alpha is chosen again before its deletion enters, so the backend refuses.
+      fireEvent.click(screen.getByRole('button', { name: 'Configure & run: alpha.gguf' }));
+      await waitFor(() => expect(f.writes).toHaveLength(2));
       const first = defined(f.requests[0]);
       await act(async () => { first.entry.resolve(); await first.native.catch(() => undefined); });
-      expect(await screen.findByText(new RegExp(bindingRefusal))).toBeVisible();
+      expect(await screen.findByText(new RegExp(translatedRefusal))).toBeVisible();
       expect(f.guardReads).toEqual([{ path: alpha, config: f.initial }]);
-      expect(f.writes).toEqual([]);
       expect(f.removed.size).toBe(0);
-      await confirmPendingDeletion(alpha);
-      expect(api.deleteModel).toHaveBeenCalledTimes(2);
       await selectBeta();
+      await confirmPendingDeletion(alpha);
+      await waitFor(() => expect(api.deleteModel).toHaveBeenCalledTimes(2));
       const retry = defined(f.requests[1]);
       await act(async () => { retry.entry.resolve(); await retry.guarded.promise; });
       await act(async () => { retry.completion.resolve('success'); await retry.native; });
       await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete: alpha.gguf' })).not.toBeInTheDocument());
       const selected = { ...f.initial, active_model: beta };
       expect(f.saved()).toEqual(selected);
-      expect(f.writes).toEqual([selected]);
+      expect(f.writes).toEqual([{ ...f.initial, active_model: '' }, f.initial, selected]);
       expect(f.removed).toEqual(new Set([alpha]));
     });
   });
@@ -497,8 +558,9 @@ describe('model deletion request ownership', () => {
         await confirmPendingDeletion(alpha);
         const select = screen.getByRole('button', { name: 'Configure & run: beta.gguf' });
         fireEvent.click(select);
-        await waitFor(() => expect(f.writes).toHaveLength(1));
+        await waitFor(() => expect(f.writes).toHaveLength(2));
 
+        await waitFor(() => expect(f.requests).toHaveLength(1));
         const request = defined(f.requests[0]);
         await act(async () => { request.entry.resolve(); await request.guarded.promise; });
         await act(async () => { request.completion.resolve('success'); await request.native; });

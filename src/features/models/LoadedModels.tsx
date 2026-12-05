@@ -18,6 +18,8 @@ import StableLabel from "../../shared/ui/StableLabel";
 import StatusBadge from "../../shared/ui/StatusBadge";
 import Switch from "../../shared/ui/Switch";
 import { LocalTaskCancelButton } from "../../shared/ui/TaskCancellation";
+import { modelDeletionCopy } from "./modelDeletionCopy";
+import { useMissingSessionModels } from "./useMissingSessionModels";
 import { modelSettingsCopy } from "../../shared/i18n/modelSettingsCopy";
 import RuntimeFailureDetails from '../../shared/ui/RuntimeFailureDetails';
 import "./loaded-models.css";
@@ -55,6 +57,8 @@ function statusCopy(state: api.SessionStatus["state"], t: ReturnType<typeof useI
 export default function LoadedModels(props: LoadedModelsProps) {
   const { store } = props;
   const { allDefinitions, t, locale, copy, cfg, definitions, selectedId, setSelectedId, detailsOpen, setDetailsOpen, editing, setEditing, stopExisting, setStopExistingDraft, busyId, loadingId, notice, failure, setFailure, pendingNavigation, setPendingNavigation, pendingDelete, setPendingDelete, definitionsById, performSelection, selectDefinition, saveDefinition, addDefinition, requestNewDefinition, load, stop, cancelLoad, remove, requestRemove, updateEditing, closeDetails, openSettings, rowFor, controlsDisabled, modelSettings } = useLoadedModelsController(props);
+  const missingModels = useMissingSessionModels(definitions);
+  const missingCopy = modelDeletionCopy[locale];
   const settingsButton = (definition: api.SessionDefinition) =>
     // Opening settings only reads; the apply itself is what has to wait for a
     // transition, and it says so, so a loading or stopping model stays inspectable.
@@ -64,9 +68,9 @@ export default function LoadedModels(props: LoadedModelsProps) {
       ? <LocalTaskCancelButton taskId={`session-load-${definition.id}`} className="app-button app-button--secondary app-button--sm" onClick={() => void cancelLoad(definition.id)} disabled={busyId !== null && busyId !== definition.id}>{t("common.cancel")}</LocalTaskCancelButton>
       : state === "running"
         ? <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="stop" onClick={() => void stop(definition.id)} disabled={controlsDisabled}><StableLabel value={t("ui.sessionStop")} labels={[t("ui.sessionStart"), t("status.working")]} /></button>
-        : <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="play" onClick={() => void load(rowDefinition)} disabled={controlsDisabled || state === "stopping" || !rowDefinition.models.primary_model.trim()} title={!rowDefinition.models.primary_model.trim() ? t("ui.sessionNoModel") : undefined}><StableLabel value={state === "stopping" ? t("status.working") : t("ui.sessionStart")} labels={[t("ui.sessionStop"), t("ui.sessionStart"), t("status.working")]} /></button>;
+        : <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="play" onClick={() => void load(rowDefinition)} disabled={controlsDisabled || state === "stopping" || !rowDefinition.models.primary_model.trim() || missingModels.has(rowDefinition.models.primary_model)} title={!rowDefinition.models.primary_model.trim() ? t("ui.sessionNoModel") : missingModels.has(rowDefinition.models.primary_model) ? missingCopy.sessionModelMissing : undefined}><StableLabel value={state === "stopping" ? t("status.working") : t("ui.sessionStart")} labels={[t("ui.sessionStop"), t("ui.sessionStart"), t("status.working")]} /></button>;
   const rowSummary = (name: string, model: string) =>
-    <span className="min-w-0"><span className="block app-text-wrap text-sm font-medium">{name}</span><span className="mt-0.5 block app-text-wrap text-xs ui-color-muted"><ModelIcon model={model} /><ModelName model={model} empty={t("ui.sessionNoModel")} /></span></span>;
+    <span className="min-w-0"><span className="block app-text-wrap text-sm font-medium">{name}</span><span className="mt-0.5 block app-text-wrap text-xs ui-color-muted"><ModelIcon model={model} /><ModelName model={model} empty={t("ui.sessionNoModel")} />{missingModels.has(model) && <span className="ml-1 ui-color-danger" title={missingCopy.sessionModelMissing}>({missingCopy.sessionModelMissingBadge})</span>}</span></span>;
   const rowName = (definition: api.SessionDefinition) => normalizeDisplayText(definition.name || (definitionsById.has(definition.id) ? definition.id : t("ui.newSession")));
 
   // Saved sessions, the one being edited, and a named session that is live

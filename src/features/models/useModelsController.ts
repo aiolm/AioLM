@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createElement, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import * as api from "../../shared/api/index";
+import { ipcErrorCode } from "../../shared/api/ipcError";
 import { runtimeCatalogSnapshot, subscribeRuntimeCatalog } from '../../shared/api/providers';
 import { shouldConfirmDestructive } from "../../shared/config/preferences";
 import { useFlashMessage } from "../../shared/hooks/useFlashMessage";
@@ -20,6 +21,9 @@ import { projectorChangeAllowed } from "../../shared/runtime/visionState";
 import { useModelSettings } from '../model-settings/ModelSettingsProvider';
 import { invalidateModelCatalog, MODEL_CATALOG_CHANGED } from '../model-settings/useModelCatalog';
 import { forgetExecution } from '../../shared/state/modelExecutionState';
+import { ModelDeletionNotice } from './ModelDeletionNotice';
+import { deletionRefusal, modelDeletionCopy } from './modelDeletionCopy';
+import { hasReferences, hasSelection, referenceCleanup, releaseSelection, restoreSelection, type SelectionRelease } from './modelDeletionRelease';
 import type { ModelSortOrder } from './modelSortCopy';
 import { modelUpdatesCopy } from './modelUpdatesCopy';
 import { isCurrentScan, nextScanGeneration } from "./scanGeneration";
@@ -56,7 +60,7 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
   const [scanRequest, setScanRequest] = useState(0);
   const [showVision, setShowVision] = useState(false);
   const [flash, notify, dismissFlash] = useFlashMessage();
-  const [pendingConfirm, setPendingConfirm] = useState<{ title: string; description: string; confirmLabel: string; confirmIcon?: string; onConfirm: () => void } | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{ title: string; description: ReactNode; confirmLabel: string; confirmIcon?: string; onConfirm: () => void } | null>(null);
   const pendingDeletions = useRef(new Set<string>());
   const scanTimer = useRef<number | null>(null);
   const scanGeneration = useRef(0);
@@ -349,6 +353,20 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
       notify(t("ui.stopBenchmarkBeforeDelete"));
       return;
     }
+    const deletionCopy = modelDeletionCopy[locale];
+    const refusal = (error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      return message === 'stop the server before deleting a model' ? t("ui.stopBeforeDelete") : deletionRefusal(message, locale);
+    };
+    // The backend reports what the saved settings still point at, judged by
+    // its own path rules, and refuses here what releasing them cannot fix.
+    let plan: api.ModelDeletionPlan;
+    try {
+      plan = await api.modelDeletionPlan(model.path, model.shards?.files);
+    } catch (error) {
+      notify(`${t("ui.deleteFailed")}: ${refusal(error)}`);
+      return;
+    }
     const remove = async () => {
       setPendingConfirm(null);
       // A benchmark may have started while the confirmation was open.
@@ -358,20 +376,61 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
       }
       if (pendingDeletions.current.has(model.path)) return;
       pendingDeletions.current.add(model.path);
+      const released: { value?: SelectionRelease } = {};
       try {
-        await api.deleteModel(model.path, model.shards?.files);
-        forgetExecution(model.path);
-        if (store.getConfig()?.active_model === model.path) {
-          await store.updateConfig(current => current.active_model === model.path ? { active_model: '' } : {});
+        // The release goes through the same save queue as every other edit and
+        // finishes before the deletion starts, so no queued save can bring the
+        // old paths back. A selection saved again meanwhile is refused below.
+        if (hasSelection(plan)) {
+          await store.updateConfig(current => {
+            released.value = releaseSelection(current, plan);
+            return released.value.patch;
+          });
         }
+        try {
+          await api.deleteModel(model.path, model.shards?.files);
+        } catch (error) {
+          const release = released.value;
+          // Nothing was removed unless the backend says so: keep the old selection.
+          const current = store.getConfig();
+          if (release && ipcErrorCode(error) !== 'deletion_incomplete' && current && Object.keys(restoreSelection(current, release)).length > 0) {
+            await store.updateConfig(latest => restoreSelection(latest, release)).catch(() => undefined);
+          }
+          throw error;
+        }
+        forgetExecution(model.path);
         notify(t("ui.deletedModelNamed", { name: formatModelLabel(model.name) }));
+        const deleted = model.shards?.files ?? [model.path];
+        const current = store.getConfig();
+        if (current && Object.keys(referenceCleanup(current, plan, deleted)).length > 0) {
+          try {
+            await store.updateConfig(latest => referenceCleanup(latest, plan, deleted));
+          } catch (error) {
+            notify(deletionCopy.cleanupFailed.replace('{error}', error instanceof Error ? error.message : String(error)));
+          }
+        }
       } catch (error) {
-        notify(`${t("ui.deleteFailed")}: ${error instanceof Error ? error.message : String(error)}`);
+        notify(`${t("ui.deleteFailed")}: ${refusal(error)}`);
       } finally {
         pendingDeletions.current.delete(model.path);
         invalidateModelCatalog();
       }
     };
+    if (hasSelection(plan) || hasReferences(plan)) {
+      // Changing saved settings is always confirmed, even with confirmations off.
+      const current = store.getConfig();
+      setPendingConfirm({
+        title: deletionCopy.confirmTitle,
+        description: createElement(ModelDeletionNotice, {
+          name: formatModelLabel(model.name), plan, locale,
+          speculativeType: current ? releaseSelection(current, plan).previous.spec_type : undefined,
+        }),
+        confirmLabel: deletionCopy.confirmLabel,
+        confirmIcon: "delete",
+        onConfirm: () => void remove(),
+      });
+      return;
+    }
     if (!shouldConfirmDestructive()) { void remove(); return; }
     setPendingConfirm({
       title: t("ui.deleteModelTitle"),

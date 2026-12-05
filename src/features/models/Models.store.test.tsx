@@ -18,6 +18,7 @@ vi.mock("../../shared/api/index", () => ({
   isNativeRuntimeAvailable: () => false,
   listModels: vi.fn(),
   deleteModel: vi.fn(),
+  modelDeletionPlan: vi.fn(async () => ({ active_model: null, mmproj: null, spec_draft_model: null, api_listed_models: [], sessions: [], profile_applications: [], profile_settings: [] })),
   pickModelsDir: vi.fn(),
   unloadModel: vi.fn(),
 }));

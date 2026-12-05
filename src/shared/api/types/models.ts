@@ -130,3 +130,29 @@ export interface DownloadProgress {
   received: number;
   total: number;
 }
+
+/** A saved session whose model bundle names a model about to be deleted. Each value is the saved string. */
+export interface SessionDeletionBinding {
+  id: string;
+  name: string;
+  primary_model: string | null;
+  mmproj: string | null;
+  draft_model: string | null;
+}
+
+/**
+ * Saved values that name a model file or snapshot about to be deleted, as the
+ * backend's own path rules judge them. Each value is the saved string itself,
+ * so a later save changes only an entry that still holds it.
+ */
+export interface ModelDeletionPlan {
+  active_model: string | null;
+  mmproj: string | null;
+  spec_draft_model: string | null;
+  api_listed_models: string[];
+  sessions: SessionDeletionBinding[];
+  /** Settings applied per model (not per session) to the deleted model. */
+  profile_applications: { key: string; model: string }[];
+  /** Applied settings whose projector or draft model names the deleted model. */
+  profile_settings: { key: string; mmproj: string | null; spec_draft_model: string | null }[];
+}
