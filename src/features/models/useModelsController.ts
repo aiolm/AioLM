@@ -436,12 +436,12 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
       // Changing saved settings is always confirmed, even with confirmations off.
       const current = store.getConfig();
       setPendingConfirm({
-        title: deletionCopy.confirmTitle,
+        title: hasSelection(plan) ? deletionCopy.confirmTitle : deletionCopy.referencesTitle,
         description: createElement(ModelDeletionNotice, {
           name: formatModelLabel(model.name), plan, locale,
           speculativeType: current ? releaseSelection(current, plan).previous.spec_type : undefined,
         }),
-        confirmLabel: deletionCopy.confirmLabel,
+        confirmLabel: hasSelection(plan) ? deletionCopy.confirmLabel : t("ui.deleteModelAction"),
         confirmIcon: "delete",
         onConfirm: () => void remove(),
       });

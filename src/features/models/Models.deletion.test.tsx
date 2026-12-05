@@ -305,6 +305,23 @@ describe('model deletion and current saved selection', () => {
   });
 });
 
+describe('confirming a deletion that only cleans references', () => {
+  it('asks to delete and update settings without speaking of a released selection', async () => {
+    const f = fixture(beta, undefined, false, { api_listed_models: [alpha] });
+    vi.mocked(api.modelDeletionPlan).mockImplementationOnce(async path => ({ ...planFor(f.saved(), path), api_listed_models: [alpha] }));
+    render(<f.View />);
+    const remove = await screen.findByRole('button', { name: 'Delete: alpha.gguf' });
+    await waitFor(() => expect(remove).toBeEnabled());
+    fireEvent.click(remove);
+    expect(await screen.findByText('Delete the model and update your settings?')).toBeVisible();
+    expect(screen.getByText('It is removed from the models the external API lists.')).toBeVisible();
+    expect(screen.getByText('The file is removed permanently.')).toBeVisible();
+    expect(screen.queryByText(/selection is not restored/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Release and delete' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete model' })).toBeVisible();
+  });
+});
+
 describe('model deletion record', () => {
   async function confirmAlphaDeletion() {
     const remove = await screen.findByRole('button', { name: 'Delete: alpha.gguf' });

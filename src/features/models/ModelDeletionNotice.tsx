@@ -2,6 +2,7 @@ import type { ModelDeletionPlan } from '../../shared/api/types';
 import type { Locale } from '../../shared/i18n/i18nCatalog';
 import { normalizeDisplayText } from '../../shared/lib/displayPaths';
 import { modelDeletionCopy } from './modelDeletionCopy';
+import { hasSelection } from './modelDeletionRelease';
 
 type Props = { name: string; plan: ModelDeletionPlan; speculativeType?: string; locale: Locale };
 
@@ -26,7 +27,7 @@ export function ModelDeletionNotice({ name, plan, speculativeType, locale }: Pro
       <ul className="mt-2 list-disc pl-5">
         {changes.map(change => <li key={change}>{change}</li>)}
       </ul>
-      <p className="mt-2">{copy.irreversible}</p>
+      <p className="mt-2">{hasSelection(plan) ? copy.irreversible : copy.irreversibleFile}</p>
     </>
   );
 }
