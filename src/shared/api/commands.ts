@@ -6,7 +6,7 @@ import { withSessionTransition } from '../state/sessionTransitions.ts';
 import type {
   ApiServerStatus, AppConfig, DeviceReport, ResourceEstimate,
   DownloadedModel, DownloadProgress, HfModel, HfRepositoryInspection, InstalledRuntime,
-  LatestInfo, McpServer, McpTool, McpToolPayload, ModelDeletionPlan, ModelDownloadProgress, ModelMetadata, PendingDownload, PendingModelDeletionCleanup, ReleasedSelection,
+  LatestInfo, McpServer, McpTool, McpToolPayload, ModelDeletionPlan, ModelDownloadProgress, ModelMetadata, PendingDownload, PendingModelDeletionCleanup,
   PendingRuntimeDownload,
   PullRequestPreview, RuntimeBundleInfo, RuntimeCapabilities, ServerStatus,
   SessionListResult, SessionStatus, SessionSummary,
@@ -18,7 +18,8 @@ export const getConfig = () => invoke<AppConfig>("get_config");
 export const getLaunchAtLogin = () => invoke<boolean>("launch_at_login");
 /** Registers or removes AioLM's startup entry and returns the state that took effect. */
 export const setLaunchAtLogin = (enabled: boolean) => invoke<boolean>("set_launch_at_login", { enabled });
-export const saveConfig = (cfg: AppConfig) => invoke<AppConfig>("save_config", { cfg });
+/** `deletionRecord` marks the save that releases a model deletion's selection, so it is recorded before it is written. */
+export const saveConfig = (cfg: AppConfig, deletionRecord?: string) => invoke<AppConfig>("save_config", { cfg, ...(deletionRecord ? { deletionRecord } : {}) });
 export const syncTrayState = (locale: string, modelState: string, modelName?: string | null) =>
   invoke<void>("sync_tray_state", { locale, modelState, modelName: modelName ?? null });
 export const projectExportJson = (contents: string, fileName?: string) =>
@@ -32,9 +33,9 @@ export const deleteModel = (path: string, paths?: string[], journal?: string) =>
 export const modelDeletionPlan = (path: string, paths?: string[]) => invoke<ModelDeletionPlan>("model_deletion_plan", { path, ...(paths ? { paths } : {}) });
 /** Saved model paths that no longer exist, checked the way a launch opens them. */
 export const missingModelPaths = (paths: string[]) => invoke<string[]>("missing_model_paths", { paths });
-/** Record a deletion once its release is saved, so a later start can finish or undo it. Returns the record's id. */
-export const beginModelDeletion = (path: string, paths: string[] | undefined, released: ReleasedSelection, plan: ModelDeletionPlan) =>
-  invoke<string>("model_deletion_journal_begin", { path, ...(paths ? { paths } : {}), released, plan });
+/** Record a deletion before anything changes, so a later start can finish or undo it. Returns the record's id. */
+export const beginModelDeletion = (path: string, paths: string[] | undefined, plan: ModelDeletionPlan) =>
+  invoke<string>("model_deletion_journal_begin", { path, ...(paths ? { paths } : {}), plan });
 /** Drop a deletion's record once its settings changes are saved. Repeating it is harmless. */
 export const finishModelDeletion = (id: string) => invoke<void>("model_deletion_journal_finish", { id });
 /** Deletions an earlier run finished whose references are still to clean. */

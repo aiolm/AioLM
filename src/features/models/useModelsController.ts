@@ -23,7 +23,7 @@ import { invalidateModelCatalog, MODEL_CATALOG_CHANGED } from '../model-settings
 import { forgetExecution } from '../../shared/state/modelExecutionState';
 import { ModelDeletionNotice } from './ModelDeletionNotice';
 import { deletionRefusal, modelDeletionCopy } from './modelDeletionCopy';
-import { hasReferences, hasSelection, recordedRelease, referenceCleanup, releaseSelection, restoreSelection, type SelectionRelease } from './modelDeletionRelease';
+import { hasReferences, hasSelection, referenceCleanup, releaseSelection, restoreSelection, type SelectionRelease } from './modelDeletionRelease';
 import type { ModelSortOrder } from './modelSortCopy';
 import { modelUpdatesCopy } from './modelUpdatesCopy';
 import { isCurrentScan, nextScanGeneration } from "./scanGeneration";
@@ -378,6 +378,13 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
       pendingDeletions.current.add(model.path);
       const released: { value?: SelectionRelease } = {};
       try {
+        // The record comes first. The release save adds what it changes under
+        // the backend's settings lock before it writes, so at any exit the
+        // release is either recorded or not saved. A record is dropped only
+        // once the settings change it stands for is saved; one that stays is
+        // settled on the next start, including after a failed release save.
+        const journal = await api.beginModelDeletion(model.path, model.shards?.files, plan);
+        const finish = () => api.finishModelDeletion(journal).catch(() => undefined);
         // The release goes through the same save queue as every other edit and
         // finishes before the deletion starts, so no queued save can bring the
         // old paths back. A selection saved again meanwhile is refused below.
@@ -385,7 +392,7 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
           await store.updateConfig(current => {
             released.value = releaseSelection(current, plan);
             return released.value.patch;
-          });
+          }, { deletionRecord: journal });
         }
         const release = released.value;
         /** Put back what the release saved, keeping any value chosen since; true once nothing is left to undo. */
@@ -394,23 +401,11 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
           if (!release || !current || Object.keys(restoreSelection(current, release)).length === 0) return true;
           return store.updateConfig(latest => restoreSelection(latest, release)).then(() => true, () => false);
         };
-        // The record lets the next start undo the release or finish the
-        // cleanup if the app exits part way. It is dropped only once the
-        // settings change it stands for is saved; a record that stays is
-        // settled on the next start.
-        const finish = (id: string) => api.finishModelDeletion(id).catch(() => undefined);
-        let journal: string;
-        try {
-          journal = await api.beginModelDeletion(model.path, model.shards?.files, recordedRelease(release), plan);
-        } catch (error) {
-          await undoRelease();
-          throw error;
-        }
         try {
           await api.deleteModel(model.path, model.shards?.files, journal);
         } catch (error) {
           // Nothing was removed unless the backend says so: keep the old selection.
-          if (ipcErrorCode(error) === 'deletion_incomplete' || await undoRelease()) await finish(journal);
+          if (ipcErrorCode(error) === 'deletion_incomplete' || await undoRelease()) await finish();
           throw error;
         }
         forgetExecution(model.path);
@@ -421,7 +416,7 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
           if (current && Object.keys(referenceCleanup(current, plan, deleted)).length > 0) {
             await store.updateConfig(latest => referenceCleanup(latest, plan, deleted));
           }
-          await finish(journal);
+          await finish();
         } catch (error) {
           notify(deletionCopy.cleanupFailed.replace('{error}', error instanceof Error ? error.message : String(error)));
         }

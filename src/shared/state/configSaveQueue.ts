@@ -1,14 +1,20 @@
 export type ConfigPatch<T extends object> = Partial<T> | ((current: T) => Partial<T>);
 
+/** Extra context a single save carries to the backend. */
+export interface ConfigSaveOptions {
+  /** The model deletion record whose selection release this save is. */
+  deletionRecord?: string;
+}
+
 export function createConfigSaveQueue<T extends object>(
   getCurrent: () => T | null,
   publish: (value: T) => void,
-  persist: (value: T) => Promise<T>,
+  persist: (value: T, options?: ConfigSaveOptions) => Promise<T>,
   onFailure: (error: unknown) => void,
-): (patch: ConfigPatch<T>) => Promise<T> {
+): (patch: ConfigPatch<T>, options?: ConfigSaveOptions) => Promise<T> {
   let tail: Promise<unknown> = Promise.resolve();
 
-  return (patch: ConfigPatch<T>) => {
+  return (patch: ConfigPatch<T>, options?: ConfigSaveOptions) => {
     const operation = tail.catch(() => undefined).then(async () => {
       const previous = getCurrent();
       if (!previous) {
@@ -21,7 +27,7 @@ export function createConfigSaveQueue<T extends object>(
       const next = { ...previous, ...resolvedPatch };
       publish(next);
       try {
-        const saved = await persist(next);
+        const saved = await persist(next, options);
         publish(saved);
         return saved;
       } catch (error) {

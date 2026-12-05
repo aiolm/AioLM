@@ -3,7 +3,7 @@ import { IpcError } from '../../shared/api/ipcError';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { AppStore } from '../../shared/state/store';
 import type { AppConfig } from '../../shared/api/types';
-import type { ConfigPatch } from '../../shared/state/configSaveQueue';
+import type { ConfigPatch, ConfigSaveOptions } from '../../shared/state/configSaveQueue';
 import { MODEL_EXECUTION_KEY, rememberExecution, restoreExecution } from '../../shared/state/modelExecutionState';
 import { executionChanges } from '../../shared/config/executionSettings';
 import {
@@ -64,7 +64,7 @@ export function useExecutionStore(base: AppStore) {
   const [error, setError] = useState<string | null>(null);
   const pending = useRef<Promise<unknown>>(Promise.resolve());
   const pendingStart = useRef<{ cancelled: boolean; handedOff: boolean; operationId?: string } | null>(null);
-  const updateConfig = useCallback((patch: ConfigPatch<AppConfig>): Promise<AppConfig> => {
+  const updateConfig = useCallback((patch: ConfigPatch<AppConfig>, options?: ConfigSaveOptions): Promise<AppConfig> => {
     const operation = pending.current.catch(() => undefined).then(async () => {
       const current = latest.current.getConfig();
       if (!current) throw new Error('Configuration is still loading.');
@@ -96,7 +96,7 @@ export function useExecutionStore(base: AppStore) {
         return previewed.preview === previewed.input ? next : { ...next, settings_profiles: previewed.preview.settings_profiles };
       };
       if (!Object.keys(executionChanges(current, { ...current, ...preview })).length) {
-        const saved = await latest.current.updateConfig(expand);
+        const saved = await latest.current.updateConfig(expand, options);
         setError(null);
         return saved;
       }
@@ -107,7 +107,7 @@ export function useExecutionStore(base: AppStore) {
       rememberExecution({ ...current, ...preview });
       let saved: AppConfig;
       try {
-        saved = await latest.current.updateConfig(expand);
+        saved = await latest.current.updateConfig(expand, options);
       } catch (cause) {
         if (previousMemory === null) window.localStorage.removeItem(MODEL_EXECUTION_KEY);
         else window.localStorage.setItem(MODEL_EXECUTION_KEY, previousMemory);

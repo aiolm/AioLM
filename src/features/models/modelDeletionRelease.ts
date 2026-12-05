@@ -1,4 +1,4 @@
-import type { AppConfig, ModelDeletionPlan, ReleasedSelection, SessionDefinition } from '../../shared/api/types';
+import type { AppConfig, ModelDeletionPlan, SessionDefinition } from '../../shared/api/types';
 import type { SettingsProfileLibrary } from '../../shared/config/settingsProfiles';
 import { sessionConfig } from '../../shared/runtime/sessionUtils';
 
@@ -152,15 +152,4 @@ export function referenceCleanup(current: AppConfig, plan: ModelDeletionPlan, de
   const library = current.settings_profiles ? cleanProfiles(current.settings_profiles, plan) : null;
   if (library) patch.settings_profiles = library;
   return patch;
-}
-
-/** The release as the deletion record keeps it: each changed value with what it replaced. */
-export function recordedRelease(release: SelectionRelease | undefined): ReleasedSelection {
-  const recorded: ReleasedSelection = {};
-  if (!release) return recorded;
-  for (const key of Object.keys(release.previous) as ReleasedKey[]) {
-    const written = release.patch[key];
-    if (written !== undefined) recorded[key] = { previous: release.previous[key] ?? '', written };
-  }
-  return recorded;
 }

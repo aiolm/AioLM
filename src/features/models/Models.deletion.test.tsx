@@ -6,7 +6,7 @@ import { IpcError } from '../../shared/api/ipcError';
 import type { AppConfig, ModelDeletionPlan } from '../../shared/api/types';
 import { loadPreferences, savePreferences } from '../../shared/config/preferences';
 import type { AppStore } from '../../shared/state/store';
-import { createConfigSaveQueue } from '../../shared/state/configSaveQueue';
+import { createConfigSaveQueue, type ConfigSaveOptions } from '../../shared/state/configSaveQueue';
 import { I18nProvider } from '../../shared/i18n/i18n';
 import { testConfig } from '../../testing/appStore';
 import { getTaskSnapshot, registerTask, removeTask } from '../../shared/state/taskRegistry';
@@ -55,6 +55,7 @@ function fixture(activeModel = alpha, failure?: Error, pauseAfterGuard = false, 
   const completion = deferred();
   let nextSaveResponse: { started: ReturnType<typeof deferred>; response: ReturnType<typeof deferred> } | undefined;
   let nextSaveFailure: Error | undefined;
+  const saveOptions: (ConfigSaveOptions | undefined)[] = [];
   vi.mocked(api.listModels).mockImplementation(async () => ({ models: catalog.filter(model => !removed.has(model.path)), truncated: false }));
   vi.mocked(api.modelDeletionPlan).mockImplementation(async path => planFor(saved, path));
   vi.mocked(api.deleteModel).mockImplementation(async path => {
@@ -75,12 +76,13 @@ function fixture(activeModel = alpha, failure?: Error, pauseAfterGuard = false, 
     const [updateConfig] = useState(() => createConfigSaveQueue<AppConfig>(
       () => current.current,
       next => { current.current = next; setCfg(next); },
-      async next => {
+      async (next, options) => {
         const failure = nextSaveFailure;
         nextSaveFailure = undefined;
         if (failure) throw failure;
         saved = structuredClone(next);
         writes.push(structuredClone(next));
+        saveOptions.push(options);
         const held = nextSaveResponse;
         nextSaveResponse = undefined;
         if (held) {
@@ -106,7 +108,7 @@ function fixture(activeModel = alpha, failure?: Error, pauseAfterGuard = false, 
   }
 
   return {
-    initial, View, writes, writesAtNativeCall, guardReads, removed, saved: () => structuredClone(saved), release: entry.resolve,
+    initial, View, writes, saveOptions, writesAtNativeCall, guardReads, removed, saved: () => structuredClone(saved), release: entry.resolve,
     guarded: guarded.promise, complete: completion.resolve,
     holdNextSaveResponse() {
       const hold = { started: deferred(), response: deferred() };
@@ -330,28 +332,43 @@ describe('model deletion record', () => {
     fireEvent.click(await screen.findByRole('button', { name: confirmLabel }));
   }
 
-  it('records the release once it is saved and drops the record after the cleanup', async () => {
+  it('records the deletion before the release, tags the release save with it and drops it after the cleanup', async () => {
     const f = fixture();
     const writesAtRecord: number[] = [];
     vi.mocked(api.beginModelDeletion).mockImplementationOnce(async () => { writesAtRecord.push(f.writes.length); return 'journal-1'; });
     render(<f.View />);
     await beginAlphaDeletion();
-    expect(api.beginModelDeletion).toHaveBeenCalledWith(alpha, undefined, { active_model: { previous: alpha, written: '' } }, planFor(f.initial, alpha));
-    expect(writesAtRecord).toEqual([1]);
+    expect(api.beginModelDeletion).toHaveBeenCalledWith(alpha, undefined, planFor(f.initial, alpha));
+    expect(writesAtRecord).toEqual([0]);
+    expect(f.writes).toEqual([{ ...f.initial, active_model: '' }]);
+    expect(f.saveOptions).toEqual([{ deletionRecord: 'journal-1' }]);
     expect(api.deleteModel).toHaveBeenCalledWith(alpha, undefined, 'journal-1');
     expect(api.finishModelDeletion).not.toHaveBeenCalled();
     await act(async () => { f.release(); await firstDeletion(); });
     await waitFor(() => expect(api.finishModelDeletion).toHaveBeenCalledWith('journal-1'));
+    // Only the release save speaks for the record.
+    expect(f.saveOptions.slice(1).every(options => options === undefined)).toBe(true);
   });
 
-  it('undoes the release and removes nothing when the deletion cannot be recorded', async () => {
+  it('changes nothing when the deletion cannot be recorded', async () => {
     const f = fixture();
     vi.mocked(api.beginModelDeletion).mockRejectedValueOnce(new Error('Synthetic record failure'));
     render(<f.View />);
     await confirmAlphaDeletion();
     expect(await screen.findByText(/Synthetic record failure/)).toBeVisible();
-    await waitFor(() => expect(f.saved()).toEqual(f.initial));
-    expect(f.writes).toEqual([{ ...f.initial, active_model: '' }, f.initial]);
+    expect(f.writes).toEqual([]);
+    expect(api.deleteModel).not.toHaveBeenCalled();
+    expect(api.finishModelDeletion).not.toHaveBeenCalled();
+  });
+
+  it('keeps the record for the next start when the release save fails, and deletes nothing', async () => {
+    const f = fixture();
+    f.failNextSave(new Error('Synthetic release failure'));
+    render(<f.View />);
+    await confirmAlphaDeletion();
+    expect(await screen.findByText(/Synthetic release failure/)).toBeVisible();
+    expect(api.beginModelDeletion).toHaveBeenCalledOnce();
+    expect(f.saved()).toEqual(f.initial);
     expect(api.deleteModel).not.toHaveBeenCalled();
     expect(api.finishModelDeletion).not.toHaveBeenCalled();
   });
@@ -388,7 +405,7 @@ describe('model deletion record', () => {
     f.failNextSave(new Error('Synthetic save failure'));
     render(<f.View />);
     await beginAlphaDeletion();
-    expect(api.beginModelDeletion).toHaveBeenCalledWith(alpha, undefined, {}, expect.objectContaining({ api_listed_models: [alpha] }));
+    expect(api.beginModelDeletion).toHaveBeenCalledWith(alpha, undefined, expect.objectContaining({ api_listed_models: [alpha] }));
     await act(async () => { f.release(); await firstDeletion(); });
     expect(await screen.findByText(/AioLM tries again the next time it starts/)).toBeVisible();
     expect(f.removed.has(alpha)).toBe(true);

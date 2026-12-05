@@ -26,6 +26,7 @@ pub(crate) async fn save_config(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     cfg: config::AppConfig,
+    deletion_record: Option<String>,
 ) -> Result<config::AppConfig, AppError> {
     let _config_write = state.config_write.lock().await;
     let latest = tokio::task::spawn_blocking(config::load_result)
@@ -46,10 +47,17 @@ pub(crate) async fn save_config(
     // nothing behind it.
     let had_tray = crate::tray::is_present(&app);
     crate::tray::apply(&app, prepared.close_to_tray).map_err(AppError::unavailable)?;
-    let saved = tokio::task::spawn_blocking(move || config::save(&prepared))
-        .await
-        .map_err(|error| AppError::internal(format!("settings save task failed: {error}")))
-        .and_then(|result| result);
+    let saved = tokio::task::spawn_blocking(move || {
+        // A save that releases a deletion's selection records what it changes
+        // first, so no exit can leave the release saved but unrecorded.
+        if let Some(id) = deletion_record {
+            super::model_deletion_journal::record_release(&id, &latest, &prepared)?;
+        }
+        config::save(&prepared)
+    })
+    .await
+    .map_err(|error| AppError::internal(format!("settings save task failed: {error}")))
+    .and_then(|result| result);
     saved.inspect_err(|_| {
         // Restore the tray to match the setting that remains on disk.
         let _ = crate::tray::apply(&app, had_tray);

@@ -6,9 +6,10 @@
 //! recorded here first. On the next start an entry the app did not finish is
 //! settled:
 //!
-//! - `released`: the release was saved but no file removal began. The released
-//!   values are put back where the saved settings still hold what the release
-//!   wrote.
+//! - `released`: recorded before the release save, which adds what it changes
+//!   under the settings lock before it writes, but no file removal began. The
+//!   released values are put back where the saved settings still hold what the
+//!   release wrote.
 //! - `deleting`: the file removal began. The selection is never put back. A
 //!   deletion that finished becomes `cleanup`; one that did not is dropped, the
 //!   same rule as an incomplete deletion while the app runs.
@@ -68,7 +69,8 @@ struct Entry {
     /// A snapshot is one folder path; a file deletion lists every file.
     snapshot: bool,
     paths: Vec<String>,
-    /// What the release actually saved, recorded after that save finished.
+    /// What the release save changed, recorded by that save before it writes
+    /// the settings. Empty until then, and for a deletion with no selection.
     released: BTreeMap<ReleasedKey, ReleasedValue>,
     plan: DeletionBindings,
 }
@@ -293,6 +295,70 @@ fn restore(cfg: &mut config::AppConfig, released: &BTreeMap<ReleasedKey, Release
     changed
 }
 
+fn released_field(cfg: &config::AppConfig, key: ReleasedKey) -> &str {
+    match key {
+        ReleasedKey::ActiveModel => &cfg.active_model,
+        ReleasedKey::Mmproj => &cfg.mmproj,
+        ReleasedKey::SpecDraftModel => &cfg.spec_draft_model,
+        ReleasedKey::SpecType => &cfg.spec_type,
+    }
+}
+
+const RELEASED_KEYS: [ReleasedKey; 4] = [
+    ReleasedKey::ActiveModel,
+    ReleasedKey::Mmproj,
+    ReleasedKey::SpecDraftModel,
+    ReleasedKey::SpecType,
+];
+
+/// Record what a release save changes, from the saved settings it replaces
+/// to the ones it writes. A key recorded before keeps its first `previous`,
+/// so a retried save whose first attempt already landed loses nothing.
+fn record_release_at(
+    path: &Path,
+    id: &str,
+    before: &config::AppConfig,
+    after: &config::AppConfig,
+) -> Result<(), AppError> {
+    let mut journal = load(path)?;
+    let entry = journal
+        .entries
+        .iter_mut()
+        .find(|entry| entry.id == id)
+        .ok_or_else(|| AppError::validation("the model deletion record is missing"))?;
+    let mut changed = false;
+    for key in RELEASED_KEYS {
+        let (previous, written) = (released_field(before, key), released_field(after, key));
+        if previous == written {
+            continue;
+        }
+        entry
+            .released
+            .entry(key)
+            .and_modify(|value| value.written = written.to_owned())
+            .or_insert_with(|| ReleasedValue {
+                previous: previous.to_owned(),
+                written: written.to_owned(),
+            });
+        changed = true;
+    }
+    if changed {
+        write(path, &journal)?;
+    }
+    Ok(())
+}
+
+/// Called by `save_config` for the save that releases a deletion's selection,
+/// while it holds the settings lock and before it writes the settings: a stop
+/// between the two leaves a record whose written values are not saved, which
+/// the next start leaves alone.
+pub(crate) fn record_release(
+    id: &str,
+    before: &config::AppConfig,
+    after: &config::AppConfig,
+) -> Result<(), AppError> {
+    record_release_at(&journal_path(), id, before, after)
+}
 /// Settle what an earlier process left unfinished. The settings are saved
 /// before the record changes, so a failed save is retried on the next start.
 fn recover_at(path: &Path, config_path: &Path) -> Result<(), AppError> {
@@ -355,14 +421,13 @@ pub(crate) fn mark_released(id: &str) -> Result<(), AppError> {
     set_stage_at(&journal_path(), id, Stage::Released)
 }
 
-/// Record a deletion after its release was saved. `released` holds what that
-/// save changed, and `plan` the references to clean once the files are gone.
+/// Record a deletion before anything changes. `plan` holds the references to
+/// clean once the files are gone; the release save fills in what it changes.
 #[tauri::command]
 pub(crate) async fn model_deletion_journal_begin(
     state: State<'_, AppState>,
     path: String,
     paths: Option<Vec<String>>,
-    released: BTreeMap<ReleasedKey, ReleasedValue>,
     plan: DeletionBindings,
 ) -> Result<String, AppError> {
     let _config_write = state.config_write.lock().await;
@@ -377,7 +442,7 @@ pub(crate) async fn model_deletion_journal_begin(
         stage: Stage::Released,
         snapshot,
         paths,
-        released,
+        released: BTreeMap::new(),
         plan,
     };
     Journal {
@@ -702,6 +767,79 @@ mod tests {
                 .active_model,
             model
         );
+        assert!(!scratch.journal().exists());
+    }
+
+    #[test]
+    fn a_release_save_records_only_what_it_changes_and_keeps_the_first_previous_value() {
+        let scratch = Scratch::new("record");
+        let journal = scratch.journal();
+        let before = config::AppConfig {
+            active_model: "/m/alpha.gguf".into(),
+            spec_draft_model: "/m/draft.gguf".into(),
+            spec_type: "draft".into(),
+            mmproj: "/m/kept.gguf".into(),
+            ..config::AppConfig::default()
+        };
+        let mut after = before.clone();
+        after.active_model.clear();
+        after.spec_draft_model.clear();
+        after.spec_type = "none".into();
+        after.ctx_size += 1;
+        assert!(record_release_at(&journal, "missing", &before, &after).is_err());
+        begin_at(
+            &journal,
+            entry("a", Stage::Released, vec!["/m/alpha.gguf".into()]),
+        )
+        .unwrap();
+        record_release_at(&journal, "a", &before, &after).unwrap();
+        // A retry whose first attempt already landed sees no change, and keeps the record.
+        record_release_at(&journal, "a", &after, &after).unwrap();
+        let Loaded::Ready(recorded) = read(&journal).unwrap() else {
+            panic!("record unreadable")
+        };
+        assert_eq!(
+            recorded.entries[0].released,
+            released(&[
+                (ReleasedKey::ActiveModel, "/m/alpha.gguf", ""),
+                (ReleasedKey::SpecDraftModel, "/m/draft.gguf", ""),
+                (ReleasedKey::SpecType, "draft", "none"),
+            ])
+        );
+    }
+
+    #[test]
+    fn a_release_recorded_but_never_saved_puts_nothing_back() {
+        let scratch = Scratch::new("unsaved");
+        let model = scratch.file("alpha.gguf");
+        let other = scratch.file("other.gguf");
+        // The settings still hold the selection: the stop came between the
+        // record and the settings write.
+        save_config(&scratch, |cfg| cfg.active_model = model.clone());
+        let before = config::AppConfig {
+            active_model: model.clone(),
+            ..config::AppConfig::default()
+        };
+        let mut after = before.clone();
+        after.active_model.clear();
+        begin_at(
+            &scratch.journal(),
+            entry("a", Stage::Released, vec![model.clone()]),
+        )
+        .unwrap();
+        record_release_at(&scratch.journal(), "a", &before, &after).unwrap();
+        recover_at(&scratch.journal(), &scratch.config()).unwrap();
+        assert_eq!(
+            config::load_from_path(&scratch.config())
+                .unwrap()
+                .active_model,
+            model
+        );
+        assert!(!scratch.journal().exists());
+        // A record with nothing released is dropped without reading the settings.
+        begin_at(&scratch.journal(), entry("b", Stage::Released, vec![other])).unwrap();
+        fs::write(scratch.config(), b"not json").unwrap();
+        recover_at(&scratch.journal(), &scratch.config()).unwrap();
         assert!(!scratch.journal().exists());
     }
 

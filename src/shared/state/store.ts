@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../api/index";
 import { IpcError, isIpcErrorKind } from "../api/ipcError";
-import { createConfigSaveQueue, type ConfigPatch } from "./configSaveQueue";
+import { createConfigSaveQueue, type ConfigPatch, type ConfigSaveOptions } from "./configSaveQueue";
 import { sameJsonValue } from "../lib/equality";
 import { classifyLifecycleError, isLifecycleCancellation, lifecycleErrorMessage, nextPollDelay, shouldAutoStart, shouldPoll, withTimeout } from "../lib/serverLifecycle";
 import { cancelSessionActivity, hasPendingSessionActivityRelease, waitSessionActivityRelease } from "./sessionActivity";
@@ -24,7 +24,7 @@ export interface AppStore {
   getConfigRevision: () => number;
   loadConfig: () => Promise<void>;
   refreshStatus: () => Promise<void>;
-  updateConfig: (patch: ConfigPatch<api.AppConfig>) => Promise<api.AppConfig>;
+  updateConfig: (patch: ConfigPatch<api.AppConfig>, options?: ConfigSaveOptions) => Promise<api.AppConfig>;
   start: (cfgOverride?: api.AppConfig, replaceRunning?: boolean, options?: api.LaunchOptions) => Promise<string>;
   stop: (operationId?: string) => Promise<void>;
   clearActionError: () => void;
@@ -91,7 +91,7 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
   const [bootState, setBootState] = useState<AppStore["bootState"]>("loading");
   const [actionError, setActionError] = useState<string | null>(null);
   const [statusPollError, setStatusPollError] = useState<string | null>(null);
-  const saveConfigQueue = useRef<((patch: ConfigPatch<api.AppConfig>) => Promise<api.AppConfig>) | null>(null);
+  const saveConfigQueue = useRef<((patch: ConfigPatch<api.AppConfig>, options?: ConfigSaveOptions) => Promise<api.AppConfig>) | null>(null);
   const saveMutex = useRef<Promise<unknown>>(Promise.resolve());
   const pollInFlight = useRef(false);
   // The initial attempt exposes either data or its error; later polls refresh it.
@@ -152,18 +152,18 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
     }
   }, []);
 
-  const saveConfigWithRecovery = useCallback(async (patch: ConfigPatch<api.AppConfig>) => {
+  const saveConfigWithRecovery = useCallback(async (patch: ConfigPatch<api.AppConfig>, options?: ConfigSaveOptions) => {
     if (!saveConfigQueue.current) {
       saveConfigQueue.current = createConfigSaveQueue(
         () => cfgRef.current,
         publishConfigSnapshot,
-        (next) => api.saveConfig(next),
+        (next, saveOptions) => api.saveConfig(next, saveOptions?.deletionRecord),
         (error) => setActionError(`Configuration was not saved: ${errorMessage(error)}`),
       );
     }
     const save = saveConfigQueue.current;
     if (!save) throw new Error("Configuration save queue is unavailable.");
-    const attempt = () => save(normalizeConfigPatch((current) => withManualOverrides(current, typeof patch === "function" ? patch(current) : patch)));
+    const attempt = () => save(normalizeConfigPatch((current) => withManualOverrides(current, typeof patch === "function" ? patch(current) : patch)), options);
     try {
       const saved = await attempt();
       setActionError(null);
@@ -185,10 +185,10 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
     }
   }, [publishConfigSnapshot]);
 
-  const updateConfig = useCallback(async (patch: ConfigPatch<api.AppConfig>) => {
+  const updateConfig = useCallback(async (patch: ConfigPatch<api.AppConfig>, options?: ConfigSaveOptions) => {
     // Serialize whole saves (not just persistence) so a conflict recovery
     // reload cannot interleave with another save reading stale state.
-    const operation = saveMutex.current.catch(() => undefined).then(() => saveConfigWithRecovery(patch));
+    const operation = saveMutex.current.catch(() => undefined).then(() => saveConfigWithRecovery(patch, options));
     saveMutex.current = operation.catch(() => undefined);
     return operation;
   }, [saveConfigWithRecovery]);

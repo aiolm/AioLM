@@ -62,6 +62,18 @@ it('blocks auto-start during setup and honors the preference on the next complet
   await waitFor(() => expect(api.startServer).toHaveBeenCalledOnce());
 });
 
+it("sends a deletion record only with the save that carries it, through the execution store too", async () => {
+  const { result } = renderHook(() => {
+    const base = useAppStore({ pollIntervalMs: 60_000 });
+    return { base, execution: useExecutionStore(base).store };
+  });
+  await waitFor(() => expect(result.current.base.bootState).toBe('ready'));
+  vi.mocked(api.saveConfig).mockClear();
+  await act(async () => { await result.current.execution.updateConfig({ active_model: '' }, { deletionRecord: 'record-1' }); });
+  await act(async () => { await result.current.base.updateConfig({ ctx_size: 2048 }); });
+  expect(vi.mocked(api.saveConfig).mock.calls.map(call => call[1])).toEqual(['record-1', undefined]);
+});
+
 it("publishes migrated profiles only after their native save succeeds", async () => {
   const original = JSON.stringify({ version: 1, models: { 'archived.gguf': { temperature: 0.3 } } });
   localStorage.setItem('aiolm-model-execution', original);
