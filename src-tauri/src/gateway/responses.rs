@@ -182,10 +182,7 @@ pub(super) async fn handle_responses(
     // The lease counts this request as active on its model until the handler
     // returns, however the answer ends, so the model cannot be unloaded or
     // replaced underneath a response that is still being delivered.
-    let lease = ctx
-        .models
-        .acquire(requested_model(&body)?)
-        .map_err(RouteError::into_api_error)?;
+    let lease = acquire_model(ctx, requested_model(&body)?).await?;
     let mut tap = GatewayTelemetryTap::new(ctx.telemetry.as_ref(), &lease, "/v1/responses");
     let (cancel_tx, mut cancel_rx) = watch::channel(false);
     let mut active_guard =

@@ -4,6 +4,7 @@
   "active_model": true,
   "active_provider": true,
   "active_runtime": true,
+  "api_listed_models": true,
   "batch_size": true,
   "cache_type_k": true,
   "cache_type_v": true,

@@ -7,6 +7,9 @@ import { defined } from "../../testing/assertDefined";
 import DeveloperPanel from "./Developer";
 
 vi.mock("../../shared/api/index", () => ({
+  // The listed-models section scans the library; these tests start empty.
+  listModels: vi.fn(async () => ({ models: [], truncated: false })),
+  cancelModelScan: vi.fn(async () => undefined),
   apiServerStatus: vi.fn(),
   localModels: vi.fn(async () => []),
   startApiServer: vi.fn(),

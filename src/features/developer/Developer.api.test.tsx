@@ -12,6 +12,9 @@ import DeveloperPanel from "./Developer";
 import { useApiServer } from "./useApiServer";
 
 vi.mock("../../shared/api/index", () => ({
+  // The listed-models section scans the library; these tests start empty.
+  listModels: vi.fn(async () => ({ models: [], truncated: false })),
+  cancelModelScan: vi.fn(async () => undefined),
   apiServerStatus: vi.fn(),
   startApiServer: vi.fn(),
   stopApiServer: vi.fn(),
@@ -872,5 +875,55 @@ describe("API server screen", () => {
     expect(api.stopApiServer).not.toHaveBeenCalled();
     expect(api.startApiServer).not.toHaveBeenCalled();
     modelLifecycleCommands().forEach((command) => expect(command).not.toHaveBeenCalled());
+  });
+});
+
+describe("models listed while not loaded", () => {
+  const library = (...models: Array<{ name: string; path: string; is_vision?: boolean }>) =>
+    ({ models: models.map(model => ({ size_mb: 1, is_vision: false, ...model })), truncated: false });
+
+  it("lists a library model in the API by its switch, and turns it off again", async () => {
+    vi.mocked(api.listModels).mockResolvedValue(library(
+      { name: "alpha.gguf", path: "models/alpha.gguf" },
+      { name: "beta.gguf", path: "models/beta.gguf" },
+      { name: "alpha-mmproj.gguf", path: "models/alpha-mmproj.gguf", is_vision: true },
+    ));
+    const store = createTestStore({ api_listed_models: ["models/alpha.gguf", "models/gone.gguf"] });
+    render(page(store));
+    const section = within(await screen.findByRole("region", { name: "Models to list" }));
+    const alpha = await section.findByRole("switch", { name: "alpha.gguf" });
+    const beta = section.getByRole("switch", { name: "beta.gguf" });
+    expect(alpha).toHaveAttribute("aria-checked", "true");
+    expect(beta).toHaveAttribute("aria-checked", "false");
+    // A projector never answers a request, so it is not offered.
+    expect(section.queryByRole("switch", { name: "alpha-mmproj.gguf" })).toBeNull();
+    // A listed model that left the library stays visible so it can be turned off.
+    const gone = section.getByRole("switch", { name: "gone.gguf" });
+    expect(gone).toHaveAttribute("aria-checked", "true");
+    expect(section.getByText("Not in the library")).toBeVisible();
+
+    fireEvent.click(beta);
+    await waitFor(() => expect(store.updateConfig).toHaveBeenCalledWith({
+      api_listed_models: ["models/alpha.gguf", "models/gone.gguf", "models/beta.gguf"],
+    }));
+    fireEvent.click(await section.findByRole("switch", { name: "gone.gguf" }));
+    await waitFor(() => expect(store.updateConfig).toHaveBeenLastCalledWith({
+      api_listed_models: ["models/alpha.gguf", "models/beta.gguf"],
+    }));
+    expect(api.listModels).toHaveBeenCalledWith("models", expect.any(String));
+    modelLifecycleCommands().forEach((command) => expect(command).not.toHaveBeenCalled());
+  });
+
+  it("marks a listed model the API serves without it being loaded", async () => {
+    vi.mocked(api.apiServerStatus).mockResolvedValue(runningApi);
+    vi.mocked(api.localModels).mockResolvedValue([
+      { id: "loaded.gguf", object: "model", owned_by: "aiolm", loaded: true },
+      { id: "waiting.gguf", object: "model", owned_by: "aiolm", loaded: false },
+    ]);
+    render(page(storeWith(privateModel)));
+    const waiting = (await screen.findByText("waiting.gguf")).closest("li")!;
+    expect(within(waiting).getByText("Not loaded")).toBeVisible();
+    const loaded = screen.getByText("loaded.gguf").closest("li")!;
+    expect(within(loaded).queryByText("Not loaded")).toBeNull();
   });
 });

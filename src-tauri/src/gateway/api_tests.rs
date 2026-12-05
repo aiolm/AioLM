@@ -240,6 +240,8 @@ struct TestApi {
     handle: Option<GatewayHandle>,
     default: Arc<Mutex<ServerState>>,
     sessions: Arc<SessionManager>,
+    /// The model paths the API lists while they are not loaded.
+    listed: Arc<Mutex<Vec<String>>>,
     http: reqwest::Client,
 }
 
@@ -331,17 +333,21 @@ impl TestApi {
     async fn start() -> Self {
         let default = Arc::new(Mutex::new(ServerState::new()));
         let sessions = Arc::new(SessionManager::new());
+        let listed = Arc::new(Mutex::new(Vec::<String>::new()));
+        let reader = listed.clone();
         let models = ModelSource::new(
             default.clone(),
             Arc::new(ErrBuf::default()),
             sessions.clone(),
-        );
+        )
+        .with_listed(Arc::new(move || reader.lock().unwrap().clone()));
         let handle = start(models, EXTERNAL_KEY, 0).await.unwrap();
         Self {
             port: handle.port,
             handle: Some(handle),
             default,
             sessions,
+            listed,
             http: reqwest::Client::builder().no_proxy().build().unwrap(),
         }
     }
@@ -367,6 +373,29 @@ impl TestApi {
             .header("x-api-key", EXTERNAL_KEY)
             .header("anthropic-version", "2023-06-01")
             .json(body)
+    }
+
+    /// Every `(id, loaded)` pair `GET /v1/models` lists, in order.
+    async fn listed_models(&self) -> Vec<(String, bool)> {
+        let list: Value = self
+            .get("/v1/models")
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        list["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|model| {
+                (
+                    model["id"].as_str().unwrap().to_string(),
+                    model["loaded"].as_bool().unwrap(),
+                )
+            })
+            .collect()
     }
 
     async fn model_ids(&self) -> Vec<String> {
@@ -485,6 +514,97 @@ async fn an_empty_server_lists_no_models_and_answers_inference_with_a_structured
     let error: Value = response.json().await.unwrap();
     assert_eq!(error["type"], "error");
     assert_eq!(error["error"]["type"], "overloaded_error");
+}
+
+#[tokio::test]
+async fn listed_models_appear_before_they_load_and_are_refused_as_not_loaded() {
+    let api = TestApi::start().await;
+    *api.listed.lock().unwrap() = vec![
+        "C:\\models\\qwen.gguf".into(),
+        " /models/llama-00001-of-00002.gguf ".into(),
+        "/other/qwen.gguf".into(),
+    ];
+    // Each is listed by the id it is advertised under once loaded, once.
+    assert_eq!(
+        api.listed_models().await,
+        [("qwen.gguf".into(), false), ("llama.gguf".into(), false)]
+    );
+    let model: Value = api
+        .get("/v1/models/llama.gguf")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(
+        (model["id"].as_str(), model["loaded"].as_bool()),
+        (Some("llama.gguf"), Some(false))
+    );
+
+    let refused = |model: &str| json!({"model":model,"messages":[{"role":"user","content":"hi"}]});
+    let response = api
+        .post("/v1/chat/completions", &refused("qwen.gguf"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 503);
+    let error: Value = response.json().await.unwrap();
+    assert_eq!(error["error"]["code"], "model_not_loaded");
+    assert!(error["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("`qwen.gguf` is not loaded"));
+
+    // Once loaded, the model is listed once, as loaded, and answers; the
+    // other listed model is still refused as not loaded, not as unknown.
+    let upstream = Upstream::json(200, completion("from qwen")).await;
+    api.load_default(&upstream, "worker-q", "/library/qwen.gguf");
+    assert_eq!(
+        api.listed_models().await,
+        [("qwen.gguf".into(), true), ("llama.gguf".into(), false)]
+    );
+    let answered = api
+        .post("/v1/chat/completions", &refused("qwen.gguf"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(answered.status(), 200);
+    let response = api
+        .post("/v1/chat/completions", &refused("llama.gguf"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 503);
+    let error: Value = response.json().await.unwrap();
+    assert_eq!(error["error"]["code"], "model_not_loaded");
+    let response = api
+        .post_messages(&json!({"model":"llama.gguf","max_tokens":8,"messages":[{"role":"user","content":"hi"}]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 503);
+    let response = api
+        .post("/v1/responses", &json!({"model":"llama.gguf","input":"hi"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 503);
+    let response = api
+        .post("/v1/chat/completions", &refused("unlisted.gguf"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 404);
+    assert_eq!(
+        upstream.count(),
+        1,
+        "no refused request reached the loaded model"
+    );
+
+    // Taking a model off the list applies to the next request.
+    api.listed.lock().unwrap().clear();
+    assert_eq!(api.listed_models().await, [("qwen.gguf".into(), true)]);
 }
 
 #[tokio::test]

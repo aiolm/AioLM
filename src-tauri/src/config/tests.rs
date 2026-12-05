@@ -31,6 +31,7 @@ fn app_config_fields_match_the_frontend_contract() {
     };
     cfg.recent_runtimes
         .insert("vllm".into(), "synthetic-runtime".into());
+    cfg.api_listed_models.push("models/synthetic.gguf".into());
     let rust = serde_json::to_value(cfg).unwrap();
     let frontend: serde_json::Value =
         serde_json::from_str(include_str!("../../../tests/direct/app-config-keys.json")).unwrap();
@@ -256,6 +257,32 @@ fn the_api_starts_on_launch_only_when_the_setting_was_turned_on() {
     .unwrap();
     assert!(opted_in.start_api_on_launch);
     assert!(!crate::config::execution::snapshot(&opted_in).contains_key("start_api_on_launch"));
+}
+
+#[test]
+fn the_api_lists_only_loaded_models_until_the_user_chooses_more() {
+    assert!(AppConfig::default().api_listed_models.is_empty());
+    // A configuration written before the setting existed lists none, and an
+    // empty list is not written out.
+    let existing: AppConfig =
+        serde_json::from_value(serde_json::json!({"config_version": 11, "models_dir": "models"}))
+            .unwrap();
+    assert!(existing.api_listed_models.is_empty());
+    assert!(serde_json::to_value(&existing)
+        .unwrap()
+        .get("api_listed_models")
+        .is_none());
+
+    let mut chosen: AppConfig = serde_json::from_value(serde_json::json!({
+        "config_version": 11,
+        "models_dir": "models",
+        "api_listed_models": [" models/a.gguf ", "", "models/b.gguf", "models/a.gguf"]
+    }))
+    .unwrap();
+    chosen.normalize();
+    assert_eq!(chosen.api_listed_models, ["models/a.gguf", "models/b.gguf"]);
+    // An application preference: launches and profiles never carry it.
+    assert!(!crate::config::execution::snapshot(&chosen).contains_key("api_listed_models"));
 }
 
 fn write_config(path: &Path, value: &serde_json::Value) {

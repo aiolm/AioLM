@@ -7,6 +7,9 @@ import { createTestStore } from "../../testing/appStore";
 import DeveloperPanel from "./Developer";
 
 vi.mock("../../shared/api/index", () => ({
+  // The listed-models section scans the library; these tests start empty.
+  listModels: vi.fn(async () => ({ models: [], truncated: false })),
+  cancelModelScan: vi.fn(async () => undefined),
   apiServerStatus: vi.fn(async () => ({ running: false, port: 8080 })),
   localModels: vi.fn(),
   startApiServer: vi.fn(),

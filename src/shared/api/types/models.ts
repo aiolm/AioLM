@@ -119,6 +119,8 @@ export interface LocalModelInfo {
   object?: string;
   created?: number;
   owned_by?: string;
+  /** AioLM's API marks a model listed by the user that is not loaded with `false`. */
+  loaded?: boolean;
 }
 
 export interface DownloadProgress {

@@ -34,7 +34,7 @@ use http::{
     write_event, write_json_response, write_preflight, write_stream_head, Api, ApiError, Head,
     Request,
 };
-use routing::{Lease, RouteError};
+use routing::Lease;
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, OnceLock};
@@ -728,16 +728,45 @@ fn percent_decode(raw: &str) -> Result<String, ApiError> {
     })
 }
 
+/// One entry of `GET /v1/models`. `loaded` is an AioLM extension that
+/// OpenAI clients ignore: it tells a listed model that only appears because
+/// the user chose to list it apart from one that can answer right now.
+fn model_object(id: &str, created: u64, loaded: bool) -> Value {
+    json!({"id":id,"object":"model","created":created,"owned_by":"aiolm","loaded":loaded})
+}
+
+/// Every model the API lists: the ready sessions, then the models the user
+/// chose to list that none of them serves, as `(id, loaded)`.
+async fn listed_models(ctx: &Ctx) -> Vec<(String, bool)> {
+    let (mut models, served): (Vec<(String, bool)>, Vec<String>) = {
+        let catalog = ctx.models.snapshot();
+        (
+            catalog
+                .ready
+                .iter()
+                .map(|candidate| (candidate.advertised.clone(), true))
+                .collect(),
+            catalog
+                .ready
+                .iter()
+                .map(|candidate| candidate.model_id.clone())
+                .collect(),
+        )
+    };
+    for id in ctx.models.listed_ids().await {
+        if !served.contains(&id) && !models.iter().any(|(listed, _)| *listed == id) {
+            models.push((id, false));
+        }
+    }
+    models
+}
+
 async fn list_models(stream: &mut TcpStream, ctx: &Ctx) -> Handled {
     let created = chrono_like_timestamp();
-    let data: Vec<Value> = ctx
-        .models
-        .snapshot()
-        .ready
+    let data: Vec<Value> = listed_models(ctx)
+        .await
         .iter()
-        .map(|candidate| {
-            json!({"id":candidate.advertised,"object":"model","created":created,"owned_by":"aiolm"})
-        })
+        .map(|(id, loaded)| model_object(id, created, *loaded))
         .collect();
     write_json_response(stream, 200, json!({"object":"list","data":data})).await?;
     Ok(())
@@ -745,24 +774,16 @@ async fn list_models(stream: &mut TcpStream, ctx: &Ctx) -> Handled {
 
 async fn get_model(stream: &mut TcpStream, ctx: &Ctx, raw_id: &str) -> Handled {
     let model_id = percent_decode(raw_id)?;
-    let catalog = ctx.models.snapshot();
-    if let Some(candidate) = catalog
-        .ready
-        .iter()
-        .find(|candidate| !model_id.is_empty() && candidate.advertised == model_id)
-    {
-        write_json_response(
-            stream,
-            200,
-            json!({
-                "id": candidate.advertised,
-                "object": "model",
-                "created": chrono_like_timestamp(),
-                "owned_by": "aiolm"
-            }),
-        )
-        .await?;
-        return Ok(());
+    if !model_id.is_empty() {
+        if let Some((id, loaded)) = listed_models(ctx)
+            .await
+            .into_iter()
+            .find(|(id, _)| *id == model_id)
+        {
+            let body = model_object(&id, chrono_like_timestamp(), loaded);
+            write_json_response(stream, 200, body).await?;
+            return Ok(());
+        }
     }
     Err(ApiError::new(
         404,
@@ -771,6 +792,28 @@ async fn get_model(stream: &mut TcpStream, ctx: &Ctx, raw_id: &str) -> Handled {
     )
     .with_param("model")
     .into())
+}
+
+/// Lease the model a request names. A model the user chose to list but has
+/// not loaded is reported as not loaded, the way a client reads it in
+/// `GET /v1/models`, rather than as an unknown model.
+async fn acquire_model(ctx: &Ctx, requested: Option<&str>) -> Result<Lease, ApiError> {
+    let error = match ctx.models.acquire(requested) {
+        Ok(lease) => return Ok(lease),
+        Err(error) => error,
+    };
+    let name = requested.map(str::trim).filter(|name| !name.is_empty());
+    if let Some(name) = name.filter(|_| error.is_missing_model()) {
+        if ctx.models.listed_ids().await.iter().any(|id| id == name) {
+            return Err(ApiError::new(
+                503,
+                "model_not_loaded",
+                format!("the model `{name}` is not loaded; load it in AioLM and retry"),
+            )
+            .with_param("model"));
+        }
+    }
+    Err(error.into_api_error())
 }
 
 /// Relay an OpenAI request untouched to the model it names and relay the
@@ -792,10 +835,7 @@ async fn proxy_openai(
     // The lease counts this request as active on its model until the handler
     // returns, however the answer ends, so the model cannot be unloaded or
     // replaced underneath a response that is still being delivered.
-    let lease = ctx
-        .models
-        .acquire(requested_model(&parsed)?)
-        .map_err(RouteError::into_api_error)?;
+    let lease = acquire_model(ctx, requested_model(&parsed)?).await?;
     let tap = GatewayTelemetryTap::new(ctx.telemetry.as_ref(), &lease, endpoint);
     let response = unless_client_or_unloaded(
         stream,
@@ -827,10 +867,7 @@ async fn proxy_audio(
     let mut form = multipart::AudioForm::parse(content_type, &request.body)
         .map_err(|error| ApiError::new(400, "invalid_audio_form", error))?;
     let mut fields = Value::Object(std::mem::take(&mut form.fields));
-    let lease = ctx
-        .models
-        .acquire(requested_model(&fields)?)
-        .map_err(RouteError::into_api_error)?;
+    let lease = acquire_model(ctx, requested_model(&fields)?).await?;
     let tap = GatewayTelemetryTap::new(ctx.telemetry.as_ref(), &lease, endpoint);
     lease.adapt(endpoint, &mut fields)?;
     let fields = match fields {

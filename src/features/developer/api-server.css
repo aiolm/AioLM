@@ -26,6 +26,7 @@
 .api-model-list li + li { border-top: 1px solid var(--ui-border); }
 .api-model-list code { display: inline-flex; align-items: center; gap: 8px; min-inline-size: 0; color: var(--ui-ink); font-size: var(--ui-text-support); overflow-wrap: anywhere; }
 .api-model-list button { flex-shrink: 0; }
+.api-listed-name { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; min-inline-size: 0; }
 
 .api-format-inline { display: inline-flex; align-items: center; gap: 10px; color: var(--ui-muted); font-size: var(--ui-text-support); }
 .api-format-inline label { white-space: nowrap; }

@@ -117,6 +117,8 @@ pub(crate) const APP_MANAGED_SERVER_ARGS: &[&str] = &[
 const MAX_GPU_IDS: usize = 32;
 /// Upper bound on persisted session definitions.
 const MAX_SESSIONS: usize = 64;
+/// How many models the API may list while they are not loaded.
+const MAX_API_LISTED_MODELS: usize = 256;
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct LoraAdapterConfig {
@@ -448,6 +450,14 @@ pub struct AppConfig {
     /// API is started explicitly. It is an application preference, not an
     /// execution setting, so launches and profiles never carry it.
     pub start_api_on_launch: bool,
+    /// Library models the external API lists in `GET /v1/models` while they
+    /// are not loaded, by model path. Listing one never loads it: a request
+    /// for it is refused as not loaded until the user loads it in the app.
+    /// Like `start_api_on_launch` it is an application preference that
+    /// launches and profiles never carry. Absent in older files, and empty on
+    /// a fresh installation, so only loaded models are listed.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub api_listed_models: Vec<String>,
     /// Whether first-run onboarding has been finished. A fresh installation
     /// starts at `false` (see `Default`), but a config file written before
     /// onboarding existed belongs to someone already using the app, so this
@@ -583,6 +593,7 @@ impl Default for AppConfig {
             stop_existing_sessions_on_load: true,
             close_to_tray: true,
             start_api_on_launch: false,
+            api_listed_models: Vec::new(),
             onboarding_completed: false,
             sessions: Vec::new(),
             gpu: GpuPlacement::default(),
@@ -727,6 +738,15 @@ impl AppConfig {
         }
         self.sessions.truncate(MAX_SESSIONS);
         self.gpu.normalize();
+        {
+            let mut seen = std::collections::HashSet::new();
+            self.api_listed_models = std::mem::take(&mut self.api_listed_models)
+                .into_iter()
+                .map(|path| path.trim().to_owned())
+                .filter(|path| !path.is_empty() && seen.insert(path.clone()))
+                .take(MAX_API_LISTED_MODELS)
+                .collect();
+        }
     }
 
     pub fn validate(&self) -> Result<(), String> {

@@ -57,6 +57,8 @@ export interface AppConfig {
   close_to_tray?: boolean;
   /** Start the external API listener on the saved port when the app launches; off unless saved as `true`. */
   start_api_on_launch?: boolean;
+  /** Library model paths the external API lists in `GET /v1/models` even while they are not loaded; absent means none. */
+  api_listed_models?: string[];
   /** First-run onboarding finished; absent on older app builds, which predate onboarding and count as finished. */
   onboarding_completed?: boolean;
   sessions?: SessionDefinition[];

@@ -259,9 +259,17 @@ impl AppState {
         Ok(next)
     }
 
-    /// What the API listener routes to: the default session plus every named one.
+    /// What the API listener routes to: the default session plus every named
+    /// one, and lists besides them the models saved in `api_listed_models`.
+    /// The saved settings are read per request, so the list follows every
+    /// writer of the settings file; a file that cannot be read lists none.
     pub(crate) fn model_source(&self) -> gateway::ModelSource {
         gateway::ModelSource::new(self.server.clone(), self.err.clone(), self.sessions.clone())
+            .with_listed(Arc::new(|| {
+                crate::config::load_result()
+                    .map(|cfg| cfg.api_listed_models)
+                    .unwrap_or_default()
+            }))
     }
 
     pub(crate) fn begin_normal_exit(&self) {

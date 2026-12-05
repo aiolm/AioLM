@@ -12,6 +12,9 @@ import * as api from "../../shared/api/index";
 import DeveloperPanel from "./Developer";
 
 vi.mock("../../shared/api/index", () => ({
+  // The listed-models section scans the library; these tests start empty.
+  listModels: vi.fn(async () => ({ models: [], truncated: false })),
+  cancelModelScan: vi.fn(async () => undefined),
   apiServerStatus: vi.fn(),
   startApiServer: vi.fn(),
   stopApiServer: vi.fn(),

@@ -15,6 +15,7 @@ import Badge from '../../shared/ui/Badge';
 import ConfirmDialog from '../../shared/ui/ConfirmDialog';
 import ApiPortControl from './ApiPortControl';
 import ApiExamples, { type ApiFormat } from './ApiExamples';
+import ApiListedModels from './ApiListedModels';
 import { apiServerCopy } from './apiServerCopy';
 import { useApiServer } from './useApiServer';
 import './api-server.css';
@@ -186,7 +187,10 @@ export default function DeveloperPanel({ store, onNavigate }: Props) {
         {models.length > 0 && <>
           <p className="api-hint">{copy.modelHint}</p>
           <ul className="api-model-list">{models.map(model => <li key={model.id}>
-            <code title={normalizeDisplayPath(model.id)}><ModelIcon model={model.id} />{normalizeDisplayPath(model.id)}</code>
+            <span className="api-listed-name">
+              <code title={normalizeDisplayPath(model.id)}><ModelIcon model={model.id} />{normalizeDisplayPath(model.id)}</code>
+              {model.loaded === false && <Badge tone="neutral">{copy.notLoaded}</Badge>}
+            </span>
             {copyButton(`model:${model.id}`, model.id, copy.copyModel)}
           </li>)}</ul>
         </>}
@@ -248,6 +252,9 @@ export default function DeveloperPanel({ store, onNavigate }: Props) {
           </div>
         </dl>
       </section>
+
+      <ApiListedModels store={store} active={panelActive} onError={setError}
+        onSaved={() => { if (canQueryModels) void refreshModels(true); }} />
 
       <ConfirmDialog open={deleteConfirmOpen} title={copy.deleteKeyTitle} description={copy.deleteKeyConfirm}
         confirmLabel={copy.deleteKey} tone="danger" confirmIcon="delete" busy={apiPending === 'saving'}

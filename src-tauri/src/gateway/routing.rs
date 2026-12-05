@@ -8,12 +8,18 @@ use crate::server::{self, ErrBuf, Lifecycle, ServerState};
 use crate::session::{SessionManager, DEFAULT_SESSION_ID};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+/// Reads the model paths the API lists even while they are not loaded. It is
+/// called for each request that needs them, so a change saved in the app, or
+/// written by the command-line tool, applies without restarting the listener.
+pub type ListedModels = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
+
 /// Read access to every model session the API can route to.
 #[derive(Clone)]
 pub struct ModelSource {
     default: Arc<Mutex<ServerState>>,
     default_err: Arc<ErrBuf>,
     sessions: Arc<SessionManager>,
+    listed: ListedModels,
 }
 
 impl ModelSource {
@@ -26,7 +32,35 @@ impl ModelSource {
             default,
             default_err,
             sessions,
+            listed: Arc::new(Vec::new),
         }
+    }
+
+    /// List these models in `GET /v1/models` whether or not they are loaded.
+    pub fn with_listed(mut self, listed: ListedModels) -> Self {
+        self.listed = listed;
+        self
+    }
+
+    /// The ids of the listed models, each the name the model is advertised
+    /// under once it is loaded, in their configured order and without
+    /// repeats. A loaded model therefore never appears twice, and a client can
+    /// keep using the same id before and after it loads.
+    pub(super) async fn listed_ids(&self) -> Vec<String> {
+        let listed = self.listed.clone();
+        // Reading the configuration and resolving snapshot names touch disk.
+        tokio::task::spawn_blocking(move || {
+            let mut ids: Vec<String> = Vec::new();
+            for path in listed() {
+                let id = crate::model_names::resolve_display_name(&path);
+                if !id.is_empty() && !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+            ids
+        })
+        .await
+        .unwrap_or_default()
     }
 
     /// Snapshot every session that can serve a request right now.
@@ -189,6 +223,15 @@ pub(super) enum RouteError {
 }
 
 impl RouteError {
+    /// Whether no ready session serves the model a request named, and no
+    /// load is under way that might be serving it shortly.
+    pub(super) fn is_missing_model(&self) -> bool {
+        matches!(
+            self,
+            Self::NotFound { .. } | Self::NoModel { loading: false }
+        )
+    }
+
     pub(super) fn into_api_error(self) -> ApiError {
         match self {
             Self::NoModel { loading: true } => ApiError::new(
