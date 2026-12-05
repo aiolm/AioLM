@@ -578,3 +578,31 @@ async fn cancelling_a_resumed_runtime_download_keeps_the_bytes_on_disk() {
     );
     let _ = fs::remove_dir_all(root);
 }
+
+#[tokio::test]
+async fn a_cancelled_verification_download_stops_before_the_request_and_removes_its_partial() {
+    let directory = std::env::temp_dir().join(format!(
+        "aiolm-verification-download-{}-{}",
+        std::process::id(),
+        Uuid::new_v4().simple()
+    ));
+    fs::create_dir_all(&directory).expect("create temp directory");
+    let path = directory.join("canary.gguf");
+    let partial = path.with_extension("part");
+    fs::write(&partial, b"left by an earlier attempt").expect("seed partial file");
+    // Already set, so the request is never sent: no network is used.
+    let cancel = AtomicBool::new(true);
+    let error = download_verified(
+        crate::verify::CANARY.url,
+        &path,
+        crate::verify::CANARY.sha256,
+        crate::verify::CANARY.bytes,
+        Some(&cancel),
+    )
+    .await
+    .expect_err("a cancelled download must not complete");
+    assert_eq!(error.kind, crate::error::ErrorKind::Cancelled);
+    assert!(!partial.exists(), "the partial file is removed");
+    assert!(!path.exists());
+    let _ = fs::remove_dir_all(directory);
+}

@@ -74,65 +74,38 @@ pub fn file_sha256(path: &Path) -> Result<String, AppError> {
 /// size and digest exactly. A verification model that arrived corrupted would
 /// make the gate report a fault that is not in the runtime, so a mismatch is
 /// discarded rather than used.
+///
+/// `cancel` stops the request or the body read as soon as it is set, removing
+/// the partial file, so a launch cancelled during its preflight does not wait
+/// for the whole file.
 pub async fn download_verified(
     url: &str,
     path: &Path,
     sha256: &str,
     expected_bytes: u64,
+    cancel: Option<&AtomicBool>,
 ) -> Result<(), AppError> {
     validate_model_download_url(url)?;
-    let response = download_http().get(url).send().await.map_err(|error| {
-        download_error(
-            &error,
-            format!("verification model download failed: {error}"),
-        )
-    })?;
-    validate_model_download_url(response.url().as_str())?;
-    if !response.status().is_success() {
-        return Err(AppError::new(
-            if response.status() == reqwest::StatusCode::NOT_FOUND {
-                crate::error::ErrorKind::NotFound
-            } else {
-                crate::error::ErrorKind::Unavailable
-            },
-            format!(
-                "verification model download returned HTTP {}",
-                response.status()
-            ),
-        ));
-    }
-    let mut stream = response.bytes_stream();
     let partial = path.with_extension("part");
-    let file = tokio::fs::File::create(&partial)
-        .await
-        .map_err(|error| AppError::from_io(&error))?;
-    let mut writer = tokio::io::BufWriter::with_capacity(DOWNLOAD_BUFFER_BYTES, file);
-    let mut written: u64 = 0;
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|error| {
-            download_error(
-                &error,
-                format!("verification model download failed: {error}"),
-            )
-        })?;
-        written += chunk.len() as u64;
-        if written > expected_bytes {
-            drop(writer);
-            let _ = tokio::fs::remove_file(&partial).await;
-            return Err(AppError::validation(
-                "verification model is larger than its pinned size",
-            ));
+    let fetched = tokio::select! {
+        biased;
+        () = async {
+            match cancel {
+                Some(cancel) => crate::cancellation::wait_cancelled(cancel).await,
+                None => std::future::pending().await,
+            }
+        } => Err(AppError::cancelled("verification model download cancelled")),
+        written = fetch_verified_part(url, &partial, expected_bytes) => written,
+    };
+    let written = match fetched {
+        Ok(written) => written,
+        Err(error) => {
+            if error.kind == crate::error::ErrorKind::Cancelled {
+                let _ = tokio::fs::remove_file(&partial).await;
+            }
+            return Err(error);
         }
-        writer
-            .write_all(&chunk)
-            .await
-            .map_err(|error| AppError::from_io(&error))?;
-    }
-    writer
-        .flush()
-        .await
-        .map_err(|error| AppError::from_io(&error))?;
-    drop(writer);
+    };
     if written != expected_bytes {
         let _ = tokio::fs::remove_file(&partial).await;
         return Err(AppError::validation(format!(
@@ -161,6 +134,65 @@ pub async fn download_verified(
             format!("verification model hash task failed: {error}"),
         )
     })?
+}
+
+/// Stream the pinned file into `partial` and return the bytes written.
+async fn fetch_verified_part(
+    url: &str,
+    partial: &Path,
+    expected_bytes: u64,
+) -> Result<u64, AppError> {
+    let response = download_http().get(url).send().await.map_err(|error| {
+        download_error(
+            &error,
+            format!("verification model download failed: {error}"),
+        )
+    })?;
+    validate_model_download_url(response.url().as_str())?;
+    if !response.status().is_success() {
+        return Err(AppError::new(
+            if response.status() == reqwest::StatusCode::NOT_FOUND {
+                crate::error::ErrorKind::NotFound
+            } else {
+                crate::error::ErrorKind::Unavailable
+            },
+            format!(
+                "verification model download returned HTTP {}",
+                response.status()
+            ),
+        ));
+    }
+    let mut stream = response.bytes_stream();
+    let file = tokio::fs::File::create(partial)
+        .await
+        .map_err(|error| AppError::from_io(&error))?;
+    let mut writer = tokio::io::BufWriter::with_capacity(DOWNLOAD_BUFFER_BYTES, file);
+    let mut written: u64 = 0;
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|error| {
+            download_error(
+                &error,
+                format!("verification model download failed: {error}"),
+            )
+        })?;
+        written += chunk.len() as u64;
+        if written > expected_bytes {
+            drop(writer);
+            let _ = tokio::fs::remove_file(partial).await;
+            return Err(AppError::validation(
+                "verification model is larger than its pinned size",
+            ));
+        }
+        writer
+            .write_all(&chunk)
+            .await
+            .map_err(|error| AppError::from_io(&error))?;
+    }
+    writer
+        .flush()
+        .await
+        .map_err(|error| AppError::from_io(&error))?;
+    Ok(written)
 }
 
 pub(super) fn normalize_digest(value: &str) -> Result<String, AppError> {

@@ -564,13 +564,13 @@ fn canary_dir() -> PathBuf {
     crate::home::aiolm_home().join("verification")
 }
 
-async fn ensure_canary() -> Result<PathBuf, AppError> {
+async fn ensure_canary(cancel: Option<&AtomicBool>) -> Result<PathBuf, AppError> {
     let path = canary_dir().join(format!("{}.gguf", CANARY.id));
     if path.is_file() && runtime::file_sha256(&path)? == CANARY.sha256 {
         return Ok(path);
     }
     fs::create_dir_all(canary_dir()).map_err(|error| AppError::from_io(&error))?;
-    runtime::download_verified(CANARY.url, &path, CANARY.sha256, CANARY.bytes).await?;
+    runtime::download_verified(CANARY.url, &path, CANARY.sha256, CANARY.bytes, cancel).await?;
     Ok(path)
 }
 
@@ -789,7 +789,7 @@ async fn measure(
             )
         }
     };
-    let model = match ensure_canary().await {
+    let model = match ensure_canary(cancel.map(|flag| flag.as_ref())).await {
         Ok(path) => path,
         Err(error) => {
             return (
