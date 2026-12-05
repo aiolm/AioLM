@@ -233,13 +233,58 @@ fn claim_deletion(state: &AppState) -> Result<tokio::sync::MutexGuard<'_, ()>, A
     })
 }
 
-#[tauri::command]
-pub(crate) async fn delete_model(
-    state: State<'_, AppState>,
-    path: String,
+/// Set on a deletion error once at least one file is already gone, so the
+/// caller knows the saved selection must not be restored to the old paths.
+pub(crate) const DELETION_INCOMPLETE: &str = "deletion_incomplete";
+
+const SELECTED_FILE_PROBLEM: &str =
+    "select another model/projector/draft before deleting the active file";
+const SELECTED_SNAPSHOT_PROBLEM: &str =
+    "select another model/projector/draft before deleting this snapshot";
+
+/// What one deletion request removes, after every check that releasing the
+/// saved model, projector and draft selection cannot resolve.
+enum DeletionTarget {
+    Snapshot(PathBuf),
+    Files(Vec<PathBuf>),
+}
+
+impl DeletionTarget {
+    /// Whether a saved path names the target, a file inside a snapshot, or any
+    /// shard of a split model the request removes.
+    fn binds(&self, value: &str) -> bool {
+        match self {
+            Self::Snapshot(directory) => binds_into(value, directory),
+            Self::Files(files) => {
+                !value.trim().is_empty()
+                    && files
+                        .iter()
+                        .any(|file| model_binding_uses_file(Path::new(value), file))
+            }
+        }
+    }
+
+    fn selection_problem(&self, cfg: &config::AppConfig) -> Option<&'static str> {
+        [&cfg.active_model, &cfg.mmproj, &cfg.spec_draft_model]
+            .into_iter()
+            .any(|path| self.binds(path))
+            .then_some(match self {
+                Self::Snapshot(_) => SELECTED_SNAPSHOT_PROBLEM,
+                Self::Files(_) => SELECTED_FILE_PROBLEM,
+            })
+    }
+}
+
+/// The deletion plan and the deletion itself both call this, so the refusals
+/// the confirmation can show are the ones the deletion would raise. The saved
+/// model, projector and draft selection is left to the caller: the plan
+/// reports it for release, the deletion refuses while it is still saved.
+fn deletion_target(
+    state: &AppState,
+    cfg: &config::AppConfig,
+    path: &str,
     paths: Option<Vec<String>>,
-) -> Result<(), AppError> {
-    let _operation = claim_deletion(&state)?;
+) -> Result<DeletionTarget, AppError> {
     if state
         .server
         .lock()
@@ -249,17 +294,11 @@ pub(crate) async fn delete_model(
     {
         return Err(AppError::busy("stop the server before deleting a model"));
     }
-    let cfg = config::load_result()?;
-    // Downloads no longer hold the operation gate, so reserve the paths
-    // against in-progress transfers before any bytes are removed.
-    let delete_paths: Vec<String> = if Path::new(&path).is_dir() {
-        vec![path.clone()]
-    } else {
-        paths.clone().unwrap_or_else(|| vec![path.clone()])
-    };
-    let _download_claim = state.download_jobs.claim_paths_for_cleanup(&delete_paths)?;
-    if Path::new(&path).is_dir() {
-        let candidate = ensure_deletable_snapshot(&cfg, Path::new(&path))?;
+    if Path::new(path).is_dir() {
+        let candidate = resolve_snapshot(cfg, Path::new(path))?;
+        if let Some(problem) = snapshot_binding_problem(cfg, &candidate) {
+            return Err(AppError::busy(problem));
+        }
         for entry in state.sessions.entries() {
             let live = entry
                 .state
@@ -272,23 +311,20 @@ pub(crate) async fn delete_model(
                 )));
             }
         }
-        return delete_snapshot(&candidate);
+        // Ownership and every listed file are checked before anything is
+        // released, not only when the deletion starts.
+        snapshot_deletion_plan(&candidate)?;
+        return Ok(DeletionTarget::Snapshot(candidate));
     }
-    let requested = paths.unwrap_or_else(|| vec![path.clone()]);
-    if requested.is_empty() || requested.len() > 10_000 || !requested.contains(&path) {
+    let requested = paths.unwrap_or_else(|| vec![path.to_owned()]);
+    if requested.is_empty() || requested.len() > 10_000 || !requested.iter().any(|p| p == path) {
         return Err(AppError::validation("invalid model file selection"));
     }
     let mut candidates = Vec::new();
     // Validate the entire selection before removing any shard. This preserves
     // configured models and running sessions even when they reference a later part.
     for requested_path in requested {
-        let candidate = ensure_deletable_model_path(
-            Path::new(&cfg.models_dir),
-            Path::new(&requested_path),
-            &cfg.active_model,
-            &cfg.mmproj,
-            &cfg.spec_draft_model,
-        )?;
+        let candidate = resolve_model_file(Path::new(&cfg.models_dir), Path::new(&requested_path))?;
         for entry in state.sessions.entries() {
             let server = entry
                 .state
@@ -315,8 +351,179 @@ pub(crate) async fn delete_model(
             candidates.push(candidate);
         }
     }
-    for candidate in candidates {
-        remove_verified_file(&candidate, &candidate)?;
+    Ok(DeletionTarget::Files(candidates))
+}
+
+/// A saved session whose model bundle names the deletion target.
+#[derive(serde::Serialize, Debug, Default, PartialEq)]
+pub(crate) struct SessionDeletionBinding {
+    pub id: String,
+    pub name: String,
+    pub primary_model: Option<String>,
+    pub mmproj: Option<String>,
+    pub draft_model: Option<String>,
+}
+
+/// A settings profile application whose saved projector or draft model names
+/// the deletion target.
+#[derive(serde::Serialize, Debug, Default, PartialEq)]
+pub(crate) struct ProfileSettingBinding {
+    pub key: String,
+    pub mmproj: Option<String>,
+    pub spec_draft_model: Option<String>,
+}
+
+/// Settings applied per model (not per session) to a model being deleted.
+#[derive(serde::Serialize, Debug, Default, PartialEq)]
+pub(crate) struct ProfileApplicationBinding {
+    pub key: String,
+    pub model: String,
+}
+
+/// Saved values that name a model file or snapshot about to be deleted. Each
+/// value is the saved string itself, so the caller only changes an entry that
+/// still holds it when its own save runs.
+#[derive(serde::Serialize, Debug, Default, PartialEq)]
+pub(crate) struct DeletionBindings {
+    pub active_model: Option<String>,
+    pub mmproj: Option<String>,
+    pub spec_draft_model: Option<String>,
+    pub api_listed_models: Vec<String>,
+    pub sessions: Vec<SessionDeletionBinding>,
+    /// Applied settings kept per model (not per session) for a deleted model.
+    pub profile_applications: Vec<ProfileApplicationBinding>,
+    pub profile_settings: Vec<ProfileSettingBinding>,
+}
+
+fn deletion_bindings(cfg: &config::AppConfig, target: &DeletionTarget) -> DeletionBindings {
+    let bound = |value: &String| target.binds(value).then(|| value.clone());
+    let setting = |settings: &serde_json::Map<String, serde_json::Value>, key: &str| {
+        settings
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .filter(|value| target.binds(value))
+            .map(str::to_owned)
+    };
+    let mut bindings = DeletionBindings {
+        active_model: bound(&cfg.active_model),
+        mmproj: bound(&cfg.mmproj),
+        spec_draft_model: bound(&cfg.spec_draft_model),
+        api_listed_models: cfg
+            .api_listed_models
+            .iter()
+            .filter(|value| target.binds(value))
+            .cloned()
+            .collect(),
+        ..DeletionBindings::default()
+    };
+    for definition in &cfg.sessions {
+        let session = SessionDeletionBinding {
+            id: definition.id.clone(),
+            name: definition.name.clone(),
+            primary_model: bound(&definition.models.primary_model),
+            mmproj: bound(&definition.models.mmproj),
+            draft_model: bound(&definition.models.draft_model),
+        };
+        if session.primary_model.is_some()
+            || session.mmproj.is_some()
+            || session.draft_model.is_some()
+        {
+            bindings.sessions.push(session);
+        }
+    }
+    if let Some(library) = &cfg.settings_profiles {
+        for (key, application) in &library.applied {
+            // A session's application follows its definition, which keeps
+            // naming a deleted primary model until the user picks another.
+            if !key.starts_with("session:") && target.binds(&application.model) {
+                bindings
+                    .profile_applications
+                    .push(ProfileApplicationBinding {
+                        key: key.clone(),
+                        model: application.model.clone(),
+                    });
+                continue;
+            }
+            let setting = ProfileSettingBinding {
+                key: key.clone(),
+                mmproj: setting(&application.settings, "mmproj"),
+                spec_draft_model: setting(&application.settings, "spec_draft_model"),
+            };
+            if setting.mmproj.is_some() || setting.spec_draft_model.is_some() {
+                bindings.profile_settings.push(setting);
+            }
+        }
+    }
+    bindings
+}
+
+/// Report what deleting a model file or snapshot would leave pointing at it,
+/// after the same refusals the deletion raises. Changes nothing.
+#[tauri::command]
+pub(crate) async fn model_deletion_plan(
+    state: State<'_, AppState>,
+    path: String,
+    paths: Option<Vec<String>>,
+) -> Result<DeletionBindings, AppError> {
+    let cfg = config::load_result()?;
+    let target = deletion_target(&state, &cfg, &path, paths)?;
+    Ok(deletion_bindings(&cfg, &target))
+}
+
+/// Saved model paths that no longer exist, checked the way a launch opens
+/// them, so saved sessions whose model was deleted or moved can say so.
+#[tauri::command]
+pub(crate) async fn missing_model_paths(paths: Vec<String>) -> Result<Vec<String>, AppError> {
+    if paths.len() > 1_000 {
+        return Err(AppError::validation("too many model paths"));
+    }
+    tokio::task::spawn_blocking(move || {
+        paths
+            .into_iter()
+            .filter(|path| !path.trim().is_empty() && !Path::new(path).exists())
+            .collect()
+    })
+    .await
+    .map_err(|error| AppError::internal(format!("model path check failed: {error}")))
+}
+
+#[tauri::command]
+pub(crate) async fn delete_model(
+    state: State<'_, AppState>,
+    path: String,
+    paths: Option<Vec<String>>,
+) -> Result<(), AppError> {
+    let _operation = claim_deletion(&state)?;
+    let cfg = config::load_result()?;
+    // Downloads no longer hold the operation gate, so reserve the paths
+    // against in-progress transfers before any bytes are removed.
+    let delete_paths: Vec<String> = if Path::new(&path).is_dir() {
+        vec![path.clone()]
+    } else {
+        paths.clone().unwrap_or_else(|| vec![path.clone()])
+    };
+    let _download_claim = state.download_jobs.claim_paths_for_cleanup(&delete_paths)?;
+    let target = deletion_target(&state, &cfg, &path, paths)?;
+    // The desktop releases these through its own settings save first; a
+    // selection saved again since then is still refused here.
+    if let Some(problem) = target.selection_problem(&cfg) {
+        return Err(AppError::busy(problem));
+    }
+    match target {
+        DeletionTarget::Snapshot(directory) => delete_snapshot(&directory),
+        DeletionTarget::Files(files) => remove_files(&files),
+    }
+}
+
+fn remove_files(files: &[PathBuf]) -> Result<(), AppError> {
+    for (index, file) in files.iter().enumerate() {
+        remove_verified_file(file, file).map_err(|error| {
+            if index > 0 {
+                error.with_code(DELETION_INCOMPLETE)
+            } else {
+                error
+            }
+        })?;
     }
     Ok(())
 }
@@ -363,8 +570,14 @@ fn config_binding_problem(cfg: &config::AppConfig, candidate: &Path) -> Option<&
         .iter()
         .any(|path| binds_into(path, candidate))
     {
-        return Some("select another model/projector/draft before deleting this snapshot");
+        return Some(SELECTED_SNAPSHOT_PROBLEM);
     }
+    snapshot_binding_problem(cfg, candidate)
+}
+
+/// Snapshot bindings that releasing the saved model, projector and draft
+/// selection does not remove.
+fn snapshot_binding_problem(cfg: &config::AppConfig, candidate: &Path) -> Option<&'static str> {
     if cfg
         .lora_adapters
         .iter()
@@ -378,6 +591,15 @@ fn config_binding_problem(cfg: &config::AppConfig, candidate: &Path) -> Option<&
 
 /// Resolve a snapshot folder inside the library that no saved selection uses.
 fn ensure_deletable_snapshot(cfg: &config::AppConfig, path: &Path) -> Result<PathBuf, AppError> {
+    let candidate = resolve_snapshot(cfg, path)?;
+    if let Some(problem) = config_binding_problem(cfg, &candidate) {
+        return Err(AppError::busy(problem));
+    }
+    Ok(candidate)
+}
+
+/// Resolve a snapshot folder inside the library.
+fn resolve_snapshot(cfg: &config::AppConfig, path: &Path) -> Result<PathBuf, AppError> {
     let root = fs::canonicalize(&cfg.models_dir)
         .map_err(|error| AppError::io("cannot resolve models root", &error))?;
     let candidate = fs::canonicalize(path)
@@ -386,9 +608,6 @@ fn ensure_deletable_snapshot(cfg: &config::AppConfig, path: &Path) -> Result<Pat
         return Err(AppError::validation(
             "snapshot must be a folder inside the configured models directory",
         ));
-    }
-    if let Some(problem) = config_binding_problem(cfg, &candidate) {
-        return Err(AppError::busy(problem));
     }
     Ok(candidate)
 }
@@ -495,9 +714,7 @@ fn snapshot_deletion_plan(directory: &Path) -> Result<(Vec<PathBuf>, Vec<PathBuf
 fn delete_snapshot(directory: &Path) -> Result<(), AppError> {
     let (files, folders) = snapshot_deletion_plan(directory)?;
     // The manifest is removed last, so an interrupted deletion can be retried.
-    for file in &files {
-        remove_verified_file(file, file)?;
-    }
+    remove_files(&files)?;
     for folder in folders.iter().map(PathBuf::as_path).chain([directory]) {
         let _ = fs::remove_dir(folder);
     }
@@ -583,6 +800,20 @@ fn ensure_deletable_model_path(
     active_mmproj: &str,
     active_draft: &str,
 ) -> Result<PathBuf, AppError> {
+    let candidate = resolve_model_file(models_root, path)?;
+    for active in [active_model, active_mmproj, active_draft] {
+        if active.is_empty() {
+            continue;
+        }
+        if model_binding_uses_file(Path::new(active), &candidate) {
+            return Err(AppError::busy(SELECTED_FILE_PROBLEM));
+        }
+    }
+    Ok(candidate)
+}
+
+/// Resolve a GGUF or projector file inside the library.
+fn resolve_model_file(models_root: &Path, path: &Path) -> Result<PathBuf, AppError> {
     let root = fs::canonicalize(models_root)
         .map_err(|error| AppError::io("cannot resolve models root", &error))?;
     let candidate = fs::canonicalize(path)
@@ -606,16 +837,6 @@ fn ensure_deletable_model_path(
         return Err(AppError::validation(
             "only GGUF and mmproj files can be deleted",
         ));
-    }
-    for active in [active_model, active_mmproj, active_draft] {
-        if active.is_empty() {
-            continue;
-        }
-        if model_binding_uses_file(Path::new(active), &candidate) {
-            return Err(AppError::busy(
-                "select another model/projector/draft before deleting the active file",
-            ));
-        }
     }
     Ok(candidate)
 }
@@ -1363,5 +1584,198 @@ mod tests {
         );
         assert!(protected);
         assert!(!stopped);
+    }
+
+    fn split_model_fixture(label: &str) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
+        let root = std::env::temp_dir().join(format!(
+            "aiolm-delete-plan-{label}-{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        let first = root.join("model-00001-of-00002.gguf");
+        let second = root.join("model-00002-of-00002.gguf");
+        let other = root.join("other.gguf");
+        for file in [&first, &second, &other] {
+            fs::write(file, b"synthetic").unwrap();
+        }
+        (
+            root.canonicalize().unwrap(),
+            first.canonicalize().unwrap(),
+            second.canonicalize().unwrap(),
+            other.canonicalize().unwrap(),
+        )
+    }
+
+    fn profile_library(applied: serde_json::Value) -> config::profiles::SettingsProfileLibrary {
+        serde_json::from_value(serde_json::json!({
+            "version": 1,
+            "revision": 4,
+            "entries": [],
+            "applied": applied,
+            "legacy_imported": false,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn deletion_plan_reports_every_saved_reference_to_a_split_model() {
+        let (root, first, second, other) = split_model_fixture("split");
+        let text = |path: &Path| path.to_string_lossy().into_owned();
+        let session = |id: &str, primary: &Path, draft: &str| config::SessionDefinition {
+            id: id.into(),
+            name: format!("Session {id}"),
+            models: config::SessionModels {
+                primary_model: text(primary),
+                mmproj: String::new(),
+                draft_model: draft.into(),
+            },
+            ..Default::default()
+        };
+        let cfg = config::AppConfig {
+            models_dir: text(&root),
+            // The entrypoint names the split model; the second shard is bound too.
+            active_model: text(&first),
+            spec_draft_model: text(&second),
+            mmproj: text(&other),
+            api_listed_models: vec![text(&first), text(&other)],
+            sessions: vec![
+                session("bound", &first, ""),
+                session("draft", &other, &text(&second)),
+                session("unrelated", &other, ""),
+            ],
+            settings_profiles: Some(profile_library(serde_json::json!({
+                "model:first": { "model": text(&first), "settings": {}, "system_prompt": "" },
+                "model:other": {
+                    "model": text(&other),
+                    "settings": { "spec_draft_model": text(&second), "mmproj": text(&other) },
+                    "system_prompt": "",
+                },
+                "session:bound": { "model": text(&first), "settings": {}, "system_prompt": "" },
+            }))),
+            ..Default::default()
+        };
+        let state = crate::state::AppState::default();
+        let target = deletion_target(
+            &state,
+            &cfg,
+            &text(&first),
+            Some(vec![text(&first), text(&second)]),
+        )
+        .unwrap();
+        assert_eq!(target.selection_problem(&cfg), Some(SELECTED_FILE_PROBLEM));
+        let bindings = deletion_bindings(&cfg, &target);
+        assert_eq!(
+            bindings.active_model.as_deref(),
+            Some(text(&first).as_str())
+        );
+        assert_eq!(
+            bindings.spec_draft_model.as_deref(),
+            Some(text(&second).as_str())
+        );
+        assert_eq!(bindings.mmproj, None);
+        assert_eq!(bindings.api_listed_models, vec![text(&first)]);
+        assert_eq!(
+            bindings.sessions,
+            vec![
+                SessionDeletionBinding {
+                    id: "bound".into(),
+                    name: "Session bound".into(),
+                    primary_model: Some(text(&first)),
+                    ..Default::default()
+                },
+                SessionDeletionBinding {
+                    id: "draft".into(),
+                    name: "Session draft".into(),
+                    draft_model: Some(text(&second)),
+                    ..Default::default()
+                },
+            ]
+        );
+        // A session's own application stays with its definition.
+        assert_eq!(
+            bindings.profile_applications,
+            vec![ProfileApplicationBinding {
+                key: "model:first".into(),
+                model: text(&first),
+            }]
+        );
+        assert_eq!(
+            bindings.profile_settings,
+            vec![ProfileSettingBinding {
+                key: "model:other".into(),
+                spec_draft_model: Some(text(&second)),
+                ..Default::default()
+            }]
+        );
+        let released = config::AppConfig {
+            active_model: String::new(),
+            spec_draft_model: String::new(),
+            ..cfg.clone()
+        };
+        assert_eq!(target.selection_problem(&released), None);
+        assert!(
+            first.exists() && second.exists(),
+            "the plan removes nothing"
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn deletion_plan_keeps_refusing_what_releasing_the_selection_cannot_resolve() {
+        let (root, snapshot) = snapshot_fixture("plan");
+        let inside = snapshot.join("config.json").to_string_lossy().into_owned();
+        let path = snapshot.to_string_lossy().into_owned();
+        let base = config::AppConfig {
+            models_dir: root.to_string_lossy().into_owned(),
+            active_model: path.clone(),
+            mmproj: inside.clone(),
+            ..Default::default()
+        };
+        let state = crate::state::AppState::default();
+        let target = deletion_target(&state, &base, &path, None).unwrap();
+        assert_eq!(
+            target.selection_problem(&base),
+            Some(SELECTED_SNAPSHOT_PROBLEM)
+        );
+        let bindings = deletion_bindings(&base, &target);
+        assert_eq!(bindings.active_model.as_deref(), Some(path.as_str()));
+        assert_eq!(bindings.mmproj.as_deref(), Some(inside.as_str()));
+        let mut options = serde_json::Map::new();
+        options.insert("embedding_model".into(), serde_json::json!(path));
+        for cfg in [
+            config::AppConfig {
+                lora_adapters: vec![config::LoraAdapterConfig {
+                    path: inside.clone(),
+                    scale: 1.0,
+                    enabled: true,
+                }],
+                ..base.clone()
+            },
+            config::AppConfig {
+                provider_options: [("mlx-vlm".to_owned(), options.clone())].into(),
+                ..base.clone()
+            },
+        ] {
+            let error = deletion_target(&state, &cfg, &path, None).err().unwrap();
+            assert_eq!(error.kind, crate::error::ErrorKind::Busy);
+        }
+        fs::remove_file(snapshot.join(crate::providers::artifacts::SNAPSHOT_MANIFEST)).unwrap();
+        let error = deletion_target(&state, &base, &path, None).err().unwrap();
+        assert_eq!(error.kind, crate::error::ErrorKind::Validation);
+        assert!(snapshot.join("config.json").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_failure_after_a_removed_file_marks_the_deletion_incomplete() {
+        let (root, first, second, _other) = split_model_fixture("incomplete");
+        let missing = root.join("missing.gguf");
+        let untouched = remove_files(std::slice::from_ref(&missing)).unwrap_err();
+        assert_eq!(untouched.code, None);
+        let partial = remove_files(&[first.clone(), missing]).unwrap_err();
+        assert_eq!(partial.code, Some(DELETION_INCOMPLETE));
+        assert!(!first.exists());
+        assert!(second.exists());
+        fs::remove_dir_all(root).unwrap();
     }
 }

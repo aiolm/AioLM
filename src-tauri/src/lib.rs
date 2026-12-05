@@ -325,6 +325,8 @@ pub fn run() {
             commands::models::estimate_model_resources,
             commands::models::cancel_model_scan,
             commands::models::delete_model,
+            commands::models::model_deletion_plan,
+            commands::models::missing_model_paths,
             commands::models::pick_models_dir,
             commands::models::pick_lora_adapter,
             commands::discover::hf_search_models,
