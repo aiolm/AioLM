@@ -373,6 +373,15 @@ pub(crate) struct ProfileSettingBinding {
     pub spec_draft_model: Option<String>,
 }
 
+/// A reusable settings profile whose saved projector or draft model names the
+/// deletion target. Applying it later would launch with a missing file.
+#[derive(serde::Serialize, Debug, Default, PartialEq)]
+pub(crate) struct ProfileEntryBinding {
+    pub id: String,
+    pub mmproj: Option<String>,
+    pub spec_draft_model: Option<String>,
+}
+
 /// Settings applied per model (not per session) to a model being deleted.
 #[derive(serde::Serialize, Debug, Default, PartialEq)]
 pub(crate) struct ProfileApplicationBinding {
@@ -393,6 +402,7 @@ pub(crate) struct DeletionBindings {
     /// Applied settings kept per model (not per session) for a deleted model.
     pub profile_applications: Vec<ProfileApplicationBinding>,
     pub profile_settings: Vec<ProfileSettingBinding>,
+    pub profile_entries: Vec<ProfileEntryBinding>,
 }
 
 fn deletion_bindings(cfg: &config::AppConfig, target: &DeletionTarget) -> DeletionBindings {
@@ -453,6 +463,16 @@ fn deletion_bindings(cfg: &config::AppConfig, target: &DeletionTarget) -> Deleti
                 bindings.profile_settings.push(setting);
             }
         }
+        for entry in &library.entries {
+            let binding = ProfileEntryBinding {
+                id: entry.id.clone(),
+                mmproj: setting(&entry.settings, "mmproj"),
+                spec_draft_model: setting(&entry.settings, "spec_draft_model"),
+            };
+            if binding.mmproj.is_some() || binding.spec_draft_model.is_some() {
+                bindings.profile_entries.push(binding);
+            }
+        }
     }
     bindings
 }
@@ -494,6 +514,9 @@ pub(crate) async fn delete_model(
     paths: Option<Vec<String>>,
 ) -> Result<(), AppError> {
     let _operation = claim_deletion(&state)?;
+    // Held until the files are gone: a settings save that selects the target
+    // again cannot land between the check below and the removal.
+    let _config_write = state.config_write.lock().await;
     let cfg = config::load_result()?;
     // Downloads no longer hold the operation gate, so reserve the paths
     // against in-progress transfers before any bytes are removed.
@@ -1606,11 +1629,14 @@ mod tests {
         )
     }
 
-    fn profile_library(applied: serde_json::Value) -> config::profiles::SettingsProfileLibrary {
+    fn profile_library(
+        entries: serde_json::Value,
+        applied: serde_json::Value,
+    ) -> config::profiles::SettingsProfileLibrary {
         serde_json::from_value(serde_json::json!({
             "version": 1,
             "revision": 4,
-            "entries": [],
+            "entries": entries,
             "applied": applied,
             "legacy_imported": false,
         }))
@@ -1643,7 +1669,18 @@ mod tests {
                 session("draft", &other, &text(&second)),
                 session("unrelated", &other, ""),
             ],
-            settings_profiles: Some(profile_library(serde_json::json!({
+            settings_profiles: Some(profile_library(
+                serde_json::json!([
+                    {
+                        "id": "uses-draft", "name": "Uses draft", "scope": "global", "revision": 2,
+                        "settings": { "spec_draft_model": text(&second), "spec_type": "draft" },
+                    },
+                    {
+                        "id": "unrelated", "name": "Unrelated", "scope": "global", "revision": 1,
+                        "settings": { "mmproj": text(&other) },
+                    },
+                ]),
+                serde_json::json!({
                 "model:first": { "model": text(&first), "settings": {}, "system_prompt": "" },
                 "model:other": {
                     "model": text(&other),
@@ -1651,7 +1688,8 @@ mod tests {
                     "system_prompt": "",
                 },
                 "session:bound": { "model": text(&first), "settings": {}, "system_prompt": "" },
-            }))),
+                }),
+            )),
             ..Default::default()
         };
         let state = crate::state::AppState::default();
@@ -1703,6 +1741,14 @@ mod tests {
             bindings.profile_settings,
             vec![ProfileSettingBinding {
                 key: "model:other".into(),
+                spec_draft_model: Some(text(&second)),
+                ..Default::default()
+            }]
+        );
+        assert_eq!(
+            bindings.profile_entries,
+            vec![ProfileEntryBinding {
+                id: "uses-draft".into(),
                 spec_draft_model: Some(text(&second)),
                 ..Default::default()
             }]

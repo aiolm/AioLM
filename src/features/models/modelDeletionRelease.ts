@@ -25,7 +25,7 @@ export function hasSelection(plan: ModelDeletionPlan): boolean {
 
 export function hasReferences(plan: ModelDeletionPlan): boolean {
   return plan.api_listed_models.length > 0 || plan.sessions.length > 0
-    || plan.profile_applications.length > 0 || plan.profile_settings.length > 0;
+    || plan.profile_applications.length > 0 || plan.profile_settings.length > 0 || plan.profile_entries.length > 0;
 }
 
 /** What the release wrote and what it replaced, so a refused deletion can put it back. */
@@ -82,6 +82,26 @@ function cleanSession(current: AppConfig, definition: SessionDefinition, plan: M
   return changed ? { ...definition, models, ...(execution ? { execution } : {}) } : definition;
 }
 
+type ProfileSettings = SettingsProfileLibrary['applied'][string]['settings'];
+
+/** Empty a projector or draft that still names the deleted model; null when nothing matched. */
+function cleanSettings(settings: ProfileSettings, binding: { mmproj: string | null; spec_draft_model: string | null }): ProfileSettings | null {
+  const next = { ...settings };
+  let touched = false;
+  if (binding.mmproj != null && next.mmproj === binding.mmproj) {
+    next.mmproj = '';
+    touched = true;
+  }
+  if (binding.spec_draft_model != null && next.spec_draft_model === binding.spec_draft_model) {
+    if (next.spec_type !== undefined && speculativeEnabled({ spec_type: next.spec_type, runtime_defaults: next.runtime_defaults })) {
+      next.spec_type = 'none';
+    }
+    next.spec_draft_model = '';
+    touched = true;
+  }
+  return touched ? next : null;
+}
+
 function cleanProfiles(library: SettingsProfileLibrary, plan: ModelDeletionPlan): SettingsProfileLibrary | null {
   const applied = { ...library.applied };
   let changed = false;
@@ -93,26 +113,21 @@ function cleanProfiles(library: SettingsProfileLibrary, plan: ModelDeletionPlan)
   }
   for (const binding of plan.profile_settings) {
     const application = applied[binding.key];
-    if (!application) continue;
-    const settings = { ...application.settings };
-    let touched = false;
-    if (binding.mmproj != null && settings.mmproj === binding.mmproj) {
-      settings.mmproj = '';
-      touched = true;
-    }
-    if (binding.spec_draft_model != null && settings.spec_draft_model === binding.spec_draft_model) {
-      if (settings.spec_type !== undefined && speculativeEnabled({ spec_type: settings.spec_type, runtime_defaults: settings.runtime_defaults })) {
-        settings.spec_type = 'none';
-      }
-      settings.spec_draft_model = '';
-      touched = true;
-    }
-    if (touched) {
+    const settings = application && cleanSettings(application.settings, binding);
+    if (application && settings) {
       applied[binding.key] = { ...application, settings };
       changed = true;
     }
   }
-  return changed ? { ...library, applied, revision: library.revision + 1 } : null;
+  // A reusable profile is edited like any other profile save: its own
+  // revision moves with the library's.
+  const entries = library.entries.map(entry => {
+    const binding = plan.profile_entries.find(candidate => candidate.id === entry.id);
+    const settings = binding && cleanSettings(entry.settings, binding);
+    return settings ? { ...entry, settings, revision: entry.revision + 1 } : entry;
+  });
+  if (entries.some((entry, index) => entry !== library.entries[index])) changed = true;
+  return changed ? { ...library, entries, applied, revision: library.revision + 1 } : null;
 }
 
 /**

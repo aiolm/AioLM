@@ -31,7 +31,7 @@ function planFor(saved: AppConfig, path: string): ModelDeletionPlan {
   const bound = (value: string) => value === path ? value : null;
   return {
     active_model: bound(saved.active_model), mmproj: bound(saved.mmproj), spec_draft_model: bound(saved.spec_draft_model),
-    api_listed_models: [], sessions: [], profile_applications: [], profile_settings: [],
+    api_listed_models: [], sessions: [], profile_applications: [], profile_settings: [], profile_entries: [],
   };
 }
 const catalog = [alpha, beta].map(path => ({ path, name: path.split('/').pop()!, size_mb: 1, is_vision: false }));

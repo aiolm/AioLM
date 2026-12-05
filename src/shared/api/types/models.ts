@@ -155,4 +155,6 @@ export interface ModelDeletionPlan {
   profile_applications: { key: string; model: string }[];
   /** Applied settings whose projector or draft model names the deleted model. */
   profile_settings: { key: string; mmproj: string | null; spec_draft_model: string | null }[];
+  /** Reusable settings profiles whose projector or draft model names the deleted model. */
+  profile_entries: { id: string; mmproj: string | null; spec_draft_model: string | null }[];
 }

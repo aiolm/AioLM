@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AppConfig, ModelDeletionPlan, SessionDefinition } from '../../shared/api/types';
-import type { SettingsProfileLibrary } from '../../shared/config/settingsProfiles';
+import type { SettingsProfile, SettingsProfileLibrary } from '../../shared/config/settingsProfiles';
 import { testConfig } from '../../testing/appStore';
 import { referenceCleanup, releaseSelection, restoreSelection, speculativeEnabled } from './modelDeletionRelease';
 
@@ -10,7 +10,7 @@ const other = '/models/other.gguf';
 function plan(overrides: Partial<ModelDeletionPlan> = {}): ModelDeletionPlan {
   return {
     active_model: null, mmproj: null, spec_draft_model: null,
-    api_listed_models: [], sessions: [], profile_applications: [], profile_settings: [],
+    api_listed_models: [], sessions: [], profile_applications: [], profile_settings: [], profile_entries: [],
     ...overrides,
   };
 }
@@ -120,6 +120,29 @@ describe('cleaning references after a deletion', () => {
     expect(cleaned.applied['model:other']!.settings).toEqual({ spec_draft_model: '', spec_type: 'none' });
     expect(cleaned.applied['model:inherits']!.settings).toEqual({ spec_draft_model: '', spec_type: 'draft', runtime_defaults: ['spec_type'] });
     expect(library.revision).toBe(7);
+  });
+
+  it('stops reusable profiles from naming the deleted model, raising each edited profile\x27s revision', () => {
+    const profile = (id: string, settings: SettingsProfile['settings']): SettingsProfile => ({ id, name: id, scope: 'global', provider: 'llama.cpp', revision: 3, settings });
+    const library: SettingsProfileLibrary = {
+      version: 1, revision: 5, legacy_imported: false, applied: {},
+      entries: [
+        profile('uses-draft', { spec_draft_model: deleted, spec_type: 'draft' }),
+        profile('changed', { spec_draft_model: '/models/newer.gguf', spec_type: 'draft' }),
+        profile('unrelated', { mmproj: other }),
+      ],
+    };
+    const result = referenceCleanup(config({ spec_draft_model: '', settings_profiles: library }), plan({
+      profile_entries: [
+        { id: 'uses-draft', mmproj: null, spec_draft_model: deleted },
+        { id: 'changed', mmproj: null, spec_draft_model: deleted },
+      ],
+    }), [deleted]);
+    const cleaned = result.settings_profiles!;
+    expect(cleaned.revision).toBe(6);
+    expect(cleaned.entries[0]).toEqual({ ...library.entries[0], revision: 4, settings: { spec_draft_model: '', spec_type: 'none' } });
+    expect(cleaned.entries[1]).toBe(library.entries[1]);
+    expect(cleaned.entries[2]).toBe(library.entries[2]);
   });
 
   it('leaves the library untouched when an application changed since the plan', () => {

@@ -19,6 +19,7 @@ export function ModelDeletionNotice({ name, plan, speculativeType, locale }: Pro
     changes.push((session.primary_model != null ? copy.sessionPrimary : copy.sessionCompanion).replace('{name}', sessionName));
   }
   if (plan.profile_applications.length > 0 || plan.profile_settings.length > 0) changes.push(copy.profileSettings);
+  if (plan.profile_entries.length > 0) changes.push(copy.profileEntries.replace('{count}', String(plan.profile_entries.length)));
   return (
     <>
       <p>{copy.releaseIntro.replace('{name}', name)}</p>
