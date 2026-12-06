@@ -441,7 +441,10 @@ describe('model settings editor', { timeout: 45000 }, () => {
     const { onProfileCommit } = mount({ initialSection: 'adapters' });
     await waitFor(() => expect(api.listModels).toHaveBeenCalled());
     fireEvent.click(screen.getByRole('combobox', { name: /^--spec-draft-model\b/ }));
-    fireEvent.click(await screen.findByRole('option', { name: 'Catalog draft' }));
+    const option = await screen.findByRole('option', { name: 'Catalog draft' });
+    // Catalog files can share a name, so each choice also shows its readable path.
+    expect(option).toHaveAccessibleDescription(String.raw`C:\Synthetic Models\한글 draft.gguf`);
+    fireEvent.click(option);
     const input = screen.getByRole('combobox', { name: /^--spec-draft-model\b/ });
     expect(input).toHaveValue(String.raw`C:\Synthetic Models\한글 draft.gguf`);
     // A no-op edit must not replace the native access path with its display form.

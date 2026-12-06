@@ -41,7 +41,9 @@ export function useCustomSelectController<T extends string | number>({
   const editable = !!onInputChange;
   const normalizedQuery = query ? query.toLocaleLowerCase() : '';
   const visibleOptions = editable && query
-    ? options.filter(option => normalizeDisplayText(option.label).toLocaleLowerCase().includes(normalizedQuery))
+    // A typed path finds its option by the description that shows that path.
+    ? options.filter(option => [option.label, option.description ?? '']
+      .some(text => normalizeDisplayText(text).toLocaleLowerCase().includes(normalizedQuery)))
     : options;
   const open = isOpen && !disabled && visibleOptions.length > 0;
   const containerRef = useRef<HTMLDivElement>(null);

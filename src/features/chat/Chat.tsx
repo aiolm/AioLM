@@ -12,7 +12,7 @@ import { formatModelLabel, isModelFilePath, normalizeDisplayPath } from "../../s
 import { chatRetryCopy, chatRetryToolsCopy } from "./copy/chatRetryCopy";
 import ChatSkillPicker from "./ChatSkillPicker";
 import { dismissPersonalizationWarnings, useVisiblePersonalizationWarnings } from "./context/personalizationWarningDismissal";
-import { embeddingSessionLabel } from './context/embeddingTarget';
+import { embeddingSessionLabel, embeddingSessionPath } from './context/embeddingTarget';
 import { embeddingTargetCopy } from './copy/embeddingTargetCopy';
 import { mediaPreparationCopy } from './copy/mediaPreparationCopy';
 import { projectChatBindingCopy } from './copy/projectChatBindingCopy';
@@ -226,7 +226,7 @@ export default function ChatPanel({ store, preferences, onOpenModels, onDiscover
             embedding={selectedStatus.engine || availableEmbeddingSessions.length ? {
               label: embeddingCopy.label, hint: embeddingCopy.hint, value: embeddingSelection,
               options: [{ value: 'auto', label: embeddingCopy.auto }, { value: 'lexical', label: embeddingCopy.lexical },
-                ...availableEmbeddingSessions.map(session => ({ value: session.id, label: embeddingSessionLabel(session) })),
+                ...availableEmbeddingSessions.map(session => ({ value: session.id, label: embeddingSessionLabel(session), description: embeddingSessionPath(session) })),
                 ...(!['auto', 'lexical'].includes(embeddingSelection) && !availableEmbeddingSessions.some(session => session.id === embeddingSelection)
                   ? [{ value: embeddingSelection, label: `${embeddingCopy.unavailable} · ${embeddingSelection}` }] : [])],
               onChange: value => { if (requireIdle()) setEmbeddingSelection(value); },
@@ -251,6 +251,7 @@ export default function ChatPanel({ store, preferences, onOpenModels, onDiscover
                         return {
                           value: session.id,
                           label: `${session.name || session.id} · ${modelLabel}`,
+                          description: shortened ? normalizeDisplayPath(rawModel) : undefined,
                           title: shortened ? normalizeDisplayPath(rawModel) : undefined,
                         };
                       }),

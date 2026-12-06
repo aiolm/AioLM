@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { SessionStatus } from '../../../shared/api/types';
-import { embeddingSessionLabel, selectEmbeddingSession } from './embeddingTarget';
+import { embeddingSessionLabel, embeddingSessionPath, selectEmbeddingSession } from './embeddingTarget';
 
 const session = (id: string): SessionStatus => ({ id, name: id, state: 'running', url: 'http://127.0.0.1:9090', model: 'synthetic',
   engine: { provider: 'vllm', runtime_id: id, upstream_model: 'synthetic', modalities: { text: true, image: false, audio: false, video: false }, request_fields: {}, embedding_model: `${id}-encoder` } });
@@ -13,6 +13,12 @@ describe('document embedding target', () => {
     expect(embeddingSessionLabel(first)).not.toBe(embeddingSessionLabel(second));
     expect(embeddingSessionLabel(first)).toContain('candidate-a');
     expect(embeddingSessionLabel(second)).toContain('candidate-b');
+  });
+  it('shows the embedding model file path only when the label shortens a path', () => {
+    const local = session('local');
+    local.engine = { ...local.engine!, embedding_model: String.raw`\\?\C:\models\a\encoder.gguf` };
+    expect(embeddingSessionPath(local)).toBe(String.raw`C:\models\a\encoder.gguf`);
+    expect(embeddingSessionPath(session('hosted'))).toBeUndefined();
   });
   it.each([
     ['org/encoder-00001-of-00004.gguf', 'org/encoder.gguf'],

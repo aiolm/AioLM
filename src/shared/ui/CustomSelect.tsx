@@ -9,6 +9,8 @@ export const OverlayContainerContext = createContext<HTMLElement | null>(null);
 export interface CustomSelectOption<T extends string | number = string> {
   value: T;
   label: string;
+  /** Second menu line, such as a model file's path, that tells apart options sharing a label. */
+  description?: string;
   title?: string;
   icon?: React.ReactNode;
   disabled?: boolean;
@@ -137,11 +139,15 @@ export function CustomSelect<T extends string | number = string>({
           {visibleOptions.map((opt, index) => {
             const isSelected = opt.value === value;
             const isHighlighted = index === highlightedIndex;
+            const optionId = `${listboxId}-option-${index}`;
             return (
               <li
                 key={String(opt.value)}
-                id={`${listboxId}-option-${index}`}
+                id={optionId}
                 role="option"
+                // The path line describes the option; its name stays the label.
+                aria-labelledby={opt.description ? `${optionId}-label` : undefined}
+                aria-describedby={opt.description ? `${optionId}-description` : undefined}
                 title={opt.title ? normalizeDisplayText(opt.title) : undefined}
                 aria-selected={isSelected}
                 aria-disabled={opt.disabled}
@@ -153,7 +159,12 @@ export function CustomSelect<T extends string | number = string>({
               >
                 <span className="app-custom-select-label flex items-center gap-2">
                   {opt.icon}
-                  <span className="app-custom-select-label">{normalizeDisplayText(opt.label)}</span>
+                  {opt.description
+                    ? <span className="app-custom-select-option-text">
+                      <span id={`${optionId}-label`} className="app-custom-select-label">{normalizeDisplayText(opt.label)}</span>
+                      <span id={`${optionId}-description`} className="app-custom-select-description">{normalizeDisplayText(opt.description)}</span>
+                    </span>
+                    : <span className="app-custom-select-label">{normalizeDisplayText(opt.label)}</span>}
                 </span>
                 {isSelected && (
                   <svg className="app-custom-dropdown-check shrink-0" viewBox="0 0 20 20" fill="none" stroke="currentColor" aria-hidden="true" focusable="false">

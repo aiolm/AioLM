@@ -359,6 +359,32 @@ describe("CustomSelect", () => {
     expect(new FormData(container.querySelector('form')!).get('model')).toBe(raw);
   });
 
+  it("tells apart same-named models by the path shown under each option", () => {
+    const first = String.raw`\\?\C:\models\a\mmproj-F16.gguf`;
+    const second = String.raw`C:\models\b\mmproj-F16.gguf`;
+    const onChange = vi.fn();
+    function Editable() {
+      const [value, setValue] = useState('');
+      return <CustomSelect ariaLabel="Projector" value={value} onInputChange={setValue}
+        onChange={next => { setValue(next); onChange(next); }}
+        options={[first, second].map(path => ({ value: path, label: 'mmproj-F16.gguf', description: path }))} />;
+    }
+    render(<Editable />);
+    const input = screen.getByRole('combobox', { name: 'Projector' });
+    fireEvent.click(input);
+    const listed = screen.getAllByRole('option', { name: 'mmproj-F16.gguf' });
+    expect(listed.map(option => option.textContent)).toEqual([
+      String.raw`mmproj-F16.ggufC:\models\a\mmproj-F16.gguf`,
+      String.raw`mmproj-F16.ggufC:\models\b\mmproj-F16.gguf`,
+    ]);
+    expect(listed[1]).toHaveAccessibleDescription(String.raw`C:\models\b\mmproj-F16.gguf`);
+    fireEvent.change(input, { target: { value: String.raw`models\b` } });
+    const options = screen.getAllByRole('option');
+    expect(options).toHaveLength(1);
+    fireEvent.click(defined(options[0]));
+    expect(onChange).toHaveBeenCalledWith(second);
+  });
+
   it("keeps complete long labels in the trigger and options and serializes the value", () => {
     const label = "긴 프로필 이름 Japanese 中文 Long profile name ".repeat(12);
     const { container } = render(<form><CustomSelect name="profile" value="saved" options={[{ value: "saved", label }]} onChange={() => undefined} ariaLabel="Saved profile" /></form>);
