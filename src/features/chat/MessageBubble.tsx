@@ -13,6 +13,7 @@ import type { Locale } from "../../shared/i18n/i18nCatalog";
 import ChatMarkdown from "./markdown/ChatMarkdown";
 import ResponseMetrics from "./ResponseMetrics";
 import { chatReplyStateCopy } from "./copy/chatRetryCopy";
+import { formatMessageTime } from "./messageTime";
 
 interface MessageBubbleProps {
   message: ChatHistoryMessage;
@@ -51,6 +52,8 @@ export function MessageBubble({
   const text = (key: ChatTextKey) => translate(locale, `chat.${key}`);
   const isUser = message.role === "user";
   const replyState = chatReplyStateCopy[locale];
+  const sentAt = formatMessageTime(message.createdAt, locale);
+  const timeLabel = sentAt && <time className="chat-message-time" dateTime={sentAt.iso} title={sentAt.full}>{sentAt.short}</time>;
   const withoutOutput = !message.content && !message.reasoning;
   const activeReply = !isUser && isLast && phase !== 'idle'
     && !message.interrupted && !message.failed && !message.finishReason && !message.toolRound;
@@ -65,6 +68,7 @@ export function MessageBubble({
             <span className="sr-only">{translate(locale, "ui.responseModel")}: </span>
             {message.model ? <ModelName model={message.model} /> : translate(locale, "ui.responseModelUnknown")}
           </span>
+          {timeLabel}
         </div>}
         <div className={isUser ? "chat-bubble-user min-w-0" : "chat-bubble-assistant min-w-0"}>
         {message.role === "assistant" && message.reasoning && (
@@ -111,8 +115,9 @@ export function MessageBubble({
         {!isUser && message.toolRound && <div className="mt-2 text-xs ui-color-warning" role="status">{message.toolRound === 'failed' ? replyState.toolFailed : replyState.toolCancelled}</div>}
         {!isUser && message.finishReason === 'length' && !message.interrupted && !message.failed && <div className="mt-2 text-xs ui-color-warning" role="status">{text("outputLimitReached")}</div>}
         </div>
-        {isUser && (message.content || onEditMessage) && (
+        {isUser && (message.content || onEditMessage || timeLabel) && (
           <div className="chat-message-user-actions">
+            {timeLabel}
             {message.content && (
               <button
                 type="button"

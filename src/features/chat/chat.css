@@ -169,6 +169,24 @@
   padding-inline: 4px;
 }
 
+.chat-message-time {
+  flex: 0 0 auto;
+  font-size: var(--ui-text-caption);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--ui-faint);
+}
+
+.chat-message-model > .chat-message-time::before {
+  content: "·" / "";
+  margin-inline-end: 6px;
+}
+
+.chat-message-user-actions > .chat-message-time {
+  align-self: center;
+  margin-inline-end: 2px;
+}
+
 .chat-reasoning {
   margin-bottom: 10px;
   padding: 3px 0 3px 12px;

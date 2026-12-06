@@ -382,18 +382,22 @@ export function useChatSend({
         setDocuments(current => current === sentDocuments ? [] : current);
       }
       atBottomRef.current = true;
+      // Read once outside the updater, which React may call more than once.
+      const sentAt = Date.now();
       setMsgs((current) => {
         if (!isCurrent()) return current;
         const last = current[current.length - 1];
         const replaceAssistant = (retry || toolFollowup || regenerate) && last?.role === "assistant";
         const withoutDanglingAssistant = replaceAssistant ? current.slice(0, -1) : current;
         if (replaceAssistant && retry) replacedReply = last;
-        if (toolFollowup) return [...withoutDanglingAssistant, { role: "assistant" as const, content: "", reasoning: "", model: turn.model, retry: retrySnapshot }];
+        // A reply is stamped when it finishes, so it carries no time while it streams.
+        const reply = { role: "assistant" as const, content: "", reasoning: "", model: turn.model, retry: retrySnapshot };
+        if (toolFollowup) return [...withoutDanglingAssistant, reply];
         const previous = withoutDanglingAssistant[withoutDanglingAssistant.length - 1];
         // A saved snapshot always follows its own user bubble, whose stored copy may be shortened.
         const hasUserBubble = previous?.role === "user" && (!!restored || !!regenerate
           || (previous.content === text && sameImages(previous.images, images) && sameDocuments(previous.documents, pendingDocuments)));
-        return [...withoutDanglingAssistant, ...(hasUserBubble ? [] : [{ role: "user" as const, content: text, images, documents: pendingDocuments }]), { role: "assistant" as const, content: "", reasoning: "", model: turn.model, retry: retrySnapshot }];
+        return [...withoutDanglingAssistant, ...(hasUserBubble ? [] : [{ role: "user" as const, content: text, createdAt: sentAt, images, documents: pendingDocuments }]), reply];
       });
       assistantAppended = true;
       const streamResponses = preferences?.chat.streamResponses ?? true;
@@ -429,12 +433,13 @@ export function useChatSend({
       if (toolCall && streamRef.current.finishReason !== 'length') {
         const { assistant: toolCallAssistant, reasoning: toolCallReasoning } = streamRef.current;
         cancelScheduledRender();
+        const finishedAt = Date.now();
         setMsgs((current) => {
           if (!isCurrent()) return current;
           const last = current[current.length - 1];
           if (last?.role !== "assistant") return current;
           const next = current.slice();
-          next[next.length - 1] = { ...last, content: toolCallAssistant, reasoning: toolCallReasoning, metrics: responseMetrics, finishReason: streamRef.current.finishReason };
+          next[next.length - 1] = { ...last, content: toolCallAssistant, reasoning: toolCallReasoning, metrics: responseMetrics, finishReason: streamRef.current.finishReason, createdAt: finishedAt };
           return next;
         });
         setStreamingDraft(null);
@@ -465,6 +470,7 @@ export function useChatSend({
       }
 
       cancelScheduledRender();
+      const finishedAt = Date.now();
       setMsgs((current) => {
         if (!isCurrent()) return current;
         const last = current[current.length - 1];
@@ -472,6 +478,7 @@ export function useChatSend({
         const next = current.slice();
         next[next.length - 1] = {
           ...withoutRetry(last),
+          createdAt: finishedAt,
           content: full,
           reasoning: streamRef.current.reasoning,
           citations: retrievalCitations.length ? retrievalCitations : undefined,
@@ -497,6 +504,7 @@ export function useChatSend({
       const isAbort = controller.signal.aborted || isIpcErrorKind(caught, "cancelled") || (caught instanceof DOMException && caught.name === "AbortError");
       cancelScheduledRender();
       const responseMetrics = snapshotMetrics();
+      const stoppedAt = Date.now();
       if (assistantAppended) {
         const partialAssistant = streamRef.current.assistant;
         const partialReasoning = streamRef.current.reasoning;
@@ -512,7 +520,7 @@ export function useChatSend({
           const next = current.slice();
           next[next.length - 1] = !produced && replacedReply
             ? replacedReply
-            : { ...last, content: partialAssistant, reasoning: partialReasoning, interrupted: isAbort, failed: !isAbort, metrics: responseMetrics };
+            : { ...last, content: partialAssistant, reasoning: partialReasoning, interrupted: isAbort, failed: !isAbort, metrics: responseMetrics, createdAt: stoppedAt };
           return next;
         });
         setStreamingDraft(null);

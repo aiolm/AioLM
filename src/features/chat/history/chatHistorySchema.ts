@@ -3,6 +3,7 @@ import type { ChatContentPart, ChatMessage as ChatRequestMessage } from "../../.
 import type { ChatHistoryMessage, ChatRetryTool, ChatRetrySnapshot, ChatThread, ChatWorkspace } from "../../../shared/api/conversationTypes.ts";
 import { sanitizeResponseMetrics } from "../../../shared/lib/metrics.ts";
 import { copyMediaPreparation, validMediaPreparation } from '../media/mediaPreparationHistory.ts';
+import { validMessageTime } from '../messageTime.ts';
 
 const LOCAL_IMAGE_LIMIT = 512 * 1024;
 const LOCAL_DOCUMENT_LIMIT = 64 * 1024;
@@ -156,6 +157,8 @@ export function safeThread(thread: ChatThread, nativeRuntime: boolean): ChatThre
         role: message.role,
         content: message.content.slice(0, PERSISTED_TEXT_LIMIT),
       };
+      // An unreadable time is dropped rather than rejecting the conversation.
+      if (validMessageTime(message.createdAt)) safeMessage.createdAt = message.createdAt;
       if (message.role === "assistant" && typeof message.model === "string" && message.model.trim()) {
         safeMessage.model = message.model.trim().slice(0, 4096);
       }

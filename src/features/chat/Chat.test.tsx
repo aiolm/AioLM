@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
 import ChatPanel from "./Chat";
@@ -1487,5 +1487,68 @@ describe("ChatPanel conversation log sizing", () => {
       resize();
       expect(log.scrollTop).toBe(640);
     } finally { vi.unstubAllGlobals(); }
+  });
+});
+
+describe('ChatPanel message times', () => {
+  // Local wall-clock times on one day, so the labels hold in any time zone.
+  const SENT = new Date(2026, 11, 6, 9, 15).getTime();
+  const FINISHED = new Date(2026, 11, 6, 9, 47).getTime();
+  let clock = SENT;
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    mocked.chatStream.mockReset();
+    vi.mocked(useModelSettings).mockReturnValue(null);
+    mocked.sessionList.mockResolvedValue([]);
+    clock = SENT;
+    vi.spyOn(Date, 'now').mockImplementation(() => clock);
+  });
+
+  afterEach(() => vi.mocked(Date.now).mockRestore());
+
+  const log = () => within(screen.getByRole('log', { name: 'Conversation' }));
+  const savedMessages = () => defined(loadChatWorkspace().threads[0]).messages;
+
+  it('stamps the question when sent and the reply only once it finishes', async () => {
+    let finish!: () => void;
+    mocked.chatStream.mockImplementationOnce(async (_url: string, _key: string, _model: string, _messages: unknown, _sampling: unknown, onDelta: (delta: { content?: string }) => void) => {
+      onDelta({ content: 'Streaming answer' });
+      await new Promise<void>((resolve) => { finish = resolve; });
+      return 'Streaming answer';
+    });
+    renderPanel();
+    await sendMessage('Question');
+    await waitFor(() => expect(log().getByText('Streaming answer')).toBeInTheDocument());
+    // While the reply streams, only the question carries a time.
+    expect(log().getAllByText('9:15 AM')).toHaveLength(1);
+    expect(log().queryByText('9:47 AM')).not.toBeInTheDocument();
+
+    clock = FINISHED;
+    await act(async () => { finish(); });
+
+    await waitFor(() => expect(log().getByText('9:47 AM').closest('.chat-message-model')).not.toBeNull());
+    await waitFor(() => expect(savedMessages().map(message => [message.role, message.createdAt]))
+      .toEqual([['user', SENT], ['assistant', FINISHED]]));
+  });
+
+  it('stamps a stopped reply with the time it was stopped', async () => {
+    mocked.chatStream.mockImplementationOnce((_url: string, _key: string, _model: string, _messages: unknown, _sampling: unknown, onDelta: (delta: { content?: string }) => void, signal?: AbortSignal) => {
+      onDelta({ content: 'Partial answer' });
+      return new Promise<string>((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new DOMException('Stopped', 'AbortError')));
+      });
+    });
+    renderPanel();
+    await sendMessage('Question');
+    await waitFor(() => expect(log().getByText('Partial answer')).toBeInTheDocument());
+
+    clock = FINISHED;
+    fireEvent.click(screen.getByRole('button', { name: 'Stop generation' }));
+
+    await waitFor(() => expect(savedMessages().map(message => [message.role, message.createdAt, message.interrupted]))
+      .toEqual([['user', SENT, undefined], ['assistant', FINISHED, true]]));
+    expect(log().getByText('9:47 AM').closest('.chat-message-model')).not.toBeNull();
   });
 });

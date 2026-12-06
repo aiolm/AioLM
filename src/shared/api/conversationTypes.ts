@@ -5,6 +5,11 @@ import type { ResponseMetrics } from '../lib/metrics.ts';
 export interface ChatHistoryMessage {
   role: "user" | "assistant";
   content: string;
+  /**
+   * Epoch milliseconds: when a question was sent, or when a reply finished,
+   * stopped or failed. Absent while a reply streams and in older conversations.
+   */
+  createdAt?: number;
   /** Model used for this response, captured when its request starts. */
   model?: string;
   images?: ImageAttachment[];
