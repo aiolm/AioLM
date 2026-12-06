@@ -293,6 +293,33 @@ it("surfaces a repeated profile conflict instead of retrying forever", async () 
   expect(result.current.actionError).toContain("Configuration was not saved");
 });
 
+it("does not report a busy save as unsaved while its retry may still save it", async () => {
+  const { result } = renderHook(() => useAppStore({ pollIntervalMs: 60_000 }));
+  await waitFor(() => expect(result.current.bootState).toBe("ready"));
+  const retry = deferred<api.AppConfig>();
+  vi.mocked(api.getConfig).mockResolvedValueOnce(structuredClone(result.current.cfg!));
+  vi.mocked(api.saveConfig)
+    .mockRejectedValueOnce(new IpcError("busy", "another AioLM process is saving the settings; try again"))
+    .mockReturnValueOnce(retry.promise);
+  const savesBefore = vi.mocked(api.saveConfig).mock.calls.length;
+  let operation!: Promise<api.AppConfig>;
+  await act(async () => { operation = result.current.updateConfig({ port: 8081 }); await Promise.resolve(); });
+  await waitFor(() => expect(vi.mocked(api.saveConfig).mock.calls.length).toBe(savesBefore + 2));
+  expect(result.current.actionError).toBeNull();
+  await act(async () => { retry.resolve(structuredClone({ ...result.current.cfg!, port: 8081 })); await operation; });
+  expect(result.current.actionError).toBeNull();
+  expect(result.current.cfg?.port).toBe(8081);
+});
+
+it("reports a busy save as unsaved when the settings cannot be reloaded to retry it", async () => {
+  const { result } = renderHook(() => useAppStore({ pollIntervalMs: 60_000 }));
+  await waitFor(() => expect(result.current.bootState).toBe("ready"));
+  vi.mocked(api.getConfig).mockRejectedValueOnce(new Error("Synthetic read failure"));
+  vi.mocked(api.saveConfig).mockRejectedValueOnce(new IpcError("busy", "another AioLM process is saving the settings; try again"));
+  await act(async () => { await expect(result.current.updateConfig({ port: 8081 })).rejects.toThrow("try again"); });
+  expect(result.current.actionError).toBe("Configuration was not saved: another AioLM process is saving the settings; try again");
+});
+
 it("does not reload on ordinary save failures", async () => {
   const { result } = renderHook(() => useAppStore({ pollIntervalMs: 60_000 }));
   await waitFor(() => expect(result.current.bootState).toBe("ready"));

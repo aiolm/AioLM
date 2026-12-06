@@ -153,12 +153,15 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
   }, []);
 
   const saveConfigWithRecovery = useCallback(async (patch: ConfigPatch<api.AppConfig>, options?: ConfigSaveOptions) => {
+    const reportFailure = (error: unknown) => setActionError(`Configuration was not saved: ${errorMessage(error)}`);
     if (!saveConfigQueue.current) {
       saveConfigQueue.current = createConfigSaveQueue(
         () => cfgRef.current,
         publishConfigSnapshot,
         (next, saveOptions, previous) => api.saveConfig(next, saveOptions?.deletionRecord, previous),
-        (error) => setActionError(`Configuration was not saved: ${errorMessage(error)}`),
+        // A busy save is reloaded and retried below, and may still succeed:
+        // it is reported only once that retry has failed too.
+        (error) => { if (!isProfileRevisionConflict(error)) reportFailure(error); },
       );
     }
     const save = saveConfigQueue.current;
@@ -176,12 +179,18 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
       try {
         reloaded = normalizeAppConfig(await api.getConfig());
       } catch {
+        reportFailure(error);
         throw error;
       }
       publishConfigSnapshot(reloaded);
-      const saved = await attempt();
-      setActionError(null);
-      return saved;
+      try {
+        const saved = await attempt();
+        setActionError(null);
+        return saved;
+      } catch (retryError) {
+        reportFailure(retryError);
+        throw retryError;
+      }
     }
   }, [publishConfigSnapshot]);
 
