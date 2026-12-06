@@ -217,8 +217,18 @@ impl RuntimeWork {
 }
 
 pub(crate) struct ConfigWriteGuard {
-    _file: crate::config::concurrent::ConfigFileLock,
+    file: std::sync::Arc<crate::config::concurrent::ConfigFileLock>,
     _write: tokio::sync::OwnedMutexGuard<()>,
+}
+
+impl ConfigWriteGuard {
+    pub(crate) fn file_lock(&self) -> std::sync::Arc<crate::config::concurrent::ConfigFileLock> {
+        std::sync::Arc::clone(&self.file)
+    }
+
+    pub(crate) fn file_lock_ref(&self) -> &crate::config::concurrent::ConfigFileLock {
+        &self.file
+    }
 }
 
 impl AppState {
@@ -232,7 +242,7 @@ impl AppState {
         .await
         .map_err(|error| AppError::internal(format!("settings lock task failed: {error}")))??;
         Ok(ConfigWriteGuard {
-            _file: file,
+            file: std::sync::Arc::new(file),
             _write: write,
         })
     }

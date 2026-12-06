@@ -29,8 +29,9 @@ pub(crate) async fn save_config(
     base: Option<config::AppConfig>,
     deletion_record: Option<String>,
 ) -> Result<config::AppConfig, AppError> {
-    let _config_write = state.lock_config().await?;
-    let latest = tokio::task::spawn_blocking(config::load_result)
+    let config_write = state.lock_config().await?;
+    let file_lock = config_write.file_lock();
+    let latest = tokio::task::spawn_blocking(move || config::load_result_locked(&file_lock))
         .await
         .map_err(|error| AppError::internal(format!("settings load task failed: {error}")))??;
     // `base` is the settings the window applied its change to. Another writer,
@@ -57,10 +58,16 @@ pub(crate) async fn save_config(
     let saved = tokio::task::spawn_blocking(move || {
         // A save that releases a deletion's selection records what it changes
         // first, so no exit can leave the release saved but unrecorded.
-        if let Some(id) = deletion_record {
-            super::model_deletion_journal::record_release(&id, &latest, &prepared)?;
+        if let Some(id) = deletion_record.as_deref() {
+            super::model_deletion_journal::record_release(id, &latest, &prepared)?;
         }
-        config::save(&prepared)
+        let result = config::save(&prepared);
+        if result.is_err() {
+            if let Some(id) = deletion_record.as_deref() {
+                let _ = super::model_deletion_journal::finish(id);
+            }
+        }
+        result
     })
     .await
     .map_err(|error| AppError::internal(format!("settings save task failed: {error}")))

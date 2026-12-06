@@ -32,6 +32,7 @@ vi.mock('../../shared/api/index', async importOriginal => ({
   sessionList: vi.fn(async () => []),
   serverStatus: vi.fn(async () => ({ state: 'stopped' })),
   preflightLaunch: vi.fn(async (cfg: AppConfig) => structuredClone(cfg)),
+  cancelLaunchPreflight: vi.fn(async () => undefined),
   cancelLaunch: vi.fn(async () => undefined),
   sessionStart: vi.fn(async () => undefined),
   sessionStop: vi.fn(async () => undefined),
@@ -296,4 +297,22 @@ it('keeps a late preflight failure outside a newer editor and recovers the saved
   expect(recovered).toHaveTextContent('Session: Work');
   expect(recovered.querySelector<HTMLInputElement>('input[aria-label="Model path"]')).toHaveValue('models/b.gguf');
   expect(store.cfg?.sessions?.find(session => session.id === 'work')?.models.primary_model).toBe('models/b.gguf');
+});
+
+it('releases a stored preflight handoff when a post-preflight check aborts before start', async () => {
+  const store = targets();
+  vi.mocked(api.sessionList)
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([{ id: 'work', name: 'Work', state: 'running', active_requests: 1, idle_seconds: 0 }]);
+  render(<I18nProvider initialLocale="en"><ModelSettingsProvider store={store}><OpenTargets /></ModelSettingsProvider></I18nProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'Open session target B' }));
+  const editor = await screen.findByRole('dialog', { name: 'Model & settings' });
+  const start = editorActions(editor).getByRole('button', { name: 'Save profile & start' });
+  await waitFor(() => expect(start).toBeEnabled());
+  fireEvent.click(start);
+  await waitFor(() => expect(api.preflightLaunch).toHaveBeenCalledOnce());
+  const operationId = defined(vi.mocked(api.preflightLaunch).mock.calls[0])[1];
+  await waitFor(() => expect(api.cancelLaunchPreflight).toHaveBeenCalledExactlyOnceWith(operationId));
+  expect(api.sessionStart).not.toHaveBeenCalled();
+  expect(within(screen.getByTestId('launch-task-strip')).getByRole('alert')).toBeInTheDocument();
 });

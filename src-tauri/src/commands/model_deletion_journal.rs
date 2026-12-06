@@ -278,18 +278,39 @@ fn deletion_finished(entry: &Entry) -> bool {
         .all(|path| fs::symlink_metadata(path).is_err())
 }
 
+fn can_restore_path(previous: &str) -> bool {
+    previous.trim().is_empty() || Path::new(previous).exists()
+}
+
+fn restore_field(field: &mut String, value: &ReleasedValue, require_existing_path: bool) -> bool {
+    if require_existing_path && !can_restore_path(&value.previous) {
+        return false;
+    }
+    if *field == value.written && *field != value.previous {
+        field.clone_from(&value.previous);
+        return true;
+    }
+    false
+}
+
 fn restore(cfg: &mut config::AppConfig, released: &BTreeMap<ReleasedKey, ReleasedValue>) -> bool {
     let mut changed = false;
+    // Restore path fields first so `SpecType` can see whether a draft model
+    // path still exists (or was restored) before re-enabling `"draft"` mode.
     for (key, value) in released {
         let field = match key {
             ReleasedKey::ActiveModel => &mut cfg.active_model,
             ReleasedKey::Mmproj => &mut cfg.mmproj,
             ReleasedKey::SpecDraftModel => &mut cfg.spec_draft_model,
-            ReleasedKey::SpecType => &mut cfg.spec_type,
+            ReleasedKey::SpecType => continue,
         };
-        if *field == value.written && *field != value.previous {
-            field.clone_from(&value.previous);
-            changed = true;
+        changed |= restore_field(field, value, true);
+    }
+    if let Some(value) = released.get(&ReleasedKey::SpecType) {
+        let allow_spec_type = !released.contains_key(&ReleasedKey::SpecDraftModel)
+            || !cfg.spec_draft_model.trim().is_empty();
+        if allow_spec_type {
+            changed |= restore_field(&mut cfg.spec_type, value, false);
         }
     }
     changed
@@ -361,7 +382,16 @@ pub(crate) fn record_release(
 }
 /// Settle what an earlier process left unfinished. The settings are saved
 /// before the record changes, so a failed save is retried on the next start.
+#[cfg(test)]
 fn recover_at(path: &Path, config_path: &Path) -> Result<(), AppError> {
+    recover_at_with_lock(path, config_path, None)
+}
+
+fn recover_at_with_lock(
+    path: &Path,
+    config_path: &Path,
+    config_lock: Option<&config::concurrent::ConfigFileLock>,
+) -> Result<(), AppError> {
     let journal = load(path)?;
     if journal.entries.is_empty() {
         return write(path, &journal);
@@ -376,7 +406,10 @@ fn recover_at(path: &Path, config_path: &Path) -> Result<(), AppError> {
                     continue;
                 }
                 if cfg.is_none() {
-                    cfg = Some(config::load_from_path(config_path)?);
+                    cfg = Some(match config_lock {
+                        Some(lock) => config::load_from_path_locked(config_path, lock)?,
+                        None => config::load_from_path(config_path)?,
+                    });
                 }
                 if let Some(cfg) = cfg.as_mut() {
                     changed |= restore(cfg, &entry.released);
@@ -408,8 +441,14 @@ fn recover_at(path: &Path, config_path: &Path) -> Result<(), AppError> {
 pub(crate) fn recover() -> Result<(), AppError> {
     // Puts a released selection back in the settings, which a CLI command may
     // be writing at the same moment.
-    let _config_file = config::concurrent::lock(config::concurrent::APP_WAIT)?;
-    recover_at(&journal_path(), &config::config_path())
+    let config_file = config::concurrent::lock(config::concurrent::APP_WAIT)?;
+    recover_at_with_lock(&journal_path(), &config::config_path(), Some(&config_file))
+}
+
+/// Drop a deletion's record synchronously when a release save fails before
+/// touching disk.
+pub(crate) fn finish(id: &str) -> Result<(), AppError> {
+    finish_at(&journal_path(), id)
 }
 
 /// Called by `delete_model` while it holds the settings lock, right before the
@@ -859,5 +898,65 @@ mod tests {
         assert_eq!(pending_at(&scratch.journal()).unwrap().len(), 1);
         finish_at(&scratch.journal(), "a").unwrap();
         assert!(pending_at(&scratch.journal()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn orphaned_released_entries_do_not_resurrect_missing_models() {
+        let scratch = Scratch::new("orphan-released");
+        let gone_model = scratch
+            .config()
+            .with_file_name("deleted-model.gguf")
+            .display()
+            .to_string();
+        let gone_mmproj = scratch
+            .config()
+            .with_file_name("deleted-mmproj.gguf")
+            .display()
+            .to_string();
+        let gone_draft = scratch
+            .config()
+            .with_file_name("deleted-draft.gguf")
+            .display()
+            .to_string();
+        let kept_mmproj_path = scratch.config().with_file_name("kept-mmproj.gguf");
+        fs::write(&kept_mmproj_path, b"mmproj").unwrap();
+        let kept_mmproj = kept_mmproj_path.display().to_string();
+
+        save_config(&scratch, |cfg| {
+            cfg.active_model.clear();
+            cfg.mmproj.clear();
+            cfg.spec_draft_model.clear();
+            cfg.spec_type = "none".into();
+        });
+        let mut orphan_all_missing =
+            entry("orphan-gone", Stage::Released, vec![gone_model.clone()]);
+        orphan_all_missing.released = released(&[
+            (ReleasedKey::ActiveModel, &gone_model, ""),
+            (ReleasedKey::Mmproj, &gone_mmproj, ""),
+            (ReleasedKey::SpecDraftModel, &gone_draft, ""),
+            (ReleasedKey::SpecType, "draft", "none"),
+        ]);
+        begin_at(&scratch.journal(), orphan_all_missing).unwrap();
+        recover_at(&scratch.journal(), &scratch.config()).unwrap();
+        let cfg = config::load_from_path(&scratch.config()).unwrap();
+        assert_eq!(cfg.active_model, "");
+        assert_eq!(cfg.mmproj, "");
+        assert_eq!(cfg.spec_draft_model, "");
+        assert_eq!(cfg.spec_type, "none");
+        assert!(!scratch.journal().exists());
+
+        // Existing non-deleted targets in a mixed entry still restore cleanly
+        // while deleted targets remain cleared.
+        let mut mixed = entry("orphan-mixed", Stage::Released, vec![gone_model.clone()]);
+        mixed.released = released(&[
+            (ReleasedKey::ActiveModel, &gone_model, ""),
+            (ReleasedKey::Mmproj, &kept_mmproj, ""),
+        ]);
+        begin_at(&scratch.journal(), mixed).unwrap();
+        recover_at(&scratch.journal(), &scratch.config()).unwrap();
+        let cfg = config::load_from_path(&scratch.config()).unwrap();
+        assert_eq!(cfg.active_model, "");
+        assert_eq!(cfg.mmproj, kept_mmproj);
+        assert!(!scratch.journal().exists());
     }
 }

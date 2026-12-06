@@ -181,9 +181,10 @@ pub(crate) async fn provider_remove(
     .map_err(|error| format!("runtime removal task failed: {error}"))??;
     // Clear dangling active_runtime / session / profile references only after
     // removal succeeds on disk so failed removals preserve existing config.
-    let _config_write = state.lock_config().await?;
+    let config_write = state.lock_config().await?;
+    let file_lock = config_write.file_lock();
     tokio::task::spawn_blocking(move || {
-        let mut cfg = config::load_result()?;
+        let mut cfg = config::load_result_locked(&file_lock)?;
         if config::profiles::forget_provider_runtime(&mut cfg, selected, &removed_id) {
             config::save(&cfg)?;
         }

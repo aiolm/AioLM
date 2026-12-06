@@ -24,8 +24,8 @@ describe("response metrics", () => {
   it("keeps both processing stages visible with token totals, stage seconds and throughput", () => {
     render(<ResponseMetrics metrics={metrics} locale="en" />);
     const panel = screen.getByRole("group", { name: "Response metrics" });
-    expect(within(panel).getByText("PP")).toBeVisible();
-    expect(within(panel).getByText("TG")).toBeVisible();
+    expect(within(panel).getByText("Prefill")).toBeVisible();
+    expect(within(panel).getByText("Decode")).toBeVisible();
     for (const value of ["1,536 tok", "0.80 s", "1,920.0 tok/s", "256 tok", "4.00 s", "64.0 tok/s"]) {
       expect(within(panel).getByText(value)).toBeVisible();
     }

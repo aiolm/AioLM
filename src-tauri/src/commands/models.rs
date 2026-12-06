@@ -477,6 +477,29 @@ fn deletion_bindings(cfg: &config::AppConfig, target: &DeletionTarget) -> Deleti
     bindings
 }
 
+fn delete_paths_for(path: &str, paths: Option<&[String]>) -> Vec<String> {
+    if Path::new(path).is_dir() {
+        vec![path.to_owned()]
+    } else {
+        paths
+            .map(<[String]>::to_vec)
+            .unwrap_or_else(|| vec![path.to_owned()])
+    }
+}
+
+fn plan_model_deletion(
+    state: &AppState,
+    cfg: &config::AppConfig,
+    path: &str,
+    paths: Option<Vec<String>>,
+) -> Result<DeletionBindings, AppError> {
+    let _operation = claim_deletion(state)?;
+    let delete_paths = delete_paths_for(path, paths.as_deref());
+    let _download_claim = state.download_jobs.claim_paths_for_cleanup(&delete_paths)?;
+    let target = deletion_target(state, cfg, path, paths)?;
+    Ok(deletion_bindings(cfg, &target))
+}
+
 /// Report what deleting a model file or snapshot would leave pointing at it,
 /// after the same refusals the deletion raises. Changes nothing.
 #[tauri::command]
@@ -486,8 +509,7 @@ pub(crate) async fn model_deletion_plan(
     paths: Option<Vec<String>>,
 ) -> Result<DeletionBindings, AppError> {
     let cfg = config::load_result()?;
-    let target = deletion_target(&state, &cfg, &path, paths)?;
-    Ok(deletion_bindings(&cfg, &target))
+    plan_model_deletion(&state, &cfg, &path, paths)
 }
 
 /// Saved model paths that no longer exist, checked the way a launch opens
@@ -517,15 +539,11 @@ pub(crate) async fn delete_model(
     let _operation = claim_deletion(&state)?;
     // Held until the files are gone: a settings save that selects the target
     // again cannot land between the check below and the removal.
-    let _config_write = state.lock_config().await?;
-    let cfg = config::load_result()?;
+    let config_write = state.lock_config().await?;
+    let cfg = config::load_result_locked(config_write.file_lock_ref())?;
     // Downloads no longer hold the operation gate, so reserve the paths
     // against in-progress transfers before any bytes are removed.
-    let delete_paths: Vec<String> = if Path::new(&path).is_dir() {
-        vec![path.clone()]
-    } else {
-        paths.clone().unwrap_or_else(|| vec![path.clone()])
-    };
+    let delete_paths = delete_paths_for(&path, paths.as_deref());
     let _download_claim = state.download_jobs.claim_paths_for_cleanup(&delete_paths)?;
     let target = deletion_target(&state, &cfg, &path, paths)?;
     // The desktop releases these through its own settings save first; a
@@ -1838,6 +1856,36 @@ mod tests {
         assert_eq!(partial.code, Some(DELETION_INCOMPLETE));
         assert!(!first.exists());
         assert!(second.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn deletion_plan_rejects_when_operation_or_overlapping_download_is_active() {
+        let (root, first, _second, other) = split_model_fixture("plan-busy");
+        let cfg = config::AppConfig {
+            models_dir: root.to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        let state = crate::state::AppState::default();
+        let other_path = other.to_string_lossy().into_owned();
+
+        let held_op = state.operation.lock().await;
+        let op_error = plan_model_deletion(&state, &cfg, &other_path, None).unwrap_err();
+        assert_eq!(op_error.kind, crate::error::ErrorKind::Busy);
+        drop(held_op);
+
+        let key = format!(
+            "file:{}",
+            crate::jobs::download_jobs::normalize_path_key(&first)
+        );
+        let download = state.download_jobs.begin("dl-overlap", vec![key]).unwrap();
+        let first_path = first.to_string_lossy().into_owned();
+        let dl_error = plan_model_deletion(&state, &cfg, &first_path, None).unwrap_err();
+        assert_eq!(dl_error.kind, crate::error::ErrorKind::Busy);
+        assert!(plan_model_deletion(&state, &cfg, &other_path, None).is_ok());
+        drop(download);
+        assert!(plan_model_deletion(&state, &cfg, &first_path, None).is_ok());
+
         fs::remove_dir_all(root).unwrap();
     }
 }

@@ -165,15 +165,17 @@ describe('model deletion beside downloads', () => {
     await waitFor(() => expect(f.removed).toEqual(new Set([alpha])));
   });
 
-  it('keeps a model from deletion only while that model itself is updating', async () => {
+  it('keeps library models from deletion while any model update is active', async () => {
     const f = fixture(beta);
     render(<f.View />);
     act(() => { download(alpha, 'update'); });
     const updating = await screen.findByRole('button', { name: 'Delete: alpha.gguf' });
+    const sibling = screen.getByRole('button', { name: 'Delete: beta.gguf' });
     await waitFor(() => expect(updating).toBeDisabled());
-    expect(screen.getByRole('button', { name: 'Delete: beta.gguf' })).toBeEnabled();
+    expect(sibling).toBeDisabled();
     act(() => { removeTask(`model-download:`); });
     await waitFor(() => expect(updating).toBeEnabled());
+    expect(sibling).toBeEnabled();
   });
 });
 

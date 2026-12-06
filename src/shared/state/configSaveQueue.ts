@@ -1,9 +1,11 @@
 export type ConfigPatch<T extends object> = Partial<T> | ((current: T) => Partial<T>);
 
-/** Extra context a single save carries to the backend. */
+/** Extra context a single save carries to the backend or save wrappers. */
 export interface ConfigSaveOptions {
   /** The model deletion record whose selection release this save is. */
   deletionRecord?: string;
+  /** Skip profile library sync and execution memory caching for temporary release/rollback saves. */
+  skipProfileSync?: boolean;
 }
 
 export function createConfigSaveQueue<T extends object>(

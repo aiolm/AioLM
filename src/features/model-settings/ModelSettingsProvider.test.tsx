@@ -19,7 +19,7 @@ import TaskStrip from '../../shared/ui/TaskStrip';
 
 const mocks = vi.hoisted(() => ({
   dialog: null as ModelSettingsDialogProps | null, native: false, renders: 0, locale: 'en',
-  sessionList: vi.fn(), serverStatus: vi.fn(), preflightLaunch: vi.fn<typeof preflightLaunch>(), cancelLaunch: vi.fn(),
+  sessionList: vi.fn(), serverStatus: vi.fn(), preflightLaunch: vi.fn<typeof preflightLaunch>(), cancelLaunchPreflight: vi.fn(async () => undefined), cancelLaunch: vi.fn(),
   sessionStart: vi.fn(), sessionStop: vi.fn(), applyRequestSettings: vi.fn(),
 }));
 
@@ -33,7 +33,7 @@ vi.mock('../../shared/api/index', () => ({
   isNativeRuntimeAvailable: () => mocks.native,
   sessionList: mocks.sessionList, serverStatus: mocks.serverStatus,
   normalizeSessionList: (value: SessionStatus[]) => value,
-  preflightLaunch: mocks.preflightLaunch, cancelLaunch: mocks.cancelLaunch, sessionStart: mocks.sessionStart,
+  preflightLaunch: mocks.preflightLaunch, cancelLaunchPreflight: mocks.cancelLaunchPreflight, cancelLaunch: mocks.cancelLaunch, sessionStart: mocks.sessionStart,
   sessionStop: mocks.sessionStop, applyRequestSettings: mocks.applyRequestSettings,
 }));
 let context: ModelSettingsContext;

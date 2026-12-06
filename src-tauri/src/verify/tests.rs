@@ -431,3 +431,61 @@ fn both_passes_disable_fitting_because_the_tool_aborts_otherwise() {
         .expect("fit flag");
     assert_eq!(args.get(fit + 1), Some(&"off"));
 }
+
+#[tokio::test]
+async fn canary_waiter_honors_cancellation_and_reuses_completed_file() {
+    let area = CacheArea::new();
+    let canary = area.0.join("canary.gguf");
+    let bytes = b"synthetic canary weights";
+    let sha256 = {
+        let mut hasher = Sha256::new();
+        hasher.update(bytes);
+        format!("{:x}", hasher.finalize())
+    };
+
+    let held = CANARY_DOWNLOAD_LOCK.lock().await;
+    let cancel = Arc::new(AtomicBool::new(false));
+    let cancel_for_waiter = cancel.clone();
+    let path_for_waiter = canary.clone();
+    let sha_for_waiter = sha256.clone();
+    let cancelled_waiter = tokio::spawn(async move {
+        ensure_canary_at(
+            "https://huggingface.co/unused",
+            &path_for_waiter,
+            &sha_for_waiter,
+            bytes.len() as u64,
+            Some(&cancel_for_waiter),
+        )
+        .await
+    });
+    tokio::task::yield_now().await;
+    cancel.store(true, Ordering::Release);
+    let err = tokio::time::timeout(Duration::from_secs(2), cancelled_waiter)
+        .await
+        .expect("cancelled waiter must not block on canary lock")
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(err.kind, crate::error::ErrorKind::Cancelled);
+
+    // A non-cancelled waiter unblocks when the first owner writes the verified file
+    // and reuses it under the lock instead of starting a second download.
+    let path_for_reuse = canary.clone();
+    let sha_for_reuse = sha256.clone();
+    let reuse_waiter = tokio::spawn(async move {
+        ensure_canary_at(
+            "http://invalid-host.local/should-not-be-called",
+            &path_for_reuse,
+            &sha_for_reuse,
+            bytes.len() as u64,
+            None,
+        )
+        .await
+    });
+    tokio::task::yield_now().await;
+    fs::write(&canary, bytes).unwrap();
+    drop(held);
+    reuse_waiter
+        .await
+        .unwrap()
+        .expect("waiter must reuse file created by lock holder");
+}

@@ -16,11 +16,13 @@ interface LaunchOptions extends ProfilePersistenceOptions {
 }
 
 export async function launchModelSettings({ latest, liveProfiles, setLaunching, copy, locale, open, owner, capturedEditor, saved, application, target, id, status, stage, assertNotCancelled }: LaunchOptions) {
+          let handoffPending = false;
           try {
             await capturedEditor.request.onApply?.(saved, application);
             assertNotCancelled();
             stage('checking', modelSettingsLaunchCopy[locale].preflightChecking);
             const prepared = await api.preflightLaunch(saved, owner.id, id);
+            handoffPending = true;
             assertNotCancelled();
             let launchConfig = saved;
             let launchApplication = application;
@@ -65,8 +67,10 @@ export async function launchModelSettings({ latest, liveProfiles, setLaunching, 
             let readyStatus: api.ServerStatus | api.SessionStatus | undefined;
             if (target.kind === 'session') {
               readyStatus = await api.sessionStart(id, launchConfig, launchConfig.stop_existing_sessions_on_load, { persist: false, operationId: owner.id });
+              handoffPending = false;
             } else {
               await latest.current.start(launchConfig, status?.state === 'running', { persist: false, operationId: owner.id });
+              handoffPending = false;
               if (!owner.cancelled) readyStatus = await api.serverStatus().catch(() => undefined);
             }
             await owner.cancellation;
@@ -79,6 +83,10 @@ export async function launchModelSettings({ latest, liveProfiles, setLaunching, 
             const cancelled = isLifecycleCancellation(failure);
             finishTask(owner.id, cancelled ? 'cancelled' : 'failed', cancelled ? undefined : (failure instanceof Error ? failure.message : String(failure)));
           } finally {
+            if (handoffPending) {
+              handoffPending = false;
+              await Promise.resolve(api.cancelLaunchPreflight?.(owner.id)).catch(() => undefined);
+            }
             setLaunching(current => current?.id === owner.id ? null : current);
             void latest.current.refreshStatus().catch(() => undefined); notifySessionStatusChanged();
           }

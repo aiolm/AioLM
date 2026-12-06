@@ -13,8 +13,8 @@ type Terms = { [K in keyof typeof en]: string };
 const terms: Record<Locale, Terms> = {
   en,
   ko: {
-    prefill: '입력 처리 (Prefill / PP)',
-    decode: '출력 생성 (Decode / TG)',
+    prefill: '입력 처리 (Prefill)',
+    decode: '출력 생성 (Decode)',
     estimated: '추정',
     standardDeviation: '표준편차',
     rate: '속도',
@@ -22,8 +22,8 @@ const terms: Record<Locale, Terms> = {
     includingReasoning: '추론 토큰 포함',
   },
   ja: {
-    prefill: '入力処理 (Prefill / PP)',
-    decode: '出力生成 (Decode / TG)',
+    prefill: '入力処理 (Prefill)',
+    decode: '出力生成 (Decode)',
     estimated: '推定',
     standardDeviation: '標準偏差',
     rate: '速度',
@@ -31,8 +31,8 @@ const terms: Record<Locale, Terms> = {
     includingReasoning: '推論トークンを含む',
   },
   zh: {
-    prefill: '输入处理 (Prefill / PP)',
-    decode: '输出生成 (Decode / TG)',
+    prefill: '输入处理 (Prefill)',
+    decode: '输出生成 (Decode)',
     estimated: '估算',
     standardDeviation: '标准差',
     rate: '速度',

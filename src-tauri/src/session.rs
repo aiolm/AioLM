@@ -166,9 +166,11 @@ pub trait PendingLaunchView: Sized {
 impl PendingLaunchView for SessionSummary {
     fn show_pending_launch(&mut self, launch: &PendingLaunch) {
         self.state = Lifecycle::Starting.as_str().to_string();
-        if self.model.is_none() && !launch.model.is_empty() {
-            self.model = Some(launch.model.clone());
-        }
+        self.url = None;
+        self.model = (!launch.model.is_empty()).then(|| launch.model.clone());
+        self.mmproj = None;
+        self.draft_model = None;
+        self.pid = None;
     }
 
     fn pending_only(id: &str, launch: &PendingLaunch) -> Self {
@@ -195,12 +197,17 @@ impl PendingLaunchView for SessionSummary {
 
 impl PendingLaunchView for SessionStatus {
     fn show_pending_launch(&mut self, launch: &PendingLaunch) {
+        self.engine = None;
         self.state = Lifecycle::Starting.as_str().to_string();
-        if self.model.is_none() && !launch.model.is_empty() {
-            self.model = Some(launch.model.clone());
-        }
+        self.url = None;
+        self.model = (!launch.model.is_empty()).then(|| launch.model.clone());
+        self.mmproj = None;
+        self.draft_model = None;
+        self.api_key = None;
+        self.pid = None;
         self.error = None;
         self.log_tail = None;
+        self.execution = None;
     }
 
     fn pending_only(id: &str, launch: &PendingLaunch) -> Self {
@@ -369,6 +376,28 @@ impl SessionManager {
                 .unwrap_or_else(|e| e.into_inner());
             let mut cancelled = false;
             for tokens in pending.values() {
+                for start in tokens {
+                    cancelled |= !start.cancel.swap(true, Ordering::AcqRel);
+                }
+            }
+            cancelled
+        };
+        if cancelled {
+            self.notify_launch_change();
+        }
+    }
+
+    pub fn cancel_other_pending_starts(&self, keep_id: &str) {
+        let cancelled = {
+            let pending = self
+                .pending_starts
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let mut cancelled = false;
+            for (id, tokens) in &*pending {
+                if id == keep_id {
+                    continue;
+                }
                 for start in tokens {
                     cancelled |= !start.cancel.swap(true, Ordering::AcqRel);
                 }
@@ -711,6 +740,16 @@ mod tests {
         let launch = PendingLaunch::new("models/synthetic.gguf", None);
         let mut state = ServerState::new();
         state.lifecycle = Lifecycle::Failed;
+        state.model = "models/stale.gguf".into();
+        state.mmproj = "models/stale-mmproj.gguf".into();
+        state.draft_model = "models/stale-draft.gguf".into();
+        state.url = "http://127.0.0.1:9999/v1".into();
+        state.api_key = "stale-secret".into();
+        state.execution = Some(crate::config::AppConfig::default());
+        state.engine = Some(crate::providers::protocol::EngineInfo::llama(
+            "models/stale.gguf",
+            crate::providers::artifacts::Modalities::text_only(),
+        ));
         state.last_error = Some("previous attempt failed".into());
         let err = Arc::new(ErrBuf::default());
         let (mut status, teardown) = build_status("s1", "Session One", &mut state, &err);
@@ -719,7 +758,39 @@ mod tests {
         status.show_pending_launch(&launch);
         assert_eq!(status.state, "starting");
         assert_eq!(status.model.as_deref(), Some("models/synthetic.gguf"));
-        assert!(status.error.is_none() && status.log_tail.is_none());
+        assert!(
+            status.engine.is_none()
+                && status.execution.is_none()
+                && status.url.is_none()
+                && status.mmproj.is_none()
+                && status.draft_model.is_none()
+                && status.api_key.is_none()
+                && status.pid.is_none()
+                && status.error.is_none()
+                && status.log_tail.is_none()
+        );
+
+        let mut summary = SessionSummary {
+            id: "s1".into(),
+            name: "Session One".into(),
+            state: "failed".into(),
+            url: Some("http://127.0.0.1:9999/v1".into()),
+            model: Some("models/stale.gguf".into()),
+            mmproj: Some("models/stale-mmproj.gguf".into()),
+            draft_model: Some("models/stale-draft.gguf".into()),
+            pid: Some(4242),
+            active_requests: 0,
+            idle_seconds: 0,
+        };
+        summary.show_pending_launch(&launch);
+        assert_eq!(summary.state, "starting");
+        assert_eq!(summary.model.as_deref(), Some("models/synthetic.gguf"));
+        assert!(
+            summary.url.is_none()
+                && summary.mmproj.is_none()
+                && summary.draft_model.is_none()
+                && summary.pid.is_none()
+        );
 
         let listed = SessionSummary::pending_only("new-session", &launch);
         assert_eq!(listed.state, "starting");
@@ -729,6 +800,22 @@ mod tests {
         assert_eq!(unnamed.name, "new-session");
         assert_eq!(unnamed.state, "starting");
         assert!(unnamed.model.is_none() && unnamed.api_key.is_none());
+    }
+
+    #[test]
+    fn cancel_other_pending_starts_leaves_target_intact() {
+        let manager = Arc::new(SessionManager::new());
+        let keep = manager
+            .begin_pending_launch("keep", PendingLaunch::new("models/keep.gguf", None))
+            .unwrap();
+        let other = manager
+            .begin_pending_launch("other", PendingLaunch::new("models/other.gguf", None))
+            .unwrap();
+        manager.cancel_other_pending_starts("keep");
+        assert!(!keep.is_cancelled());
+        assert!(other.is_cancelled());
+        assert!(manager.pending_launch("keep").is_some());
+        assert!(manager.pending_launch("other").is_none());
     }
 
     #[test]

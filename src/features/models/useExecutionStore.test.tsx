@@ -473,4 +473,41 @@ describe('execution store', () => {
     expect(base.cfg!.settings_profiles.applied[profileTargetKey('saved.gguf')]).toMatchObject({ profile_id: savedProfile.id, system_prompt: 'Saved prompt' });
     expect(base.cfg!.temperature).toBe(0.2);
   });
+  it('keeps settings_profiles and localStorage memory intact during deletion release and rollback saves', async () => {
+    const initial = savedProfileConfig();
+    initial.mmproj = 'mmproj.gguf';
+    initial.spec_draft_model = 'draft.gguf';
+    initial.spec_type = 'draft';
+    const initialProfiles = structuredClone(initial.settings_profiles);
+    const sentinel = JSON.stringify({ sentinel: 'preserved' });
+    localStorage.setItem(MODEL_EXECUTION_KEY, sentinel);
+    const base = createTestStore(initial);
+    const hook = renderHook(() => useExecutionStore(base));
+
+    await act(async () => {
+      await hook.result.current.store.updateConfig(
+        { mmproj: '', spec_draft_model: '', spec_type: 'none' },
+        { deletionRecord: 'journal-release' },
+      );
+    });
+    expect(base.cfg!.mmproj).toBe('');
+    expect(base.cfg!.spec_draft_model).toBe('');
+    expect(base.cfg!.spec_type).toBe('none');
+    expect(base.cfg!.settings_profiles).toEqual(initialProfiles);
+    expect(localStorage.getItem(MODEL_EXECUTION_KEY)).toBe(sentinel);
+
+    await act(async () => {
+      await hook.result.current.store.updateConfig(
+        { mmproj: 'mmproj.gguf', spec_draft_model: 'draft.gguf', spec_type: 'draft' },
+        { skipProfileSync: true },
+      );
+    });
+    expect(base.cfg!.mmproj).toBe('mmproj.gguf');
+    expect(base.cfg!.spec_draft_model).toBe('draft.gguf');
+    expect(base.cfg!.spec_type).toBe('draft');
+    expect(base.cfg!.settings_profiles).toEqual(initialProfiles);
+    expect(localStorage.getItem(MODEL_EXECUTION_KEY)).toBe(sentinel);
+    expect(vi.mocked(base.updateConfig).mock.calls[0]?.[1]).toEqual({ deletionRecord: 'journal-release' });
+    expect(vi.mocked(base.updateConfig).mock.calls[1]?.[1]).toEqual({ skipProfileSync: true });
+  });
 });

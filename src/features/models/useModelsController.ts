@@ -345,7 +345,7 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
   };
 
   const removeModel = async (model: api.GgufModel) => {
-    if (modelUpdates.isUpdating(model.path) || serverRunning || modelUsage(model)) {
+    if (modelUpdates.updatingAny || serverRunning || modelUsage(model)) {
       notify(t("ui.stopBeforeDelete"));
       return;
     }
@@ -399,7 +399,7 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
         const undoRelease = async () => {
           const current = store.getConfig();
           if (!release || !current || Object.keys(restoreSelection(current, release)).length === 0) return true;
-          return store.updateConfig(latest => restoreSelection(latest, release)).then(() => true, () => false);
+          return store.updateConfig(latest => restoreSelection(latest, release), { skipProfileSync: true }).then(() => true, () => false);
         };
         try {
           await api.deleteModel(model.path, model.shards?.files, journal);

@@ -60,11 +60,22 @@ fn validate(id: &str) -> Result<(), AppError> {
     Ok(())
 }
 
-fn purge_expired_handoffs(jobs: &mut Jobs) {
-    jobs.handoffs
-        .retain(|_, handoff| handoff.completed_at.elapsed() <= PREFLIGHT_HANDOFF_TTL);
+fn purge_expired_handoffs(jobs: &mut Jobs) -> Vec<PreflightHandoff> {
+    let expired_ids: Vec<String> = jobs
+        .handoffs
+        .iter()
+        .filter(|(_, handoff)| handoff.completed_at.elapsed() > PREFLIGHT_HANDOFF_TTL)
+        .map(|(id, _)| id.clone())
+        .collect();
+    let mut expired = Vec::with_capacity(expired_ids.len());
+    for id in expired_ids {
+        if let Some(handoff) = jobs.handoffs.remove(&id) {
+            expired.push(handoff);
+        }
+    }
     jobs.handoff_order
         .retain(|id| jobs.handoffs.contains_key(id));
+    expired
 }
 
 fn remove_handoff(jobs: &mut Jobs, id: &str) -> Option<PreflightHandoff> {
@@ -75,83 +86,104 @@ fn remove_handoff(jobs: &mut Jobs, id: &str) -> Option<PreflightHandoff> {
 impl LaunchJobs {
     pub(crate) fn begin(self: &Arc<Self>, id: String) -> Result<PreflightJob, AppError> {
         validate(&id)?;
-        let mut jobs = self
-            .0
-            .lock()
-            .map_err(|_| "launch preflight lock was poisoned")?;
-        if jobs.active.contains_key(&id) || jobs.active.len() >= 64 {
-            return Err(AppError::busy(
-                "launch preflight is already active or too many preflights are running",
-            ));
-        }
-        remove_handoff(&mut jobs, &id);
-        let cancel = Arc::new(AtomicBool::new(jobs.cancelled.remove(&id)));
-        jobs.order.retain(|entry| entry != &id);
-        jobs.active.insert(id.clone(), cancel.clone());
-        Ok(PreflightJob {
-            jobs: self.clone(),
-            id,
-            cancel,
-        })
+        let (job, removed) = {
+            let mut jobs = self
+                .0
+                .lock()
+                .map_err(|_| "launch preflight lock was poisoned")?;
+            if jobs.active.contains_key(&id) || jobs.active.len() >= 64 {
+                return Err(AppError::busy(
+                    "launch preflight is already active or too many preflights are running",
+                ));
+            }
+            let removed = remove_handoff(&mut jobs, &id);
+            let cancel = Arc::new(AtomicBool::new(jobs.cancelled.remove(&id)));
+            jobs.order.retain(|entry| entry != &id);
+            jobs.active.insert(id.clone(), cancel.clone());
+            (
+                PreflightJob {
+                    jobs: self.clone(),
+                    id,
+                    cancel,
+                },
+                removed,
+            )
+        };
+        drop(removed);
+        Ok(job)
     }
 
     pub(crate) fn store_handoff(
         &self,
         id: &str,
         handoff: PreflightHandoff,
-    ) -> Result<(), AppError> {
+    ) -> Result<bool, AppError> {
         validate(id)?;
-        let mut jobs = self
-            .0
-            .lock()
-            .map_err(|_| "launch preflight lock was poisoned")?;
-        if jobs.cancelled.contains(id)
-            || jobs.cancelled_serving.contains(id)
-            || jobs
-                .active
-                .get(id)
-                .is_some_and(|cancel| cancel.load(Ordering::Acquire))
-        {
-            return Ok(());
-        }
-        purge_expired_handoffs(&mut jobs);
-        remove_handoff(&mut jobs, id);
-        while jobs.handoffs.len() >= MAX_PREFLIGHT_HANDOFFS {
-            let Some(oldest) = jobs.handoff_order.pop_front() else {
-                break;
-            };
-            jobs.handoffs.remove(&oldest);
-        }
-        jobs.handoff_order.push_back(id.to_owned());
-        jobs.handoffs.insert(id.to_owned(), handoff);
-        Ok(())
+        let evicted = {
+            let mut jobs = self
+                .0
+                .lock()
+                .map_err(|_| "launch preflight lock was poisoned")?;
+            if jobs.cancelled.contains(id)
+                || jobs.cancelled_serving.contains(id)
+                || jobs
+                    .active
+                    .get(id)
+                    .is_some_and(|cancel| cancel.load(Ordering::Acquire))
+            {
+                drop(jobs);
+                // Dropping the handoff releases its `PendingStartGuard` outside
+                // `LaunchJobs.0`, preserving lock order against `SessionManager`.
+                drop(handoff);
+                return Ok(false);
+            }
+            let mut evicted = purge_expired_handoffs(&mut jobs);
+            evicted.extend(remove_handoff(&mut jobs, id));
+            while jobs.handoffs.len() >= MAX_PREFLIGHT_HANDOFFS {
+                let Some(oldest) = jobs.handoff_order.pop_front() else {
+                    break;
+                };
+                evicted.extend(jobs.handoffs.remove(&oldest));
+            }
+            jobs.handoff_order.push_back(id.to_owned());
+            jobs.handoffs.insert(id.to_owned(), handoff);
+            evicted
+        };
+        drop(evicted);
+        Ok(true)
     }
 
     pub(crate) fn take_handoff(&self, id: &str) -> Option<PreflightHandoff> {
         validate(id).ok()?;
-        let mut jobs = self.0.lock().ok()?;
-        let handoff = remove_handoff(&mut jobs, id)?;
+        let handoff = {
+            let mut jobs = self.0.lock().ok()?;
+            remove_handoff(&mut jobs, id)?
+        };
         (handoff.completed_at.elapsed() <= PREFLIGHT_HANDOFF_TTL).then_some(handoff)
     }
 
     pub(crate) fn cancel(&self, id: &str) -> Result<(), AppError> {
         validate(id)?;
-        let mut jobs = self
-            .0
-            .lock()
-            .map_err(|_| "launch preflight lock was poisoned")?;
-        remove_handoff(&mut jobs, id);
-        if let Some(cancel) = jobs.active.get(id) {
-            cancel.store(true, Ordering::Release);
-        } else if jobs.cancelled.insert(id.to_owned()) {
-            // Cancellation IPC may arrive before the queued preflight command.
-            jobs.order.push_back(id.to_owned());
-            while jobs.order.len() > 256 {
-                if let Some(old) = jobs.order.pop_front() {
-                    jobs.cancelled.remove(&old);
+        let removed = {
+            let mut jobs = self
+                .0
+                .lock()
+                .map_err(|_| "launch preflight lock was poisoned")?;
+            let removed = remove_handoff(&mut jobs, id);
+            if let Some(cancel) = jobs.active.get(id) {
+                cancel.store(true, Ordering::Release);
+            } else if jobs.cancelled.insert(id.to_owned()) {
+                // Cancellation IPC may arrive before the queued preflight command.
+                jobs.order.push_back(id.to_owned());
+                while jobs.order.len() > 256 {
+                    if let Some(old) = jobs.order.pop_front() {
+                        jobs.cancelled.remove(&old);
+                    }
                 }
             }
-        }
+            removed
+        };
+        drop(removed);
         Ok(())
     }
 
@@ -199,16 +231,22 @@ impl LaunchJobs {
     }
 
     pub(crate) fn cancel_all(&self) {
-        if let Ok(mut jobs) = self.0.lock() {
+        let drained = if let Ok(mut jobs) = self.0.lock() {
             for cancel in jobs.active.values() {
                 cancel.store(true, Ordering::Release);
             }
             for cancel in jobs.serving.values() {
                 cancel.store(true, Ordering::Release);
             }
-            jobs.handoffs.clear();
             jobs.handoff_order.clear();
-        }
+            jobs.handoffs
+                .drain()
+                .map(|(_, handoff)| handoff)
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
+        drop(drained);
     }
 }
 
@@ -229,14 +267,20 @@ impl ServingLaunch {
 
 impl Drop for ServingLaunch {
     fn drop(&mut self) {
-        let mut jobs = self
-            .jobs
-            .0
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
-        jobs.serving.remove(&self.id);
-        // A ready target owns its operation identity until its next generation.
-        // Completing this guard must not mark that process cancelled.
+        let removed = {
+            let mut jobs = self
+                .jobs
+                .0
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            jobs.serving.remove(&self.id);
+            // A ready target owns its operation identity until its next generation.
+            // Completing this guard must not mark that process cancelled, while
+            // any unconsumed handoff must be released so the target stops showing
+            // as starting after an early failure.
+            remove_handoff(&mut jobs, &self.id)
+        };
+        drop(removed);
     }
 }
 
@@ -319,32 +363,61 @@ mod tests {
     fn handoffs_are_one_shot_and_cleared_by_cancellation() {
         let jobs = Arc::new(LaunchJobs::default());
         let preflight = jobs.begin("op-1".into()).unwrap();
-        jobs.store_handoff("op-1", synthetic_handoff(Duration::ZERO))
-            .unwrap();
+        assert!(jobs
+            .store_handoff("op-1", synthetic_handoff(Duration::ZERO))
+            .unwrap());
         drop(preflight);
         assert!(jobs.take_handoff("op-1").is_some());
         assert!(jobs.take_handoff("op-1").is_none());
 
-        jobs.store_handoff("op-2", synthetic_handoff(Duration::ZERO))
-            .unwrap();
+        assert!(jobs
+            .store_handoff("op-2", synthetic_handoff(Duration::ZERO))
+            .unwrap());
         jobs.cancel("op-2").unwrap();
         assert!(jobs.take_handoff("op-2").is_none());
-        jobs.store_handoff("op-2", synthetic_handoff(Duration::ZERO))
-            .unwrap();
+        assert!(!jobs
+            .store_handoff("op-2", synthetic_handoff(Duration::ZERO))
+            .unwrap());
         assert!(jobs.take_handoff("op-2").is_none());
 
-        jobs.store_handoff("op-3", synthetic_handoff(Duration::ZERO))
-            .unwrap();
+        assert!(jobs
+            .store_handoff("op-3", synthetic_handoff(Duration::ZERO))
+            .unwrap());
         jobs.cancel_operation("op-3").unwrap();
         assert!(jobs.take_handoff("op-3").is_none());
-        jobs.store_handoff("op-3", synthetic_handoff(Duration::ZERO))
-            .unwrap();
+        assert!(!jobs
+            .store_handoff("op-3", synthetic_handoff(Duration::ZERO))
+            .unwrap());
         assert!(jobs.take_handoff("op-3").is_none());
 
-        jobs.store_handoff("op-4", synthetic_handoff(Duration::ZERO))
-            .unwrap();
+        assert!(jobs
+            .store_handoff("op-4", synthetic_handoff(Duration::ZERO))
+            .unwrap());
         jobs.cancel_all();
         assert!(jobs.take_handoff("op-4").is_none());
+    }
+
+    #[test]
+    fn serving_launch_drop_clears_unconsumed_handoff_and_lease() {
+        let jobs = Arc::new(LaunchJobs::default());
+        let sessions = Arc::new(crate::session::SessionManager::new());
+        let lease = sessions
+            .begin_pending_launch(
+                "s1",
+                crate::session::PendingLaunch::new("models/prepared.gguf", Some("op-drop")),
+            )
+            .unwrap();
+        let mut handoff = synthetic_handoff(Duration::ZERO);
+        handoff.lease = Some(lease);
+        assert!(jobs.store_handoff("op-drop", handoff).unwrap());
+        assert!(sessions.pending_launch("s1").is_some());
+
+        let cancel = Arc::new(AtomicBool::new(false));
+        let serving = jobs.begin_launch("op-drop".into(), cancel).unwrap();
+        drop(serving);
+
+        assert!(jobs.take_handoff("op-drop").is_none());
+        assert!(sessions.pending_launch("s1").is_none());
     }
 
     #[test]

@@ -68,6 +68,13 @@ export function useExecutionStore(base: AppStore) {
     const operation = pending.current.catch(() => undefined).then(async () => {
       const current = latest.current.getConfig();
       if (!current) throw new Error('Configuration is still loading.');
+      if (options?.deletionRecord || options?.skipProfileSync) {
+        // Temporary deletion releases and rollbacks must not rewrite saved
+        // profiles or localStorage execution memory around the delete guard.
+        const saved = await latest.current.updateConfig(patch, options);
+        setError(null);
+        return saved;
+      }
       // Expand against the latest config at persist time. The base store
       // re-expands after a revision-conflict reload, so a computed profile
       // library must never pin the snapshot read here.

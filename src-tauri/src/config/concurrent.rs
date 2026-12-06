@@ -11,7 +11,6 @@ use serde_json::{Map, Value};
 use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const LOCK_FILE: &str = "config.lock";
@@ -22,23 +21,16 @@ pub const APP_WAIT: Duration = Duration::from_secs(10);
 /// How long a CLI command waits; the app may hold the lock through a deletion.
 pub const CLI_WAIT: Duration = Duration::from_secs(60);
 
-/// Lock paths this process holds. The OS lock is per handle, so a second
-/// handle in the same process would wait on its own holder: reads that
-/// migrate the file under a held lock skip taking it again.
-static HELD: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
-
 /// Exclusive right to write the settings file, released on drop.
 pub struct ConfigFileLock {
     _file: File,
     path: PathBuf,
 }
 
-impl Drop for ConfigFileLock {
-    fn drop(&mut self) {
-        let mut held = HELD.lock().unwrap_or_else(|error| error.into_inner());
-        if let Some(index) = held.iter().position(|path| *path == self.path) {
-            held.swap_remove(index);
-        }
+impl ConfigFileLock {
+    /// Whether this guard already locks `config` (`config.json` path).
+    pub(crate) fn locks(&self, config: &Path) -> bool {
+        self.path == lock_path(config)
     }
 }
 
@@ -79,29 +71,12 @@ pub fn lock_at(config: &Path, wait: Duration) -> Result<ConfigFileLock, AppError
             }
         }
     }
-    HELD.lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .push(path.clone());
     Ok(ConfigFileLock { _file: file, path })
 }
 
 /// Lock the settings file of this AioLM home.
 pub fn lock(wait: Duration) -> Result<ConfigFileLock, AppError> {
     lock_at(&super::config_path(), wait)
-}
-
-/// Lock for a write made while reading (migration, backup recovery), unless
-/// this process already holds the lock and is the one reading.
-pub(super) fn lock_for_read_write(config: &Path) -> Result<Option<ConfigFileLock>, AppError> {
-    let held = HELD
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .contains(&lock_path(config));
-    if held {
-        Ok(None)
-    } else {
-        lock_at(config, APP_WAIT).map(Some)
-    }
 }
 
 /// Fields that only make sense together: when a save changes one of them, the
@@ -234,22 +209,51 @@ mod tests {
     }
 
     #[test]
-    fn a_read_inside_a_held_lock_does_not_wait_on_itself() {
+    fn a_held_lock_matches_its_own_config_and_blocks_unwitnessed_migration() {
         let scratch = Scratch::new();
-        let _held = lock_at(&scratch.config(), Duration::ZERO).unwrap();
-        assert!(lock_for_read_write(&scratch.config()).unwrap().is_none());
+        let other = Scratch::new();
+        let held = lock_at(&scratch.config(), Duration::ZERO).unwrap();
+        assert!(held.locks(&scratch.config()));
+        assert!(!held.locks(&other.config()));
+
+        fs::write(
+            scratch.config(),
+            br#"{"config_version":1,"models_dir":"models"}"#,
+        )
+        .unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let wait_path = scratch.config();
+        let handle = std::thread::spawn(move || {
+            let result = super::super::load_from_path(&wait_path);
+            let _ = tx.send(result);
+        });
+        assert!(
+            rx.recv_timeout(Duration::from_millis(80)).is_err(),
+            "an unwitnessed migration must wait even inside the same process"
+        );
+        drop(held);
+        let migrated = rx.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
+        assert_eq!(migrated.models_dir, "models");
+        handle.join().unwrap();
     }
 
     #[test]
-    fn a_migration_under_a_held_lock_still_writes_the_upgraded_file() {
+    fn a_migration_under_a_held_lock_still_writes_the_upgraded_file_across_threads() {
         let scratch = Scratch::new();
         fs::write(
             scratch.config(),
             br#"{"config_version":1,"models_dir":"models"}"#,
         )
         .unwrap();
-        let _held = lock_at(&scratch.config(), Duration::ZERO).unwrap();
-        let loaded = super::super::load_from_path(&scratch.config()).unwrap();
+        let held = std::sync::Arc::new(lock_at(&scratch.config(), Duration::ZERO).unwrap());
+        let held_for_worker = std::sync::Arc::clone(&held);
+        let config_path = scratch.config();
+        let loaded = std::thread::spawn(move || {
+            super::super::load_from_path_locked(&config_path, &held_for_worker)
+        })
+        .join()
+        .unwrap()
+        .unwrap();
         let written: Value = serde_json::from_slice(&fs::read(scratch.config()).unwrap()).unwrap();
         assert_eq!(written["config_version"], loaded.config_version);
     }

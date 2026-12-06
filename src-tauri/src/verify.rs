@@ -52,6 +52,7 @@ pub(crate) mod engine;
 // Verification can also be entered by preflight and CLI callers that do not
 // own the desktop's model-operation lock.
 static VERIFY_OPERATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static CANARY_DOWNLOAD_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static CACHE_ACCESS: Mutex<()> = Mutex::new(());
 
 /// Bump when the probe text, canary weights, or comparison change meaning, so
@@ -566,12 +567,40 @@ fn canary_dir() -> PathBuf {
 
 async fn ensure_canary(cancel: Option<&AtomicBool>) -> Result<PathBuf, AppError> {
     let path = canary_dir().join(format!("{}.gguf", CANARY.id));
-    if path.is_file() && runtime::file_sha256(&path)? == CANARY.sha256 {
-        return Ok(path);
-    }
-    fs::create_dir_all(canary_dir()).map_err(|error| AppError::from_io(&error))?;
-    runtime::download_verified(CANARY.url, &path, CANARY.sha256, CANARY.bytes, cancel).await?;
+    ensure_canary_at(CANARY.url, &path, CANARY.sha256, CANARY.bytes, cancel).await?;
     Ok(path)
+}
+
+async fn ensure_canary_at(
+    url: &str,
+    path: &Path,
+    sha256: &str,
+    expected_bytes: u64,
+    cancel: Option<&AtomicBool>,
+) -> Result<(), AppError> {
+    if path.is_file() && runtime::file_sha256(path)? == sha256 {
+        return Ok(());
+    }
+    let _guard = tokio::select! {
+        biased;
+        () = async {
+            match cancel {
+                Some(flag) => crate::cancellation::wait_cancelled(flag).await,
+                None => std::future::pending().await,
+            }
+        } => return Err(AppError::cancelled("verification model download cancelled")),
+        guard = CANARY_DOWNLOAD_LOCK.lock() => guard,
+    };
+    if cancel.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+        return Err(AppError::cancelled("verification model download cancelled"));
+    }
+    if path.is_file() && runtime::file_sha256(path)? == sha256 {
+        return Ok(());
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| AppError::from_io(&error))?;
+    }
+    runtime::download_verified(url, path, sha256, expected_bytes, cancel).await
 }
 
 struct RunFiles(PathBuf);

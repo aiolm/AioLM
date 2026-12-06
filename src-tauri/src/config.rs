@@ -1205,11 +1205,34 @@ pub fn load_result() -> Result<AppConfig, AppError> {
     load_from_path(&path)
 }
 
-pub(crate) fn load_from_path(path: &Path) -> Result<AppConfig, AppError> {
-    load_from_path_inner(path, false)
+pub fn load_result_locked(held: &concurrent::ConfigFileLock) -> Result<AppConfig, AppError> {
+    let path = config_path();
+    load_from_path_locked(&path, held)
 }
 
-fn load_from_path_inner(path: &Path, migration_locked: bool) -> Result<AppConfig, AppError> {
+pub(crate) fn load_from_path(path: &Path) -> Result<AppConfig, AppError> {
+    load_from_path_inner(path, None, false)
+}
+
+pub(crate) fn load_from_path_locked(
+    path: &Path,
+    held: &concurrent::ConfigFileLock,
+) -> Result<AppConfig, AppError> {
+    load_from_path_inner(path, Some(held), false)
+}
+
+fn load_from_path_inner(
+    path: &Path,
+    held: Option<&concurrent::ConfigFileLock>,
+    migration_locked: bool,
+) -> Result<AppConfig, AppError> {
+    let lock_if_needed = || -> Result<Option<concurrent::ConfigFileLock>, AppError> {
+        if held.is_some_and(|lock| lock.locks(path)) {
+            Ok(None)
+        } else {
+            concurrent::lock_at(path, concurrent::APP_WAIT).map(Some)
+        }
+    };
     // Recovery and migration both write on an otherwise lock-free read path.
     // Re-read under the lock: another reader may already have migrated the file.
     if !migration_locked && !path.exists() {
@@ -1219,12 +1242,12 @@ fn load_from_path_inner(path: &Path, migration_locked: bool) -> Result<AppConfig
             // Nothing to recover, so nothing is written: leave the folder as is.
             None
         } else {
-            concurrent::lock_for_read_write(path)?
+            lock_if_needed()?
         };
         let _guard = MIGRATION_LOCK
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        return load_from_path_inner(path, true);
+        return load_from_path_inner(path, held, true);
     }
     if !path.exists() && recover_legacy_backup(path)? {
         // The recovered file is read below through the normal validation path.
@@ -1243,11 +1266,11 @@ fn load_from_path_inner(path: &Path, migration_locked: bool) -> Result<AppConfig
     let original_version = cfg.config_version;
     let was_old = original_version < CURRENT_CONFIG_VERSION;
     if was_old && !migration_locked {
-        let _file = concurrent::lock_for_read_write(path)?;
+        let _file = lock_if_needed()?;
         let _guard = MIGRATION_LOCK
             .lock()
             .unwrap_or_else(|error| error.into_inner());
-        return load_from_path_inner(path, true);
+        return load_from_path_inner(path, held, true);
     }
     let migrated = migrate_with_presence(cfg, Some(&raw_value)).map_err(AppError::validation)?;
     if was_old {

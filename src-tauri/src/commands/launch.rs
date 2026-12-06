@@ -70,7 +70,7 @@ async fn run_launch_preflight(
                 )
             })
             .transpose()?;
-        state.launch_jobs.store_handoff(
+        if !state.launch_jobs.store_handoff(
             &op_id,
             crate::launch_jobs::PreflightHandoff {
                 execution: config::execution::snapshot(&cfg),
@@ -80,7 +80,9 @@ async fn run_launch_preflight(
                 completed_at,
                 lease,
             },
-        )?;
+        )? {
+            return Err(AppError::cancelled("server start cancelled"));
+        }
     }
     Ok(cfg)
 }

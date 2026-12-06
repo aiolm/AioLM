@@ -134,9 +134,9 @@ pub(crate) async fn prepare_launch_for_operation(
     };
     ensure_launch_allowed(state, launch_cancel)?;
     if persist {
-        let _config_write = state.lock_config().await?;
+        let config_write = state.lock_config().await?;
         ensure_launch_allowed(state, launch_cancel)?;
-        let latest = config::load_result()?;
+        let latest = config::load_result_locked(config_write.file_lock_ref())?;
         cfg = config::save(
             &config::execution::merge_launch(&latest, &cfg).map_err(AppError::validation)?,
         )?;
@@ -240,18 +240,15 @@ pub(super) async fn stop_models_for_replacement(
             ensure_launch_allowed(state, cancel)?;
         }
         // Commit every state transition together, but reclaim process resources
-        // only after every session lock has been released.
+        // and cancel unrelated pending starts only after every session lock has
+        // been released.
         targets
             .iter()
             .zip(&mut locked)
-            .map(|((id, _, err), model)| {
-                if id != target_id {
-                    state.sessions.cancel_pending_start(id);
-                }
-                stop_target(model, err)
-            })
+            .map(|((_, _, err), model)| stop_target(model, err))
             .collect::<Vec<_>>()
     };
+    state.sessions.cancel_other_pending_starts(target_id);
     drop(teardown);
     for (_, target, err) in &targets {
         server::wait_teardowns(target).await;
@@ -955,7 +952,7 @@ fn server_status_response(state: &AppState) -> Result<serde_json::Value, AppErro
     {
         response.insert("pending_operation_id".into(), operation_id.clone().into());
     }
-    if let Some(engine) = &server.engine {
+    if let Some(engine) = server.engine.as_ref().filter(|_| pending.is_none()) {
         response.insert(
             "engine".into(),
             serde_json::to_value(engine).map_err(|error| error.to_string())?,
@@ -963,19 +960,21 @@ fn server_status_response(state: &AppState) -> Result<serde_json::Value, AppErro
     }
     response.insert("active_requests".into(), server.active_requests.into());
     response.insert("idle_seconds".into(), server.idle_seconds().into());
-    if let Some(execution) = &server.execution {
+    if let Some(execution) = server.execution.as_ref().filter(|_| pending.is_none()) {
         response.insert(
             "execution".into(),
             config::execution::snapshot(execution).into(),
         );
     }
-    if !server.url.is_empty() {
+    if pending.is_none() && !server.url.is_empty() {
         response.insert("url".into(), server.url.clone().into());
     }
-    if !server.model.is_empty() {
+    if let Some(launch) = pending.as_ref() {
+        if !launch.model.is_empty() {
+            response.insert("model".into(), launch.model.clone().into());
+        }
+    } else if !server.model.is_empty() {
         response.insert("model".into(), server.model.clone().into());
-    } else if let Some(launch) = pending.as_ref().filter(|launch| !launch.model.is_empty()) {
-        response.insert("model".into(), launch.model.clone().into());
     }
     if server.lifecycle == server::Lifecycle::Ready && !server.api_key.is_empty() {
         response.insert("api_key".into(), server.api_key.clone().into());
@@ -983,7 +982,7 @@ fn server_status_response(state: &AppState) -> Result<serde_json::Value, AppErro
             response.insert("mmproj".into(), server.mmproj.clone().into());
         }
     }
-    if let Some(child) = server.child.as_ref() {
+    if let Some(child) = server.child.as_ref().filter(|_| pending.is_none()) {
         response.insert("pid".into(), child.id().into());
     }
     let log_tail = state.err.tail();
@@ -1318,6 +1317,70 @@ mod tests {
         assert_eq!(server_status_response(&state).unwrap()["state"], "starting");
         state.launch_jobs.cancel("prepared").unwrap();
         assert_eq!(server_status_response(&state).unwrap()["state"], "stopped");
+    }
+
+    #[tokio::test]
+    async fn pending_default_launch_hides_stale_previous_model_and_diagnostics() {
+        let state = AppState::default();
+        {
+            let mut model = state.server.lock().unwrap();
+            model.lifecycle = server::Lifecycle::Failed;
+            model.model = "models/previous.gguf".into();
+            model.url = "http://127.0.0.1:9999/v1".into();
+            model.execution = Some(config::AppConfig::default());
+            model.engine = Some(crate::providers::protocol::EngineInfo::llama(
+                "models/previous.gguf",
+                crate::providers::artifacts::Modalities::text_only(),
+            ));
+            model.last_error = Some("previous crash".into());
+        }
+        state.err.push(b"stale stderr line\n");
+
+        let gate = state.operation.lock().await;
+        let cfg = config::AppConfig {
+            active_model: "models/next.gguf".into(),
+            ..Default::default()
+        };
+        let start = run_start_server(&state, cfg, Some(false), Some("next-op".into()));
+        tokio::pin!(start);
+        park(start.as_mut()).await;
+
+        let status = server_status_response(&state).unwrap();
+        assert_eq!(status["state"], "starting");
+        assert_eq!(status["model"], "models/next.gguf");
+        assert!(status.get("engine").is_none());
+        assert!(status.get("execution").is_none());
+        assert!(status.get("url").is_none());
+        assert!(status.get("pid").is_none());
+        assert!(status.get("error").is_none());
+        assert!(status.get("log_tail").is_none());
+
+        stop_default_session(&state).await.unwrap();
+        drop(gate);
+        assert_eq!(
+            start.await.unwrap_err().kind,
+            crate::error::ErrorKind::Cancelled
+        );
+    }
+
+    #[tokio::test]
+    async fn stop_models_for_replacement_cancels_brand_new_pending_sessions() {
+        let state = AppState::default();
+        let brand_new = state
+            .sessions
+            .begin_pending_launch(
+                "brand-new",
+                session::PendingLaunch::new("models/other.gguf", Some("op-other")),
+            )
+            .unwrap();
+        assert!(state.sessions.get("brand-new").is_none());
+
+        stop_models_for_replacement(&state, session::DEFAULT_SESSION_ID, None)
+            .await
+            .unwrap();
+
+        assert!(brand_new.is_cancelled());
+        assert!(state.sessions.pending_launch("brand-new").is_none());
     }
 
     #[tokio::test]

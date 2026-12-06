@@ -85,8 +85,30 @@ pub async fn download_verified(
     expected_bytes: u64,
     cancel: Option<&AtomicBool>,
 ) -> Result<(), AppError> {
-    validate_model_download_url(url)?;
-    let partial = path.with_extension("part");
+    download_verified_with_policy(url, path, sha256, expected_bytes, cancel, true).await
+}
+
+async fn cleanup_verified_partial(path: &Path, partial: &Path) {
+    let _ = tokio::fs::remove_file(partial).await;
+    // Also reclaim any stale single-file `.part` left by earlier builds.
+    let legacy = path.with_extension("part");
+    if legacy != partial {
+        let _ = tokio::fs::remove_file(&legacy).await;
+    }
+}
+
+pub(super) async fn download_verified_with_policy(
+    url: &str,
+    path: &Path,
+    sha256: &str,
+    expected_bytes: u64,
+    cancel: Option<&AtomicBool>,
+    enforce_trusted_url: bool,
+) -> Result<(), AppError> {
+    if enforce_trusted_url {
+        validate_model_download_url(url)?;
+    }
+    let partial = path.with_extension(format!("part-{}", uuid::Uuid::new_v4().simple()));
     let fetched = tokio::select! {
         biased;
         () = async {
@@ -95,45 +117,65 @@ pub async fn download_verified(
                 None => std::future::pending().await,
             }
         } => Err(AppError::cancelled("verification model download cancelled")),
-        written = fetch_verified_part(url, &partial, expected_bytes) => written,
+        written = fetch_verified_part(url, &partial, expected_bytes, enforce_trusted_url) => written,
     };
     let written = match fetched {
         Ok(written) => written,
         Err(error) => {
-            if error.kind == crate::error::ErrorKind::Cancelled {
-                let _ = tokio::fs::remove_file(&partial).await;
-            }
+            cleanup_verified_partial(path, &partial).await;
             return Err(error);
         }
     };
+    if cancel.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+        cleanup_verified_partial(path, &partial).await;
+        return Err(AppError::cancelled("verification model download cancelled"));
+    }
     if written != expected_bytes {
-        let _ = tokio::fs::remove_file(&partial).await;
+        cleanup_verified_partial(path, &partial).await;
         return Err(AppError::validation(format!(
             "verification model is {written} bytes, expected {expected_bytes}"
         )));
     }
-    let path = path.to_path_buf();
-    let sha256 = sha256.to_owned();
-    tokio::task::spawn_blocking(move || {
-        if sha256_file(&partial)? != sha256 {
-            let _ = fs::remove_file(&partial);
-            return Err(AppError::validation(
-                "verification model digest does not match its pinned value",
-            ));
+    let partial_for_verify = partial.clone();
+    let expected_sha256 = sha256.to_owned();
+    let digest_check = tokio::task::spawn_blocking(move || sha256_file(&partial_for_verify))
+        .await
+        .map_err(|error| {
+            AppError::new(
+                if error.is_cancelled() {
+                    crate::error::ErrorKind::Cancelled
+                } else {
+                    crate::error::ErrorKind::Internal
+                },
+                format!("verification model hash task failed: {error}"),
+            )
+        });
+    let actual_sha256 = match digest_check {
+        Ok(Ok(digest)) => digest,
+        Ok(Err(error)) | Err(error) => {
+            cleanup_verified_partial(path, &partial).await;
+            return Err(error);
         }
-        fs::rename(&partial, path).map_err(|error| AppError::from_io(&error))
-    })
-    .await
-    .map_err(|error| {
-        AppError::new(
-            if error.is_cancelled() {
-                crate::error::ErrorKind::Cancelled
-            } else {
-                crate::error::ErrorKind::Internal
-            },
-            format!("verification model hash task failed: {error}"),
-        )
-    })?
+    };
+    if actual_sha256 != expected_sha256 {
+        cleanup_verified_partial(path, &partial).await;
+        return Err(AppError::validation(
+            "verification model digest does not match its pinned value",
+        ));
+    }
+    if cancel.is_some_and(|flag| flag.load(Ordering::Acquire)) {
+        cleanup_verified_partial(path, &partial).await;
+        return Err(AppError::cancelled("verification model download cancelled"));
+    }
+    if let Err(error) = tokio::fs::rename(&partial, path).await {
+        cleanup_verified_partial(path, &partial).await;
+        return Err(AppError::from_io(&error));
+    }
+    let legacy = path.with_extension("part");
+    if legacy != partial {
+        let _ = tokio::fs::remove_file(&legacy).await;
+    }
+    Ok(())
 }
 
 /// Stream the pinned file into `partial` and return the bytes written.
@@ -141,6 +183,7 @@ async fn fetch_verified_part(
     url: &str,
     partial: &Path,
     expected_bytes: u64,
+    enforce_trusted_url: bool,
 ) -> Result<u64, AppError> {
     let response = download_http().get(url).send().await.map_err(|error| {
         download_error(
@@ -148,7 +191,9 @@ async fn fetch_verified_part(
             format!("verification model download failed: {error}"),
         )
     })?;
-    validate_model_download_url(response.url().as_str())?;
+    if enforce_trusted_url {
+        validate_model_download_url(response.url().as_str())?;
+    }
     if !response.status().is_success() {
         return Err(AppError::new(
             if response.status() == reqwest::StatusCode::NOT_FOUND {
