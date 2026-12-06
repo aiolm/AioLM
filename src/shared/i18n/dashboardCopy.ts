@@ -43,8 +43,8 @@ export interface DashboardCopy {
     loadModel: string;
     defaultBadge: string;
     noModelSelected: string;
-    ppTag: string;
-    tgTag: string;
+    prefillTag: string;
+    decodeTag: string;
     requestsShort: string;
     emptyTitle: string;
     emptyDescription: string;
@@ -110,8 +110,8 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
     },
     throughput: {
       sectionTitle: "Inference throughput · Prefill & Decode",
-      prefillTitle: "Prefill (PP)",
-      decodeTitle: "Decode (TG)",
+      prefillTitle: "Prefill",
+      decodeTitle: "Decode",
       allLabel: "Total",
       selectedLabel: "Selected",
       avgLabel: "Avg",
@@ -130,8 +130,8 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       loadModel: "Load model",
       defaultBadge: "Default",
       noModelSelected: "No model configured",
-      ppTag: "PP",
-      tgTag: "TG",
+      prefillTag: "Prefill",
+      decodeTag: "Decode",
       requestsShort: "reqs",
       emptyTitle: "No active model sessions",
       emptyDescription: "Configure or start a local model to inspect live throughput and process telemetry.",
@@ -195,8 +195,8 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
     },
     throughput: {
       sectionTitle: "추론 속도 · Prefill & Decode",
-      prefillTitle: "Prefill (PP)",
-      decodeTitle: "Decode (TG)",
+      prefillTitle: "Prefill",
+      decodeTitle: "Decode",
       allLabel: "전체",
       selectedLabel: "선택",
       avgLabel: "평균",
@@ -215,8 +215,8 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       loadModel: "모델 로드",
       defaultBadge: "기본",
       noModelSelected: "선택된 모델 없음",
-      ppTag: "PP",
-      tgTag: "TG",
+      prefillTag: "Prefill",
+      decodeTag: "Decode",
       requestsShort: "요청",
       emptyTitle: "실행 중인 모델 세션이 없습니다",
       emptyDescription: "로컬 모델을 선택하거나 시작하면 실시간 속도와 프로세스 점유율을 확인할 수 있습니다.",
@@ -280,8 +280,8 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
     },
     throughput: {
       sectionTitle: "推論スループット · Prefill & Decode",
-      prefillTitle: "Prefill (PP)",
-      decodeTitle: "Decode (TG)",
+      prefillTitle: "Prefill",
+      decodeTitle: "Decode",
       allLabel: "全体",
       selectedLabel: "選択",
       avgLabel: "平均",
@@ -300,8 +300,8 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       loadModel: "モデルを読み込む",
       defaultBadge: "デフォルト",
       noModelSelected: "モデル未設定",
-      ppTag: "PP",
-      tgTag: "TG",
+      prefillTag: "Prefill",
+      decodeTag: "Decode",
       requestsShort: "件",
       emptyTitle: "アクティブなモデルセッションがありません",
       emptyDescription: "ローカルモデルを選択して起動すると、リアルタイムの速度とプロセス使用状況が表示されます。",
@@ -365,8 +365,8 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
     },
     throughput: {
       sectionTitle: "推理吞吐率 · Prefill & Decode",
-      prefillTitle: "Prefill (PP)",
-      decodeTitle: "Decode (TG)",
+      prefillTitle: "Prefill",
+      decodeTitle: "Decode",
       allLabel: "总计",
       selectedLabel: "所选",
       avgLabel: "均值",
@@ -385,8 +385,8 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       loadModel: "加载模型",
       defaultBadge: "默认",
       noModelSelected: "未配置模型",
-      ppTag: "PP",
-      tgTag: "TG",
+      prefillTag: "Prefill",
+      decodeTag: "Decode",
       requestsShort: "请求",
       emptyTitle: "暂无活跃模型会话",
       emptyDescription: "选择或启动本地模型后，即可查看实时预填充/解码速率和进程资源占用。",

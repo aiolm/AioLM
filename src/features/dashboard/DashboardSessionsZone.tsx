@@ -209,10 +209,10 @@ export default function DashboardSessionsZone({
 
                     <div className="dashboard-session-metrics app-mono">
                       <span>
-                        {copy.ppTag} {formatTps(pp)} / {formatTps(session.throughput.avgPpTps)}
+                        {copy.prefillTag} {formatTps(pp)} / {formatTps(session.throughput.avgPpTps)}
                       </span>
                       <span>
-                        {copy.tgTag} {formatTps(tg)} / {formatTps(session.throughput.avgTgTps)}
+                        {copy.decodeTag} {formatTps(tg)} / {formatTps(session.throughput.avgTgTps)}
                       </span>
                       <span className="dashboard-session-rss">
                         {formatGibWithUnit(session.rssBytes)} · {copy.requestsShort}{" "}

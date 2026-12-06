@@ -6,16 +6,16 @@ remain attached to the response in conversation history.
 
 | Stage | Token count | Duration | Rate |
 | --- | --- | --- | --- |
-| Input processing (Prefill / PP) | Server `timings.prompt_n`, excluding cached tokens | Server `timings.prompt_ms` | Server `timings.prompt_per_second` |
-| Output generation (Decode / TG) | Server `timings.predicted_n`, including reasoning tokens | Server `timings.predicted_ms` | Server `timings.predicted_per_second` |
+| Input processing (Prefill) | Server `timings.prompt_n`, excluding cached tokens | Server `timings.prompt_ms` | Server `timings.prompt_per_second` |
+| Output generation (Decode) | Server `timings.predicted_n`, including reasoning tokens | Server `timings.predicted_ms` | Server `timings.predicted_per_second` |
 
-Compact rows display PP/TG. Their accessible names and tooltips use the same
-localized phase names as benchmark tables, sharing and exports. Benchmark PP is
-explicitly an estimate; chat PP uses runtime phase timings.
+Compact rows display Prefill/Decode. Their accessible names and tooltips use the same
+localized phase names as benchmark tables, sharing and exports. Benchmark Prefill is
+explicitly an estimate; chat Prefill uses runtime phase timings.
 
 When a server rate is missing, AioLM divides the corresponding stage's token count
-by its duration. Usage fields can supply the TG count from `completion_tokens`,
-or the PP count from `prompt_tokens` minus a known cached-token count. The cache
+by its duration. Usage fields can supply the Decode count from `completion_tokens`,
+or the Prefill count from `prompt_tokens` minus a known cached-token count. The cache
 count comes from `timings.cache_n` or `usage.prompt_tokens_details.cached_tokens`.
 Missing, invalid, or unobservable values display as `—`. Zero counts and durations
 remain zero; a zero duration cannot supply a calculated rate. Counts are never
@@ -31,17 +31,17 @@ The response also shows these details:
   completion or interruption; it updates on streamed events while active.
 - **Cached tokens:** the server-reported prompt tokens reused from cache.
 
-PP/TG durations and rates use server phase measurements. Preparation and client
+Prefill/Decode durations and rates use server phase measurements. Preparation and client
 request timing do not enter those calculations.
 
-Live generation status is separate from the measured PP/TG rows:
+Live generation status is separate from the measured Prefill/Decode rows:
 
 - **Preparing request** covers local send preparation, including server wake-up,
   media preparation, personalization and document retrieval.
-- **Input processing (Prefill / PP) · waiting for the first token** begins when
+- **Input processing (Prefill) · waiting for the first token** begins when
   the chat request starts. It includes transport and server queue time: the chat
   API does not provide a separate event proving when server-side prefill starts.
-- **Output generation (Decode / TG)** begins on the first nonempty answer,
+- **Output generation (Decode)** begins on the first nonempty answer,
   reasoning, or tool name/arguments. Empty role frames and statistics alone do
   not establish generated output. Disabling streamed text buffers the answer,
   not the generation status; Decode remains visible while output is buffered.

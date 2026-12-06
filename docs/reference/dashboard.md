@@ -39,13 +39,13 @@ When `nvidia-smi` reports a GPU, its row is used for that card, and the platform
 
 ## Loaded models
 
-The list shows the default session first, then every named session the app is tracking, whatever its state; the count beside the title is running sessions out of all listed. Models are named as elsewhere in the app; hover over a name for the model's full path. Each row shows the session name, engine, runtime and port, its state, the latest prefill and decode rates (**PP**, **TG**) with their averages, its process memory and the number of requests it is answering.
+The list shows the default session first, then every named session the app is tracking, whatever its state; the count beside the title is running sessions out of all listed. Models are named as elsewhere in the app; hover over a name for the model's full path. Each row shows the session name, engine, runtime and port, its state, the latest prefill and decode rates (**Prefill**, **Decode**) with their averages, its process memory and the number of requests it is answering.
 
 Select a row to show that session's figures in the throughput charts and its process output in the terminal. The bar below the list shows the selected session's address, process ID, uptime and idle time, the API server's state, and **Copy** (address), **Settings** and **Unload** (or **Start**) for that session. **Unload all** stops every running or starting session; **Load model** opens model selection.
 
 ## Inference throughput
 
-Two charts plot prefill (prompt processing, **PP**) and decode (token generation, **TG**) rates in tokens per second.
+Two charts plot prefill (prompt processing) and decode (token generation) rates in tokens per second.
 
 - **Total** adds the live rates of every session that reported one in the last five seconds, so concurrent requests on different models add up. Between requests it falls back to the most recent completed rates.
 - **Selected** shows the selected session's rate when more than one session is loaded.

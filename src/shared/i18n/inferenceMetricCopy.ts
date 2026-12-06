@@ -1,8 +1,8 @@
 import type { Locale } from './i18nCatalog';
 
 const en = {
-  prefill: 'Input processing (Prefill / PP)',
-  decode: 'Output generation (Decode / TG)',
+  prefill: 'Input processing (Prefill)',
+  decode: 'Output generation (Decode)',
   estimated: 'estimated',
   standardDeviation: 'Standard deviation',
   rate: 'Rate',
