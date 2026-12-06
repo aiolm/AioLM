@@ -56,6 +56,16 @@ fn end_update_operation(operation_id: &str) {
     }
 }
 
+struct UpdateOperationGuard {
+    operation_id: String,
+}
+
+impl Drop for UpdateOperationGuard {
+    fn drop(&mut self) {
+        end_update_operation(&self.operation_id);
+    }
+}
+
 fn cancel_update_operation(operation_id: &str) -> Result<(), AppError> {
     let mut cancels = update_cancels();
     match &cancels.running {
@@ -118,6 +128,9 @@ pub(crate) async fn install_app_update(
 ) -> Result<(), AppError> {
     valid_operation_id(&operation_id)?;
     let cancel = begin_update_operation(&operation_id);
+    let operation_guard = UpdateOperationGuard {
+        operation_id: operation_id.clone(),
+    };
     let progress = app.clone();
     let shutdown = app.clone();
     // After the installer is verified and before it spawns, gate new starts
@@ -155,7 +168,7 @@ pub(crate) async fn install_app_update(
         &cancel,
     )
     .await;
-    end_update_operation(&operation_id);
+    drop(operation_guard);
     if let Err(error) = result {
         // The hook runs only after verification, immediately before the
         // spawn, so a failure with the hook run is a failed spawn: hand the
@@ -241,6 +254,18 @@ mod tests {
         let next = begin_update_operation("update-next");
         assert!(next.commit_launch().is_ok());
         end_update_operation("update-next");
+    }
+
+    #[test]
+    fn dropping_update_guard_releases_running_operation() {
+        let _order = cancel_registry();
+        let _cancel = begin_update_operation("update-guard");
+        let guard = UpdateOperationGuard {
+            operation_id: "update-guard".into(),
+        };
+        assert!(update_cancels().running.is_some());
+        drop(guard);
+        assert!(update_cancels().running.is_none());
     }
 
     #[test]

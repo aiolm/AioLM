@@ -85,6 +85,10 @@ export function useExecutionStore(base: AppStore) {
         return next;
       };
       const input = resolve(current);
+      if (options?.skipWhenEmpty && Object.keys(input).length === 0) {
+        setError(null);
+        return current;
+      }
       let inputs: [Partial<AppConfig>, AppConfig] | undefined;
       // A patch carrying a whole library would copy both libraries for little saving; it always expands again.
       if (input.settings_profiles === undefined) {

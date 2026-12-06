@@ -623,6 +623,51 @@ async fn a_model_that_is_still_loading_is_reported_as_loading_not_missing() {
 }
 
 #[tokio::test]
+async fn a_loading_listed_model_returns_model_loading_while_another_model_is_ready() {
+    let api = TestApi::start().await;
+    let upstream = Upstream::json(200, completion("ready answer")).await;
+    api.load_default(&upstream, "worker-a", "C:\\models\\alpha.gguf");
+    *api.listed.lock().unwrap() = vec![
+        "C:\\models\\beta.gguf".into(),
+        "C:\\models\\gamma.gguf".into(),
+    ];
+    let _pending_beta = api
+        .sessions
+        .begin_pending_launch(
+            "s-beta",
+            crate::session::PendingLaunch::new("C:\\models\\beta.gguf", None),
+        )
+        .unwrap();
+
+    let ask = |model: &str| json!({"model":model,"messages":[{"role":"user","content":"hi"}]});
+
+    let ready_resp = api
+        .post("/v1/chat/completions", &ask("alpha.gguf"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(ready_resp.status(), 200);
+
+    let loading_resp = api
+        .post("/v1/chat/completions", &ask("beta.gguf"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(loading_resp.status(), 503);
+    let loading_error: Value = loading_resp.json().await.unwrap();
+    assert_eq!(loading_error["error"]["code"], "model_loading");
+
+    let unloaded_resp = api
+        .post("/v1/chat/completions", &ask("gamma.gguf"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(unloaded_resp.status(), 503);
+    let unloaded_error: Value = unloaded_resp.json().await.unwrap();
+    assert_eq!(unloaded_error["error"]["code"], "model_not_loaded");
+}
+
+#[tokio::test]
 async fn every_route_needs_the_external_key_and_worker_keys_are_refused() {
     let api = TestApi::start().await;
     let upstream = Upstream::json(200, completion("hi")).await;

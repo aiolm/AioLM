@@ -150,6 +150,7 @@ impl TelemetryHub {
 struct SessionMetadataSnapshot {
     id: String,
     name: String,
+    lifecycle: Lifecycle,
     state: String,
     provider: Option<String>,
     runtime_id: Option<String>,
@@ -211,6 +212,7 @@ fn capture_session_metadata(
     let snapshot = SessionMetadataSnapshot {
         id: id.to_owned(),
         name: name.to_owned(),
+        lifecycle: state.lifecycle,
         state: state.lifecycle.as_str().to_owned(),
         provider,
         runtime_id,
@@ -227,6 +229,57 @@ fn capture_session_metadata(
             .map(|error| server::redact_text(error, &state.redaction_secret)),
     };
     (snapshot, teardown)
+}
+
+fn pending_model_display_name(launch: &crate::session::PendingLaunch) -> Option<String> {
+    let trimmed = launch.model.trim();
+    (!trimmed.is_empty()).then(|| crate::model_names::resolve_display_name(trimmed))
+}
+
+fn apply_pending_launch(
+    meta: &mut SessionMetadataSnapshot,
+    launch: &crate::session::PendingLaunch,
+) {
+    meta.lifecycle = Lifecycle::Starting;
+    meta.state = Lifecycle::Starting.as_str().to_owned();
+    meta.model = pending_model_display_name(launch);
+    meta.provider = None;
+    meta.runtime_id = None;
+    meta.url = None;
+    meta.pid = None;
+    meta.process_tree = None;
+    meta.active_requests = 0;
+    meta.uptime_seconds = None;
+    meta.idle_seconds = 0;
+    meta.error = None;
+}
+
+fn pending_session_snapshot(
+    id: String,
+    launch: crate::session::PendingLaunch,
+) -> SessionMetadataSnapshot {
+    let name = if launch.name.is_empty() {
+        id.clone()
+    } else {
+        launch.name.clone()
+    };
+    let model = pending_model_display_name(&launch);
+    SessionMetadataSnapshot {
+        id,
+        name,
+        lifecycle: Lifecycle::Starting,
+        state: Lifecycle::Starting.as_str().to_owned(),
+        provider: None,
+        runtime_id: None,
+        model,
+        url: None,
+        pid: None,
+        process_tree: None,
+        active_requests: 0,
+        uptime_seconds: None,
+        idle_seconds: 0,
+        error: None,
+    }
 }
 
 #[derive(Clone)]
@@ -289,6 +342,20 @@ fn collect_sessions(sources: &SnapshotSources) -> (Vec<SessionTelemetry>, Vec<St
         };
         drop(teardown);
         raw_sessions.push(meta);
+    }
+
+    let mut pending = sources.sessions.pending_launches();
+    for meta in &mut raw_sessions {
+        let Some(index) = pending.iter().position(|(id, _)| id == &meta.id) else {
+            continue;
+        };
+        let (_, launch) = pending.remove(index);
+        if crate::session::shows_pending_launch(meta.lifecycle) {
+            apply_pending_launch(meta, &launch);
+        }
+    }
+    for (id, launch) in pending {
+        raw_sessions.push(pending_session_snapshot(id, launch));
     }
 
     let live_ids: Vec<String> = raw_sessions
@@ -488,5 +555,103 @@ mod tests {
         let without_terminal =
             build_dashboard_frame_from(&sources, &DashboardStreamCursor::default());
         assert!(without_terminal.terminal.is_none());
+    }
+
+    #[test]
+    fn collect_sessions_reflects_pending_launches_without_disrupting_ready_targets() {
+        let state = AppState::default();
+        {
+            let mut default = state.server.lock().unwrap();
+            default.lifecycle = Lifecycle::Failed;
+            default.model = "models/stale.gguf".into();
+            default.url = "http://127.0.0.1:9999/v1".into();
+            default.last_error = Some("previous crash".into());
+            default.execution = Some(crate::config::AppConfig::default());
+        }
+        let default_lease = state
+            .sessions
+            .begin_pending_launch(
+                DEFAULT_SESSION_ID,
+                crate::session::PendingLaunch::new("models/next.gguf", Some("op-default")),
+            )
+            .unwrap();
+        let named_lease = state
+            .sessions
+            .begin_pending_launch(
+                "brand-new",
+                crate::session::PendingLaunch::new("models/queued.gguf", Some("op-named")),
+            )
+            .unwrap();
+
+        let snapshot = build_dashboard_snapshot(&state);
+        let default_row = snapshot
+            .sessions
+            .iter()
+            .find(|s| s.id == DEFAULT_SESSION_ID)
+            .expect("default session");
+        assert_eq!(default_row.state, "starting");
+        assert_eq!(default_row.model.as_deref(), Some("next.gguf"));
+        assert!(default_row.url.is_none());
+        assert!(default_row.error.is_none());
+        assert!(default_row.provider.is_none());
+        assert!(default_row.runtime_id.is_none());
+
+        let named_row = snapshot
+            .sessions
+            .iter()
+            .find(|s| s.id == "brand-new")
+            .expect("brand-new pending session");
+        assert_eq!(named_row.state, "starting");
+        assert_eq!(named_row.model.as_deref(), Some("queued.gguf"));
+
+        drop(default_lease);
+        drop(named_lease);
+
+        let child = if cfg!(windows) {
+            std::process::Command::new("cmd")
+                .args(["/C", "ping -n 30 127.0.0.1 >NUL"])
+                .spawn()
+                .unwrap()
+        } else {
+            std::process::Command::new("sh")
+                .args(["-c", "sleep 30"])
+                .spawn()
+                .unwrap()
+        };
+        {
+            let mut default = state.server.lock().unwrap();
+            default.begin_launch();
+            default.attach_starting(
+                child,
+                "http://127.0.0.1:1/v1".into(),
+                "secret".into(),
+                "models/serving.gguf".into(),
+                String::new(),
+                String::new(),
+            );
+            default.mark_ready();
+        }
+        let replacement_lease = state
+            .sessions
+            .begin_pending_launch(
+                DEFAULT_SESSION_ID,
+                crate::session::PendingLaunch::new("models/replacement.gguf", Some("op-replace")),
+            )
+            .unwrap();
+        let ready_snapshot = build_dashboard_snapshot(&state);
+        let default_ready = ready_snapshot
+            .sessions
+            .iter()
+            .find(|s| s.id == DEFAULT_SESSION_ID)
+            .unwrap();
+        assert_eq!(default_ready.state, "running");
+        assert_eq!(default_ready.model.as_deref(), Some("serving.gguf"));
+        drop(replacement_lease);
+        let teardown = {
+            let mut default = state.server.lock().unwrap();
+            default.lifecycle = Lifecycle::Stopped;
+            default.take_child()
+        };
+        drop(teardown);
     }
 }

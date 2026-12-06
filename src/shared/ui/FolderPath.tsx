@@ -16,7 +16,8 @@ export default function FolderPath({ label, path, empty, className }: {
   className?: string;
 }) {
   const labelId = useId();
-  const shown = path ? normalizeDisplayPath(path) : empty;
+  const trimmed = path?.trim();
+  const shown = trimmed ? normalizeDisplayPath(trimmed) : empty;
   return (
     <div role="group" aria-labelledby={labelId} className={`folder-path${className ? ` ${className}` : ""}`}>
       <span id={labelId} className="folder-path__label">{label}</span>

@@ -213,4 +213,29 @@ describe("application update lifecycle", () => {
     complete(); await install;
     expect(store.getSnapshot().phase).toBe("installer-started");
   });
+
+  it("clears cancelling state when installing progress arrives before an in-flight cancel rejects", async () => {
+    const { store, client, emit } = fixture();
+    await store.check();
+    let complete!: () => void;
+    let rejectCancel!: (reason?: unknown) => void;
+    client.install.mockImplementationOnce(() => new Promise<undefined>(resolve => { complete = () => resolve(undefined); }));
+    client.cancel.mockImplementationOnce(() => new Promise<undefined>((_, reject) => { rejectCancel = reject; }));
+    const install = store.install();
+    await Promise.resolve(); await Promise.resolve();
+    emit({ phase: "verifying", downloaded: 100, total: 100 });
+
+    const cancelPromise = store.cancel();
+    expect(getTaskSnapshot().find(item => item.id === APP_UPDATE_TASK_ID)?.state).toBe("cancelling");
+
+    emit({ phase: "installing", downloaded: 100, total: 100 });
+    expect(getTaskSnapshot().find(item => item.id === APP_UPDATE_TASK_ID)).toMatchObject({ state: "running", cancel: undefined });
+
+    rejectCancel(new Error("the installer is already opening"));
+    await cancelPromise;
+    expect(getTaskSnapshot().find(item => item.id === APP_UPDATE_TASK_ID)).toMatchObject({ state: "running", cancel: undefined });
+
+    complete();
+    await install;
+  });
 });

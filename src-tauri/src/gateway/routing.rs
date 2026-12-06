@@ -78,6 +78,7 @@ impl ModelSource {
         );
         let mut ready = Vec::new();
         let mut loading = 0;
+        let mut loading_models: Vec<(String, String)> = Vec::new();
         for (session_id, target, err) in targets {
             let teardown;
             let mut state = lock(&target);
@@ -92,20 +93,30 @@ impl ModelSource {
             };
             // The model is read, and its label resolved from disk, only after
             // the session lock is released.
-            let ready_model = match state.lifecycle {
-                Lifecycle::Ready if !state.url.is_empty() && !state.api_key.is_empty() => Some((
-                    state.url.clone(),
-                    state.api_key.clone(),
-                    state.model.clone(),
-                )),
+            let (ready_model, starting_model) = match state.lifecycle {
+                Lifecycle::Ready if !state.url.is_empty() && !state.api_key.is_empty() => (
+                    Some((
+                        state.url.clone(),
+                        state.api_key.clone(),
+                        state.model.clone(),
+                    )),
+                    None,
+                ),
                 Lifecycle::Starting => {
                     loading += 1;
-                    None
+                    let model = (!state.model.trim().is_empty()).then(|| state.model.clone());
+                    (None, Some(model))
                 }
-                _ => None,
+                _ => (None, None),
             };
             drop(state);
             drop(teardown);
+            if let Some(Some(model)) = starting_model {
+                let model_id = crate::model_names::resolve_display_name(&model);
+                if !model_id.is_empty() {
+                    loading_models.push((session_id.clone(), model_id));
+                }
+            }
             if let Some((url, key, model)) = ready_model {
                 let resolved = crate::model_names::resolve_display_name(&model);
                 let model_id = if resolved.is_empty() {
@@ -125,7 +136,16 @@ impl ModelSource {
         }
         // A load the app accepted but has not spawned yet (queued, validating
         // or stopping the model it replaces) is loading too, not missing.
-        loading += self.sessions.pending_launches().len();
+        let pending = self.sessions.pending_launches();
+        loading += pending.len();
+        for (session_id, launch) in pending {
+            if !launch.model.trim().is_empty() {
+                let model_id = crate::model_names::resolve_display_name(&launch.model);
+                if !model_id.is_empty() {
+                    loading_models.push((session_id, model_id));
+                }
+            }
+        }
         ready.sort_by(|a, b| (&a.model_id, &a.session_id).cmp(&(&b.model_id, &b.session_id)));
         // Two sessions serving the same file must stay individually
         // addressable, so each is advertised with its session id appended.
@@ -137,7 +157,11 @@ impl ModelSource {
                     format!("{}@{}", ready[index].model_id, ready[index].session_id);
             }
         }
-        Catalog { ready, loading }
+        Catalog {
+            ready,
+            loading,
+            loading_models,
+        }
     }
 
     /// Resolve `requested` against the sessions ready right now and lease the
@@ -202,11 +226,15 @@ pub(super) struct Candidate {
 pub(super) struct Catalog {
     pub ready: Vec<Candidate>,
     loading: usize,
+    loading_models: Vec<(String, String)>,
 }
 
 pub(super) enum RouteError {
     NoModel {
         loading: bool,
+    },
+    Loading {
+        requested: String,
     },
     Required {
         available: Vec<String>,
@@ -239,6 +267,12 @@ impl RouteError {
                 "model_loading",
                 "a model is still loading; retry when it is ready",
             ),
+            Self::Loading { requested } => ApiError::new(
+                503,
+                "model_loading",
+                format!("the model `{requested}` is still loading; retry when it is ready"),
+            )
+            .with_param("model"),
             Self::NoModel { loading: false } => ApiError::new(
                 503,
                 "model_not_loaded",
@@ -343,6 +377,13 @@ impl Catalog {
                     .iter()
                     .map(|candidate| candidate.advertised.clone())
                     .collect(),
+            });
+        }
+        if self.loading_models.iter().any(|(session_id, model_id)| {
+            model_id == name || format!("{model_id}@{session_id}") == name
+        }) {
+            return Err(RouteError::Loading {
+                requested: name.to_string(),
             });
         }
         Err(RouteError::NotFound {
@@ -824,5 +865,40 @@ mod tests {
             source.acquire(None),
             Err(RouteError::NoModel { .. })
         ));
+    }
+
+    #[test]
+    fn a_loading_model_is_reported_as_loading_even_while_another_model_is_ready() {
+        let (source, default, sessions) = source();
+        ready(&default, "http://127.0.0.1:1/v1", "key-d", "alpha.gguf");
+        let _pending = sessions
+            .begin_pending_launch(
+                "s1",
+                crate::session::PendingLaunch::new("models/beta.gguf", None),
+            )
+            .unwrap();
+        let starting = sessions.get_or_create("s2", "Starting").unwrap();
+        {
+            let mut state = starting.state.lock().unwrap();
+            state.lifecycle = Lifecycle::Starting;
+            state.model = "models/gamma.gguf".into();
+        }
+        assert_eq!(resolved(&source, Some("alpha.gguf")), Ok("default".into()));
+        assert_eq!(
+            resolved(&source, Some("beta.gguf")),
+            Err("model_loading".into())
+        );
+        assert_eq!(
+            resolved(&source, Some("beta.gguf@s1")),
+            Err("model_loading".into())
+        );
+        assert_eq!(
+            resolved(&source, Some("gamma.gguf")),
+            Err("model_loading".into())
+        );
+        assert_eq!(
+            resolved(&source, Some("unloaded.gguf")),
+            Err("model_not_found".into())
+        );
     }
 }

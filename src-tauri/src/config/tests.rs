@@ -286,6 +286,23 @@ fn the_api_lists_only_loaded_models_until_the_user_chooses_more() {
     assert!(!crate::config::execution::snapshot(&chosen).contains_key("api_listed_models"));
 }
 
+#[test]
+fn api_listed_models_validation_rejects_nul_oversized_and_excess_entries() {
+    let mut cfg = AppConfig {
+        api_listed_models: vec!["models/bad\0.gguf".into()],
+        ..AppConfig::default()
+    };
+    assert!(cfg.validate().is_err());
+
+    cfg.api_listed_models = vec!["x".repeat(32_769)];
+    assert!(cfg.validate().is_err());
+
+    cfg.api_listed_models = (0..=MAX_API_LISTED_MODELS)
+        .map(|i| format!("models/m-{i}.gguf"))
+        .collect();
+    assert!(cfg.validate().is_err());
+}
+
 fn write_config(path: &Path, value: &serde_json::Value) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, serde_json::to_vec_pretty(value).unwrap()).unwrap();

@@ -521,7 +521,10 @@ pub(crate) async fn realign_saved_gpu_placement(
     cfg.active_build = build;
 }
 
-fn needs_saved_gpu_realignment(previous: &config::AppConfig, cfg: &config::AppConfig) -> bool {
+pub(super) fn needs_saved_gpu_realignment(
+    previous: &config::AppConfig,
+    cfg: &config::AppConfig,
+) -> bool {
     // These backend/device names belong to the managed llama.cpp adapter.
     // Other adapters retain dormant legacy fields in project/profile snapshots;
     // changing those fields must not probe llama.cpp or replace their placement.

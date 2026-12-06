@@ -43,4 +43,14 @@ describe('model catalog', () => {
     act(() => invalidateModelCatalog());
     await waitFor(() => expect(vi.mocked(listModels).mock.calls.length).toBe(calls + 1));
   });
+  it('marks empty directories settled without starting a scan and stays unsettled while disabled', () => {
+    const { result, rerender } = renderHook(({ dir, enabled }) => useModelCatalog(dir, enabled), {
+      initialProps: { dir: '   ', enabled: true },
+    });
+    expect(result.current.loading).toBe(false);
+    expect(result.current.settled).toBe(true);
+    expect(listModels).not.toHaveBeenCalled();
+    rerender({ dir: '   ', enabled: false });
+    expect(result.current.settled).toBe(false);
+  });
 });

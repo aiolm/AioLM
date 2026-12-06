@@ -669,15 +669,18 @@ fn resolve_snapshot(cfg: &config::AppConfig, path: &Path) -> Result<PathBuf, App
     Ok(candidate)
 }
 
-/// `.{name}.{uuid}.part` (download staging) and `.{name}.tmp-{uuid}` (manifest
-/// replacement) are left only by an interrupted write of the listed `name`.
+/// `.{name}.{id}.part` (16-hex resumable or 32-hex legacy download staging)
+/// and `.{name}.tmp-{uuid}` (32-hex manifest replacement) are left only by an
+/// interrupted write of the listed `name`.
 fn staged_name(file_name: &str) -> Option<&str> {
     let rest = file_name.strip_prefix('.')?;
-    let (name, id) = match rest.strip_suffix(".part") {
-        Some(value) => value.rsplit_once('.')?,
-        None => rest.rsplit_once(".tmp-")?,
-    };
-    (id.len() == 32 && id.bytes().all(|value| value.is_ascii_hexdigit())).then_some(name)
+    let is_hex = |value: &str| value.bytes().all(|byte| byte.is_ascii_hexdigit());
+    if let Some(value) = rest.strip_suffix(".part") {
+        let (name, id) = value.rsplit_once('.')?;
+        return ((id.len() == 16 || id.len() == 32) && is_hex(id)).then_some(name);
+    }
+    let (name, id) = rest.rsplit_once(".tmp-")?;
+    (id.len() == 32 && is_hex(id)).then_some(name)
 }
 
 /// Everything deleting an app-owned snapshot removes, validated before any
@@ -1500,6 +1503,10 @@ mod tests {
             Some("model.safetensors")
         );
         assert_eq!(
+            staged_name(".model.safetensors.0123456789abcdef.part"),
+            Some("model.safetensors")
+        );
+        assert_eq!(
             staged_name(&format!(".config.json.tmp-{id}")),
             Some("config.json")
         );
@@ -1508,6 +1515,7 @@ mod tests {
             ".model.safetensors.part",
             &format!("model.{id}.part"),
             ".model.short.part",
+            ".config.json.tmp-0123456789abcdef",
             &format!(".model.{}.part", "g".repeat(32)),
         ] {
             assert_eq!(staged_name(name), None, "{name}");

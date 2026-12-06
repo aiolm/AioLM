@@ -97,7 +97,7 @@ function fixture(activeModel = alpha, failure?: Error, pauseAfterGuard = false, 
       cfg, status: { state: 'stopped' }, busy: false,
       bootState: 'ready', bootError: null, actionError: null, statusPollError: null,
       getConfig: () => current.current, getConfigRevision: () => writes.length + 1,
-      updateConfig, loadConfig: async () => undefined, refreshStatus: async () => undefined,
+      updateConfig, loadConfig: async () => { const latest = structuredClone(saved); current.current = latest; setCfg(latest); }, refreshStatus: async () => undefined,
       start: async () => '', stop: async () => undefined,
       clearActionError: () => undefined, clearErrors: () => undefined,
     };
@@ -116,6 +116,7 @@ function fixture(activeModel = alpha, failure?: Error, pauseAfterGuard = false, 
       return { started: hold.started.promise, release: hold.response.resolve };
     },
     failNextSave(error: Error) { nextSaveFailure = error; },
+    simulateExternalSave(patch: Partial<AppConfig>) { saved = { ...saved, ...patch }; },
   };
 }
 
@@ -482,7 +483,7 @@ function pendingDeletionFixture() {
       cfg, status: { state: 'stopped' }, busy: false,
       bootState: 'ready', bootError: null, actionError: null, statusPollError: null,
       getConfig: () => current.current, getConfigRevision: () => writes.length + 1,
-      updateConfig, loadConfig: async () => undefined, refreshStatus: async () => undefined,
+      updateConfig, loadConfig: async () => { const latest = structuredClone(saved); current.current = latest; setCfg(latest); }, refreshStatus: async () => undefined,
       start: async () => '', stop: async () => undefined,
       clearActionError: () => undefined, clearErrors: () => undefined,
     };
@@ -687,6 +688,40 @@ describe('model deletion request ownership', () => {
       });
     } finally {
       storageSpy.mockRestore();
+    }
+  });
+
+  it('reloads CLI-saved selection changes before releasing and deleting the target', async () => {
+    const f = fixture('');
+    render(<f.View />);
+    f.simulateExternalSave({ active_model: alpha });
+    await beginAlphaDeletion();
+    await act(async () => { f.release(); await f.guarded; });
+    expect(f.guardReads).toEqual([{ ...f.initial, active_model: '' }]);
+    await waitFor(() => expect(f.removed.has(alpha)).toBe(true));
+  });
+
+  it('renders distinct confirmation rows when two sessions share the same display name', async () => {
+    const f = fixture(beta);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      vi.mocked(api.modelDeletionPlan).mockResolvedValueOnce({
+        ...planFor(f.saved(), alpha),
+        sessions: [
+          { id: 's1', name: 'Shared', primary_model: alpha, mmproj: null, draft_model: null },
+          { id: 's2', name: 'Shared', primary_model: null, mmproj: alpha, draft_model: null },
+        ],
+      });
+      render(<f.View />);
+      const remove = await screen.findByRole('button', { name: 'Delete: alpha.gguf' });
+      await waitFor(() => expect(remove).toBeEnabled());
+      fireEvent.click(remove);
+      const items = await screen.findAllByRole('listitem');
+      expect(items).toHaveLength(2);
+      expect(consoleError).not.toHaveBeenCalledWith(expect.stringContaining('same key'), expect.anything(), expect.anything());
+      expect(consoleError).not.toHaveBeenCalledWith(expect.stringContaining('same key'), expect.anything());
+    } finally {
+      consoleError.mockRestore();
     }
   });
 });

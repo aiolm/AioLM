@@ -1,5 +1,6 @@
 import type { AppConfig, ModelDeletionPlan, SessionDefinition } from '../../shared/api/types';
 import type { SettingsProfileLibrary } from '../../shared/config/settingsProfiles';
+import { modelPathIdentity } from '../../shared/lib/displayPaths';
 import { sessionConfig } from '../../shared/runtime/sessionUtils';
 
 /**
@@ -12,6 +13,24 @@ import { sessionConfig } from '../../shared/runtime/sessionUtils';
 const SELECTION_KEYS = ['active_model', 'mmproj', 'spec_draft_model'] as const;
 type SelectionKey = typeof SELECTION_KEYS[number];
 type ReleasedKey = SelectionKey | 'spec_type';
+
+function normalizeIdentity(value: string): string {
+  const identity = modelPathIdentity(value);
+  return identity.length > 1 ? identity.replace(/\/+$/, '') : identity;
+}
+
+function sameModelPath(left: string | null | undefined, right: string | null | undefined): boolean {
+  return Boolean(left && right) && normalizeIdentity(left!) === normalizeIdentity(right!);
+}
+
+function matchesDeletedPath(value: string, deleted: readonly string[]): boolean {
+  if (!value) return false;
+  const valueIdentity = normalizeIdentity(value);
+  return deleted.some(target => {
+    const targetIdentity = normalizeIdentity(target);
+    return targetIdentity !== '' && (valueIdentity === targetIdentity || valueIdentity.startsWith(`${targetIdentity}/`));
+  });
+}
 
 /** Mirrors the backend: a speculative type inherited from the runtime defaults is not in use. */
 export function speculativeEnabled(cfg: Pick<AppConfig, 'spec_type' | 'runtime_defaults'>): boolean {
@@ -39,9 +58,9 @@ export function releaseSelection(current: AppConfig, plan: ModelDeletionPlan): S
   const release: SelectionRelease = { patch: {}, previous: {} };
   for (const key of SELECTION_KEYS) {
     const saved = plan[key];
-    if (saved != null && current[key] === saved) {
+    if (saved != null && sameModelPath(current[key], saved)) {
       release.patch[key] = '';
-      release.previous[key] = saved;
+      release.previous[key] = current[key];
     }
   }
   if (release.patch.spec_draft_model !== undefined && speculativeEnabled(current)) {
@@ -66,11 +85,11 @@ function cleanSession(current: AppConfig, definition: SessionDefinition, plan: M
   const models = { ...definition.models };
   let execution = definition.execution;
   let changed = false;
-  if (binding.mmproj != null && models.mmproj === binding.mmproj) {
+  if (binding.mmproj != null && sameModelPath(models.mmproj, binding.mmproj)) {
     models.mmproj = '';
     changed = true;
   }
-  if (binding.draft_model != null && models.draft_model === binding.draft_model) {
+  if (binding.draft_model != null && sameModelPath(models.draft_model, binding.draft_model)) {
     // The session may inherit its speculative type from the saved settings,
     // so judge what it would launch with, and turn it off for this session only.
     if (speculativeEnabled(sessionConfig(current, definition))) execution = { ...(execution ?? {}), spec_type: 'none' };
@@ -88,11 +107,11 @@ type ProfileSettings = SettingsProfileLibrary['applied'][string]['settings'];
 function cleanSettings(settings: ProfileSettings, binding: { mmproj: string | null; spec_draft_model: string | null }): ProfileSettings | null {
   const next = { ...settings };
   let touched = false;
-  if (binding.mmproj != null && next.mmproj === binding.mmproj) {
+  if (binding.mmproj != null && sameModelPath(next.mmproj, binding.mmproj)) {
     next.mmproj = '';
     touched = true;
   }
-  if (binding.spec_draft_model != null && next.spec_draft_model === binding.spec_draft_model) {
+  if (binding.spec_draft_model != null && sameModelPath(next.spec_draft_model, binding.spec_draft_model)) {
     if (next.spec_type !== undefined && speculativeEnabled({ spec_type: next.spec_type, runtime_defaults: next.runtime_defaults })) {
       next.spec_type = 'none';
     }
@@ -106,7 +125,7 @@ function cleanProfiles(library: SettingsProfileLibrary, plan: ModelDeletionPlan)
   const applied = { ...library.applied };
   let changed = false;
   for (const { key, model } of plan.profile_applications) {
-    if (applied[key]?.model === model) {
+    if (sameModelPath(applied[key]?.model, model)) {
       delete applied[key];
       changed = true;
     }
@@ -131,6 +150,29 @@ function cleanProfiles(library: SettingsProfileLibrary, plan: ModelDeletionPlan)
 }
 
 /**
+ * Whether the backend deletion plan (read from disk) references bindings missing
+ * from the in-memory config snapshot (for instance, edited externally by the CLI).
+ */
+export function deletionPlanDivergesFromConfig(current: AppConfig, plan: ModelDeletionPlan): boolean {
+  if (SELECTION_KEYS.some(key => plan[key] != null && !sameModelPath(current[key], plan[key]))) return true;
+  const listed = current.api_listed_models ?? [];
+  if (plan.api_listed_models.some(path => !listed.some(item => sameModelPath(item, path)))) return true;
+  const sessions = current.sessions ?? [];
+  for (const binding of plan.sessions) {
+    const definition = sessions.find(entry => entry.id === binding.id);
+    if (!definition) return true;
+    if (binding.primary_model != null && !sameModelPath(definition.models.primary_model, binding.primary_model)) return true;
+    if (binding.mmproj != null && !sameModelPath(definition.models.mmproj, binding.mmproj)) return true;
+    if (binding.draft_model != null && !sameModelPath(definition.models.draft_model, binding.draft_model)) return true;
+  }
+  if (plan.profile_applications.length > 0 || plan.profile_settings.length > 0 || plan.profile_entries.length > 0) {
+    const cleaned = current.settings_profiles ? cleanProfiles(current.settings_profiles, plan) : null;
+    if (!cleaned) return true;
+  }
+  return false;
+}
+
+/**
  * After the deletion: drop what still names the deleted model. That includes
  * a model, projector or draft selected again while the deletion ran, which
  * now points at a file that is gone, as well as the API list, saved sessions
@@ -140,11 +182,11 @@ export function referenceCleanup(current: AppConfig, plan: ModelDeletionPlan, de
   const patch: Partial<AppConfig> = {};
   for (const key of SELECTION_KEYS) {
     const value = current[key];
-    if (value && (deleted.includes(value) || value === plan[key])) patch[key] = '';
+    if (value && (matchesDeletedPath(value, deleted) || sameModelPath(value, plan[key]))) patch[key] = '';
   }
   if (patch.spec_draft_model !== undefined && speculativeEnabled(current)) patch.spec_type = 'none';
   const listed = current.api_listed_models ?? [];
-  const kept = listed.filter(value => !plan.api_listed_models.includes(value));
+  const kept = listed.filter(value => !matchesDeletedPath(value, deleted) && !plan.api_listed_models.some(planned => sameModelPath(value, planned)));
   if (kept.length !== listed.length) patch.api_listed_models = kept;
   const sessions = current.sessions ?? [];
   const cleaned = sessions.map(definition => cleanSession(current, definition, plan));

@@ -37,11 +37,12 @@ pub(crate) async fn save_config(
     // `base` is the settings the window applied its change to. Another writer,
     // such as `aiolm-cli`, may have saved since: keep what it wrote and apply
     // only the window's own change.
-    let mut cfg = match base {
-        Some(base) => config::concurrent::merge_app_save(&latest, &base, &cfg)?,
+    let realign_source = realign_source_for_save(base.as_ref(), &cfg, &latest);
+    let mut cfg = match base.as_ref() {
+        Some(base) => config::concurrent::merge_app_save(&latest, base, &cfg)?,
         None => cfg,
     };
-    crate::commands::runtimes::realign_saved_gpu_placement(&latest, &mut cfg).await;
+    crate::commands::runtimes::realign_saved_gpu_placement(realign_source, &mut cfg).await;
     let prepared = config::profiles::prepare_config_update(&latest, &cfg)?;
     if prepared.close_to_tray && !latest.close_to_tray && !crate::tray::host_available() {
         return Err(AppError::unavailable(
@@ -76,6 +77,17 @@ pub(crate) async fn save_config(
         // Restore the tray to match the setting that remains on disk.
         let _ = crate::tray::apply(&app, had_tray);
     })
+}
+
+fn realign_source_for_save<'a>(
+    base: Option<&'a config::AppConfig>,
+    cfg: &config::AppConfig,
+    latest: &'a config::AppConfig,
+) -> &'a config::AppConfig {
+    match base {
+        Some(base) if config::concurrent::runtime_selection_changed(base, cfg) => base,
+        _ => latest,
+    }
 }
 
 fn should_skip_migration_paths(identifier: &str, skip_legacy: bool) -> bool {
@@ -173,5 +185,46 @@ mod tests {
         let error = isolated_launch_at_login_result(true).unwrap_err();
         assert_eq!(error.kind, ErrorKind::Unavailable);
         assert!(error.message.contains("isolated development builds"));
+    }
+
+    #[test]
+    fn realign_source_uses_base_only_when_desktop_changed_runtime_selection() {
+        let mut base = config::AppConfig {
+            active_backend: "cuda".into(),
+            active_build: "b1".into(),
+            ..Default::default()
+        };
+        base.gpu.gpu_ids = vec!["cuda-0".into()];
+        let latest = config::AppConfig {
+            active_backend: "vulkan".into(),
+            active_build: "b9".into(),
+            ..base.clone()
+        };
+
+        // Desktop bumped active_build on the same cuda backend while CLI moved disk to vulkan:
+        // comparing against `base` avoids re-aligning cuda GPUs as if moving from vulkan -> cuda.
+        let bumped = config::AppConfig {
+            active_build: "b2".into(),
+            ..base.clone()
+        };
+        let merged = config::concurrent::merge_app_save(&latest, &base, &bumped).unwrap();
+        let source = realign_source_for_save(Some(&base), &bumped, &latest);
+        assert_eq!(source.active_backend, "cuda");
+        assert!(!crate::commands::runtimes::needs_saved_gpu_realignment(
+            source, &merged
+        ));
+
+        // Unrelated edit keeps `latest` as reference (preserving CLI backend/gpu without triggering realignment).
+        let port_edit = config::AppConfig {
+            port: 9001,
+            ..base.clone()
+        };
+        let merged_port = config::concurrent::merge_app_save(&latest, &base, &port_edit).unwrap();
+        let port_source = realign_source_for_save(Some(&base), &port_edit, &latest);
+        assert_eq!(port_source.active_backend, "vulkan");
+        assert!(!crate::commands::runtimes::needs_saved_gpu_realignment(
+            port_source,
+            &merged_port
+        ));
     }
 }

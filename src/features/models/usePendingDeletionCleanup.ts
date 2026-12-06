@@ -27,10 +27,7 @@ export function usePendingDeletionCleanup(store: Pick<AppStore, 'cfg' | 'getConf
       }
       for (const { id, paths, plan } of pending) {
         try {
-          const current = latest.current.getConfig();
-          if (current && Object.keys(referenceCleanup(current, plan, paths)).length > 0) {
-            await latest.current.updateConfig(value => referenceCleanup(value, plan, paths));
-          }
+          await latest.current.updateConfig(value => referenceCleanup(value, plan, paths), { skipWhenEmpty: true });
           for (const path of paths) forgetExecution(path);
           await api.finishModelDeletion(id);
         } catch {

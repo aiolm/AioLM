@@ -23,7 +23,7 @@ import { invalidateModelCatalog, MODEL_CATALOG_CHANGED } from '../model-settings
 import { forgetExecution } from '../../shared/state/modelExecutionState';
 import { ModelDeletionNotice } from './ModelDeletionNotice';
 import { deletionRefusal, modelDeletionCopy } from './modelDeletionCopy';
-import { hasReferences, hasSelection, referenceCleanup, releaseSelection, restoreSelection, type SelectionRelease } from './modelDeletionRelease';
+import { deletionPlanDivergesFromConfig, hasReferences, hasSelection, referenceCleanup, releaseSelection, restoreSelection, type SelectionRelease } from './modelDeletionRelease';
 import type { ModelSortOrder } from './modelSortCopy';
 import { modelUpdatesCopy } from './modelUpdatesCopy';
 import { isCurrentScan, nextScanGeneration } from "./scanGeneration";
@@ -367,6 +367,10 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
       notify(`${t("ui.deleteFailed")}: ${refusal(error)}`);
       return;
     }
+    const beforeConfirm = store.getConfig();
+    if (beforeConfirm && deletionPlanDivergesFromConfig(beforeConfirm, plan)) {
+      await store.loadConfig().catch(() => undefined);
+    }
     const remove = async () => {
       setPendingConfirm(null);
       // A benchmark may have started while the confirmation was open.
@@ -397,9 +401,8 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
         const release = released.value;
         /** Put back what the release saved, keeping any value chosen since; true once nothing is left to undo. */
         const undoRelease = async () => {
-          const current = store.getConfig();
-          if (!release || !current || Object.keys(restoreSelection(current, release)).length === 0) return true;
-          return store.updateConfig(latest => restoreSelection(latest, release), { skipProfileSync: true }).then(() => true, () => false);
+          if (!release || Object.keys(release.previous).length === 0) return true;
+          return store.updateConfig(latest => restoreSelection(latest, release), { skipProfileSync: true, skipWhenEmpty: true }).then(() => true, () => false);
         };
         try {
           await api.deleteModel(model.path, model.shards?.files, journal);
@@ -411,11 +414,8 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
         forgetExecution(model.path);
         notify(t("ui.deletedModelNamed", { name: formatModelLabel(model.name) }));
         const deleted = model.shards?.files ?? [model.path];
-        const current = store.getConfig();
         try {
-          if (current && Object.keys(referenceCleanup(current, plan, deleted)).length > 0) {
-            await store.updateConfig(latest => referenceCleanup(latest, plan, deleted));
-          }
+          await store.updateConfig(latest => referenceCleanup(latest, plan, deleted), { skipWhenEmpty: true });
           await finish();
         } catch (error) {
           notify(deletionCopy.cleanupFailed.replace('{error}', error instanceof Error ? error.message : String(error)));

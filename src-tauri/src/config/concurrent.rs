@@ -79,21 +79,34 @@ pub fn lock(wait: Duration) -> Result<ConfigFileLock, AppError> {
     lock_at(&super::config_path(), wait)
 }
 
+const RUNTIME_GROUP: &[&str] = &[
+    "active_provider",
+    "active_runtime",
+    "active_backend",
+    "active_build",
+    "gpu",
+];
+
 /// Fields that only make sense together: when a save changes one of them, the
 /// whole group comes from that save, never half from another writer.
 const GROUPS: &[&[&str]] = &[
     // A runtime selection, and the devices named in that runtime's enumeration.
-    &[
-        "active_provider",
-        "active_runtime",
-        "active_backend",
-        "active_build",
-        "gpu",
-    ],
+    RUNTIME_GROUP,
     &["active_model", "mmproj"],
+    // Speculative drafting couples the mode with its draft model.
+    &["spec_type", "spec_draft_model"],
     // The micro-batch is validated against the batch.
     &["batch_size", "ubatch_size"],
 ];
+
+/// Whether the desktop save changed any runtime/GPU field relative to `base`.
+pub(crate) fn runtime_selection_changed(base: &AppConfig, ours: &AppConfig) -> bool {
+    base.active_provider != ours.active_provider
+        || base.active_runtime != ours.active_runtime
+        || base.active_backend != ours.active_backend
+        || base.active_build != ours.active_build
+        || base.gpu != ours.gpu
+}
 
 /// Names a field that inherits its runtime default. The CLI drops a field from
 /// it when setting the field, so it is merged entry by entry.
@@ -153,17 +166,38 @@ pub fn merge_app_save(
             None => merged.remove(*key),
         };
     }
-    if changed.contains(RUNTIME_DEFAULTS) {
+    let theirs_defaults = entries(&theirs);
+    let mut kept = if changed.contains(RUNTIME_DEFAULTS) {
         let (before, after) = (entries(&base), entries(&ours));
-        let mut kept: Vec<Value> = entries(&theirs)
-            .into_iter()
+        let mut kept: Vec<Value> = theirs_defaults
+            .iter()
             .filter(|entry| after.contains(entry) || !before.contains(entry))
+            .cloned()
             .collect();
         for entry in after {
             if !before.contains(&entry) && !kept.contains(&entry) {
                 kept.push(entry);
             }
         }
+        kept
+    } else {
+        theirs_defaults.clone()
+    };
+    let ours_defaults = entries(&ours);
+    for key in &changed {
+        if *key == RUNTIME_DEFAULTS || !crate::tuning_defaults::is_known(key) {
+            continue;
+        }
+        let token = Value::String((*key).to_owned());
+        if ours_defaults.contains(&token) {
+            if !kept.contains(&token) {
+                kept.push(token);
+            }
+        } else {
+            kept.retain(|entry| entry != &token);
+        }
+    }
+    if changed.contains(RUNTIME_DEFAULTS) || kept != theirs_defaults {
         merged.insert(RUNTIME_DEFAULTS.into(), Value::Array(kept));
     }
     serde_json::from_value(Value::Object(merged))
@@ -359,5 +393,58 @@ mod tests {
             Some(7)
         );
         super::super::profiles::prepare_config_update(&theirs, &merged).unwrap();
+    }
+
+    #[test]
+    fn speculative_fields_and_grouped_runtime_defaults_merge_consistently() {
+        let base = AppConfig {
+            batch_size: 2048,
+            ubatch_size: 512,
+            runtime_defaults: vec!["ubatch_size".into()],
+            ..config()
+        };
+        // CLI customized ubatch_size (clearing it from runtime_defaults) and changed draft model.
+        let theirs = AppConfig {
+            ubatch_size: 256,
+            runtime_defaults: Vec::new(),
+            spec_type: "draft".into(),
+            spec_draft_model: "models/cli-draft.gguf".into(),
+            ..base.clone()
+        };
+        // Desktop changed batch_size while keeping ubatch_size inherited, and turned speculation off.
+        let ours = AppConfig {
+            batch_size: 4096,
+            spec_type: "none".into(),
+            spec_draft_model: "models/old-draft.gguf".into(),
+            ..base.clone()
+        };
+        let merged = merge_app_save(&theirs, &base, &ours).unwrap();
+        assert_eq!(merged.batch_size, 4096);
+        assert_eq!(merged.ubatch_size, 512);
+        assert_eq!(merged.runtime_defaults, vec!["ubatch_size"]);
+        assert_eq!(merged.spec_type, "none");
+        assert_eq!(merged.spec_draft_model, "models/old-draft.gguf");
+    }
+
+    #[test]
+    fn runtime_selection_changed_detects_runtime_and_gpu_edits() {
+        let base = config();
+        assert!(!runtime_selection_changed(
+            &base,
+            &AppConfig {
+                port: 9001,
+                ..base.clone()
+            }
+        ));
+        assert!(runtime_selection_changed(
+            &base,
+            &AppConfig {
+                active_build: "b2".into(),
+                ..base.clone()
+            }
+        ));
+        let mut gpu_changed = base.clone();
+        gpu_changed.gpu.gpu_ids = vec!["0".into()];
+        assert!(runtime_selection_changed(&base, &gpu_changed));
     }
 }

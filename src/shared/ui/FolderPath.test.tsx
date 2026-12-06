@@ -18,4 +18,11 @@ describe("FolderPath", () => {
     render(<FolderPath label="Destination" path={null} empty="Loading" />);
     expect(screen.getByRole("group", { name: "Destination" })).toHaveTextContent("Loading");
   });
+
+  it("treats whitespace-only paths as empty instead of showing an empty mono span", () => {
+    render(<FolderPath label="Destination" path="   " empty="Not set" />);
+    const group = screen.getByRole("group", { name: "Destination" });
+    expect(group).toHaveTextContent("Not set");
+    expect(within(group).getByText("Not set")).toHaveAttribute("title", "Not set");
+  });
 });

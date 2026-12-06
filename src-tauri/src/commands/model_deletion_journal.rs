@@ -263,6 +263,14 @@ fn pending_at(path: &Path) -> Result<Vec<PendingCleanup>, AppError> {
         .collect())
 }
 
+fn is_missing_error(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::NotFound
+}
+
+fn path_gone(path: &Path) -> bool {
+    matches!(fs::symlink_metadata(path), Err(error) if is_missing_error(&error))
+}
+
 /// Whether every file the deletion targeted is gone. A snapshot counts as
 /// deleted once its manifest is gone: the manifest is removed last, and the
 /// folder itself may stay behind holding files the user added.
@@ -270,12 +278,9 @@ fn deletion_finished(entry: &Entry) -> bool {
     if entry.snapshot {
         let manifest =
             Path::new(&entry.paths[0]).join(crate::providers::artifacts::SNAPSHOT_MANIFEST);
-        return fs::symlink_metadata(manifest).is_err();
+        return path_gone(&manifest);
     }
-    entry
-        .paths
-        .iter()
-        .all(|path| fs::symlink_metadata(path).is_err())
+    entry.paths.iter().all(|path| path_gone(Path::new(path)))
 }
 
 fn can_restore_path(previous: &str) -> bool {
@@ -958,5 +963,22 @@ mod tests {
         assert_eq!(cfg.active_model, "");
         assert_eq!(cfg.mmproj, kept_mmproj);
         assert!(!scratch.journal().exists());
+    }
+
+    #[test]
+    fn only_not_found_counts_as_deleted_file() {
+        let scratch = Scratch::new("missing-kind");
+        let existing = scratch.config().with_file_name("present.gguf");
+        fs::write(&existing, b"ok").unwrap();
+        let gone = scratch.config().with_file_name("gone.gguf");
+        assert!(path_gone(&gone));
+        assert!(!path_gone(&existing));
+        assert!(is_missing_error(&std::io::Error::from(
+            std::io::ErrorKind::NotFound
+        )));
+        assert!(!is_missing_error(&std::io::Error::from(
+            std::io::ErrorKind::PermissionDenied
+        )));
+        assert!(!is_missing_error(&std::io::Error::other("offline device")));
     }
 }

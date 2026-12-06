@@ -785,6 +785,16 @@ impl AppConfig {
         if self.models_dir.len() > 32_768 || self.active_model.len() > 32_768 {
             return Err("model paths are too long".into());
         }
+        if self.api_listed_models.len() > MAX_API_LISTED_MODELS {
+            return Err(format!(
+                "too many api_listed_models entries (max {MAX_API_LISTED_MODELS})"
+            ));
+        }
+        for path in &self.api_listed_models {
+            if path.len() > 32_768 || path.contains('\0') {
+                return Err("api_listed_models path is invalid or too long".into());
+            }
+        }
         for adapter in &self.lora_adapters {
             if adapter.path.len() > 32_768 || adapter.path.contains('\0') {
                 return Err("LoRA adapter path is invalid or too long".into());

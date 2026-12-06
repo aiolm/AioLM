@@ -6,6 +6,8 @@ export interface ConfigSaveOptions {
   deletionRecord?: string;
   /** Skip profile library sync and execution memory caching for temporary release/rollback saves. */
   skipProfileSync?: boolean;
+  /** Skip publishing/persisting when the resolved patch has no fields to change. */
+  skipWhenEmpty?: boolean;
 }
 
 export function createConfigSaveQueue<T extends object>(
@@ -28,6 +30,9 @@ export function createConfigSaveQueue<T extends object>(
       }
 
       const resolvedPatch = typeof patch === "function" ? patch(previous) : patch;
+      if (options?.skipWhenEmpty && Object.keys(resolvedPatch).length === 0) {
+        return previous;
+      }
       const next = { ...previous, ...resolvedPatch };
       publish(next);
       try {

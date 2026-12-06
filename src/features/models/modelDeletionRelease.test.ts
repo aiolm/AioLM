@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AppConfig, ModelDeletionPlan, SessionDefinition } from '../../shared/api/types';
 import type { SettingsProfile, SettingsProfileLibrary } from '../../shared/config/settingsProfiles';
 import { testConfig } from '../../testing/appStore';
-import { referenceCleanup, releaseSelection, restoreSelection, speculativeEnabled } from './modelDeletionRelease';
+import { deletionPlanDivergesFromConfig, referenceCleanup, releaseSelection, restoreSelection, speculativeEnabled } from './modelDeletionRelease';
 
 const deleted = '/models/draft.gguf';
 const other = '/models/other.gguf';
@@ -154,5 +154,23 @@ describe('cleaning references after a deletion', () => {
       profile_applications: [{ key: 'model:deleted', model: deleted }],
     }), [deleted]);
     expect(result.settings_profiles).toBeUndefined();
+  });
+
+  it('matches paths across separators/case and snapshot child prefixes, and detects CLI divergence', () => {
+    const winDraft = String.raw`C:\Models\Draft.GGUF`;
+    const winSnap = String.raw`C:\Models\hf\Org\Repo\snapshots\0123456789abcdef0123456789abcdef01234567`;
+    const current = config({
+      spec_draft_model: 'c:/models/draft.gguf',
+      api_listed_models: [`${winSnap}/model.safetensors`, other],
+    });
+    const release = releaseSelection(current, plan({ spec_draft_model: winDraft }));
+    expect(release.patch).toEqual({ spec_draft_model: '', spec_type: 'none' });
+    expect(deletionPlanDivergesFromConfig(current, plan({ spec_draft_model: winDraft, api_listed_models: ['C:/models/hf/org/repo/snapshots/0123456789abcdef0123456789abcdef01234567/model.safetensors'] }))).toBe(false);
+    expect(deletionPlanDivergesFromConfig(current, plan({ active_model: '/models/cli-selected.gguf' }))).toBe(true);
+
+    const cleaned = referenceCleanup(current, plan(), [winDraft, `${winSnap}/`]);
+    expect(cleaned.spec_draft_model).toBe('');
+    expect(cleaned.spec_type).toBe('none');
+    expect(cleaned.api_listed_models).toEqual([other]);
   });
 });

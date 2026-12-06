@@ -903,13 +903,10 @@ describe("models listed while not loaded", () => {
     expect(section.getByText("Not in the library")).toBeVisible();
 
     fireEvent.click(beta);
-    await waitFor(() => expect(store.updateConfig).toHaveBeenCalledWith({
-      api_listed_models: ["models/alpha.gguf", "models/gone.gguf", "models/beta.gguf"],
-    }));
+    await waitFor(() => expect(store.cfg?.api_listed_models).toEqual(["models/alpha.gguf", "models/gone.gguf", "models/beta.gguf"]));
+    expect(vi.mocked(store.updateConfig).mock.calls[0]?.[0]).toBeTypeOf("function");
     fireEvent.click(await section.findByRole("switch", { name: "gone.gguf" }));
-    await waitFor(() => expect(store.updateConfig).toHaveBeenLastCalledWith({
-      api_listed_models: ["models/alpha.gguf", "models/beta.gguf"],
-    }));
+    await waitFor(() => expect(store.cfg?.api_listed_models).toEqual(["models/alpha.gguf", "models/beta.gguf"]));
     expect(api.listModels).toHaveBeenCalledWith("models", expect.any(String));
     modelLifecycleCommands().forEach((command) => expect(command).not.toHaveBeenCalled());
   });
@@ -925,5 +922,62 @@ describe("models listed while not loaded", () => {
     expect(within(waiting).getByText("Not loaded")).toBeVisible();
     const loaded = screen.getByText("loaded.gguf").closest("li")!;
     expect(within(loaded).queryByText("Not loaded")).toBeNull();
+  });
+
+  it("settles immediately when the model folder is empty and avoids missing-badge flicker across tab reactivation", async () => {
+    const emptyStore = createTestStore({ models_dir: "", api_listed_models: [] });
+    const emptyView = render(page(emptyStore));
+    const emptySection = within(await screen.findByRole("region", { name: "Models to list" }));
+    expect(await emptySection.findByText("The model library has no models yet.")).toBeVisible();
+    expect(emptySection.queryByText("Reading the model library…")).toBeNull();
+    emptyView.unmount();
+
+    let finishScan!: (value: { models: Array<{ name: string; path: string; size_mb: number; is_vision: boolean }>; truncated: boolean }) => void;
+    vi.mocked(api.listModels).mockReset()
+      .mockResolvedValueOnce(library({ name: "alpha.gguf", path: "models/alpha.gguf" }))
+      .mockImplementationOnce(() => new Promise(resolve => { finishScan = resolve; }));
+    const activeStore = createTestStore({ models_dir: "models", api_listed_models: ["models/alpha.gguf"] });
+    const view = render(<ActivePanelContext.Provider value={true}>{page(activeStore)}</ActivePanelContext.Provider>);
+    const section = within(await screen.findByRole("region", { name: "Models to list" }));
+    await section.findByRole("switch", { name: "alpha.gguf" });
+
+    view.rerender(<ActivePanelContext.Provider value={false}>{page(activeStore)}</ActivePanelContext.Provider>);
+    view.rerender(<ActivePanelContext.Provider value={true}>{page(activeStore)}</ActivePanelContext.Provider>);
+    expect(section.queryByText("Not in the library")).toBeNull();
+    expect(section.getByText("Reading the model library…")).toBeVisible();
+    finishScan(library({ name: "alpha.gguf", path: "models/alpha.gguf" }));
+    expect(await section.findByRole("switch", { name: "alpha.gguf" })).toHaveAttribute("aria-checked", "true");
+    expect(section.queryByText("Not in the library")).toBeNull();
+  });
+
+  it("matches listed model paths by normalized identity and preserves concurrent listed updates", async () => {
+    const winAlpha = String.raw`C:\Models\Alpha.gguf`;
+    const slashAlpha = "C:/models/alpha.gguf";
+    vi.mocked(api.listModels).mockResolvedValue(library(
+      { name: "alpha.gguf", path: slashAlpha },
+      { name: "beta.gguf", path: "C:/models/beta.gguf" },
+    ));
+    const store = createTestStore({ models_dir: "C:/models", api_listed_models: [winAlpha] });
+    const save = store.updateConfig;
+    let firstClick = true;
+    store.updateConfig = vi.fn<AppStore["updateConfig"]>(async (patch, options) => {
+      if (firstClick && typeof patch === "function") {
+        firstClick = false;
+        store.cfg!.api_listed_models = [winAlpha, "C:/models/other-saved.gguf"];
+      }
+      return save(patch, options);
+    });
+
+    render(page(store));
+    const section = within(await screen.findByRole("region", { name: "Models to list" }));
+    const alphaSwitch = await section.findByRole("switch", { name: "alpha.gguf" });
+    expect(alphaSwitch).toHaveAttribute("aria-checked", "true");
+    expect(section.queryByText("Not in the library")).toBeNull();
+
+    fireEvent.click(section.getByRole("switch", { name: "beta.gguf" }));
+    await waitFor(() => expect(store.cfg?.api_listed_models).toEqual([winAlpha, "C:/models/other-saved.gguf", "C:/models/beta.gguf"]));
+
+    fireEvent.click(alphaSwitch);
+    await waitFor(() => expect(store.cfg?.api_listed_models).toEqual(["C:/models/other-saved.gguf", "C:/models/beta.gguf"]));
   });
 });

@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { AppStore } from '../../shared/state/store';
 import { useI18n } from '../../shared/i18n/i18n';
-import { formatModelLabel, modelDisplayName, normalizeDisplayPath } from '../../shared/lib/displayPaths';
+import { formatModelLabel, modelDisplayName, modelPathIdentity, normalizeDisplayPath } from '../../shared/lib/displayPaths';
 import { useModelCatalog } from '../model-settings/useModelCatalog';
 import Badge from '../../shared/ui/Badge';
 import ModelIcon from '../../shared/ui/ModelIcon';
@@ -30,30 +30,31 @@ export default function ApiListedModels({ store, active, onSaved, onError }: Pro
   const catalog = useModelCatalog(store.cfg?.models_dir ?? '', active && !!store.cfg);
   const listed = store.cfg?.api_listed_models ?? [];
   const [saving, setSaving] = useState<string | null>(null);
-  // The catalog reports nothing loading before its first scan starts, so only
-  // a scan seen running and then finished says what the library holds.
-  const [scanStarted, setScanStarted] = useState(false);
-  useEffect(() => { if (catalog.loading) setScanStarted(true); }, [catalog.loading]);
-  const scanned = scanStarted && !catalog.loading && !catalog.error;
+  const scanned = active && !!store.cfg && catalog.settled;
 
   // A projector only accompanies a model; it never answers a request itself.
   const library = catalog.models.filter(model => !model.is_vision && model.artifact?.role !== 'projector');
-  const known = new Set(library.map(model => model.path));
+  const known = new Set(library.map(model => modelPathIdentity(model.path)));
+  const listedIds = new Set(listed.map(modelPathIdentity));
   // A listed model that left the library stays listed until it is turned off
-  // here, so it is shown first rather than hidden. Without a finished scan
+  // here, so it is shown first rather than hidden. Without a settled scan
   // nothing is known to be missing, but a failed scan still shows the listed
   // models so they can be turned off.
   const rows: Row[] = scanned || catalog.error ? [
-    ...listed.filter(path => !known.has(path)).map(path => ({ path, label: modelDisplayName(path), missing: scanned })),
+    ...listed.filter(path => !known.has(modelPathIdentity(path))).map(path => ({ path, label: modelDisplayName(path), missing: scanned })),
     ...library.map(model => ({ path: model.path, label: formatModelLabel(model.name), missing: false })),
   ] : [];
 
   const toggle = async (path: string, on: boolean) => {
     if (saving !== null) return;
-    const next = on ? [...listed.filter(item => item !== path), path] : listed.filter(item => item !== path);
+    const targetId = modelPathIdentity(path);
     setSaving(path);
     try {
-      await store.updateConfig({ api_listed_models: next });
+      await store.updateConfig(current => {
+        const existing = current.api_listed_models ?? [];
+        const without = existing.filter(item => modelPathIdentity(item) !== targetId);
+        return { api_listed_models: on ? [...without, path] : without };
+      });
       onSaved();
     } catch (cause) {
       onError(cause instanceof Error ? cause.message : String(cause));
@@ -81,7 +82,7 @@ export default function ApiListedModels({ store, active, onSaved, onError }: Pro
           <code id={labelId} title={normalizeDisplayPath(row.path)}><ModelIcon model={row.path} />{row.label}</code>
           {row.missing && <Badge tone="warning">{copy.listedMissing}</Badge>}
         </span>
-        <Switch id={`api-listed-switch-${index}`} checked={listed.includes(row.path)} aria-labelledby={labelId} aria-describedby="api-listed-hint"
+        <Switch id={`api-listed-switch-${index}`} checked={listedIds.has(modelPathIdentity(row.path))} aria-labelledby={labelId} aria-describedby="api-listed-hint"
           disabled={!store.cfg || saving !== null} onChange={on => { void toggle(row.path, on); }} />
       </li>;
     })}</ul>}

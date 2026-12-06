@@ -108,7 +108,7 @@ export function createUpdateStore(client: UpdateClient) {
           publish({ phase: progress.phase, progress: { ...progress, total } });
           if (progress.phase === "installing") {
             cancelInstall = null;
-            updateTask(APP_UPDATE_TASK_ID, { cancel: undefined });
+            updateTask(APP_UPDATE_TASK_ID, { state: "running", cancel: undefined });
           }
           if (progress.phase === "downloading") {
             samples = appendDownloadSample(samples, progress.downloaded, Date.now());
