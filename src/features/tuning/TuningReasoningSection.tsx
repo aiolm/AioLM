@@ -106,7 +106,7 @@ export default function TuningReasoningSection({
             className="w-full"
           /><span id={`${id}-reasoning-preserve-hint`} className="text-xs text-muted">{help.reasoningPreserve}</span></>}</TuningDefaultField>
         </div>
-        <div className="flex min-w-0 flex-col gap-1.5">
+        {!requestReadOnly && <div className="flex min-w-0 flex-col gap-1.5">
           <TuningDefaultField fieldKey="reasoning_effort" label={t("ui.reasoningEffort")}>{(resetAction) => <><div className="flex flex-wrap items-center justify-between gap-2">
             <div className="tuning-field-title">
               <label htmlFor={`${id}-reasoning-effort`} className="text-sm text-ink"><TuningOptionLabel fieldKey="reasoning_effort" label={t("ui.reasoningEffort")} /></label>
@@ -134,7 +134,7 @@ export default function TuningReasoningSection({
             disabled={disabled || requestReadOnly}
             className="w-full"
           /><span id={`${id}-reasoning-effort-hint`} className="text-xs text-muted">{help.reasoningEffort}</span></>}</TuningDefaultField>
-        </div>
+        </div>}
       </div>
       <div className="mt-4 grid gap-4 app-form-grid">
         <NumericFieldGrid fields={REASONING_FIELDS} cfg={cfg} drafts={numericDrafts} disabled={disabled} onChange={onNumericChange} onCommit={onNumericCommit} />

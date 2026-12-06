@@ -3,7 +3,7 @@ import type { AppConfig, DeviceReport, InstalledRuntime } from '../../../shared/
 import { isNativeRuntimeAvailable } from '../../../shared/api/transport';
 import type { CommandSyntax } from '../../../shared/api/runtimeHelp';
 import { errorMessage } from '../../../shared/api/errors';
-import type { ProfileApplication } from '../../../shared/config/settingsProfiles';
+import { emptyProfileLibrary, ensureProfileLibrary, type ProfileApplication } from '../../../shared/config/settingsProfiles';
 import { usesRuntimeDefault } from '../../../shared/config/tuningDefaults';
 import { settingDefaultInfo } from '../../../shared/config/defaultValueDisplay';
 import { useI18n } from '../../../shared/i18n/i18n';
@@ -20,6 +20,7 @@ import { providerOf, providerDisplayName, providerCommandPreview, type CommandPr
 import { providerCopy } from '../../../shared/i18n/providerCopy';
 import CommandLineViewer, { type CommandLineKind } from '../../../shared/ui/CommandLineViewer';
 import Badge from '../../../shared/ui/Badge';
+import { CustomSelect } from '../../../shared/ui/CustomSelect';
 import FeedbackBanner from '../../../shared/ui/FeedbackBanner';
 import RuntimeSelectionLabel from '../../../shared/ui/RuntimeSelectionLabel';
 import { commandToolsCopy } from '../../../shared/i18n/commandToolsCopy';
@@ -28,10 +29,11 @@ import { useProfileRuntimeSchema } from '../../model-settings/profiles/useProfil
 import { maskPreview } from '../../runtimes/schema/optionPresentation';
 import { sensitiveEntryTokenStrings } from '../../runtimes/schema/sensitiveEntryTokens';
 
-export function BenchmarkEnvironment({ config, application, temporary = false, device, runtimes, active, busy, onRuntimeVerified }: {
+export function BenchmarkEnvironment({ config, application, temporary = false, device, runtimes, active, busy, onRuntimeVerified, onSelectProfile }: {
   config: AppConfig; application: ProfileApplication; temporary?: boolean; device: DeviceReport | null;
   runtimes: readonly InstalledRuntime[]; active: boolean; busy: boolean;
   onRuntimeVerified?: () => void;
+  onSelectProfile?: (profileId: string) => void;
 }) {
   const { locale } = useI18n();
   const id = useId();
@@ -92,7 +94,16 @@ export function BenchmarkEnvironment({ config, application, temporary = false, d
       engine_argv: rawPreview.engine_argv && mask(rawPreview.engine_argv),
     };
   })() : null;
-  const profile = config.settings_profiles?.entries.find(entry => entry.id === application.profile_id);
+  const engineProfiles = ensureProfileLibrary(
+    config.settings_profiles ?? emptyProfileLibrary(),
+    provider,
+  ).entries.filter(entry => (entry.provider ?? 'llama.cpp') === provider);
+  const profile = engineProfiles.find(entry => entry.id === application.profile_id);
+  const profileOptions = engineProfiles.map(entry => ({
+    value: entry.id,
+    label: profileDisplayName(entry, locale),
+  }));
+  const selectedProfileId = profile?.id ?? engineProfiles[0]?.id ?? '';
   const profileName = profile ? profileDisplayName(profile, locale) : application.profile_name || copy.unknown;
   const value = (key: 'ctx_size' | 'parallel' | 'ngl' | 'threads' | 'batch_size' | 'ubatch_size' | 'cache_type_k' | 'cache_type_v' | 'flash_attn') => {
     // These dedicated controls are app-managed; launch filters their raw aliases.
@@ -139,7 +150,25 @@ export function BenchmarkEnvironment({ config, application, temporary = false, d
   return <section className="performance-environment" aria-labelledby={`${id}-title`}>
     <h3 id={`${id}-title`} className="performance-column-title">{copy.title}</h3>
     <dl className="performance-environment-overview">
-      <div><dt>{copy.profile}</dt><dd className="performance-environment-profile"><span>{normalizeDisplayText(profileName)}</span>{temporary && <Badge tone="info">{copy.temporaryOverride}</Badge>}</dd></div>
+      <div>
+        <dt>{copy.profile}</dt>
+        <dd className="performance-environment-profile">
+          {onSelectProfile && profileOptions.length > 0 ? (
+            <CustomSelect
+              size="sm"
+              className="performance-environment-profile-select"
+              ariaLabel={copy.profile}
+              value={selectedProfileId}
+              disabled={busy}
+              options={profileOptions}
+              onChange={onSelectProfile}
+            />
+          ) : (
+            <span>{normalizeDisplayText(profileName)}</span>
+          )}
+          {temporary && <Badge tone="info">{copy.temporaryOverride}</Badge>}
+        </dd>
+      </div>
       <div><dt>{providerCopy[locale].engine}</dt><dd>{providerDisplayName(provider)}</dd></div>
       <div><dt>{copy.runtime}</dt><dd>{llama ? config.active_backend ? `${config.active_backend} · ${runtimeVersionLabel(runtimes, config.active_backend, config.active_build)}` : copy.unknown : <RuntimeSelectionLabel config={config} />}</dd></div>
     </dl>
@@ -155,7 +184,7 @@ export function BenchmarkEnvironment({ config, application, temporary = false, d
           <div><dt>{copy.batch}</dt><dd>{value('batch_size')} / {value('ubatch_size')}</dd></div>
           <div><dt>{copy.cache}</dt><dd>{value('cache_type_k')} / {value('cache_type_v')}</dd></div>
           <div><dt>{copy.flash}</dt><dd>{value('flash_attn')}</dd></div>
-        </dl> : <RuntimeProfileValues settings={config} provider={provider} schema={schema} config={config} disabled={!active || busy} mode="current" showRuntime={false} onRuntimeVerified={onRuntimeVerified} />}
+        </dl> : <RuntimeProfileValues settings={config} provider={provider} schema={schema} config={config} disabled={!active || busy} mode="current" showRuntime={false} benchmark onRuntimeVerified={onRuntimeVerified} />}
       </div>
     </details>
     <details className="performance-environment-disclosure">

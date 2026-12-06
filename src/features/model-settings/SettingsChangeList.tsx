@@ -1,12 +1,11 @@
 import { useI18n } from '../../shared/i18n/i18n';
 import type { ExecutionSettings } from '../../shared/config/executionSettings';
-import { changedSettings } from '../../shared/config/settingsProfiles';
+import { changedSettings, profileSettingsSnapshot } from '../../shared/config/settingsProfiles';
 import { settingDefaultInfo } from '../../shared/config/defaultValueDisplay';
 import DefaultValue from '../../shared/ui/DefaultValue';
 import type { ReactNode } from 'react';
 import type { ServerOption } from '../../shared/config/serverOptions';
 import { normalizeDisplayPath } from '../../shared/lib/displayPaths';
-import { runtimeVersionLabel, useInstalledRuntimes } from '../../shared/runtime/installedRuntimes';
 import { profileControlCopy, profileFieldLabel } from './copy/profileControlCopy';
 import { providerDisplayName, providerOf, type AppConfig } from '../../shared/api';
 import { useProfileRuntimeSchema } from './profiles/useProfileRuntimeSchema';
@@ -39,7 +38,7 @@ export function valueRenderer(locale: keyof typeof profileControlCopy) {
 
 /** How many option rows a save would show, counting the prompt as one. */
 export function changeCount(saved: Partial<ExecutionSettings>, current: Partial<ExecutionSettings>, savedPrompt: string, currentPrompt: string): number {
-  return changedSettings(saved, current).length + (savedPrompt === currentPrompt ? 0 : 1);
+  return changedSettings(profileSettingsSnapshot(saved), profileSettingsSnapshot(current)).length + (savedPrompt === currentPrompt ? 0 : 1);
 }
 
 /**
@@ -63,12 +62,8 @@ export default function SettingsChangeList({ saved, current, savedPrompt, curren
   // only options no reviewed help describes stay hidden as unverified.
   const view = schema.view;
   const mask = profileValueMask(view, saved.provider_options?.[schema.provider] ?? {}, current.provider_options?.[schema.provider] ?? {});
-  const installedRuntimes = useInstalledRuntimes(providerOf(current) === 'llama.cpp' || providerOf(saved) === 'llama.cpp');
   const renderChange = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0 ? '{}' : render(value);
-  // A build id is storage identity; the person reads the version it names.
-  const renderBuild = (key: string, value: unknown, backend: string | undefined) =>
-    key === 'active_build' && typeof value === 'string' && value ? runtimeVersionLabel(installedRuntimes, backend ?? '', value) : renderChange(value);
-  const changes = changedSettings(saved, current);
+  const changes = changedSettings(profileSettingsSnapshot(saved), profileSettingsSnapshot(current));
   const renderOption = (path: string[], value: unknown) => {
     if (value === undefined) return copy.empty;
     const [, provider, key] = path;
@@ -96,8 +91,8 @@ export default function SettingsChangeList({ saved, current, savedPrompt, curren
         if (index === 1 && change.path?.[0] === 'provider_options' && key === schema.provider) return providerDisplayName(schema.provider);
         return profileFieldLabel(change.path?.[0] === 'provider_options' ? mask(key) : key, locale);
       }).join(' · '),
-      change.path?.[0] === 'provider_options' ? renderOption(change.path, change.before) : change.beforeInherited ? <DefaultValue info={settingDefaultInfo(change.key, runtimeOptions, runtimeVerified, locale, { selected: true, previousRuntime: runtimeChanged })} /> : renderBuild(change.key, change.before, saved.active_backend),
-      change.path?.[0] === 'provider_options' ? renderOption(change.path, change.after) : change.afterInherited ? <DefaultValue info={settingDefaultInfo(change.key, runtimeOptions, runtimeVerified, locale, { selected: true })} /> : renderBuild(change.key, change.after, current.active_backend)))}
+      change.path?.[0] === 'provider_options' ? renderOption(change.path, change.before) : change.beforeInherited ? <DefaultValue info={settingDefaultInfo(change.key, runtimeOptions, runtimeVerified, locale, { selected: true, previousRuntime: runtimeChanged })} /> : renderChange(change.before),
+      change.path?.[0] === 'provider_options' ? renderOption(change.path, change.after) : change.afterInherited ? <DefaultValue info={settingDefaultInfo(change.key, runtimeOptions, runtimeVerified, locale, { selected: true })} /> : renderChange(change.after)))}
     {promptChanged && row('__prompt', copy.prompt, savedPrompt || copy.empty, currentPrompt || copy.empty)}
   </dl>;
 }

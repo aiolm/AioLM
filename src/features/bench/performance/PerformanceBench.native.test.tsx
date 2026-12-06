@@ -12,6 +12,7 @@ import { snapshotModelName } from '../../../shared/api/providers';
 import type { SnapshotDisplayName } from '../../../shared/api/providers';
 import { effectiveSchema } from '../../../testing/effectiveSchema';
 import { servingBenchmark } from '../../../testing/servingBenchmark';
+import { saveBenchmarkTargetSelection } from './benchmarkTargetStorage';
 
 vi.mock('../../model-settings/ModelSettingsProvider', () => ({ useModelSettings: () => null }));
 vi.mock('../../../shared/api/transport', () => ({ isNativeRuntimeAvailable: () => true, listen: vi.fn(async () => () => undefined) }));
@@ -61,6 +62,7 @@ const declaredLabel = (name: string): SnapshotDisplayName => ({ name, selected: 
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
   vi.mocked(snapshotModelName).mockReset();
   for (const task of getTaskSnapshot()) removeTask(task.id);
   vi.mocked(repository.initializeBenchmarkHistory).mockResolvedValue({ records: [recovered], total: 1, next_offset: null });
@@ -102,6 +104,11 @@ describe('native benchmark history UI', () => {
     }));
     vi.mocked(repository.rememberBenchmarkResult).mockResolvedValue({ records: [], total: 0, next_offset: null });
     const selectedStore = { ...store, cfg: { ...testConfig, active_provider: 'vllm' as const, active_runtime: 'synthetic-runtime', active_model: externalSnapshot } };
+    saveBenchmarkTargetSelection({
+      runtime: { active_provider: 'vllm', active_runtime: 'synthetic-runtime' },
+      application: { provider: 'vllm', model: externalSnapshot, settings: {}, system_prompt: '' },
+      temporary: false,
+    });
     try {
       renderPanel(selectedStore);
       await waitFor(() => expect(snapshotModelName).toHaveBeenCalledWith(externalSnapshot));

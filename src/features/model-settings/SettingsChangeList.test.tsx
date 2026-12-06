@@ -138,4 +138,43 @@ describe('profile save change list', () => {
     for (const value of ['OLD-PRIVATE', 'NEW-PRIVATE']) expect(container).not.toHaveTextContent(value);
     expect(container).not.toHaveTextContent('Needs a compatibility check');
   });
+
+  it('excludes runtime selection keys from change rows and count while keeping previousRuntime awareness', () => {
+    const options = parseRuntimeHelp('--top-k N                 top k (default: 41)');
+    const saved = {
+      active_provider: 'llama.cpp' as const,
+      active_runtime: '',
+      active_backend: '',
+      active_build: '',
+      top_k: 40,
+      runtime_defaults: ['top_k'],
+    };
+    const current = {
+      active_provider: 'llama.cpp' as const,
+      active_runtime: '',
+      active_backend: 'vulkan',
+      active_build: '1.1.1-dev',
+      top_k: 12,
+      runtime_defaults: [],
+    };
+    render(<I18nProvider initialLocale="en"><SettingsChangeList
+      saved={saved} current={current} savedPrompt="" currentPrompt=""
+      runtimeOptions={options} runtimeVerified
+    /></I18nProvider>);
+    const rows = screen.getAllByRole('term').map(term => term.parentElement!);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.querySelector('dt')).toHaveTextContent('Top K');
+    expect(description(rows[0]!.querySelector('.settings-profile-change-before'))).toBe('using runtime default (Reference value: 40, 0 = disabled)');
+    expect(description(rows[0]!.querySelector('.settings-profile-change-after'))).toBe('12');
+    expect(screen.queryByText('Runtime')).not.toBeInTheDocument();
+    expect(screen.queryByText('Runtime build')).not.toBeInTheDocument();
+    expect(screen.queryByText('Inference engine')).not.toBeInTheDocument();
+    expect(changeCount(saved, current, '', '')).toBe(1);
+    expect(changeCount(
+      saved,
+      { ...saved, active_backend: 'vulkan', active_build: '1.1.1-dev' },
+      '',
+      '',
+    )).toBe(0);
+  });
 });

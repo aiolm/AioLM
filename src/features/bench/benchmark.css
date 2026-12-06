@@ -35,6 +35,7 @@
 .performance-environment-overview > div { display: contents; }
 .performance-environment-overview dd { font-weight: 500; }
 .performance-environment-profile { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.performance-environment-profile-select { flex: 1 1 10rem; min-width: 0; max-width: 100%; }
 /* Key settings and hardware stay one click away; each disclosure owns the
    separator above it instead of the lists inside. */
 .performance-environment-disclosure { min-width: 0; border-top: 1px solid var(--ui-border); }

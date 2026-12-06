@@ -5,7 +5,7 @@ import { I18nProvider } from '../../../shared/i18n/i18n';
 import { testConfig } from '../../../testing/appStore';
 import { rtProbe } from '../../../shared/api';
 import type { AppConfig, DeviceReport, RuntimeCapabilities } from '../../../shared/api/types';
-import { materializeProfileApplication } from '../../../shared/config/settingsProfiles';
+import { materializeProfileApplication, type SettingsProfileLibrary } from '../../../shared/config/settingsProfiles';
 import * as api from '../../../shared/api';
 import * as providers from '../../../shared/api/providers';
 import { effectiveSchema, schemaOption } from '../../../testing/effectiveSchema';
@@ -293,6 +293,106 @@ describe('benchmark execution environment', () => {
     );
     expect(term('Profile')).toHaveTextContent('Example profile');
     expect(within(term('Profile') as HTMLElement).getByText('Benchmark override')).toBeVisible();
+    await waitFor(() => expect(rtProbe).toHaveBeenCalled());
+  });
+
+  it('lets users switch between profiles of the active engine only and disables while busy', async () => {
+    const library: SettingsProfileLibrary = {
+      version: 1,
+      revision: 1,
+      default_profile_id: 'profile-fast',
+      legacy_imported: true,
+      applied: {},
+      entries: [
+        {
+          id: 'profile-fast',
+          provider: 'llama.cpp',
+          name: 'Fast llama',
+          scope: 'global',
+          revision: 1,
+          settings: { ngl: 32 },
+        },
+        {
+          id: 'profile-balanced',
+          provider: 'llama.cpp',
+          name: 'Balanced llama',
+          scope: 'global',
+          revision: 1,
+          settings: { ngl: 16 },
+        },
+        {
+          id: 'profile-vllm-only',
+          provider: 'vllm',
+          name: 'vLLM Profile',
+          scope: 'global',
+          revision: 1,
+          settings: { provider_options: { vllm: {} } },
+        },
+      ],
+    };
+    const configWithProfiles: AppConfig = { ...cfg, settings_profiles: library };
+    const application = materializeProfileApplication(configWithProfiles, '', library.entries[0]!);
+    const onSelectProfile = vi.fn();
+
+    const rendered = render(
+      <I18nProvider initialLocale="en">
+        <BenchmarkEnvironment
+          config={configWithProfiles}
+          application={application}
+          temporary={false}
+          device={device}
+          runtimes={[]}
+          active
+          busy={false}
+          onSelectProfile={onSelectProfile}
+        />
+      </I18nProvider>,
+    );
+
+    const select = screen.getByRole('combobox', { name: 'Profile' });
+    expect(select).toHaveTextContent('Fast llama');
+    fireEvent.click(select);
+    expect(await screen.findByRole('option', { name: 'Fast llama' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Balanced llama' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'vLLM Profile' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('option', { name: 'Balanced llama' }));
+    expect(onSelectProfile).toHaveBeenCalledExactlyOnceWith('profile-balanced');
+
+    rendered.rerender(
+      <I18nProvider initialLocale="en">
+        <BenchmarkEnvironment
+          config={configWithProfiles}
+          application={application}
+          temporary
+          device={device}
+          runtimes={[]}
+          active
+          busy={false}
+          onSelectProfile={onSelectProfile}
+        />
+      </I18nProvider>,
+    );
+    expect(within(term('Profile') as HTMLElement).getByText('Benchmark override')).toBeVisible();
+    fireEvent.click(screen.getByRole('combobox', { name: 'Profile' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'Fast llama' }));
+    expect(onSelectProfile).toHaveBeenLastCalledWith('profile-fast');
+
+    rendered.rerender(
+      <I18nProvider initialLocale="en">
+        <BenchmarkEnvironment
+          config={configWithProfiles}
+          application={application}
+          temporary={false}
+          device={device}
+          runtimes={[]}
+          active
+          busy
+          onSelectProfile={onSelectProfile}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole('combobox', { name: 'Profile' })).toBeDisabled();
     await waitFor(() => expect(rtProbe).toHaveBeenCalled());
   });
 });

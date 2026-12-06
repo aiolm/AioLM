@@ -42,6 +42,13 @@ export interface ProfilePersistenceOptions {
   locale: Locale; targetLabel: string; open: (request: ModelSettingsRequest) => void;
 }
 
+const hasConfiguredTarget = (cfg: api.AppConfig) => Boolean(
+  cfg.active_model.trim()
+  || cfg.active_runtime?.trim()
+  || cfg.active_backend?.trim()
+  || cfg.active_build?.trim(),
+);
+
 export function assignedTarget(config: api.AppConfig, application?: ProfileApplication, sessionId = 'default'): ProfileCommitResult {
   const library = application?.profile_id && config.settings_profiles ? ensureProfileLibrary(config.settings_profiles) : profileLibrary(config);
   const resolved = resolveProfileForExecution(config, library, application, profileTargetKey(config.active_model, sessionId, providerOf(config)));
@@ -182,7 +189,14 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
         const externalResult = externalApplication ? savedTarget(saved, capturedEditor.base, externalApplication) : undefined;
         persisted = result.config; application = result.application;
         rebase(externalResult ?? result);
-        if (externalResult && externalApplication?.profile_id && removed.has(externalApplication.profile_id)) await capturedEditor.request.onApply?.(externalResult.config, externalResult.application);
+        if (
+          externalResult
+          && externalApplication?.profile_id
+          && removed.has(externalApplication.profile_id)
+          && (target.kind === 'project' || (target.kind === 'benchmark' && hasConfiguredTarget(capturedEditor.initial)))
+        ) {
+          await capturedEditor.request.onApply?.(externalResult.config, externalResult.application);
+        }
         return structuredClone(result);
       }
       if (intent === 'apply' && target.kind === 'benchmark') {
@@ -221,7 +235,9 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
           persisted = result.config;
           setEditor(previous => previous ? { ...previous, base: { ...previous.base, settings_profiles: saved.settings_profiles } } : null);
         }
-        await editor.request.onApply?.(result.config, application);
+        if (target.kind === 'project' || close) {
+          await editor.request.onApply?.(result.config, application);
+        }
         rebase(result);
         if (close) setEditor(null);
         return structuredClone(result);

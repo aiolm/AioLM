@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { providerOf, providerDisplayName } from '../../../shared/api/providers';
+import { providerOf } from '../../../shared/api/providers';
 import type { AppConfig, GpuDevice } from '../../../shared/api/types';
 import type { ProviderId } from '../../../shared/api/providers';
-import type { ExecutionSettings } from '../../../shared/config/executionSettings';
+import { REQUEST_KEYS, type ExecutionSettings } from '../../../shared/config/executionSettings';
+import { RUNTIME_SELECTION_KEYS } from '../../../shared/config/settingsProfiles';
 import { useI18n } from '../../../shared/i18n/i18n';
 import { CustomSelect } from '../../../shared/ui/CustomSelect';
 import ConfirmDialog from '../../../shared/ui/ConfirmDialog';
@@ -21,7 +22,6 @@ import ServerArgumentsSummary from '../editors/ServerArgumentsSummary';
 import RuntimeProfileValues from './RuntimeProfileValues';
 import { useProfileRuntimeSchema, type ProfileRuntimeSchema } from './useProfileRuntimeSchema';
 import { runtimeGpuDevices } from '../../../shared/runtime/sessionUtils';
-import { runtimeVersionLabel, useInstalledRuntimes } from '../../../shared/runtime/installedRuntimes';
 import { useImeEnterGuard } from '../../../shared/ui/useImeEnterGuard';
 import './settings-profile.css';
 
@@ -62,6 +62,7 @@ export interface SettingsProfileControlProps {
   showBanner?: boolean;
   lockSelection?: boolean;
   selectionOnly?: boolean;
+  benchmark?: boolean;
   onPreviewChange?: (id: string | null) => void;
   onApply: (id: string) => Promise<void>;
   onSaveAs: (name: string, scope: 'model' | 'global') => Promise<void>;
@@ -84,18 +85,17 @@ const settingGroups = [
   { label: 'sampling', keys: ['temperature', 'top_p', 'top_k'] },
   { label: 'capacity', keys: ['ctx_size', 'batch_size', 'ubatch_size', 'keep', 'threads', 'parallel', 'request_timeout_seconds', 'sleep_idle_seconds', 'cache_type_k', 'cache_type_v', 'flash_attn'] },
   { label: 'reasoning', keys: ['reasoning', 'reasoning_format', 'reasoning_effort', 'reasoning_budget', 'reasoning_budget_message', 'reasoning_preserve'] },
-  { label: 'runtime', keys: ['active_backend', 'active_build', 'ngl', 'n_cpu_moe', 'gpu', 'mmproj', 'lora_adapters', 'spec_type', 'spec_draft_model', 'spec_draft_n_max', 'spec_draft_n_min', 'spec_draft_p_min', 'spec_draft_p_split', 'spec_draft_ngl', 'spec_draft_device'] },
+  { label: 'runtime', keys: ['ngl', 'n_cpu_moe', 'gpu', 'mmproj', 'lora_adapters', 'spec_type', 'spec_draft_model', 'spec_draft_n_max', 'spec_draft_n_min', 'spec_draft_p_min', 'spec_draft_p_split', 'spec_draft_ngl', 'spec_draft_device'] },
   { label: 'advanced', keys: ['server_args'] },
 ] as const;
 
 type DefaultRuntime = { options: readonly ServerOption[]; verified: boolean; backend?: string; build?: string };
 
-function SettingsValues({ settings, provider, schema, prompt, runtime, runtimeConfig, disabled, gpuDevices, mode = 'current' }: { settings: Partial<ExecutionSettings>; provider: ProviderId; schema: ProfileRuntimeSchema; prompt?: string; runtime: DefaultRuntime; runtimeConfig?: AppConfig; disabled: boolean; gpuDevices: readonly GpuDevice[]; mode?: 'current' | 'preview' | 'reference' }) {
+function SettingsValues({ settings, provider, schema, prompt, runtime, runtimeConfig, disabled, gpuDevices, mode = 'current', benchmark = false }: { settings: Partial<ExecutionSettings>; provider: ProviderId; schema: ProfileRuntimeSchema; prompt?: string; runtime: DefaultRuntime; runtimeConfig?: AppConfig; disabled: boolean; gpuDevices: readonly GpuDevice[]; mode?: 'current' | 'preview' | 'reference'; benchmark?: boolean }) {
   const { locale } = useI18n();
   const copy = profileControlCopy[locale];
   const renderValue = valueRenderer(locale);
   const llama = provider === 'llama.cpp';
-  const installedRuntimes = useInstalledRuntimes(llama);
   const backend = settings.active_backend ?? runtime.backend ?? '';
   const build = settings.active_build ?? runtime.build ?? '';
   const sameRuntime = backend === (runtime.backend ?? '') && build === (runtime.build ?? '');
@@ -105,11 +105,18 @@ function SettingsValues({ settings, provider, schema, prompt, runtime, runtimeCo
   const source = sameRuntime ? runtime : previewRuntime;
   const displayDevices = sameRuntime ? gpuDevices
     : previewRuntime.capabilities?.backend === backend ? runtimeGpuDevices(backend, previewRuntime.capabilities.devices) : [];
-  if (!llama) return <RuntimeProfileValues settings={settings} provider={provider} prompt={prompt} mode={mode} schema={schema} config={runtimeConfig} disabled={disabled} />;
+  if (!llama) return <RuntimeProfileValues settings={settings} provider={provider} prompt={benchmark ? undefined : prompt} mode={mode} schema={schema} config={runtimeConfig} disabled={disabled} benchmark={benchmark} />;
+  const excludedKeys = new Set<string>([
+    'active_model', 'runtime_defaults', 'chat_options', 'provider_options',
+    ...RUNTIME_SELECTION_KEYS,
+    ...(benchmark ? REQUEST_KEYS : []),
+  ]);
   const keys = new Set([...Object.keys(settings), ...(settings.runtime_defaults ?? [])]);
-  const entries: [string, unknown][] = [...keys].filter(key => !['active_model', 'runtime_defaults', 'chat_options', 'provider_options', 'active_runtime'].includes(key)).map(key => [key, settings[key as keyof ExecutionSettings]]);
+  const entries: [string, unknown][] = [...keys]
+    .filter(key => !excludedKeys.has(key))
+    .map(key => [key, settings[key as keyof ExecutionSettings]]);
   const rendered = new Set(settingGroups.flatMap(group => [...group.keys]) as string[]);
-  const extra = [...entries.filter(([key]) => !rendered.has(key)), ...Object.entries(settings.chat_options ?? {})];
+  const extra = [...entries.filter(([key]) => !rendered.has(key)), ...(benchmark ? [] : Object.entries(settings.chat_options ?? {}))];
   return <div className="settings-profile-values">
     {settingGroups.map(group => {
       const rows = entries.filter(([key]) => (group.keys as readonly string[]).includes(key));
@@ -127,18 +134,18 @@ function SettingsValues({ settings, provider, schema, prompt, runtime, runtimeCo
             <dd>{inherited ? <DefaultValue info={settingDefaultInfo(key, source.options, source.verified, locale, { selected: mode === 'current' })} />
               : placement ? <GpuPlacementSummary placement={placement} devices={displayDevices} />
                 : args ? <ServerArgumentsSummary args={args} options={source.options} />
-                  : key === 'active_provider' ? providerDisplayName(provider) : key === 'active_build' && typeof value === 'string' && value ? runtimeVersionLabel(installedRuntimes, backend, value) : renderValue(value)}</dd>
+                  : renderValue(value)}</dd>
           </div>;
         })}</dl>
       </section>;
     })}
-    {prompt !== undefined && <section className="settings-profile-value-group settings-profile-prompt" aria-label={copy.prompt}>
+    {!benchmark && prompt !== undefined && <section className="settings-profile-value-group settings-profile-prompt" aria-label={copy.prompt}>
       <h4>{copy.prompt}</h4><p>{prompt || copy.empty}</p>
     </section>}
   </div>;
 }
 
-export default function SettingsProfileControl({ items, state, activeId, basedOnId, defaultProfileId, modelPath, currentSettings, runtimeConfig, currentPrompt, defaults, runtimeOptions = SERVER_OPTIONS, runtimeVerified = false, gpuDevices = [], disabled, resetDisabled = false, blocked = false, full, showBanner = true, lockSelection = false, selectionOnly = false, onPreviewChange, onApply, onSaveAs, onRename, onDelete, onSetDefault, onRevert, onReset, onEditingChange, saveAction, children, bannerTarget }: SettingsProfileControlProps) {
+export default function SettingsProfileControl({ items, state, activeId, basedOnId, defaultProfileId, modelPath, currentSettings, runtimeConfig, currentPrompt, defaults, runtimeOptions = SERVER_OPTIONS, runtimeVerified = false, gpuDevices = [], disabled, resetDisabled = false, blocked = false, full, showBanner = true, lockSelection = false, selectionOnly = false, benchmark = false, onPreviewChange, onApply, onSaveAs, onRename, onDelete, onSetDefault, onRevert, onReset, onEditingChange, saveAction, children, bannerTarget }: SettingsProfileControlProps) {
   const { locale } = useI18n();
   const copy = profileControlCopy[locale];
   const provider = providerOf(currentSettings);
@@ -253,7 +260,7 @@ export default function SettingsProfileControl({ items, state, activeId, basedOn
   // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
   return <section className={`settings-profile-control${full ? ' settings-profile-control--full' : ''}`} aria-label={copy.profiles} onKeyDown={handleEscape} aria-busy={pending}>
     {showBanner && !selectionOnly && (bannerTarget ? createPortal(banner, bannerTarget) : banner)}
-    {(full || lockSelection) && <p id={`${labelId}-reset-hint`} className="app-section-hint">{copy.resetHint}</p>}
+    {(full || lockSelection) && <p id={`${labelId}-reset-hint`} className="app-section-hint">{benchmark ? copy.benchmarkResetHint : copy.resetHint}</p>}
 
     {action && action.kind !== 'delete' && <div className="settings-profile-action app-card app-card--tight" role="group" aria-label={action.kind === 'create' ? copy.saveAs : copy.rename}>
       <>
@@ -316,10 +323,10 @@ export default function SettingsProfileControl({ items, state, activeId, basedOn
         {detailItem && isDefault(detailItem) && <p id={`${detailId}-delete-hint`} className="settings-profile-hint">{copy.defaultDeleteHint}</p>}
         {preview && <p className="settings-profile-hint">{copy.previewHint}</p>}
         {preview?.description && <p className="settings-profile-hint">{preview.description}</p>}
-        <SettingsValues settings={preview?.settings ?? currentSettings} provider={preview?.provider ?? preview?.settings.active_provider ?? provider} schema={schema} prompt={preview ? preview.system_prompt : currentPrompt} runtime={runtime} runtimeConfig={runtimeConfig} disabled={mutationLocked} gpuDevices={gpuDevices} mode={preview ? 'preview' : 'current'} />
+        <SettingsValues settings={preview?.settings ?? currentSettings} provider={preview?.provider ?? preview?.settings.active_provider ?? provider} schema={schema} prompt={preview ? preview.system_prompt : currentPrompt} runtime={runtime} runtimeConfig={runtimeConfig} disabled={mutationLocked} gpuDevices={gpuDevices} mode={preview ? 'preview' : 'current'} benchmark={benchmark} />
       </section>
       <details className="settings-profile-defaults app-card app-card--tight"><summary>{copy.defaults}<Badge>{copy.readonly}</Badge></summary>
-        <p className="settings-profile-hint">{copy.defaultsSummary}</p><SettingsValues settings={defaults} provider={provider} schema={schema} runtime={runtime} runtimeConfig={runtimeConfig} disabled={mutationLocked} gpuDevices={gpuDevices} mode="reference" />
+        <p className="settings-profile-hint">{copy.defaultsSummary}</p><SettingsValues settings={defaults} provider={provider} schema={schema} runtime={runtime} runtimeConfig={runtimeConfig} disabled={mutationLocked} gpuDevices={gpuDevices} mode="reference" benchmark={benchmark} />
       </details>
     </>}
     {children && <div className="settings-profile-editor">{children}</div>}

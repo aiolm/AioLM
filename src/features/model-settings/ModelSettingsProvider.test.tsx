@@ -537,13 +537,13 @@ describe('profile actions within an open editor', () => {
     expect(store.cfg?.settings_profiles?.applied[profileTargetKey('other.gguf')]).toMatchObject({ profile_id: 'profile-old', system_prompt: 'Old prompt' });
   });
 
-  it.each(['project', 'benchmark'] as const)('keeps immediate %s delivery inside its target', async kind => {
+  it('keeps immediate project delivery inside its target', async () => {
     const store = createTestStore();
     const onApply = vi.fn();
-    const dialog = await open(store, { target: { kind, id: 'target' }, onApply });
+    const dialog = await open(store, { target: { kind: 'project', id: 'target' }, onApply });
     const draft = { ...dialog.initialConfig, active_model: 'target.gguf', ngl: 7 };
     const edit = editorResult(dialog, draft, 'profile-new');
-    edit.saveMode = kind === 'benchmark' ? 'benchmark' : 'all';
+    edit.saveMode = 'all';
     defined(edit.library.entries[1]).name = 'Changed';
     await act(async () => { await dialog.onProfileCommit(draft, edit, true); });
     expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ active_model: 'target.gguf', ngl: 7 }), expect.objectContaining({ profile_id: 'profile-new', system_prompt: 'New prompt' }));
@@ -555,6 +555,52 @@ describe('profile actions within an open editor', () => {
     await act(async () => { reloaded = await mocks.dialog!.onReloadProfile(draft); });
     expect(reloaded.config).toMatchObject({ active_model: 'target.gguf', ngl: 7 });
     expect(reloaded.application.system_prompt).toBe('New prompt');
+    expect(mocks.applyRequestSettings).not.toHaveBeenCalled();
+  });
+
+  it('defers benchmark target delivery during profile saves and deletions when no benchmark target is chosen yet', async () => {
+    const store = createTestStore();
+    const onApply = vi.fn();
+    const unselectedBenchmark: AppConfig = {
+      ...store.cfg!,
+      active_model: '',
+      active_runtime: '',
+      active_backend: '',
+      active_build: '',
+    };
+    const dialog = await open(store, { target: { kind: 'benchmark', id: 'target' }, config: unselectedBenchmark, onApply });
+    const draft = { ...dialog.initialConfig, active_backend: 'cpu', active_build: 'b123', ngl: 7 };
+    const edit = editorResult(dialog, draft, 'profile-new');
+    edit.saveMode = 'benchmark';
+    defined(edit.library.entries[1]).name = 'Changed';
+    await act(async () => { await dialog.onProfileCommit(draft, edit, true); });
+    expect(onApply).not.toHaveBeenCalled();
+    expect(store.cfg).toMatchObject({ active_model: 'model.gguf', ctx_size: 4096 });
+    expect(defined(store.cfg?.settings_profiles?.entries.filter(profile => (profile.provider ?? 'llama.cpp') === 'llama.cpp')[1]).name).toBe('Changed');
+    expect(screen.getByTestId('settings-dialog')).toBeInTheDocument();
+    let reloaded!: Awaited<ReturnType<ModelSettingsDialogProps['onReloadProfile']>>;
+    await act(async () => { reloaded = await mocks.dialog!.onReloadProfile(draft); });
+    expect(reloaded.config).toMatchObject({ active_backend: 'cpu', active_build: 'b123', ngl: 7 });
+    expect(reloaded.application.profile_name).toBe('Changed');
+
+    const deleteEdit: ProfileEditorResult = {
+      baseRevision: reloaded.config.settings_profiles!.revision,
+      library: deleteSettingsProfile(reloaded.config.settings_profiles!, 'profile-new'),
+      application: reloaded.application,
+    };
+    await act(async () => { await mocks.dialog!.onProfileCommit(draft, deleteEdit, false); });
+    expect(onApply).not.toHaveBeenCalled();
+
+    const finalLibrary = store.cfg!.settings_profiles!;
+    const finalProfile = finalLibrary.entries.find(entry => entry.id === 'profile-old')!;
+    const finalDraft = applySettingsProfile({ ...reloaded.config, active_model: 'bench.gguf' }, finalProfile);
+    const finalEdit: ProfileEditorResult = {
+      baseRevision: finalLibrary.revision,
+      library: structuredClone(finalLibrary),
+      application: materializeProfileApplication(finalDraft, finalProfile.system_prompt ?? '', finalProfile),
+    };
+    await act(async () => { await mocks.dialog!.onApply(finalDraft, 'apply', finalEdit); });
+    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ active_model: 'bench.gguf' }), expect.objectContaining({ profile_id: 'profile-old' }), { temporary: false });
     expect(mocks.applyRequestSettings).not.toHaveBeenCalled();
   });
 

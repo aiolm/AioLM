@@ -653,4 +653,84 @@ describe('settings profile workspace', () => {
     expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
     expect(screen.getByText(subtitle)).toBeInTheDocument();
   });
+
+  it('hides request, prompt, and runtime selection fields in benchmark mode while showing the benchmark reset hint', () => {
+    mount({
+      benchmark: true,
+      items: [{
+        id: 'precise',
+        name: 'Precise',
+        scope: 'global',
+        settings: {
+          active_provider: 'llama.cpp',
+          active_backend: 'vulkan',
+          active_build: 'b123',
+          ctx_size: 8192,
+          ngl: 24,
+          temperature: 0.2,
+          top_p: 0.7,
+          top_k: 15,
+          reasoning: 'on',
+          reasoning_effort: 'high',
+          chat_options: { min_p: 0.1 },
+        },
+        system_prompt: 'Hidden prompt',
+      }],
+      currentSettings: {
+        active_provider: 'llama.cpp',
+        active_backend: 'vulkan',
+        active_build: 'b123',
+        ctx_size: 8192,
+        ngl: 24,
+        temperature: 0.2,
+        top_p: 0.7,
+        top_k: 15,
+        reasoning: 'on',
+        reasoning_effort: 'high',
+        chat_options: { min_p: 0.1 },
+      },
+      currentPrompt: 'Hidden prompt',
+      defaultProfileId: 'precise',
+    });
+    expect(screen.getByText('Only benchmark launch options are reset. Model and connection settings, chat sampling values, and conversation instructions are kept.')).toBeVisible();
+    const current = within(screen.getByRole('region', { name: 'Current values' }));
+    expect(current.getByText('Context size')).toBeVisible();
+    expect(current.getByText('8192')).toBeVisible();
+    expect(current.getByText('GPU layers')).toBeVisible();
+    expect(current.getByRole('heading', { name: 'Reasoning' })).toBeVisible();
+    expect(current.getByText('Reasoning', { selector: 'dt' })).toBeVisible();
+    for (const label of ['Sampling', 'Temperature', 'Top P', 'Top K', 'Reasoning effort', 'Min P', 'System prompt', 'Inference engine', 'Runtime', 'Runtime build']) {
+      expect(current.queryByText(label)).not.toBeInTheDocument();
+    }
+    expect(current.queryByText('Hidden prompt')).not.toBeInTheDocument();
+  });
+
+  it('hides external request options and prompts in benchmark mode without treating them as retained unknown options', async () => {
+    const provider = 'custom.bench-profile';
+    const launchOption = schemaOption({ key: 'workers', flag: '--workers', target: 'launch', group: 'engine', kind: { type: 'integer' } });
+    const requestOption = schemaOption({ key: 'temperature', flag: '--temperature', target: 'request', group: 'sampling', kind: { type: 'number' } });
+    vi.spyOn(api, 'providerOptionSchema').mockResolvedValue(effectiveSchema([], [launchOption, requestOption]));
+    const runtimeConfig: api.AppConfig = {
+      ...testConfig,
+      active_provider: provider,
+      active_runtime: 'synthetic',
+      provider_options: { [provider]: { workers: 4, temperature: 0.3 } },
+    };
+    mount({
+      benchmark: true,
+      items: [{ id: 'engine-prof', name: 'Engine profile', provider, scope: 'global', settings: runtimeConfig, system_prompt: 'Hidden prompt' }],
+      activeId: 'engine-prof',
+      defaultProfileId: 'engine-prof',
+      currentSettings: runtimeConfig,
+      currentPrompt: 'Hidden prompt',
+      defaults: { ...runtimeConfig, provider_options: { [provider]: {} } },
+      runtimeConfig,
+    });
+    const current = within(screen.getByRole('region', { name: 'Current values' }));
+    expect(await current.findByText('--workers')).toBeVisible();
+    expect(current.queryByText('--temperature')).not.toBeInTheDocument();
+    expect(current.queryByText('System prompt')).not.toBeInTheDocument();
+    expect(current.queryByText('Hidden prompt')).not.toBeInTheDocument();
+    expect(current.queryByText('Needs a compatibility check')).not.toBeInTheDocument();
+  });
 });

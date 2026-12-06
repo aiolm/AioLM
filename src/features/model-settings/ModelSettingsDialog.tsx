@@ -86,7 +86,7 @@ export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
               </div>
             <div hidden={step === 'runtime'}>
             <SettingsProfileControl bannerTarget={profileBannerTarget} items={profileItems} state={working ? 'working' : 'named'} activeId={displayId} basedOnId={working ? displayId : null}
-              showBanner={step !== 'runtime'} lockSelection={step === 'options'} selectionOnly={step === 'profile'} onPreviewChange={setProfilePreview}
+              showBanner={step !== 'runtime'} lockSelection={step === 'options'} selectionOnly={step === 'profile'} benchmark={benchmark} onPreviewChange={setProfilePreview}
               defaultProfileId={defaultProfileId} onSetDefault={id => commitProfile(() => profiles.prepareSetDefault(id), true)}
               modelPath={cfg.active_model} currentSettings={settings} runtimeConfig={cfg} currentPrompt={profiles.systemPrompt} defaults={executionSettings(resetProfileSettings(cfg, false))} runtimeOptions={runtime.options} runtimeVerified={runtime.verified} gpuDevices={device?.profile.gpus} full={step === 'profile'}
               disabled={disabled} resetDisabled={!llama && (runtimeSchema.pending || !runtimeSchema.view || ['stale', 'unchecked'].includes(runtimeSchema.view.help_state))} blocked={providerOptionsPending || invalid.size > 0 || pathPending} onEditingChange={setProfileDirty}
@@ -149,14 +149,18 @@ export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
       {pending && <ConfirmDialog open={open} title={copy.discardTitle} description={copy.discardBody}
         confirmLabel={copy.discard} cancelLabel={copy.keep} busy={disabled}
         onCancel={cancelPending} onConfirm={() => { const action = pending; pendingCancel.current = null; setPending(null); action(); }} />}
-      {confirmIntent && <ConfirmDialog open={open} title={(confirmIntent === 'start' ? copy.startConfirmTitle : copy.saveConfirmTitle).replace('{name}', profileDisplayName(profiles.selected, locale))}
-        description={changeCount(baseline, settings, profiles.savedApplication.system_prompt, profiles.systemPrompt) === 0
-          ? copy.saveConfirmUnchanged
-          : <SettingsChangeList saved={baseline} current={settings} savedPrompt={profiles.savedApplication.system_prompt} currentPrompt={profiles.systemPrompt}
-            runtimeOptions={runtime.options} runtimeVerified={runtime.verified} runtimeConfig={cfg} />}
-        scrollableDescription
-        confirmLabel={confirmIntent === 'start' ? copy.startConfirmAction : copy.saveConfirmAction} cancelLabel={copy.cancel} tone="primary" busy={disabled}
-        onCancel={() => setConfirmIntent(null)} onConfirm={() => { const intent = confirmIntent; setConfirmIntent(null); void apply(intent); }} />}
+      {confirmIntent && (() => {
+        const savedPrompt = benchmark ? '' : profiles.savedApplication.system_prompt;
+        const currentPrompt = benchmark ? '' : profiles.systemPrompt;
+        return <ConfirmDialog open={open} title={(confirmIntent === 'start' ? copy.startConfirmTitle : copy.saveConfirmTitle).replace('{name}', profileDisplayName(profiles.selected, locale))}
+          description={changeCount(baseline, settings, savedPrompt, currentPrompt) === 0
+            ? copy.saveConfirmUnchanged
+            : <SettingsChangeList saved={baseline} current={settings} savedPrompt={savedPrompt} currentPrompt={currentPrompt}
+              runtimeOptions={runtime.options} runtimeVerified={runtime.verified} runtimeConfig={cfg} />}
+          scrollableDescription
+          confirmLabel={confirmIntent === 'start' ? copy.startConfirmAction : copy.saveConfirmAction} cancelLabel={copy.cancel} tone="primary" busy={disabled}
+          onCancel={() => setConfirmIntent(null)} onConfirm={() => { const intent = confirmIntent; setConfirmIntent(null); void apply(intent); }} />;
+      })()}
     </OverlayContainerContext.Provider>
   </dialog></ProfileRuntimeSchemaContext.Provider>;
 }

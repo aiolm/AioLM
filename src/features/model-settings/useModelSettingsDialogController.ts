@@ -54,7 +54,7 @@ export function useModelSettingsDialogController({ open, initialConfig, baseline
   const [requestedSection, setSection] = useState(normalizeSection(initialSection));
   const sections = external
     ? (['model', 'options', 'prompt'] as const).filter(value => mode !== 'benchmark' || value !== 'prompt')
-    : ['model', 'runtime', 'tuning', 'sampling', 'reasoning', 'adapters', 'advanced'] as const;
+    : (['model', 'runtime', 'tuning', 'sampling', 'reasoning', 'adapters', 'advanced'] as const).filter(value => mode !== 'benchmark' || value !== 'sampling');
   // Existing deep links keep working when an external runtime has no native
   // tuning categories. Derive a valid panel during engine switches as well.
   const mappedSection = external && ['runtime', 'tuning', 'sampling', 'reasoning', 'adapters', 'advanced'].includes(requestedSection)
@@ -301,7 +301,7 @@ export function useModelSettingsDialogController({ open, initialConfig, baseline
   // save it first opens the same review the save button does; with nothing to
   // write there is nothing to review, and the launch stays immediate.
   const requestStart = () => {
-    if (changeCount(baseline, settings, profiles.savedApplication.system_prompt, profiles.systemPrompt) === 0) { void apply('start'); return; }
+    if (changeCount(baseline, settings, benchmark ? '' : profiles.savedApplication.system_prompt, benchmark ? '' : profiles.systemPrompt) === 0) { void apply('start'); return; }
     setConfirmIntent('start');
   };
   const runtimeKnown = llama ? resourcesLoaded : providerReady !== null;

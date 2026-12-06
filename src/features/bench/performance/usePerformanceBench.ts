@@ -17,11 +17,13 @@ import { useSessionPolling } from '../../../shared/hooks/useSessionPolling';
 import { publicModelSource } from '../../../shared/contracts/benchmark/publicBenchmark';
 import { benchmarkCopy } from '../copy/benchmarkCopy';
 import { useModelSettings } from '../../model-settings/ModelSettingsProvider';
-import { executionChanges, executionConfig } from '../../../shared/config/executionSettings';
-import { materializeProfileApplication, profileSettingsSnapshot, profileTargetKey, RUNTIME_SELECTION_KEYS, settingsEqual, type ProfileApplication } from '../../../shared/config/settingsProfiles';
-import { resolveProfileForExecution } from '../../../shared/config/profileAssignments';
-import { appliedProfile, profileLibrary } from '../../model-settings/profiles/profileEditor';
+import { executionConfig } from '../../../shared/config/executionSettings';
+import { ensureProfileLibrary, materializeProfileApplication, profileSettingsSnapshot, profileTargetKey, RUNTIME_SELECTION_KEYS, settingsEqual, type ProfileApplication } from '../../../shared/config/settingsProfiles';
+import { applyDefaultProfile, resolveProfileForExecution } from '../../../shared/config/profileAssignments';
+import { profileLibrary } from '../../model-settings/profiles/profileEditor';
 import { applyProfile } from '../../model-settings/profiles/profileWorkspaceState';
+import { resetProfileSettings } from '../../model-settings/profiles/profileResetState';
+import { emptyGpuPlacement } from '../../../shared/runtime/sessionUtils';
 import { modelActions } from '../../../shared/i18n/modelActions';
 import { withoutCancelledTrials } from '../benchmarkCancellation';
 import { runSetupGaps } from '../../../shared/runtime/runReadiness';
@@ -29,12 +31,15 @@ import { useInstalledRuntimes } from '../../../shared/runtime/installedRuntimes'
 import { useBenchmarkProfileImport } from '../sharing/BenchmarkExplorerActions';
 import { benchmarkExplorerCopy } from '../copy/benchmarkExplorerCopy';
 import { OUTPUT_TOKENS, REPETITIONS, TASK_ID } from './performanceBenchConfig';
+import {
+  readBenchmarkTargetSelection,
+  saveBenchmarkTargetSelection,
+  type BenchmarkTargetSelection,
+  type RuntimeSelection,
+} from './benchmarkTargetStorage';
 import { usePerformanceConditions } from './usePerformanceConditions';
 
 type Copy = ReturnType<typeof benchmarkCopy>;
-
-type RuntimeSelection = Partial<Pick<api.AppConfig, typeof RUNTIME_SELECTION_KEYS[number]>>;
-type BenchmarkTargetSelection = { runtime?: RuntimeSelection; application?: ProfileApplication; temporary?: boolean };
 
 function runtimeSelection(cfg: api.AppConfig): RuntimeSelection {
   const next: RuntimeSelection = {};
@@ -42,13 +47,40 @@ function runtimeSelection(cfg: api.AppConfig): RuntimeSelection {
   return next;
 }
 
-function benchmarkTarget(current: api.AppConfig, saved?: Partial<BenchmarkTargetSelection> | null) {
-  const scoped = saved?.runtime ? { ...current, ...saved.runtime } : current;
-  const application = saved?.application ?? appliedProfile(scoped);
-  const base = application ? { ...executionConfig(scoped, application.settings), ...(saved?.runtime ?? {}), active_model: application.model } : scoped;
-  const resolved = resolveProfileForExecution(base, profileLibrary(scoped), application);
+function cleanBenchmarkBase(current: api.AppConfig, runtime?: RuntimeSelection): api.AppConfig {
+  const reset = resetProfileSettings({
+    ...current,
+    active_provider: 'llama.cpp',
+    active_runtime: '',
+    active_backend: '',
+    active_build: '',
+    active_model: '',
+    mmproj: '',
+    spec_draft_model: '',
+    provider_options: {},
+    runtime_defaults: [],
+    gpu: emptyGpuPlacement(),
+    server_args: [],
+    chat_options: {},
+    lora_adapters: [],
+  }, false);
+  return {
+    ...reset,
+    active_provider: runtime?.active_provider ?? 'llama.cpp',
+    active_runtime: runtime?.active_runtime ?? '',
+    active_backend: runtime?.active_backend ?? '',
+    active_build: runtime?.active_build ?? '',
+  };
+}
+
+function benchmarkTarget(current: api.AppConfig, saved: BenchmarkTargetSelection) {
+  const effectiveRuntime = saved.runtime ?? (saved.application?.provider ? { active_provider: saved.application.provider } : undefined);
+  const scoped = cleanBenchmarkBase(current, effectiveRuntime);
+  const application = saved.application;
+  const base = application ? { ...executionConfig(scoped, application.settings), ...(effectiveRuntime ?? {}), active_model: application.model } : scoped;
+  const resolved = resolveProfileForExecution(base, profileLibrary(current), application);
   const profileConfig = applyProfile(base, resolved.profile);
-  const temporary = Boolean(saved?.temporary && saved.application && !settingsEqual(profileSettingsSnapshot(base), profileSettingsSnapshot(profileConfig)));
+  const temporary = Boolean(saved.temporary && saved.application && !settingsEqual(profileSettingsSnapshot(base), profileSettingsSnapshot(profileConfig)));
   const config = temporary ? { ...base } : profileConfig;
   const next = materializeProfileApplication(config, resolved.application.system_prompt, resolved.profile);
   config.settings_profiles = { ...resolved.library, applied: { ...resolved.library.applied, [profileTargetKey(config.active_model, 'default', providerOf(config))]: next } };
@@ -73,10 +105,13 @@ export function usePerformanceBench({ store, active = true }: { store: AppStore;
   const profileImport = useBenchmarkProfileImport(store);
   const modelCopy = modelActions(locale);
   const modelSettings = useModelSettings();
-  const [targetSelection, setTargetSelection] = useState<BenchmarkTargetSelection | null>(() => store.cfg
-    ? { runtime: runtimeSelection(store.cfg), application: benchmarkTarget(store.cfg).application }
-    : null);
-  const installedRuntimes = useInstalledRuntimes(providerOf(targetSelection?.runtime ?? targetSelection?.application?.settings ?? store.cfg ?? {}) === 'llama.cpp');
+  const [targetSelection, setTargetSelection] = useState<BenchmarkTargetSelection | null>(() => readBenchmarkTargetSelection());
+  const updateTargetSelection = (next: BenchmarkTargetSelection | null) => {
+    setTargetSelection(next);
+    saveBenchmarkTargetSelection(next);
+  };
+  const selectedProvider = targetSelection?.runtime?.active_provider ?? targetSelection?.application?.provider ?? 'llama.cpp';
+  const installedRuntimes = useInstalledRuntimes(Boolean(targetSelection) && selectedProvider === 'llama.cpp');
   const [sessions, setSessions] = useState<api.SessionStatus[]>([]);
   const [sessionsError, setSessionsError] = useState(false);
   const [sessionsReady, setSessionsReady] = useState(false);
@@ -120,14 +155,11 @@ export function usePerformanceBench({ store, active = true }: { store: AppStore;
   const busy = phase !== "idle";
   const otherBenchmark = tasks.some((task) => task.kind === "benchmark" && task.id !== TASK_ID && (task.state === "running" || task.state === "cancelling"));
   const serverRunning = isServerBusy(store.status.state);
-  const defaultTarget = useMemo(() => store.cfg ? benchmarkTarget(store.cfg) : null, [store.cfg]);
-  const target = useMemo(() => store.cfg && targetSelection ? benchmarkTarget(store.cfg, targetSelection) : defaultTarget, [store.cfg, targetSelection, defaultTarget]);
+  const target = useMemo(() => store.cfg && targetSelection ? benchmarkTarget(store.cfg, targetSelection) : null, [store.cfg, targetSelection]);
   const targetConfig = target?.config ?? null;
   const { promptBytes, setPromptBytes, concurrencies, setConcurrencies,
     corpus, setCorpus, valid, total, admission, setAdmissionRevision, toggle } = usePerformanceConditions(targetConfig, active, busy);
   const model = targetConfig?.active_model ?? "";
-  const targetDiffers = !!defaultTarget && !!target && (target.temporary || defaultTarget.application.profile_id !== target.application.profile_id
-    || Object.keys(executionChanges(defaultTarget.config, target.config)).length > 0);
   const displayedTarget = busy && runTarget ? runTarget : target;
   const displayedModel = { model: displayedTarget?.config.active_model ?? '', backend: displayedTarget?.config.active_backend ?? '', build: displayedTarget?.config.active_build ?? '' };
   const blockingSessions = sessions.filter(session => session.id !== 'default' && ['running', 'starting', 'stopping'].includes(session.state));
@@ -159,11 +191,6 @@ export function usePerformanceBench({ store, active = true }: { store: AppStore;
     return () => { copyMountedRef.current = false; copyRequestRef.current += 1; };
   }, []);
 
-  useEffect(() => {
-    if (!targetSelection && store.cfg) {
-      setTargetSelection({ runtime: runtimeSelection(store.cfg), application: benchmarkTarget(store.cfg).application });
-    }
-  }, [store.cfg, targetSelection]);
   const refreshSessions = useSessionPolling({ active: active && !!modelSettings, intervalMs: 2000,
     onData: value => { setSessions(value); setSessionsError(false); setSessionsReady(true); },
     onError: () => { setSessionsError(true); setSessionsReady(false); },
@@ -194,14 +221,67 @@ export function usePerformanceBench({ store, active = true }: { store: AppStore;
   }, []);
   const editModel = (section: string) => {
     const current = store.getConfig?.() ?? store.cfg;
-    if (busy || !current) return;
+    if (busy || !current || !modelSettings) return;
+    const onApply = (cfg: api.AppConfig, application?: ProfileApplication, meta?: { temporary?: boolean }) => {
+      const runtime = runtimeSelection(cfg);
+      const temporary = !!meta?.temporary;
+      updateTargetSelection({
+        runtime,
+        application: temporary && application
+          ? structuredClone(application)
+          : benchmarkTarget(cfg, { runtime, application }).application,
+        temporary,
+      });
+    };
+    if (!targetSelection) {
+      const fresh = cleanBenchmarkBase(current);
+      const initial = applyDefaultProfile(fresh, profileLibrary(current));
+      modelSettings.open({
+        target: { kind: 'benchmark', id: TASK_ID },
+        config: { ...fresh, settings_profiles: initial.library },
+        application: initial.application,
+        section: 'runtime',
+        temporary: false,
+        onApply,
+      });
+      return;
+    }
     const selected = benchmarkTarget(current, targetSelection);
-    modelSettings?.open({ target: { kind: 'benchmark', id: TASK_ID }, config: selected.config, application: selected.application, section, temporary: selected.temporary,
-      onApply: (cfg, application, meta) => {
-        const runtime = runtimeSelection(cfg);
-        const temporary = !!meta?.temporary;
-        setTargetSelection({ runtime, application: temporary && application ? structuredClone(application) : benchmarkTarget(cfg, { runtime, application }).application, temporary });
-      } });
+    modelSettings.open({
+      target: { kind: 'benchmark', id: TASK_ID },
+      config: selected.config,
+      application: selected.application,
+      section,
+      temporary: selected.temporary,
+      onApply,
+    });
+  };
+  const selectProfile = (profileId: string) => {
+    const current = store.getConfig?.() ?? store.cfg;
+    if (busy || !current || !targetSelection) return;
+    const resolved = benchmarkTarget(current, targetSelection);
+    const provider = providerOf(resolved.config);
+    const library = ensureProfileLibrary(profileLibrary(current), provider);
+    const profile = library.entries.find(
+      entry => entry.id === profileId && (entry.provider ?? 'llama.cpp') === provider,
+    );
+    if (!profile) return;
+    const effectiveRuntime = targetSelection.runtime ?? (targetSelection.application?.provider ? { active_provider: targetSelection.application.provider } : undefined);
+    const base = {
+      ...cleanBenchmarkBase(current, effectiveRuntime),
+      active_model: resolved.config.active_model,
+    };
+    const nextConfig = applyProfile(base, profile);
+    const nextApplication = materializeProfileApplication(
+      nextConfig,
+      profile.system_prompt ?? '',
+      profile,
+    );
+    updateTargetSelection({
+      runtime: runtimeSelection(nextConfig),
+      application: nextApplication,
+      temporary: false,
+    });
   };
   const stopSessions = async () => {
     if (stoppingSessions) return;
@@ -240,7 +320,7 @@ export function usePerformanceBench({ store, active = true }: { store: AppStore;
   };
 
   const run = async () => {
-    if (!canRun || !store.cfg || activeRef.current) return;
+    if (!canRun || !store.cfg || !targetSelection || activeRef.current) return;
     const snapshot = structuredClone(benchmarkTarget(store.getConfig?.() ?? store.cfg, targetSelection));
     const cfg = snapshot.config;
     const runId = `performance-${crypto.randomUUID()}`;
@@ -375,13 +455,12 @@ export function usePerformanceBench({ store, active = true }: { store: AppStore;
     historyNotice, setHistoryNotice, selectedHistory, setSelectedHistory, error, setError,
     storageError, copied, copying, device, setAdmissionRevision, resetCopied,
     busy, otherBenchmark, valid, serverRunning,
-    targetDiffers, displayedTarget, displayedModel, blockingSessions, setupGaps, admission,
+    displayedTarget, displayedModel, blockingSessions, setupGaps, admission,
     canRun, total, selectedRecord, localImportUnavailable, previousRecords,
     exportAllDiffers, visibleResult, provenance, selectedGpuLabel, modelHash,
     servingRecord, servingPoints,
-    servingProvenance, modelSource, refreshSessions, loadHistory, editModel, stopSessions,
+    servingProvenance, modelSource, refreshSessions, loadHistory, editModel, selectProfile, stopSessions,
     cancel, run, toggle, statusLabel, progressMessage,
     copyResults, exportResults, deleteSelectedHistory,
-    importDefaultTarget: () => { const current = store.getConfig?.() ?? store.cfg; if (current) setTargetSelection({ runtime: runtimeSelection(current), application: benchmarkTarget(current).application }); },
   };
 }

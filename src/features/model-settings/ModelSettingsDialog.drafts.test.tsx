@@ -6,7 +6,8 @@ import { useState } from 'react';
 import { I18nProvider } from '../../shared/i18n/i18n';
 import { ModelSettingsDialog, type ModelSettingsDialogProps } from './ModelSettingsDialog';
 import { rememberExecution } from '../../shared/state/modelExecutionState';
-import { captureProfile, emptyProfileLibrary, materializeProfileApplication, profileTargetKey } from '../../shared/config/settingsProfiles';
+import { DEFAULT_PROFILE_KEYS, captureProfile, defaultSettingsProfile, emptyProfileLibrary, materializeProfileApplication, profileTargetKey, type SettingsProfile } from '../../shared/config/settingsProfiles';
+import { RUNTIME_DEFAULT_KEYS } from '../../shared/config/tuningDefaults';
 import * as api from '../../shared/api';
 import { appliedProfile, mergeProfileEditor } from './profiles/profileEditor';
 
@@ -589,5 +590,66 @@ describe('model settings editor', { timeout: 45000 }, () => {
     const confirm = screen.getByRole('dialog', { name: 'Save these changes to “Selected profile”?' });
     expect(confirm).not.toHaveTextContent('Nothing in this profile would change.');
     expect(confirm).toHaveTextContent('16384');
+  });
+
+  it('keeps benchmark runtime selection, omitted sentinels, and hidden request options out of profile diffs', async () => {
+    const baseDefault = defaultSettingsProfile();
+    const defaultWithCustomTemp: SettingsProfile = {
+      ...baseDefault,
+      settings: {
+        ...baseDefault.settings,
+        temperature: 0.4,
+        top_p: 0.7,
+        spec_type: 'none',
+        runtime_defaults: DEFAULT_PROFILE_KEYS.filter(key =>
+          RUNTIME_DEFAULT_KEYS.includes(key) && !['temperature', 'top_p', 'spec_type'].includes(key),
+        ),
+      },
+      system_prompt: 'Saved chat instructions',
+    };
+    const unselectedBenchmark: api.AppConfig = {
+      ...cfg,
+      active_backend: '',
+      active_build: '',
+      active_model: '',
+      temperature: 0.4,
+      top_p: 0.7,
+      spec_type: 'none',
+      runtime_defaults: [...(defaultWithCustomTemp.settings.runtime_defaults ?? [])],
+      settings_profiles: {
+        ...emptyProfileLibrary(),
+        default_profile_id: defaultWithCustomTemp.id,
+        entries: [defaultWithCustomTemp],
+      },
+    };
+    mount({ mode: 'benchmark', targetLabel: 'Benchmark target', initialSection: 'runtime', initialConfig: unselectedBenchmark });
+    await waitFor(() => expect(screen.getByRole('radio', { name: /^b123/ })).toBeChecked());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Continue to profile' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to profile' }));
+
+    const current = within(screen.getByRole('region', { name: 'Current values' }));
+    expect(current.queryByText('Sampling')).not.toBeInTheDocument();
+    expect(current.queryByText('Temperature')).not.toBeInTheDocument();
+    expect(current.queryByText('System prompt')).not.toBeInTheDocument();
+    expect(current.queryByText('Runtime')).not.toBeInTheDocument();
+    expect(current.queryByText('Runtime build')).not.toBeInTheDocument();
+    expect(current.queryByText('Saved chat instructions')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset options to defaults' }));
+    expect(current.getByRole('status')).toHaveTextContent('Options already use defaults.');
+    expect(screen.queryByRole('heading', { name: 'Default · Editing' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
+    const confirm = screen.getByRole('dialog', { name: 'Save these changes to “Default”?' });
+    expect(within(confirm).getByText('Nothing in this profile would change.')).toBeVisible();
+    expect(confirm).not.toHaveTextContent('Runtime');
+    expect(confirm).not.toHaveTextContent('Runtime build');
+    expect(confirm).not.toHaveTextContent('Speculative decoding');
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use this profile and adjust options' }));
+    expect(screen.queryByRole('tab', { name: 'Generation' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Reasoning' }));
+    expect(screen.queryByText('Reasoning effort')).not.toBeInTheDocument();
   });
 });

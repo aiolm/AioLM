@@ -51,15 +51,14 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
     pendingDelete, setPendingDelete, deleting, deleteError, setDeleteError, historyNotice,
     setHistoryNotice, selectedHistory, setSelectedHistory, error, setError, storageError,
     copied, copying, device, setAdmissionRevision, resetCopied, busy,
-    otherBenchmark, valid, serverRunning, targetDiffers,
+    otherBenchmark, valid, serverRunning,
     displayedTarget, displayedModel, blockingSessions, setupGaps, admission, canRun,
     total, selectedRecord, localImportUnavailable, previousRecords, exportAllDiffers,
     visibleResult, provenance, selectedGpuLabel, modelHash,
     servingRecord, servingPoints, servingProvenance,
-    modelSource, refreshSessions, loadHistory, editModel, stopSessions, cancel,
+    modelSource, refreshSessions, loadHistory, editModel, selectProfile, stopSessions, cancel,
     run, toggle, statusLabel, progressMessage, copyResults,
     exportResults, deleteSelectedHistory,
-    importDefaultTarget,
   } = controller;
   const failedOrPartial = !busy && !!selectedRecord && (visibleResult?.status === 'failed' || visibleResult?.status === 'partial');
   const passedGrid = failedOrPartial && visibleResult ? largestPassedConditionGrid(visibleResult.rows, PROMPT_BYTES, CONCURRENCIES) : null;
@@ -83,24 +82,23 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
           <div className="performance-run-status">
             {busy
               ? <section className="performance-progress" aria-label={copy.running}><div role="status" aria-live="polite"><strong>{progressMessage}</strong><span>{progress?.completed ?? 0} / {progress?.total ?? total}</span></div><ProgressBar label={copy.totalTests} value={(progress?.completed ?? 0) / Math.max(1, progress?.total ?? total) * 100} /></section>
-              : <p className="performance-run-summary">{copy.totalTests}: <strong>{total}</strong>{!setupGaps.length && !admission && <span role="status" className="performance-run-pending"> · {copy.admissionPending}</span>}</p>}
+              : <p className="performance-run-summary">{copy.totalTests}: <strong>{total}</strong>{!!displayedTarget && !setupGaps.length && !admission && <span role="status" className="performance-run-pending"> · {copy.admissionPending}</span>}</p>}
             <p id="performance-validation" className={valid ? "sr-only" : "performance-validation"}>{copy.servingValidation}</p>
           </div>
-          {busy ? <LocalTaskCancelButton taskId={TASK_ID} pending={phase === "cancelling"} className="app-button app-button--danger" disabled={phase === "cancelling"} onClick={() => void cancel()}><StableLabel value={phase === "cancelling" ? copy.cancelling : copy.cancel} labels={[copy.cancelling, copy.cancel]} /></LocalTaskCancelButton> : <button type="submit" form={setupFormId} className="app-button app-button--primary" disabled={!canRun} title={setupGaps.length > 0 ? setupGaps.map(gap => runSetupGapMessage(gap, locale)).join(' ') : undefined}>{copy.run}</button>}
+          {busy ? <LocalTaskCancelButton taskId={TASK_ID} pending={phase === "cancelling"} className="app-button app-button--danger" disabled={phase === "cancelling"} onClick={() => void cancel()}><StableLabel value={phase === "cancelling" ? copy.cancelling : copy.cancel} labels={[copy.cancelling, copy.cancel]} /></LocalTaskCancelButton> : <button type="submit" form={setupFormId} className="app-button app-button--primary" disabled={!canRun} title={!displayedTarget ? copy.noModel : setupGaps.length > 0 ? setupGaps.map(gap => runSetupGapMessage(gap, locale)).join(' ') : undefined}>{copy.run}</button>}
         </div>
         <form id={setupFormId} className="app-card app-card--flush performance-setup" aria-labelledby="performance-setup-title" onSubmit={(event) => { event.preventDefault(); void run(); }}>
           <div className="performance-setup-section performance-target">
             <div className="performance-target-identity"><span className="performance-target-label">{copy.model}</span>
-              <strong className="performance-target-name" title={normalizeDisplayPath(displayedModel.model)}><ModelIcon model={displayedModel.model} /><span><ModelName model={displayedModel.model} empty={copy.noModel} /></span></strong>
+              <strong className="performance-target-name" title={displayedModel.model ? normalizeDisplayPath(displayedModel.model) : undefined}><ModelIcon model={displayedModel.model} /><span><ModelName model={displayedModel.model} empty={copy.noModel} /></span></strong>
             </div>
-            <ModelBadges mode="compact" model={displayedModel.model} localPath={providerOf(displayedTarget?.config ?? {}) === 'llama.cpp' ? displayedModel.model : undefined} />
+            {displayedModel.model && <ModelBadges mode="compact" model={displayedModel.model} localPath={providerOf(displayedTarget?.config ?? {}) === 'llama.cpp' ? displayedModel.model : undefined} />}
             {modelSettings && <div className="performance-target-actions">
               <button type="button" className="app-button app-button--secondary app-button--sm" disabled={busy} data-icon="settings" onClick={() => editModel('model')}>{modelCopy.settings}</button>
-              {targetDiffers && <button type="button" className="app-button app-button--ghost app-button--sm" disabled={busy} onClick={importDefaultTarget}>{modelCopy.importDefault}</button>}
             </div>}
           </div>
           {displayedTarget && <div className="performance-setup-section">
-            <BenchmarkEnvironment config={displayedTarget.config} application={displayedTarget.application} temporary={displayedTarget.temporary} device={device} runtimes={installedRuntimes} active={active} busy={busy || otherBenchmark} onRuntimeVerified={() => setAdmissionRevision(value => value + 1)} />
+            <BenchmarkEnvironment config={displayedTarget.config} application={displayedTarget.application} temporary={displayedTarget.temporary} device={device} runtimes={installedRuntimes} active={active} busy={busy || otherBenchmark} onRuntimeVerified={() => setAdmissionRevision(value => value + 1)} onSelectProfile={selectProfile} />
           </div>}
           <div className="performance-setup-section"><fieldset disabled={busy} className="performance-fields">
             <legend className="performance-column-title">{copy.conditions}</legend>

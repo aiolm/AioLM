@@ -9,6 +9,7 @@ import { getTaskSnapshot, removeTask } from "../../../shared/state/taskRegistry"
 import type { PerformanceBenchmarkRecord } from "../../../shared/api/benchmarkHistory";
 import { PERFORMANCE_HISTORY_KEY } from "./performanceRecords";
 import * as performanceRecords from "./performanceRecords";
+import { readBenchmarkTargetSelection, saveBenchmarkTargetSelection } from "./benchmarkTargetStorage";
 import { useModelSettings, type ModelSettingsContext } from "../../model-settings/ModelSettingsProvider";
 import { testConfig } from '../../../testing/appStore';
 import { defined } from '../../../testing/assertDefined';
@@ -81,7 +82,25 @@ function storedHistory(): PerformanceBenchmarkRecord[] {
   if (!Array.isArray(entries) || !entries.every(performanceRecords.isPerformanceRecord)) throw new Error('Invalid saved benchmark history');
   return entries;
 }
-function renderPanel(selectedStore = store) {
+function seedBenchmarkTarget(config: api.AppConfig) {
+  const provider = config.active_provider ?? 'llama.cpp';
+  const runtime = {
+    ...(config.active_provider !== undefined ? { active_provider: config.active_provider } : {}),
+    ...(config.active_runtime !== undefined ? { active_runtime: config.active_runtime } : {}),
+    ...(config.active_backend !== undefined ? { active_backend: config.active_backend } : {}),
+    ...(config.active_build !== undefined ? { active_build: config.active_build } : {}),
+  };
+  const applied = config.settings_profiles?.applied[profileTargetKey(config.active_model, 'default', provider)];
+  const application = applied ?? {
+    provider,
+    model: config.active_model,
+    settings: profileSettingsSnapshot(config),
+    system_prompt: '',
+  };
+  saveBenchmarkTargetSelection({ runtime, application, temporary: false });
+}
+function renderPanel(selectedStore = store, options: { seedTarget?: boolean } = {}) {
+  if (options.seedTarget !== false && selectedStore.cfg) seedBenchmarkTarget(selectedStore.cfg);
   return render(<I18nProvider initialLocale="en"><BenchPanel store={selectedStore} /></I18nProvider>);
 }
 
@@ -118,6 +137,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe("Performance benchmark workflow", () => {
   it.each(['en', 'ko', 'ja', 'zh'] as const)('preserves serving observations and unavailable token metrics in %s', async locale => {
     const copy = benchmarkCopy(locale);
+    seedBenchmarkTarget(store.cfg!);
     render(<I18nProvider initialLocale={locale}><BenchPanel store={store} /></I18nProvider>);
     expect(screen.getByText(copy.outputCap)).toBeVisible();
     await waitFor(() => expect(screen.getByRole('button', { name: copy.run })).toBeEnabled());
@@ -219,6 +239,7 @@ describe("Performance benchmark workflow", () => {
     ['zh', '运行基准测试', /无法接受标准流式聊天工作负载/],
   ] as const)('blocks non-chat targets with an explanation in %s', async (locale, runLabel, reason) => {
     mocked.performanceBenchAdmission.mockResolvedValue({ status: 'unsupported', reason: 'request' });
+    seedBenchmarkTarget(store.cfg!);
     render(<I18nProvider initialLocale={locale}><BenchPanel store={store} /></I18nProvider>);
     expect(await screen.findByText(reason)).toBeVisible();
     const run = screen.getByRole('button', { name: runLabel });
@@ -417,34 +438,146 @@ describe("Performance benchmark workflow", () => {
     expect(store.updateConfig).not.toHaveBeenCalled();
   });
 
-  it('imports the default execution profile identity along with its model settings', async () => {
-    vi.mocked(useModelSettings).mockReturnValue(settings);
-    const original = assignedConfig({ active_model: 'models/default.gguf', ngl: 3 }, 'profile-default-execution');
-    const alternate = assignedConfig({ active_model: 'models/benchmark.gguf', ngl: 9 }, 'profile-alternate');
-    original.config.settings_profiles!.entries.push(alternate.profile);
-    store.cfg = original.config;
-    store.getConfig = () => original.config;
-    renderPanel();
-    fireEvent.click(screen.getByRole('button', { name: "Model settings" }));
-    const target = { ...alternate.config, settings_profiles: original.config.settings_profiles };
-    await act(async () => { await defined(vi.mocked(settings.open).mock.calls[0])[0].onApply?.(target, alternate.application); });
-    fireEvent.click(screen.getByRole('button', { name: 'Use default execution settings' }));
-    fireEvent.click(screen.getByRole('button', { name: "Model settings" }));
-    const reopened = defined(vi.mocked(settings.open).mock.calls[1])[0];
-    expect(reopened.application).toMatchObject({ model: 'models/default.gguf', profile_id: original.profile.id, profile_revision: 1 });
-    expect(reopened.config).toMatchObject({ active_model: 'models/default.gguf', ngl: 3 });
-    expect(store.updateConfig).not.toHaveBeenCalled();
+  it('starts completely unselected without reading default execution settings until the user chooses a target', () => {
+    const open = vi.fn<ModelSettingsContext['open']>();
+    vi.mocked(useModelSettings).mockReturnValue({ ...settings, open });
+    store.cfg = {
+      ...structuredClone(testConfig),
+      active_model: 'C:/models/default-chat.gguf',
+      active_backend: 'vulkan',
+      active_build: 'b99',
+      ngl: 33,
+      ctx_size: 16384,
+      runtime_defaults: [],
+    };
+    renderPanel(store, { seedTarget: false });
+
+    expect(screen.getByText('Open Model settings to choose a runtime, profile, and model.')).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Execution environment' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Use default execution settings' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Checking benchmark support/)).not.toBeInTheDocument();
+    const runButton = screen.getByRole('button', { name: 'Run benchmark' });
+    expect(runButton).toBeDisabled();
+    expect(runButton).toHaveAttribute('title', 'Open Model settings to choose a runtime, profile, and model.');
+    expect(mocked.performanceBenchAdmission).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Model settings' }));
+    expect(open).toHaveBeenCalledOnce();
+    const request = defined(open.mock.calls[0])[0];
+    expect(request.target).toEqual({ kind: 'benchmark', id: 'performance-benchmark-active' });
+    expect(request.section).toBe('runtime');
+    expect(request.temporary).toBe(false);
+    expect(request.config).toMatchObject({
+      active_provider: 'llama.cpp',
+      active_model: '',
+      active_runtime: '',
+      active_backend: '',
+      active_build: '',
+      ngl: 99,
+      ctx_size: 4096,
+    });
   });
 
-  it('does not offer a default import that resolves to the same selected profile and values', async () => {
-    vi.mocked(useModelSettings).mockReturnValue(settings);
-    const original = assignedConfig({ ngl: 4 });
-    const revised = { ...original.profile, revision: 2, settings: { ...original.profile.settings, ngl: 12 } };
-    store.cfg = { ...original.config, settings_profiles: { ...original.config.settings_profiles!, entries: [revised] } };
+  it('persists the benchmark target independently from store.cfg across remounts', async () => {
+    const open = vi.fn<ModelSettingsContext['open']>();
+    vi.mocked(useModelSettings).mockReturnValue({ ...settings, open });
+    const initialStoreConfig = assignedConfig({
+      active_model: 'models/chat-only.gguf',
+      active_backend: 'cpu',
+      active_build: 'b1',
+      ngl: 5,
+    });
+    store.cfg = initialStoreConfig.config;
+    const firstRender = renderPanel(store, { seedTarget: false });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Model settings' }));
+    const benchAssigned = assignedConfig({
+      active_model: 'models/bench-only.gguf',
+      active_backend: 'vulkan',
+      active_build: 'b200',
+      ngl: 42,
+      ctx_size: 8192,
+    }, 'profile-bench-custom');
+    await act(async () => {
+      await defined(open.mock.calls[0])[0].onApply?.(benchAssigned.config, benchAssigned.application);
+    });
+
+    expect(store.updateConfig).not.toHaveBeenCalled();
+    expect(readBenchmarkTargetSelection()?.application?.model).toBe('models/bench-only.gguf');
+    firstRender.unmount();
+
+    const changedStore: AppStore = {
+      ...store,
+      cfg: {
+        ...benchAssigned.config,
+        active_provider: 'vllm',
+        active_runtime: 'other-runtime',
+        active_backend: 'cpu',
+        active_build: 'b999',
+        active_model: 'models/other-chat.gguf',
+        ngl: 2,
+        server_args: ['--chat-only'],
+      },
+    };
+    renderPanel(changedStore, { seedTarget: false });
+
+    expect(screen.getByTitle('models/bench-only.gguf')).toBeVisible();
+    const env = screen.getByRole('region', { name: 'Execution environment' });
+    expect(env).toHaveTextContent('vulkan');
+    expect(within(env).getByText('GPU layers').nextElementSibling).toHaveTextContent('42');
+    expect(env).not.toHaveTextContent('other-runtime');
+    expect(screen.queryByTitle('models/other-chat.gguf')).not.toBeInTheDocument();
+  });
+
+  it('switches saved profiles for the current engine from Execution environment without mutating store.cfg', async () => {
+    const fast = assignedConfig({
+      active_model: 'models/bench.gguf',
+      active_backend: 'vulkan',
+      active_build: 'b200',
+      ngl: 32,
+      ctx_size: 8192,
+    }, 'profile-fast');
+    const balanced: SettingsProfile = {
+      ...fast.profile,
+      id: 'profile-balanced',
+      name: 'Balanced',
+      settings: { ...fast.profile.settings, ngl: 16, ctx_size: 16384 },
+    };
+    const vllmOnly: SettingsProfile = {
+      id: 'profile-vllm-only',
+      provider: 'vllm',
+      name: 'vLLM Only',
+      scope: 'global',
+      revision: 1,
+      settings: { provider_options: { vllm: {} } },
+    };
+    fast.config.settings_profiles!.entries.push(balanced, vllmOnly);
+    store.cfg = fast.config;
     renderPanel();
-    expect(screen.queryByRole('button', { name: 'Use default execution settings' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: "Model settings" }));
-    expect(defined(vi.mocked(settings.open).mock.calls[0])[0].config).toMatchObject({ ngl: 12 });
+
+    const env = screen.getByRole('region', { name: 'Execution environment' });
+    fireEvent.click(within(env).getByRole('combobox', { name: 'Profile' }));
+    expect(await screen.findByRole('option', { name: 'profile-fast' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Balanced' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'vLLM Only' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('option', { name: 'Balanced' }));
+
+    expect(within(env).getByText('GPU layers').nextElementSibling).toHaveTextContent('16');
+    expect(within(env).getByText('Context tokens').nextElementSibling).toHaveTextContent('16384');
+    expect(store.updateConfig).not.toHaveBeenCalled();
+    expect(readBenchmarkTargetSelection()?.application?.profile_id).toBe('profile-balanced');
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run benchmark' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Run benchmark' }));
+    await waitFor(() => expect(mocked.runPerformanceBench).toHaveBeenCalledOnce());
+    expect(defined(mocked.runPerformanceBench.mock.calls[0])[0]).toMatchObject({
+      active_model: 'models/bench.gguf',
+      active_backend: 'vulkan',
+      active_build: 'b200',
+      ngl: 16,
+      ctx_size: 16384,
+    });
   });
 
   it("disables the run button without a redundant setup-gap banner when no runtime is selected", async () => {
@@ -547,6 +680,7 @@ describe("Performance benchmark workflow", () => {
   it("shows one benchmark and preserves progress and cancelled partial results while the page is hidden", async () => {
     let finish!: (value: api.PerformanceBenchmarkResult) => void;
     mocked.runPerformanceBench.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    seedBenchmarkTarget(store.cfg!);
     const page = (hidden: boolean) => <I18nProvider initialLocale="en"><div hidden={hidden}><BenchPanel store={store} /></div></I18nProvider>;
     const { rerender } = render(page(false));
     expect(screen.getByRole("heading", { name: "Benchmark" })).toBeInTheDocument();
@@ -928,6 +1062,7 @@ describe("Performance benchmark workflow", () => {
   it("localizes loading and cleanup progress instead of showing backend English messages", async () => {
     let finish!: (value: api.PerformanceBenchmarkResult) => void;
     mocked.runPerformanceBench.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    seedBenchmarkTarget(store.cfg!);
     render(<I18nProvider initialLocale="ko"><BenchPanel store={store} /></I18nProvider>);
     await waitFor(() => expect(screen.getByRole('button', { name: '벤치마크 실행' })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "벤치마크 실행" }));
@@ -1070,8 +1205,10 @@ describe("Performance benchmark workflow", () => {
     expect(reopened.temporary).toBe(true);
     expect(reopened.config).toMatchObject({ ctx_size: 32768 });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Use default execution settings' }));
+    fireEvent.click(within(environment).getByRole('combobox', { name: 'Profile' }));
+    fireEvent.click(await screen.findByRole('option', { name: profile.name }));
     expect(within(environment).queryByText('Benchmark override')).not.toBeInTheDocument();
+    expect(within(environment).getByText('Context tokens').nextElementSibling).toHaveTextContent('4096');
   });
 
   it('offers engine-neutral partial recovery for managed and attached targets', async () => {

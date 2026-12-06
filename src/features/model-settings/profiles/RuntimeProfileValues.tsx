@@ -15,10 +15,10 @@ import { profileValueMask } from './profileValueMask';
 import RuntimeHelpReview from '../../runtimes/schema/RuntimeHelpReview';
 import './settings-profile.css';
 
-export default function RuntimeProfileValues({ settings, provider, prompt, mode, schema, config, disabled = false, showRuntime = true, onRuntimeVerified }: {
+export default function RuntimeProfileValues({ settings, provider, prompt, mode, schema, config, disabled = false, showRuntime = true, benchmark = false, onRuntimeVerified }: {
   settings: Partial<ExecutionSettings>; provider: ProviderId; prompt?: string;
   mode: 'current' | 'preview' | 'reference'; schema: ProfileRuntimeSchema;
-  config?: AppConfig; disabled?: boolean; showRuntime?: boolean;
+  config?: AppConfig; disabled?: boolean; showRuntime?: boolean; benchmark?: boolean;
   onRuntimeVerified?: () => void;
 }) {
   const { locale } = useI18n();
@@ -41,8 +41,10 @@ export default function RuntimeProfileValues({ settings, provider, prompt, mode,
   const values = settings.provider_options?.[provider] ?? {};
   const mask = profileValueMask(view, values);
   const keys = mode === 'reference' ? [...known.keys()] : Object.keys(values).filter(key => key !== ORDER_KEY);
-  const confirmed = keys.filter(key => known.has(key));
+  const isHiddenRequest = (key: string) => benchmark && known.get(key)?.target === 'request';
+  const confirmed = keys.filter(key => known.has(key) && !isHiddenRequest(key));
   const retained = keys.filter(key => !known.has(key));
+  const visibleKeys = keys.filter(key => !isHiddenRequest(key));
   const name = (option: OptionSchemaDefinition) => option.spellings[0]?.flag ?? option.key;
   const shown = (option: OptionSchemaDefinition) => {
     if (option.sensitive.value === true) return '•••';
@@ -76,16 +78,16 @@ export default function RuntimeProfileValues({ settings, provider, prompt, mode,
         </div>;
       })}</dl>
     </section>}
-    {current && keys.length === 0 && <p>{copy.empty}</p>}
+    {current && visibleKeys.length === 0 && <p>{copy.empty}</p>}
     {retained.length > 0 && <section className="settings-profile-value-group" aria-label={copy.retained}>
       <h4>{copy.retained}</h4><dl>{retained.map(key => <div key={key} className="settings-profile-value">
         <dt>{profileFieldLabel(key, locale)}</dt><dd>{copy.unverified}</dd>
       </div>)}</dl>
     </section>}
-    {(appKeys.length > 0 || prompt !== undefined) && <section className="settings-profile-value-group" aria-label={copy.app}>
+    {(appKeys.length > 0 || (!benchmark && prompt !== undefined)) && <section className="settings-profile-value-group" aria-label={copy.app}>
       <h4>{copy.app}</h4><dl>{appKeys.map(key =>
         <div key={key} className="settings-profile-value"><dt>{profileFieldLabel(key, locale)}</dt><dd>{render(settings[key])}</dd></div>)}</dl>
-      {prompt !== undefined && <><h5>{fields.prompt}</h5><p>{prompt || fields.empty}</p></>}
+      {!benchmark && prompt !== undefined && <><h5>{fields.prompt}</h5><p>{prompt || fields.empty}</p></>}
     </section>}
   </div>;
 }

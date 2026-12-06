@@ -372,9 +372,40 @@ function sortedValue(value: unknown): unknown {
   return value;
 }
 
+function isOmittedDefaultSentinel(key: string, value: unknown): boolean {
+  switch (key) {
+    case 'spec_type':
+      return typeof value === 'string' && (value.trim() === '' || value.trim().toLowerCase() === 'none');
+    case 'threads':
+    case 'parallel':
+    case 'n_cpu_moe':
+      return typeof value === 'number' && value <= 0;
+    case 'reasoning':
+    case 'reasoning_format':
+    case 'reasoning_preserve':
+      return typeof value === 'string' && value.trim().toLowerCase() === 'auto';
+    case 'reasoning_effort':
+      return typeof value === 'string' && value.trim().toLowerCase() === 'default';
+    case 'reasoning_budget':
+      return value === -1;
+    case 'reasoning_budget_message':
+      return typeof value === 'string' && value.trim() === '';
+    case 'spec_draft_ngl':
+      return typeof value === 'string' && (value.trim() === '' || value.trim().toLowerCase() === 'auto');
+    default:
+      return false;
+  }
+}
+
 function comparable(settings: Partial<ExecutionSettings>): unknown {
   const snapshot = settingsSnapshot(settings);
-  snapshot.runtime_defaults = [...new Set(snapshot.runtime_defaults ?? [])].sort();
+  const inherited = new Set(snapshot.runtime_defaults ?? []);
+  for (const [key, value] of Object.entries(snapshot)) {
+    if (key !== 'runtime_defaults' && isOmittedDefaultSentinel(key, value)) {
+      inherited.add(key);
+    }
+  }
+  snapshot.runtime_defaults = [...inherited].sort();
   for (const key of snapshot.runtime_defaults) delete snapshot[key as ExecutionKey];
   snapshot.gpu = cloneGpuPlacement(snapshot.gpu);
   snapshot.server_args ??= [];

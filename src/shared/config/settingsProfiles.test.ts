@@ -464,6 +464,38 @@ describe('settings a save would rewrite', () => {
     const changes = changedSettings({ top_k: 40 }, { top_p: 0.9 });
     expect(changes.map(change => change.key).sort()).toEqual(['top_k', 'top_p']);
   });
+  it('treats runtime-omitted sentinels as equal to inherited runtime defaults without masking non-sentinel overrides', () => {
+    const sentinels = {
+      spec_type: 'none',
+      threads: 0,
+      parallel: 0,
+      n_cpu_moe: 0,
+      reasoning: 'auto',
+      reasoning_format: 'auto',
+      reasoning_preserve: 'auto',
+      reasoning_effort: 'default',
+      reasoning_budget: -1,
+      reasoning_budget_message: '',
+      spec_draft_ngl: 'auto',
+    };
+    const inherited = {
+      runtime_defaults: [
+        'spec_type', 'threads', 'parallel', 'n_cpu_moe',
+        'reasoning', 'reasoning_format', 'reasoning_preserve', 'reasoning_effort',
+        'reasoning_budget', 'reasoning_budget_message', 'spec_draft_ngl',
+      ],
+    };
+    expect(settingsEqual(sentinels, inherited)).toBe(true);
+    expect(changedSettings(sentinels, inherited)).toEqual([]);
+
+    expect(settingsEqual({ spec_type: 'draft-simple' }, { runtime_defaults: ['spec_type'] })).toBe(false);
+    expect(changedSettings({ spec_type: 'draft-simple' }, { runtime_defaults: ['spec_type'] })).toEqual([
+      { key: 'spec_type', before: 'draft-simple', after: undefined, afterInherited: true },
+    ]);
+    expect(settingsEqual({ threads: 12 }, { runtime_defaults: ['threads'] })).toBe(false);
+    expect(settingsEqual({ temperature: 0.8 }, { runtime_defaults: ['temperature'] })).toBe(false);
+  });
+
   it('creates an external engine default without rewriting built-in profiles or source data', () => {
     const source = ensureProfileLibrary(emptyProfileLibrary());
     const before = structuredClone(source);
