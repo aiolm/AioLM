@@ -219,10 +219,6 @@ export default function DashboardSessionsZone({
                         {session.activeRequests}
                       </span>
                     </div>
-
-                    {session.error ? (
-                      <p className="dashboard-session-error">{session.error}</p>
-                    ) : null}
                   </button>
                 </li>
               );

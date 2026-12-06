@@ -334,13 +334,6 @@
   color: var(--ui-ink);
 }
 
-.dashboard-session-error {
-  margin-top: 2px;
-  font-size: var(--ui-text-caption);
-  color: var(--ui-danger);
-  overflow-wrap: anywhere;
-}
-
 .dashboard-sessions-empty {
   display: flex;
   flex-direction: column;

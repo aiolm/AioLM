@@ -3,6 +3,7 @@ import { useI18n } from "../../shared/i18n/i18n";
 import type { AppStore } from "../../shared/state/store";
 import type { ViewId } from "../../shared/types/navigation";
 import FeedbackBanner from "../../shared/ui/FeedbackBanner";
+import PanelFeedback from "../../shared/ui/PanelFeedback";
 import DashboardChartsZone from "./DashboardChartsZone";
 import DashboardConsoleZone from "./DashboardConsoleZone";
 import DashboardKpiStrip from "./DashboardKpiStrip";
@@ -43,24 +44,27 @@ export default function Dashboard({
       <div className="dashboard-workspace" data-testid="dashboard-workspace">
         <h1 className="sr-only">{t("tab.dashboard")}</h1>
 
-        {telemetry.pollError ? (
-          <FeedbackBanner
-            tone="warning"
-            title={copy.snapshotErrorTitle}
-            action={{ label: copy.retry, onClick: telemetry.refreshNow }}
-          >
-            {telemetry.pollError}
-          </FeedbackBanner>
-        ) : null}
+        <PanelFeedback>
+          {telemetry.pollError ? (
+            <FeedbackBanner
+              tone="warning"
+              title={copy.snapshotErrorTitle}
+              onDismiss={telemetry.clearPollError}
+              action={{ label: copy.retry, onClick: telemetry.refreshNow }}
+            >
+              {telemetry.pollError}
+            </FeedbackBanner>
+          ) : null}
 
-        {telemetry.actionError ? (
-          <FeedbackBanner
-            tone="error"
-            onDismiss={telemetry.clearActionError}
-          >
-            {telemetry.actionError}
-          </FeedbackBanner>
-        ) : null}
+          {telemetry.actionError ? (
+            <FeedbackBanner
+              tone="error"
+              onDismiss={telemetry.clearActionError}
+            >
+              {telemetry.actionError}
+            </FeedbackBanner>
+          ) : null}
+        </PanelFeedback>
 
         <DashboardKpiStrip
           snapshot={telemetry.snapshot}

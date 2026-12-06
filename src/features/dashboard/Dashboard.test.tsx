@@ -9,6 +9,8 @@ import type {
   TerminalLine,
 } from "../../shared/api/telemetry";
 import { I18nProvider } from "../../shared/i18n/i18n";
+import ActivityCenter from "../../shared/ui/centers/ActivityCenter";
+import { PanelFeedbackOutlet, PanelFeedbackProvider } from "../../shared/ui/PanelFeedback";
 import { createTestStore } from "../../testing/appStore";
 import Dashboard from "./Dashboard";
 
@@ -227,6 +229,39 @@ describe("Dashboard panel", () => {
           onOpenSessionSettings={onOpenSessionSettings}
           onNavigate={onNavigate}
         />
+      </I18nProvider>,
+    );
+
+    return { ...utils, store, onOpenModels, onOpenDefaultSettings, onOpenSessionSettings, onNavigate };
+  }
+
+  function renderDashboardWithActivityCenter(active = true) {
+    const store = createTestStore({ active_model: "Synthetic-Main.gguf" });
+    const onOpenModels = vi.fn();
+    const onOpenDefaultSettings = vi.fn();
+    const onOpenSessionSettings = vi.fn();
+    const onNavigate = vi.fn();
+
+    const utils = render(
+      <I18nProvider initialLocale="en">
+        <PanelFeedbackProvider>
+          <ActivityCenter
+            hasActivity={false}
+            title="Tasks"
+            attentionMessage="Something needs attention"
+            globalError={false}
+          >
+            <PanelFeedbackOutlet />
+          </ActivityCenter>
+          <Dashboard
+            store={store}
+            active={active}
+            onOpenModels={onOpenModels}
+            onOpenDefaultSettings={onOpenDefaultSettings}
+            onOpenSessionSettings={onOpenSessionSettings}
+            onNavigate={onNavigate}
+          />
+        </PanelFeedbackProvider>
       </I18nProvider>,
     );
 
@@ -482,5 +517,151 @@ describe("Dashboard panel", () => {
     expect(nextCursor.events).toEqual({ epoch: 1, seq: 2 });
     expect(nextCursor.resources).toEqual({ epoch: 1, seq: 4 });
     expect(nextCursor.terminal).toEqual({ epoch: 1, seq: 2 });
+  });
+
+  it("does not display failed or crashed session error strings on the Dashboard", async () => {
+    const base = buildSyntheticSnapshot();
+    const failedSnapshot: DashboardSnapshot = {
+      ...base,
+      sessions: [
+        {
+          ...base.sessions[0]!,
+          state: "failed",
+          url: null,
+          pid: null,
+          uptimeSeconds: null,
+          rssBytes: null,
+          error: "Synthetic CUDA out of memory",
+        },
+      ],
+    };
+    streamSnapshots(failedSnapshot);
+    renderDashboard();
+
+    const sessionsZone = await screen.findByTestId("dashboard-sessions-zone");
+    expect(within(sessionsZone).getByText("Synthetic-Main.gguf")).toBeVisible();
+    expect(within(sessionsZone).getByText("Failed")).toBeVisible();
+    const workspace = screen.getByTestId("dashboard-workspace");
+    expect(within(workspace).queryByText("Synthetic CUDA out of memory")).not.toBeInTheDocument();
+  });
+
+  it("lets store.start handle default session start failures without rendering inline or duplicating notices in ActivityCenter", async () => {
+    const base = buildSyntheticSnapshot();
+    const failedSnapshot: DashboardSnapshot = {
+      ...base,
+      sessions: [
+        {
+          ...base.sessions[0]!,
+          state: "failed",
+          url: null,
+          pid: null,
+          uptimeSeconds: null,
+          rssBytes: null,
+          error: "Previous load error",
+        },
+      ],
+    };
+    streamSnapshots(failedSnapshot);
+    const { store } = renderDashboardWithActivityCenter();
+    vi.mocked(store.start).mockRejectedValueOnce(new Error("Synthetic default start failed"));
+
+    const sessionsZone = await screen.findByTestId("dashboard-sessions-zone");
+    const callsBefore = vi.mocked(api.dashboardStream).mock.calls.length;
+    fireEvent.click(within(sessionsZone).getByRole("button", { name: "Start" }));
+
+    await waitFor(() => expect(store.start).toHaveBeenCalledOnce());
+    await waitFor(() => expect(store.refreshStatus).toHaveBeenCalledOnce());
+    await waitFor(() => expect(vi.mocked(api.dashboardStream).mock.calls.length).toBeGreaterThan(callsBefore));
+
+    const workspace = screen.getByTestId("dashboard-workspace");
+    expect(within(workspace).queryByRole("alert")).not.toBeInTheDocument();
+    expect(within(workspace).queryByText("Synthetic default start failed")).not.toBeInTheDocument();
+
+    const popover = screen.getByTestId("activity-center-popover");
+    expect(popover).toHaveAttribute("hidden");
+    expect(within(popover).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("routes named-session unload errors to ActivityCenter and allows dismissing them", async () => {
+    vi.mocked(api.sessionStop).mockRejectedValueOnce(new Error("Synthetic stop failure"));
+    renderDashboardWithActivityCenter();
+
+    await screen.findByText("listening on 127.0.0.1:8081");
+    fireEvent.click(screen.getByRole("button", { name: /Synthetic-Coder\.gguf/ }));
+    await waitFor(() => expect(screen.getByText("coder worker ready on :8082")).toBeVisible());
+
+    const sessionsZone = screen.getByTestId("dashboard-sessions-zone");
+    fireEvent.click(within(sessionsZone).getByRole("button", { name: "Unload" }));
+
+    const popover = screen.getByTestId("activity-center-popover");
+    await waitFor(() => expect(popover).not.toHaveAttribute("hidden"));
+    expect(within(popover).getByRole("alert")).toHaveTextContent("Synthetic stop failure");
+
+    const workspace = screen.getByTestId("dashboard-workspace");
+    expect(within(workspace).queryByRole("alert")).not.toBeInTheDocument();
+    expect(within(workspace).queryByText("Synthetic stop failure")).not.toBeInTheDocument();
+
+    fireEvent.click(within(popover).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(popover).toHaveAttribute("hidden"));
+    expect(within(popover).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("routes telemetry poll warnings to ActivityCenter, keeps dismissal across identical poll failures, and resurfaces on new or post-recovery failures", async () => {
+    vi.useFakeTimers();
+    try {
+      const base = buildSyntheticSnapshot();
+      vi.mocked(api.dashboardStream)
+        .mockRejectedValueOnce(new Error("Telemetry IPC failed"))
+        .mockRejectedValueOnce(new Error("Telemetry IPC failed"))
+        .mockRejectedValueOnce(new Error("Telemetry IPC timed out"))
+        .mockImplementationOnce(async (cursor) => frameFromSnapshot(base, cursor))
+        .mockRejectedValueOnce(new Error("Telemetry IPC failed"));
+
+      renderDashboardWithActivityCenter();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+
+      const workspace = screen.getByTestId("dashboard-workspace");
+      const popover = screen.getByTestId("activity-center-popover");
+      expect(within(workspace).queryByRole("status")).not.toBeInTheDocument();
+      expect(within(workspace).queryByText("Unable to refresh telemetry snapshot")).not.toBeInTheDocument();
+      expect(popover).not.toHaveAttribute("hidden");
+      expect(within(popover).getByRole("status")).toHaveTextContent("Unable to refresh telemetry snapshot");
+      expect(within(popover).getByRole("status")).toHaveTextContent("Telemetry IPC failed");
+
+      fireEvent.click(within(popover).getByRole("button", { name: "Dismiss" }));
+      expect(within(popover).queryByRole("status")).not.toBeInTheDocument();
+      expect(popover).toHaveAttribute("hidden");
+
+      // Identical consecutive poll failure stays dismissed
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(within(popover).queryByRole("status")).not.toBeInTheDocument();
+      expect(popover).toHaveAttribute("hidden");
+
+      // A different poll error resurfaces in ActivityCenter
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(popover).not.toHaveAttribute("hidden");
+      expect(within(popover).getByRole("status")).toHaveTextContent("Telemetry IPC timed out");
+
+      // A healthy poll clears the error, so a later failure announces again
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(within(popover).queryByRole("status")).not.toBeInTheDocument();
+      expect(popover).toHaveAttribute("hidden");
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      expect(popover).not.toHaveAttribute("hidden");
+      expect(within(popover).getByRole("status")).toHaveTextContent("Telemetry IPC failed");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

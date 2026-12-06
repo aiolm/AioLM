@@ -56,7 +56,10 @@ export function useDashboardTelemetry({
   const [snapshot, setSnapshot] = useState<api.DashboardSnapshot | null>(null);
   const [displayedEvents, setDisplayedEvents] = useState<api.TelemetryEvent[]>([]);
   const [terminalLines, setTerminalLines] = useState<api.TerminalLine[]>([]);
-  const [pollError, setPollError] = useState<string | null>(null);
+  const [pollErrorState, setPollErrorState] = useState<{
+    message: string;
+    dismissed: boolean;
+  } | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   const [terminalSessionOverride, setTerminalSessionOverride] = useState<string | null>(null);
@@ -131,7 +134,7 @@ export function useDashboardTelemetry({
         streamRef.current = next;
         if (!streamingRef.current) return;
         setSnapshot(next.snapshot);
-        setPollError(null);
+        setPollErrorState((current) => (current === null ? current : null));
         setSelectedSessionId((current) => pickDefaultSessionId(frame.sessions, current));
 
         if (forceConsoleUpdate || !pausedRef.current) {
@@ -150,7 +153,10 @@ export function useDashboardTelemetry({
         }
       } catch (cause) {
         if (!mountedRef.current || !streamingRef.current) return;
-        setPollError(errorMessage(cause));
+        const message = errorMessage(cause);
+        setPollErrorState((current) =>
+          current && current.message === message ? current : { message, dismissed: false },
+        );
       } finally {
         inFlightRef.current = false;
         const queued = rerunRef.current;
@@ -236,8 +242,17 @@ export function useDashboardTelemetry({
   }, [fetchCycle, publishConsole]);
 
   const refreshNow = useCallback(() => {
+    setPollErrorState((current) =>
+      current?.dismissed ? { ...current, dismissed: false } : current,
+    );
     void fetchCycle(true);
   }, [fetchCycle]);
+
+  const clearPollError = useCallback(() => {
+    setPollErrorState((current) => (current ? { ...current, dismissed: true } : null));
+  }, []);
+
+  const clearActionError = useCallback(() => setActionError(null), []);
 
   const openSessionSettings = useCallback(
     (sessionId: string) => {
@@ -265,11 +280,11 @@ export function useDashboardTelemetry({
       setBusySessionId(sessionId);
       try {
         await store.start();
+      } catch {
+        // The store publishes default-session launch errors to the header activity center.
+      } finally {
         await store.refreshStatus().catch(() => undefined);
         await fetchCycle(false);
-      } catch (cause) {
-        if (mountedRef.current) setActionError(errorMessage(cause));
-      } finally {
         if (mountedRef.current) setBusySessionId(null);
       }
     },
@@ -282,15 +297,19 @@ export function useDashboardTelemetry({
       setBusySessionId(sessionId);
       try {
         if (sessionId === "default") {
-          await store.stop();
+          try {
+            await store.stop();
+          } catch {
+            // The store publishes default-session stop errors to the header activity center.
+          }
         } else {
           await api.sessionStop(sessionId);
         }
-        await store.refreshStatus().catch(() => undefined);
-        await fetchCycle(false);
       } catch (cause) {
         if (mountedRef.current) setActionError(errorMessage(cause));
       } finally {
+        await store.refreshStatus().catch(() => undefined);
+        await fetchCycle(false);
         if (mountedRef.current) setBusySessionId(null);
       }
     },
@@ -307,7 +326,9 @@ export function useDashboardTelemetry({
     try {
       const results = await Promise.allSettled(
         activeSessions.map((session) =>
-          session.id === "default" ? store.stop() : api.sessionStop(session.id),
+          session.id === "default"
+            ? store.stop().catch(() => undefined)
+            : api.sessionStop(session.id),
         ),
       );
       const firstRejected = results.find(
@@ -351,6 +372,8 @@ export function useDashboardTelemetry({
     }
   }, []);
 
+  const pollError = pollErrorState && !pollErrorState.dismissed ? pollErrorState.message : null;
+
   return {
     snapshot,
     sessions,
@@ -360,8 +383,9 @@ export function useDashboardTelemetry({
     displayedEvents,
     terminalLines,
     pollError,
+    clearPollError,
     actionError,
-    clearActionError: () => setActionError(null),
+    clearActionError,
     consolePaused,
     toggleConsolePaused,
     busySessionId,
