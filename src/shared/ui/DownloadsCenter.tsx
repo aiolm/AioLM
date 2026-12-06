@@ -174,7 +174,7 @@ export default function DownloadsCenter({
     open,
     triggerRef,
     panelRef: popoverRef,
-    preferredWidth: 420,
+    preferredWidth: 440,
   });
   useExclusiveHeaderPopover(popoverId, open, () => setOpen(false));
 
@@ -288,7 +288,7 @@ export default function DownloadsCenter({
         <section
           ref={popoverRef}
           id={popoverId}
-          className="aiolm-header-popover"
+          className="aiolm-header-popover aiolm-header-popover--downloads"
           aria-label={copy.downloadsTitle}
           data-testid="downloads-center-popover"
           style={headerPopoverStyle(position)}

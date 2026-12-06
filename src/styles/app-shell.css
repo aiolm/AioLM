@@ -651,6 +651,10 @@
   overflow: hidden;
 }
 
+.aiolm-header-popover--downloads {
+  width: min(440px, calc(100vw - 16px));
+}
+
 .aiolm-header-popover[hidden] {
   display: none;
 }
@@ -679,6 +683,7 @@
   gap: 12px;
   padding: 12px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   min-height: 0;
 }
 
@@ -984,6 +989,10 @@
   min-width: 0;
 }
 
+.aiolm-center-item__top > .app-button {
+  flex-shrink: 0;
+}
+
 .aiolm-center-item__identity {
   display: grid;
   gap: 2px;
@@ -1019,17 +1028,97 @@
 }
 
 .aiolm-center-item__foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
   font-size: var(--ui-text-caption);
+  line-height: 1.5;
   color: var(--ui-muted);
+  container: download-foot / inline-size;
 }
 
-.aiolm-center-item__foot .app-mono {
+.aiolm-center-item__phase {
+  min-width: 0;
+  min-height: 1.5em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aiolm-center-item__transfer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1.5ch minmax(11.5ch, auto) 1.5ch minmax(12.5ch, auto);
+  align-items: baseline;
+  min-width: 0;
+  min-height: 1.5em;
   font-variant-numeric: tabular-nums;
+}
+
+.aiolm-center-item__bytes {
+  grid-column: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.aiolm-center-item__sep {
+  text-align: center;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.aiolm-center-item__sep--first {
+  grid-column: 2;
+}
+
+.aiolm-center-item__speed {
+  grid-column: 3;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.aiolm-center-item__sep--second {
+  grid-column: 4;
+}
+
+.aiolm-center-item__eta {
+  grid-column: 5;
+  text-align: end;
+  white-space: nowrap;
+}
+
+@container download-foot (max-width: 359px) {
+  .aiolm-center-item__transfer {
+    grid-template-columns: minmax(11.5ch, auto) 1.5ch minmax(12.5ch, auto);
+    row-gap: 2px;
+    min-height: 3em;
+  }
+
+  .aiolm-center-item__bytes {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .aiolm-center-item__sep--first {
+    display: none;
+  }
+
+  .aiolm-center-item__speed {
+    grid-column: 1;
+    grid-row: 2;
+    text-align: start;
+  }
+
+  .aiolm-center-item__sep--second {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .aiolm-center-item__eta {
+    grid-column: 3;
+    grid-row: 2;
+  }
 }
 
 .aiolm-center-item__error {

@@ -124,3 +124,43 @@ describe("contrast", () => {
     expect(badge.color).toBe("color-mix(in oklab, var(--tone-success-ink) 80%, var(--ui-ink))");
   });
 });
+
+describe("download transfer layout stability", () => {
+  const shell = css("./app-shell.css");
+  const discover = css("../features/discover/discover.css");
+
+  it("reserves scrollbar space and fixed metric tracks in DownloadsCenter active rows", () => {
+    expect(rule(shell, null, ".aiolm-header-popover__body")["scrollbar-gutter"]).toBe("stable");
+    expect(rule(shell, null, ".aiolm-center-item__foot")).toMatchObject({
+      display: "grid",
+      container: "download-foot / inline-size",
+    });
+    expect(rule(shell, null, ".aiolm-center-item__transfer")).toMatchObject({
+      display: "grid",
+      "min-height": "1.5em",
+      "grid-template-columns": "minmax(0, 1fr) 1.5ch minmax(11.5ch, auto) 1.5ch minmax(12.5ch, auto)",
+    });
+    expect(rule(shell, null, ".aiolm-center-item__bytes")["grid-column"]).toBe("1");
+    expect(rule(shell, null, ".aiolm-center-item__speed")["grid-column"]).toBe("3");
+    expect(rule(shell, null, ".aiolm-center-item__eta")["grid-column"]).toBe("5");
+    expect(rule(shell, "@container download-foot (max-width: 359px)", ".aiolm-center-item__transfer")).toMatchObject({
+      "min-height": "3em",
+      "grid-template-columns": "minmax(11.5ch, auto) 1.5ch minmax(12.5ch, auto)",
+    });
+  });
+
+  it("uses fixed metric tracks and a dedicated action column in Discover inline transfers", () => {
+    expect(rule(discover, null, ".discover-row-transfer").container).toBe("discover-transfer / inline-size");
+    expect(rule(discover, null, ".discover-row-transfer__meta")).toMatchObject({
+      display: "grid",
+      "grid-template-columns": "minmax(0, 1fr) auto",
+    });
+    expect(rule(discover, null, ".discover-row-transfer__stats")).toMatchObject({
+      display: "grid",
+      "grid-template-columns": "minmax(0, 22ch) 4.5ch 11ch 12ch",
+    });
+    expect(rule(discover, "@container discover-transfer (max-width: 519px)", ".discover-row-transfer__stats")).toMatchObject({
+      "grid-template-columns": "minmax(0, 1fr) minmax(12ch, auto)",
+    });
+  });
+});

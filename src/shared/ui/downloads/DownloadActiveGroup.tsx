@@ -4,7 +4,7 @@ import { pauseDownloadTask } from "../../state/pendingDownloadsStore";
 import type { AppTask } from "../../state/taskRegistry";
 import ProgressBar from "../ProgressBar";
 import StableLabel from "../StableLabel";
-import { formatTaskPhase, transferLabel } from "../TaskStrip";
+import { formatTaskPhase, transferParts } from "../TaskStrip";
 import { downloadTaskPercent, taskName } from "./downloadFormatters";
 
 interface DownloadActiveGroupProps {
@@ -21,7 +21,8 @@ export default function DownloadActiveGroup({ active, title, t }: DownloadActive
       <h3 className="aiolm-center-group__title">{title}</h3>
       {active.map((task) => {
         const pct = downloadTaskPercent(task);
-        const transfer = transferLabel(task, (time) => t("ui.timeRemaining", { time }));
+        const parts = transferParts(task, (time) => t("ui.timeRemaining", { time }));
+        const transfer = parts ? [parts.moved, parts.speed, parts.remaining].filter(Boolean).join(" · ") : null;
         const displayLabel = taskName(task);
         const meta = task.repoId || (task.detail ? normalizeDisplayText(task.detail) : "");
         const stopLabel = task.pausable ? t("ui.downloadPause") : t("common.cancel");
@@ -42,7 +43,7 @@ export default function DownloadActiveGroup({ active, title, t }: DownloadActive
               {task.cancel && (
                 <button
                   type="button"
-                  className="app-button app-button--secondary app-button--sm"
+                  className="app-button app-button--secondary app-button--sm shrink-0"
                   disabled={task.state === "cancelling"}
                   onClick={() => void pauseDownloadTask(task)}
                 >
@@ -55,10 +56,35 @@ export default function DownloadActiveGroup({ active, title, t }: DownloadActive
             </div>
             <ProgressBar label={displayLabel} value={pct} />
             <div className="aiolm-center-item__foot">
-              <span>
+              <span className="aiolm-center-item__phase">
                 {task.state === "cancelling" ? t("ui.taskCancelling") : formatTaskPhase(task.phase, t)}
               </span>
-              {transfer && <span className="app-mono">{transfer}</span>}
+              {parts ? (
+                <span className="aiolm-center-item__transfer app-mono" title={transfer ?? undefined}>
+                  <span className="aiolm-center-item__bytes">{parts.moved}</span>
+                  {parts.speed !== null && (
+                    <>
+                      <span className="aiolm-center-item__sep aiolm-center-item__sep--first" aria-hidden="true">
+                        {" · "}
+                      </span>
+                      <span className="aiolm-center-item__speed">{parts.speed}</span>
+                    </>
+                  )}
+                  {parts.remaining !== null && (
+                    <>
+                      <span className="aiolm-center-item__sep aiolm-center-item__sep--second" aria-hidden="true">
+                        {" · "}
+                      </span>
+                      <span className="aiolm-center-item__eta">{parts.remaining}</span>
+                    </>
+                  )}
+                </span>
+              ) : (
+                <span
+                  className="aiolm-center-item__transfer aiolm-center-item__transfer--empty"
+                  aria-hidden="true"
+                />
+              )}
             </div>
           </div>
         );

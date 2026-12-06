@@ -16,6 +16,7 @@ import {
   getTaskSnapshot,
   registerTask,
   removeTask,
+  updateTask,
 } from '../state/taskRegistry';
 import ActivityCenter from './centers/ActivityCenter';
 import DownloadsCenter from './DownloadsCenter';
@@ -484,7 +485,9 @@ describe('DownloadsCenter', () => {
     const row = await screen.findByTestId('download-center-active-row');
     expect(within(row).getByText('llama.cpp · ROCm (AMD) · b11029')).toBeVisible();
     expect(within(row).getByText('Downloading')).toBeVisible();
-    expect(within(row).getByText('50.0 MiB / 200.0 MiB · 25.0 MiB/s · 6s left')).toBeVisible();
+    const transfer = row.querySelector('.aiolm-center-item__transfer');
+    expect(transfer).toBeVisible();
+    expect(transfer).toHaveTextContent('50.0 MiB / 200.0 MiB · 25.0 MiB/s · 6s left');
     expect(within(row).queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument();
 
     // 0 B/s pause keeps the speed readout visible rather than dropping to bytes only.
@@ -502,7 +505,7 @@ describe('DownloadsCenter', () => {
         cancel: cancelRuntime,
       });
     });
-    expect(within(row).getByText('50.0 MiB / 200.0 MiB · 0 B/s')).toBeVisible();
+    expect(row.querySelector('.aiolm-center-item__transfer')).toHaveTextContent('50.0 MiB / 200.0 MiB · 0 B/s');
 
     fireEvent.click(within(row).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(cancelRuntime).toHaveBeenCalledOnce());
@@ -562,7 +565,9 @@ describe('DownloadsCenter', () => {
     const row = await screen.findByTestId('download-center-active-row');
     expect(within(row).getByText('AioLM 1.2.0')).toBeVisible();
     expect(within(row).getByText('Downloading')).toBeVisible();
-    expect(within(row).getByText('10.0 MiB / 40.0 MiB · 5.0 MiB/s · 6s left')).toBeVisible();
+    const transfer = row.querySelector('.aiolm-center-item__transfer');
+    expect(transfer).toBeVisible();
+    expect(transfer).toHaveTextContent('10.0 MiB / 40.0 MiB · 5.0 MiB/s · 6s left');
     expect(within(row).queryByRole('button')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('activity-center-trigger'));
@@ -917,5 +922,66 @@ describe('DownloadsCenter', () => {
     } finally {
       nowSpy.mockRestore();
     }
+  });
+
+  it('keeps dedicated phase and structured transfer slots mounted across changing download metrics', async () => {
+    registerTask({
+      id: 'model-download:stable',
+      kind: 'model-download',
+      repoId: 'owner/model',
+      filePath: 'model.gguf',
+      label: 'model.gguf',
+      phase: 'starting',
+      received: 0,
+      total: 0,
+      interruptible: true,
+      pausable: true,
+      cancel: vi.fn(async () => undefined),
+    });
+
+    render(
+      <I18nProvider initialLocale="ko">
+        <DownloadsCenter />
+      </I18nProvider>,
+    );
+
+    fireEvent.click(await screen.findByTestId('downloads-center-trigger'));
+    const popover = await screen.findByTestId('downloads-center-popover');
+    expect(popover).toHaveClass('aiolm-header-popover--downloads');
+
+    const row = within(popover).getByTestId('download-center-active-row');
+    expect(row.querySelector('.aiolm-center-item__phase')).toHaveTextContent('준비 중');
+    expect(row.querySelector('.aiolm-center-item__transfer--empty')).toBeInTheDocument();
+
+    act(() => {
+      updateTask('model-download:stable', {
+        phase: 'downloading',
+        received: 1024,
+        total: 4096,
+      });
+    });
+    expect(row.querySelector('.aiolm-center-item__phase')).toHaveTextContent('다운로드 중');
+    expect(row.querySelector('.aiolm-center-item__bytes')).toHaveTextContent('1.0 KiB / 4.0 KiB');
+    expect(row.querySelector('.aiolm-center-item__speed')).toBeNull();
+    expect(row.querySelector('.aiolm-center-item__eta')).toBeNull();
+
+    act(() => {
+      updateTask('model-download:stable', {
+        received: 10 * 1024 * 1024,
+        total: 4 * 1024 * 1024 * 1024,
+        speedBps: 5 * 1024 * 1024,
+      });
+    });
+    expect(row.querySelector('.aiolm-center-item__bytes')).toHaveTextContent('10.0 MiB / 4.00 GiB');
+    expect(row.querySelector('.aiolm-center-item__speed')).toHaveTextContent('5.0 MiB/s');
+    expect(row.querySelector('.aiolm-center-item__eta')).toHaveTextContent('남음');
+
+    act(() => {
+      updateTask('model-download:stable', {
+        speedBps: 0,
+      });
+    });
+    expect(row.querySelector('.aiolm-center-item__speed')).toHaveTextContent('0 B/s');
+    expect(row.querySelector('.aiolm-center-item__eta')).toBeNull();
   });
 });

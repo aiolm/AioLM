@@ -20,23 +20,45 @@ export function formatTaskPhase(phase: string | undefined, t: ReturnType<typeof 
   return key ? t(`ui.${key}`) : phase;
 }
 
+export interface TransferParts {
+  moved: string;
+  speed: string | null;
+  remaining: string | null;
+}
+
 /**
- * Transfer detail for a task that reports bytes:
- * "1.20 GiB / 4.00 GiB · 88.0 MiB/s · 35s left". `remaining` words the
- * countdown for the current language.
+ * Structured transfer fields for a task that reports bytes so fixed-track UIs
+ * can place moved bytes, speed, and countdown without shifting siblings.
  */
-export function transferLabel(task: AppTask, remaining: (time: string) => string): string | null {
+export function transferParts(task: AppTask, remaining: (time: string) => string): TransferParts | null {
   if (task.received === undefined) return null;
   const hasTotal = Boolean(task.total && task.total > 0);
   if (!hasTotal && task.received <= 0) return null;
   const moved = hasTotal
     ? `${formatBytes(task.received)} / ${formatBytes(task.total!)}`
     : formatBytes(task.received);
-  if (task.speedBps === undefined || !Number.isFinite(task.speedBps) || task.speedBps < 0) return moved;
-  const speed = `${moved} · ${formatSpeedBps(task.speedBps)}`;
-  if (!hasTotal) return speed;
+  if (task.speedBps === undefined || !Number.isFinite(task.speedBps) || task.speedBps < 0) {
+    return { moved, speed: null, remaining: null };
+  }
+  const speed = formatSpeedBps(task.speedBps);
+  if (!hasTotal) return { moved, speed, remaining: null };
   const seconds = estimateRemainingSeconds(task.received, task.total!, task.speedBps);
-  return seconds === null ? speed : `${speed} · ${remaining(formatDuration(seconds))}`;
+  return {
+    moved,
+    speed,
+    remaining: seconds === null ? null : remaining(formatDuration(seconds)),
+  };
+}
+
+/**
+ * Transfer detail for a task that reports bytes:
+ * "1.20 GiB / 4.00 GiB · 88.0 MiB/s · 35s left". `remaining` words the
+ * countdown for the current language.
+ */
+export function transferLabel(task: AppTask, remaining: (time: string) => string): string | null {
+  const parts = transferParts(task, remaining);
+  if (!parts) return null;
+  return [parts.moved, parts.speed, parts.remaining].filter(Boolean).join(" · ");
 }
 
 function statusLabel(task: AppTask, t: ReturnType<typeof useI18n>["t"]): string {

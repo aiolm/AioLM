@@ -4,7 +4,7 @@ import { I18nProvider } from "../i18n/i18n";
 import { finishTask, getTaskSnapshot, registerTask, removeTask, TASK_CLEAR_DELAY_MS, updateTask } from "../state/taskRegistry";
 import { ActivePanelContext } from "./PanelFeedback";
 import { LocalTaskCancelButton, TaskCancellationProvider } from "./TaskCancellation";
-import TaskStrip, { transferLabel } from "./TaskStrip";
+import TaskStrip, { transferLabel, transferParts } from "./TaskStrip";
 import { defined } from '../../testing/assertDefined';
 
 function clearTasks() {
@@ -256,6 +256,30 @@ describe("task cancellation ownership", () => {
     // A task with no byte counts shows no transfer line at all.
     expect(transferLabel({ ...defined(getTaskSnapshot()[0], 'download task'), received: 0, total: 0 }, left)).toBeNull();
     expect(transferLabel({ ...defined(getTaskSnapshot()[0], 'download task'), received: undefined }, left)).toBeNull();
+    // Structured parts preserve separate slots for bytes, speed, and countdown.
+    const activeDownload = defined(getTaskSnapshot()[0], 'download task');
+    expect(transferParts(activeDownload, left)).toEqual({
+      moved: "476.8 MiB / 1.86 GiB",
+      speed: "83.9 MiB/s",
+      remaining: "18s left",
+    });
+    expect(transferParts({ ...activeDownload, speedBps: undefined }, left)).toEqual({
+      moved: "476.8 MiB / 1.86 GiB",
+      speed: null,
+      remaining: null,
+    });
+    expect(transferParts({ ...activeDownload, speedBps: 0 }, left)).toEqual({
+      moved: "476.8 MiB / 1.86 GiB",
+      speed: "0 B/s",
+      remaining: null,
+    });
+    expect(transferParts({ ...activeDownload, received: 1024, total: 0, speedBps: 512 }, left)).toEqual({
+      moved: "1.0 KiB",
+      speed: "512 B/s",
+      remaining: null,
+    });
+    expect(transferParts({ ...activeDownload, received: 0, total: 0 }, left)).toBeNull();
+    expect(transferParts({ ...activeDownload, received: undefined }, left)).toBeNull();
   });
   it("keeps model launch progress and saved-settings recovery outside ordinary activity details", () => {
     const cancel = vi.fn();
