@@ -13,6 +13,11 @@ export interface DashboardLineChartProps {
   title: string;
   rightMeta?: string;
   series: readonly ChartSeries[];
+  /**
+   * Horizontal position of each value index, 0 (left edge) to 1 (right edge).
+   * Omitted, values are spread evenly by index.
+   */
+  xFractions?: readonly number[];
   yMax: number;
   yMaxLabel: string;
   yMidLabel?: string;
@@ -37,6 +42,7 @@ function clampY(value: number, yMax: number, padTop: number, plotHeight: number)
 
 function buildLinePath(
   values: (number | null)[],
+  xFractions: readonly number[] | undefined,
   yMax: number,
   viewWidth: number,
   padTop: number,
@@ -74,7 +80,8 @@ function buildLinePath(
       segmentStartX = null;
       continue;
     }
-    const x = Number(((i / denom) * viewWidth).toFixed(1));
+    const fraction = xFractions?.[i] ?? i / denom;
+    const x = Number((Math.min(1, Math.max(0, fraction)) * viewWidth).toFixed(1));
     const y = clampY(val, yMax, padTop, plotHeight);
     if (!openSegment) {
       strokePath += `${strokePath ? " " : ""}M ${x} ${y}`;
@@ -99,6 +106,7 @@ export default function DashboardLineChart({
   title,
   rightMeta,
   series,
+  xFractions,
   yMax,
   yMaxLabel,
   yMidLabel,
@@ -118,11 +126,21 @@ export default function DashboardLineChart({
   const padTop = compact ? 5 : 6;
   const padBottom = compact ? 4 : 5;
   const plotHeight = viewHeight - padTop - padBottom;
+  // Tick labels are placed at the same fractions of the box as the gridlines,
+  // so each label stays centered on its line at any rendered height.
+  const toTopPercent = (y: number) => Number(((y / viewHeight) * 100).toFixed(2));
+  const yTicks = [
+    { key: "max", label: yMaxLabel, topPercent: toTopPercent(padTop) },
+    ...(yMidLabel
+      ? [{ key: "mid", label: yMidLabel, topPercent: toTopPercent(padTop + plotHeight / 2) }]
+      : []),
+    { key: "min", label: yMinLabel, topPercent: toTopPercent(padTop + plotHeight) },
+  ];
 
   const built = series.map((item, idx) => ({
     item,
     gradientId: `dash-grad-${baseId}-${idx}`,
-    ...buildLinePath(item.values, effectiveYMax, viewWidth, padTop, plotHeight),
+    ...buildLinePath(item.values, xFractions, effectiveYMax, viewWidth, padTop, plotHeight),
   }));
 
   const hasRenderableSeries = built.some((entry) => entry.strokePath.length > 0);
@@ -170,9 +188,21 @@ export default function DashboardLineChart({
 
       <div className={compact ? "dashboard-chart-canvas-wrap dashboard-chart-canvas-wrap--compact" : "dashboard-chart-canvas-wrap"}>
         <div className="dashboard-chart-y-axis" aria-hidden="true">
-          <span>{yMaxLabel}</span>
-          {!compact && yMidLabel ? <span>{yMidLabel}</span> : null}
-          <span>{yMinLabel}</span>
+          {/* Hidden copies give the column the widest label's width. */}
+          {yTicks.map((tick) => (
+            <span key={`sizer-${tick.key}`} className="dashboard-chart-y-sizer">
+              {tick.label}
+            </span>
+          ))}
+          {yTicks.map((tick) => (
+            <span
+              key={tick.key}
+              className="dashboard-chart-y-label"
+              style={{ top: `${tick.topPercent}%` }}
+            >
+              {tick.label}
+            </span>
+          ))}
         </div>
 
         <div className={compact ? "dashboard-chart-svg-box dashboard-chart-svg-box--compact" : "dashboard-chart-svg-box"}>
@@ -268,12 +298,13 @@ export default function DashboardLineChart({
             <div className="dashboard-chart-empty">{emptyText}</div>
           ) : null}
         </div>
-      </div>
 
-      <div className={compact ? "dashboard-chart-x-axis dashboard-chart-x-axis--compact app-mono" : "dashboard-chart-x-axis app-mono"} aria-hidden="true">
-        <span>{xStartLabel}</span>
-        <span>{xMidLabel}</span>
-        <span className="dashboard-chart-x-now">{xEndLabel}</span>
+        {/* Shares the plot's grid column, so its ends meet the plot's edges. */}
+        <div className="dashboard-chart-x-axis app-mono" aria-hidden="true">
+          <span className="dashboard-chart-x-start">{xStartLabel}</span>
+          <span className="dashboard-chart-x-mid">{xMidLabel}</span>
+          <span className="dashboard-chart-x-now">{xEndLabel}</span>
+        </div>
       </div>
     </div>
   );

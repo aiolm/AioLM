@@ -42,6 +42,7 @@ function buildSyntheticSnapshot(): DashboardSnapshot {
       cpuPercent: 24,
       cpuName: "Synthetic CPU",
       logicalCores: 16,
+      physicalCores: 8,
       ramUsedBytes: 24 * GIB,
       ramTotalBytes: 64 * GIB,
       ramPercent: 37.5,
@@ -268,18 +269,22 @@ describe("Dashboard panel", () => {
     return { ...utils, store, onOpenModels, onOpenDefaultSettings, onOpenSessionSettings, onNavigate };
   }
 
-  it("renders all 4 separated hardware cards, both throughput charts, and both consoles simultaneously without tabs", async () => {
+  it("renders the CPU, RAM, GPU usage, and VRAM cards in order, both throughput charts, and both consoles simultaneously without tabs", async () => {
     renderDashboard();
 
     const hwGrid = await screen.findByTestId("dashboard-hardware-grid");
     await waitFor(() => expect(within(hwGrid).getByText("50.0%")).toBeVisible());
-    expect(within(hwGrid).getByRole("heading", { name: "GPU VRAM" })).toBeVisible();
-    expect(within(hwGrid).getByRole("heading", { name: "GPU compute" })).toBeVisible();
+    expect(
+      within(hwGrid)
+        .getAllByRole("heading", { level: 2 })
+        .map((heading) => heading.textContent),
+    ).toEqual(["CPU", "RAM", "GPU usage", "VRAM"]);
     expect(within(hwGrid).getByText("64%")).toBeVisible();
-    expect(within(hwGrid).getByRole("heading", { name: "Host RAM" })).toBeVisible();
     expect(within(hwGrid).getByText("37.5%")).toBeVisible();
-    expect(within(hwGrid).getByRole("heading", { name: "CPU" })).toBeVisible();
     expect(within(hwGrid).getByText("24%")).toBeVisible();
+    expect(within(hwGrid).getByText("8 cores · 16 threads")).toBeVisible();
+    // Every chart spans the same fixed window, whatever the sample spacing.
+    expect(within(hwGrid).getAllByText("-120s")).toHaveLength(4);
     expect(within(hwGrid).getByText("Synthetic GPU 24G")).toBeVisible();
 
     // No tablists exist anywhere in the single-glance dashboard

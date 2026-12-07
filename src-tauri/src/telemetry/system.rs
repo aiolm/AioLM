@@ -61,6 +61,9 @@ pub struct SystemStatus {
     pub cpu_percent: Option<f64>,
     pub cpu_name: String,
     pub logical_cores: u32,
+    /// Omitted when the platform does not report physical cores.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub physical_cores: Option<u32>,
     pub ram_used_bytes: Option<u64>,
     pub ram_total_bytes: Option<u64>,
     pub ram_percent: Option<f64>,
@@ -121,6 +124,7 @@ impl SamplerState {
             cpu_percent: cached.and_then(|sample| sample.cpu_percent),
             cpu_name: self.hardware.cpu.name.clone(),
             logical_cores: self.hardware.cpu.logical_cores,
+            physical_cores: self.hardware.cpu.physical_cores,
             ram_used_bytes: cached.and_then(|sample| sample.ram_used_bytes),
             ram_total_bytes: cached.and_then(|sample| sample.ram_total_bytes),
             ram_percent: cached.and_then(|sample| sample.ram_percent),

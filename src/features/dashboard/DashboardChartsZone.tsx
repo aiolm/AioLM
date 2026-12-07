@@ -5,7 +5,13 @@ import type {
 } from "../../shared/api/telemetry";
 import type { DashboardCopy } from "../../shared/i18n/dashboardCopy";
 import DashboardLineChart from "./DashboardLineChart";
-import { formatDeltaPercent, formatTps } from "./dashboardFormat";
+import {
+  CHART_WINDOW_MS,
+  chartWindow,
+  formatDeltaPercent,
+  formatTps,
+  formatTpsTick,
+} from "./dashboardFormat";
 
 interface DashboardChartsZoneProps {
   snapshot: DashboardSnapshot | null;
@@ -59,20 +65,15 @@ export default function DashboardChartsZone({
     ? (selectedSession.throughput.liveTgTps ?? selectedSession.throughput.lastTgTps)
     : null;
 
-  const history = snapshot?.throughputHistory ?? [];
-  const ppSeries = history.map((point) => point.ppTps ?? null);
-  const tgSeries = history.map((point) => point.tgTps ?? null);
+  const windowed = chartWindow(snapshot?.throughputHistory ?? [], snapshot?.timestampMs);
+  const ppSeries = windowed.points.map((point) => point.ppTps ?? null);
+  const tgSeries = windowed.points.map((point) => point.tgTps ?? null);
   const ppMax = niceThroughputCeiling(ppSeries, overall.avgPpTps);
   const tgMax = niceThroughputCeiling(tgSeries, overall.avgTgTps);
 
-  const firstTs = history[0]?.timestampMs;
-  const lastTs = history[history.length - 1]?.timestampMs;
-  const windowSec =
-    firstTs && lastTs && lastTs > firstTs
-      ? Math.max(5, Math.round((lastTs - firstTs) / 1000))
-      : 60;
-  const startLabel = copy.windowStartSeconds.replace("{seconds}", String(windowSec));
-  const midLabel = copy.windowMidSeconds.replace("{seconds}", String(Math.round(windowSec / 2)));
+  const windowSeconds = Math.round(CHART_WINDOW_MS / 1000);
+  const startLabel = copy.windowStartSeconds.replace("{seconds}", String(windowSeconds));
+  const midLabel = copy.windowMidSeconds.replace("{seconds}", String(windowSeconds / 2));
 
   return (
     <section
@@ -131,9 +132,10 @@ export default function DashboardChartsZone({
                 fill: true,
               },
             ]}
+            xFractions={windowed.xFractions}
             yMax={ppMax}
-            yMaxLabel={formatTps(ppMax)}
-            yMidLabel={formatTps(ppMax / 2)}
+            yMaxLabel={formatTpsTick(ppMax)}
+            yMidLabel={formatTpsTick(ppMax / 2)}
             yMinLabel="0"
             averageLine={
               overall.avgPpTps
@@ -188,9 +190,10 @@ export default function DashboardChartsZone({
                 fill: true,
               },
             ]}
+            xFractions={windowed.xFractions}
             yMax={tgMax}
-            yMaxLabel={formatTps(tgMax)}
-            yMidLabel={formatTps(tgMax / 2)}
+            yMaxLabel={formatTpsTick(tgMax)}
+            yMidLabel={formatTpsTick(tgMax / 2)}
             yMinLabel="0"
             averageLine={
               overall.avgTgTps

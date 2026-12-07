@@ -12,6 +12,7 @@ export interface DashboardCopy {
     gpuSelectLabel: string;
     gpuOptionLabel: string;
     threadsCount: string;
+    coresThreadsCount: string;
     engineUtilHint: string;
     gpuSensorUnavailable: string;
     hostSensorUnavailable: string;
@@ -90,15 +91,16 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
   en: {
     hardware: {
       regionLabel: "System & GPU telemetry",
-      vramTitle: "GPU VRAM",
-      gpuLoadTitle: "GPU compute",
-      ramTitle: "Host RAM",
+      vramTitle: "VRAM",
+      gpuLoadTitle: "GPU usage",
+      ramTitle: "RAM",
       cpuTitle: "CPU",
       modelRamLabel: "Model RAM",
       modelRamHint: "Resident memory held by loaded model processes",
       gpuSelectLabel: "GPU shown",
       gpuOptionLabel: "GPU {index} · {name}",
       threadsCount: "{count} threads",
+      coresThreadsCount: "{cores} cores · {threads} threads",
       engineUtilHint: "Active GPU engine max",
       gpuSensorUnavailable: "Live GPU sensors unavailable",
       hostSensorUnavailable: "Live host sensors unavailable",
@@ -175,15 +177,16 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
   ko: {
     hardware: {
       regionLabel: "시스템 및 GPU 리소스 실시간 현황",
-      vramTitle: "GPU VRAM",
-      gpuLoadTitle: "GPU 연산",
-      ramTitle: "호스트 RAM",
+      vramTitle: "VRAM",
+      gpuLoadTitle: "GPU 사용률",
+      ramTitle: "RAM",
       cpuTitle: "CPU",
       modelRamLabel: "모델 RAM 점유",
       modelRamHint: "로드된 모델 프로세스가 점유한 상주 메모리",
       gpuSelectLabel: "표시할 GPU",
       gpuOptionLabel: "GPU {index} · {name}",
       threadsCount: "{count} 스레드",
+      coresThreadsCount: "{cores} 코어 · {threads} 스레드",
       engineUtilHint: "활성 GPU 엔진 최대치",
       gpuSensorUnavailable: "실시간 GPU 센서 미지원",
       hostSensorUnavailable: "실시간 시스템 센서 미지원",
@@ -260,15 +263,16 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
   ja: {
     hardware: {
       regionLabel: "システム・GPU リアルタイム監視",
-      vramTitle: "GPU VRAM",
-      gpuLoadTitle: "GPU 演算",
-      ramTitle: "ホスト RAM",
+      vramTitle: "VRAM",
+      gpuLoadTitle: "GPU 使用率",
+      ramTitle: "RAM",
       cpuTitle: "CPU",
       modelRamLabel: "モデル RAM 使用量",
       modelRamHint: "読み込み済みモデルのプロセスが占有する常駐メモリ",
       gpuSelectLabel: "表示する GPU",
       gpuOptionLabel: "GPU {index} · {name}",
       threadsCount: "{count} スレッド",
+      coresThreadsCount: "{cores} コア · {threads} スレッド",
       engineUtilHint: "アクティブ GPU エンジン最大値",
       gpuSensorUnavailable: "ライブ GPU センサー未対応",
       hostSensorUnavailable: "ライブシステムセンサー未取得",
@@ -345,15 +349,16 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
   zh: {
     hardware: {
       regionLabel: "系统与 GPU 实时遥测",
-      vramTitle: "GPU 显存",
-      gpuLoadTitle: "GPU 计算",
-      ramTitle: "主机内存",
+      vramTitle: "显存",
+      gpuLoadTitle: "GPU 使用率",
+      ramTitle: "内存",
       cpuTitle: "CPU",
       modelRamLabel: "模型 RAM 占用",
       modelRamHint: "已加载模型进程占用的常驻内存",
       gpuSelectLabel: "显示的 GPU",
       gpuOptionLabel: "GPU {index} · {name}",
       threadsCount: "{count} 线程",
+      coresThreadsCount: "{cores} 核 · {threads} 线程",
       engineUtilHint: "活跃 GPU 引擎峰值",
       gpuSensorUnavailable: "实时 GPU 传感器不可用",
       hostSensorUnavailable: "实时系统传感器不可用",

@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { DashboardSnapshot, GpuTelemetry, SessionTelemetry } from "../../shared/api/telemetry";
 import {
+  chartWindow,
   filterThroughputHistory,
   formatClockTime,
   formatDeltaPercent,
   formatGibPair,
   formatPercent,
   formatTps,
+  formatTpsTick,
   formatUptime,
   gpuHistorySeries,
   pickActiveGpuIndex,
@@ -54,6 +56,13 @@ describe("dashboard formatting helpers", () => {
     expect(formatTps(142.3)).toBe("142");
     expect(formatTps(1842.2)).toBe("1,842");
 
+    expect(formatTpsTick(0)).toBe("0");
+    expect(formatTpsTick(50)).toBe("50");
+    expect(formatTpsTick(100)).toBe("100");
+    expect(formatTpsTick(12.5)).toBe("12.5");
+    expect(formatTpsTick(1500)).toBe("1.5k");
+    expect(formatTpsTick(3000)).toBe("3k");
+
     expect(formatPercent(undefined)).toBe("—");
     expect(formatPercent(76.44)).toBe("76.4%");
     expect(formatPercent(110, 0)).toBe("100%");
@@ -70,6 +79,21 @@ describe("dashboard formatting helpers", () => {
 
     expect(formatClockTime(0)).toBe("—");
     expect(formatClockTime(new Date(2026, 0, 1, 9, 5, 7, 450).getTime())).toBe("09:05:07.4");
+  });
+
+  it("places samples by time on a fixed window and drops older ones", () => {
+    const points = [
+      { timestampMs: 1_000 },
+      { timestampMs: 50_000 },
+      { timestampMs: 110_000 },
+      { timestampMs: 170_000 },
+    ];
+    expect(chartWindow(points, 170_000)).toEqual({
+      points: [{ timestampMs: 50_000 }, { timestampMs: 110_000 }, { timestampMs: 170_000 }],
+      xFractions: [0, 0.5, 1],
+    });
+    expect(chartWindow(points, null).xFractions).toEqual([0, 0.5, 1]);
+    expect(chartWindow([], null)).toEqual({ points: [], xFractions: [] });
   });
 
   it("formats binary GiB pairs, sums RSS, and filters scoped telemetry", () => {

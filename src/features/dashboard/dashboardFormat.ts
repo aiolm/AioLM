@@ -31,6 +31,53 @@ export function formatTps(value: number | null | undefined): string {
   return value.toFixed(1);
 }
 
+/** Every dashboard chart shows this fixed span ending at the snapshot time. */
+export const CHART_WINDOW_MS = 120_000;
+
+export interface ChartWindow<T> {
+  /** Samples inside the window, oldest first. */
+  points: T[];
+  /** Each sample's position across the window, 0 (window start) to 1 (now). */
+  xFractions: number[];
+}
+
+/**
+ * Places samples by their timestamps on a fixed window ending at `endMs`.
+ * Samples arrive only while a client polls or a request runs, so their count
+ * does not measure elapsed time; positioning by time keeps the axis labels
+ * true and drops samples older than the window.
+ */
+export function chartWindow<T extends { timestampMs: number }>(
+  points: readonly T[],
+  endMs: number | null | undefined,
+  windowMs: number = CHART_WINDOW_MS,
+): ChartWindow<T> {
+  const end = endMs ?? points[points.length - 1]?.timestampMs;
+  if (end === undefined || !Number.isFinite(end) || windowMs <= 0) {
+    return { points: [], xFractions: [] };
+  }
+  const start = end - windowMs;
+  const inside = points.filter((point) => point.timestampMs >= start && point.timestampMs <= end);
+  return {
+    points: inside,
+    xFractions: inside.map((point) => (point.timestampMs - start) / windowMs),
+  };
+}
+
+/**
+ * Axis tick for a throughput chart. Ticks are whole multiples of the chart
+ * ceiling's step, so they print without the rate's fixed decimal ("50", not
+ * "50.0"), and thousands shorten to "k" to keep the y-axis column narrow.
+ */
+export function formatTpsTick(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return "0";
+  if (value >= 1000) {
+    const thousands = value / 1000;
+    return `${Number.isInteger(thousands) ? thousands : thousands.toFixed(1)}k`;
+  }
+  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+}
+
 export function formatPercent(value: number | null | undefined, decimals = 1): string {
   if (value === null || value === undefined || !Number.isFinite(value) || value < 0) {
     return "—";

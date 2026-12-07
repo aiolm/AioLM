@@ -47,16 +47,24 @@
 }
 
 /* --- 1. Separated Hardware Telemetry Grid (GPU VRAM | GPU Compute | RAM | CPU) --- */
+/* Each card spans four shared rows (head, detail, meter, chart) through
+   subgrid, so a taller row in one card moves the same row in its neighbors.
+   The zone takes a share of the page height and the chart row absorbs it. */
 .dashboard-hardware-grid {
-  flex: 0 0 auto;
+  flex: 1 1 0;
+  min-height: 230px;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: auto auto auto minmax(0, 1fr);
+  row-gap: 0;
 }
 
 .dashboard-hw-card {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
+  display: grid;
+  grid-row: span 4;
+  grid-template-rows: subgrid;
+  row-gap: 5px;
+  align-content: start;
   min-width: 0;
   padding: 10px 12px 8px;
   border-right: 1px solid var(--ui-border);
@@ -128,15 +136,25 @@
   white-space: nowrap;
 }
 
+/* Amount and device lines are always two single lines, empty or not, so the
+   meter and chart below start at the same height in every card. */
 .dashboard-hw-detail {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 2px 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
   min-width: 0;
   font-size: var(--ui-text-caption);
   line-height: 1.35;
+}
+
+.dashboard-hw-amount,
+.dashboard-hw-sub {
+  min-width: 0;
+  min-height: 1.35em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .dashboard-hw-amount {
@@ -146,7 +164,6 @@
 
 .dashboard-hw-sub {
   color: var(--ui-muted);
-  overflow-wrap: anywhere;
 }
 
 .dashboard-gpu-select {
@@ -225,7 +242,7 @@
 
 /* --- 2. Middle Grid (Loaded Models + Simultaneous Prefill/Decode Throughput) --- */
 .dashboard-middle {
-  flex: 1.15 1 0;
+  flex: 1.2 1 0;
   display: grid;
   grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr);
   gap: 10px;
@@ -536,7 +553,6 @@
 }
 
 .dashboard-chart-block--compact {
-  flex: 0 0 auto;
   gap: 2px;
   margin-top: 2px;
 }
@@ -595,31 +611,48 @@
   white-space: nowrap;
 }
 
+/* Plot and x-axis share the second column; the y-axis column has one minimum
+   width for every chart so stacked and side-by-side plots start on one line. */
 .dashboard-chart-canvas-wrap {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  align-items: stretch;
-  gap: 6px;
+  grid-template-rows: minmax(54px, 1fr) auto;
+  column-gap: 6px;
+  row-gap: 3px;
   flex: 1 1 0;
-  min-height: 54px;
+  min-height: 0;
 }
 
 .dashboard-chart-canvas-wrap--compact {
-  flex: 0 0 auto;
-  min-height: 44px;
+  grid-template-rows: minmax(96px, 1fr) auto;
+  row-gap: 2px;
 }
 
 .dashboard-chart-y-axis {
+  position: relative;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  min-width: 32px;
+  align-items: flex-end;
+  min-width: 4ch;
   font-family: var(--font-mono);
   font-size: var(--ui-text-caption);
+  line-height: 1.2;
   color: var(--ui-faint);
   text-align: right;
   font-variant-numeric: tabular-nums;
-  padding-block: 2px;
+  white-space: nowrap;
+}
+
+.dashboard-chart-y-sizer {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+
+.dashboard-chart-y-label {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
 }
 
 .dashboard-chart-svg-box {
@@ -630,8 +663,7 @@
 }
 
 .dashboard-chart-svg-box--compact {
-  height: 46px;
-  min-height: 46px;
+  min-height: 96px;
 }
 
 .dashboard-chart-svg {
@@ -660,24 +692,32 @@
   pointer-events: none;
 }
 
+/* Equal side tracks keep the middle label centered on the plot's midpoint. */
 .dashboard-chart-x-axis {
-  display: flex;
+  grid-column: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
-  padding-inline-start: 38px;
+  column-gap: 6px;
   font-size: var(--ui-text-caption);
+  line-height: 1.2;
   color: var(--ui-faint);
-  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.dashboard-chart-x-start {
+  justify-self: start;
 }
 
 .dashboard-chart-x-now {
+  justify-self: end;
   color: var(--ui-muted);
 }
 
 /* --- 3. Bottom Console Zone (Simultaneous Event Log + Process Terminal) --- */
 .dashboard-console-zone {
-  flex: 1 1 0;
-  min-height: 170px;
+  flex: 0.8 1 0;
+  min-height: 160px;
   display: flex;
   flex-direction: column;
 }
@@ -860,6 +900,10 @@
     overflow: visible;
   }
 
+  .dashboard-hardware-grid {
+    flex: 0 0 auto;
+  }
+
   .dashboard-sessions-list,
   .dashboard-console-list {
     min-height: 140px;
@@ -874,6 +918,7 @@
   }
 
   .dashboard-hardware-grid {
+    flex: 0 0 auto;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 

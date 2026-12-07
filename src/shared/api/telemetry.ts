@@ -56,6 +56,8 @@ export interface SystemStatus {
   cpuPercent?: number | null;
   cpuName: string;
   logicalCores: number;
+  /** Absent when the platform does not report physical cores. */
+  physicalCores?: number | null;
   ramUsedBytes?: number | null;
   ramTotalBytes?: number | null;
   ramPercent?: number | null;
