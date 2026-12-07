@@ -147,10 +147,10 @@ describe('workspace provider fallback profile integration', () => {
     // current profile values/prompt while retaining the target's chosen identity.
     expect.soft(dialog.getByRole('button', { name: new RegExp('^' + expected.name) })).toHaveAttribute('aria-pressed', 'true');
     expect.soft(dialog.queryByRole('button', { name: /^Recovered profile/ })).not.toBeInTheDocument();
-    fireEvent.click(dialog.getByRole('button', { name: 'Use this profile and adjust options' }));
-    fireEvent.click(dialog.getByRole('tab', { name: 'Performance & memory' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Continue to model' }));
+    expect(dialog.getByRole('heading', { name: 'Choose model' })).toBeVisible();
+    fireEvent.click(dialog.getByRole('button', { name: 'Continue to options' }));
     expect.soft(await dialog.findByLabelText(/^--max-model-len/)).toHaveValue(String(expectedConfig.provider_options.vllm.max_model_len));
-    fireEvent.click(dialog.getByRole('tab', { name: 'Generation' }));
     expect.soft(dialog.getByRole('textbox', { name: 'Default system prompt' })).toHaveValue(expected.system_prompt);
     expect(store.cfg).toEqual(before);
     expect(store.updateConfig).not.toHaveBeenCalled();

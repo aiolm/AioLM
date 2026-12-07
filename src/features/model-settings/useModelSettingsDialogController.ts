@@ -51,15 +51,7 @@ export function useModelSettingsDialogController({ open, initialConfig, baseline
   const [providerReady, setProviderReady] = useState<boolean | null>(null);
   const [profileBannerTarget, setProfileBannerTarget] = useState<HTMLDivElement | null>(null);
   const latest = useRef(cfg); latest.current = cfg;
-  const [requestedSection, setSection] = useState(normalizeSection(initialSection));
-  const sections = external
-    ? (['model', 'options', 'prompt'] as const).filter(value => mode !== 'benchmark' || value !== 'prompt')
-    : (['model', 'runtime', 'tuning', 'sampling', 'reasoning', 'adapters', 'advanced'] as const).filter(value => mode !== 'benchmark' || value !== 'sampling');
-  // Existing deep links keep working when an external runtime has no native
-  // tuning categories. Derive a valid panel during engine switches as well.
-  const mappedSection = external && ['runtime', 'tuning', 'sampling', 'reasoning', 'adapters', 'advanced'].includes(requestedSection)
-    ? 'options' : !external && requestedSection === 'prompt' ? 'sampling' : requestedSection;
-  const section = sections.find(value => value === mappedSection) ?? (external ? 'options' : 'model');
+  const initialFocusSection = normalizeSection(initialSection);
   const [query, setQuery] = useState('');
   const [pathDraft, setPathDraft] = useState(normalizeDisplayPath(initial.current.active_model));
   const [error, setError] = useState('');
@@ -98,7 +90,7 @@ export function useModelSettingsDialogController({ open, initialConfig, baseline
   const initialPrompt = useRef(profiles.systemPrompt);
   const runtimeSelection = llama ? cfg.active_backend && cfg.active_build ? `${cfg.active_backend}:${cfg.active_build}` : '' : cfg.active_runtime ?? '';
   const runtimeKey = JSON.stringify([provider, runtimeSelection]);
-  const { dialog, heading, body, scroller, startButton, cancelFocus, flowHeading, tabOrientation, showSection, setFlow, profilePreview, setProfilePreview, canProfile, canOptions, step, navigateStep, continueStep, onDialogKeyDown, onDialogFocus } = useModelSettingsDialogSurface({ open, disabled, initialSection, runtimeSelection, runtimeKey, profileId: profiles.selected.id, profileDirty, setSection });
+  const { dialog, heading, body, scroller, startButton, cancelFocus, flowHeading, setFlow, profilePreview, setProfilePreview, canProfile, canModel, canOptions, step, navigateStep, continueStep, onDialogKeyDown, onDialogFocus } = useModelSettingsDialogSurface({ open, disabled, initialSection, runtimeSelection, runtimeKey, profileId: profiles.selected.id, profileDirty });
   const manageRuntimes = () => {
     if (disabled || pending || confirmIntent) return;
     onManageRuntimes?.();
@@ -224,7 +216,7 @@ export function useModelSettingsDialogController({ open, initialConfig, baseline
     initialPrompt.current = application.system_prompt;
     setSettings(executionSettings(config)); setBaseline(executionSettings(config)); setPathDraft(normalizeDisplayPath(config.active_model));
     profiles.acceptSaved(config, application); setInvalid(new Set()); setProfileDirty(false); setEditorRevision(value => value + 1);
-    setFlow(previous => previous.step === 'options' ? { ...previous, profile: application.profile_id ?? profiles.selected.id } : previous);
+    setFlow(previous => (previous.step === 'model' || previous.step === 'options') ? { ...previous, profile: application.profile_id ?? profiles.selected.id } : previous);
   };
   const acceptMetadata = ({ config, application }: ProfileCommitResult) => {
     initial.current = structuredClone({ ...config, active_model: initial.current.active_model,
@@ -363,6 +355,6 @@ export function useModelSettingsDialogController({ open, initialConfig, baseline
   }).filter((gap): gap is 'modelShards' | 'runtimeMissing' => gap === 'modelShards' || gap === 'runtimeMissing');
   const editorKey = `${cfg.active_model}:${editorRevision}`;
   const launchStage = preflightState === 'checking' ? copy.preflightChecking : preflightState === 'saving' ? copy.pending : preflightState === 'loading' ? copy.loadingModel : preflightState === 'cancelling' ? copy.launchCancelling : copy.preparing;
-  return { open, targetLabel, mode, onApply, onClose, onManageRuntimes, busy, liveState, executionNotice, onCancelStart, onStop, preflightState, t, locale, copy, flowCopy, help, profileCopy, id, saved, baseline, settings, cfg, provider, llama, external, runtimeSchema, setProviderReady, profileBannerTarget, setProfileBannerTarget, latest, sections, section, query, setQuery, pathDraft, setPathDraft, error, setError, applying, starting, pending, setPending, pendingCancel, cancelPending, confirmIntent, setConfirmIntent, invalid, providerOptionsPending, setProviderOptionsPending, profileDirty, setProfileDirty, editorRevision, resourceError, resourceRevision, setResourceRevision, overlay, setOverlay, runtime, catalog, selectedMetadata, contextLimit, disabled, closingStart, benchmark, savedApplication, profiles, runtimeSelection, dialog, heading, body, scroller, startButton, cancelFocus, flowHeading, tabOrientation, showSection, profilePreview, setProfilePreview, canProfile, canOptions, step, navigateStep, continueStep, manageRuntimes, running, live, serverChanged, startText, executionCopy, stateText, enteredPath, pathImeHandlers, liveMatches, profileItems, defaultProfileId, displayId, profileInUse, saveTarget, working, pathPending, setFieldInvalid, change, guarded, closeEditor, chooseModel, resetProfile, commitProfile, revertProfile, selectProfile, apply, requestStart, runtimeKnown, runtimeMissing, runtimeSelected, chooseProvider, devices, device, models, selected, compatibility, supportedInputs, compatibilityBlocked, incomplete, setupGaps, editorKey, launchStage, onDialogKeyDown, onDialogFocus };
+  return { open, targetLabel, mode, onApply, onClose, onManageRuntimes, busy, liveState, executionNotice, onCancelStart, onStop, preflightState, t, locale, copy, flowCopy, help, profileCopy, id, saved, baseline, settings, cfg, provider, llama, external, runtimeSchema, setProviderReady, profileBannerTarget, setProfileBannerTarget, latest, initialFocusSection, query, setQuery, pathDraft, setPathDraft, error, setError, applying, starting, pending, setPending, pendingCancel, cancelPending, confirmIntent, setConfirmIntent, invalid, providerOptionsPending, setProviderOptionsPending, profileDirty, setProfileDirty, editorRevision, resourceError, resourceRevision, setResourceRevision, overlay, setOverlay, runtime, catalog, selectedMetadata, contextLimit, disabled, closingStart, benchmark, savedApplication, profiles, runtimeSelection, dialog, heading, body, scroller, startButton, cancelFocus, flowHeading, profilePreview, setProfilePreview, canProfile, canModel, canOptions, step, navigateStep, continueStep, manageRuntimes, running, live, serverChanged, startText, executionCopy, stateText, enteredPath, pathImeHandlers, liveMatches, profileItems, defaultProfileId, displayId, profileInUse, saveTarget, working, pathPending, setFieldInvalid, change, guarded, closeEditor, chooseModel, resetProfile, commitProfile, revertProfile, selectProfile, apply, requestStart, runtimeKnown, runtimeMissing, runtimeSelected, chooseProvider, devices, device, models, selected, compatibility, supportedInputs, compatibilityBlocked, incomplete, setupGaps, editorKey, launchStage, onDialogKeyDown, onDialogFocus };
 }
 export type ModelSettingsDialogController = ReturnType<typeof useModelSettingsDialogController>;

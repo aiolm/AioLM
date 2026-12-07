@@ -7,6 +7,7 @@ import { formatCommandLine, hostCommandLineSyntax } from '../../../shared/lib/co
 import CopyTextButton from '../../../shared/ui/CopyTextButton';
 import { commandToolsCopy } from '../../../shared/i18n/commandToolsCopy';
 import { useI18n } from '../../../shared/i18n/i18n';
+import { optionRelevanceCopy } from '../../../shared/i18n/optionRelevanceCopy';
 import { SchemaOptionField } from './SchemaOptionField';
 import { needsWideCard } from './SchemaOptionValueInput';
 import { setOccurrenceSpelling } from './optionOrder';
@@ -24,15 +25,28 @@ const deferredStyle: CSSProperties = { contentVisibility: 'auto', containIntrins
 
 export function RuntimeOptionSchemaFormView({ controller }: { controller: Controller }) {
   const { locale } = useI18n();
+  const relevanceCopy = optionRelevanceCopy[locale];
   const { schema, values, scope, disabled, onChange, compact, showAll, showNoMatch,
-    readOnlyForOption, inheritLabel, hint, onInvalid, onConfirmSyntax, confirmSyntaxFor,
-    copy, formId, search, group, groups, limit, visible, changeSearch, changeGroup, showMore,
+    inactive, readOnlyForOption, inheritLabel, hint, onInvalid, onConfirmSyntax, confirmSyntaxFor,
+    copy, formId, search, group, groups, limit, visible, showInactive, inactiveCount, changeSearch, changeGroup, toggleShowInactive, showMore,
     issues, error, masked, order, rowSpellings, unknownKeys, issueDescriptions, update } = controller;
+
+  const optionHint = (option: OptionSchemaDefinition) => {
+    const primary = hint?.(option);
+    const reason = inactive?.(option);
+    if (primary && reason && primary !== reason) return `${primary} ${reason}`;
+    return primary ?? reason;
+  };
+  const inactiveToggle = !search.trim() && inactiveCount > 0 && (
+    <button type="button" className="app-button app-button--ghost app-button--sm" onClick={toggleShowInactive}>
+      {showInactive ? relevanceCopy.hideInactiveOptions : `${relevanceCopy.showInactiveOptions} (${inactiveCount})`}
+    </button>
+  );
 
   const fields = (showAll ? visible : visible.slice(0, limit)).map((option, index) => (
     <div key={option.key} className={needsWideCard(option) ? 'schema-option-grid__wide' : undefined} style={index >= DEFERRED_FROM ? deferredStyle : undefined}>
       <SchemaOptionField option={option} stored={values[option.key]} disabled={disabled} readOnly={readOnlyForOption?.(option)} applicable={isApplicable(option, scope)}
-        inheritLabel={inheritLabel?.(option)} hint={hint?.(option)} validationDescription={issueDescriptions.get(option.key)} onStore={(next, origins) => update(option.key, next, origins)} onInvalid={onInvalid}
+        inheritLabel={inheritLabel?.(option)} hint={optionHint(option)} validationDescription={issueDescriptions.get(option.key)} onStore={(next, origins) => update(option.key, next, origins)} onInvalid={onInvalid}
         rowSpellings={rowSpellings.get(option.key)}
         onRowSpelling={order.ok ? (row, flag) => onChange(setOccurrenceSpelling(schema, values, option.key, row, flag)) : undefined}
         onConfirmSyntax={onConfirmSyntax && (!confirmSyntaxFor || confirmSyntaxFor(option)) ? syntax => onConfirmSyntax(option, syntax) : undefined} />
@@ -54,11 +68,12 @@ export function RuntimeOptionSchemaFormView({ controller }: { controller: Contro
   const more = !showAll && visible.length > limit && <button type="button" className="app-button app-button--secondary"
     onClick={showMore}>{copy.more} ({visible.length - limit})</button>;
   const fieldGrid = fields.length > 0 && <div className="schema-option-grid">{fields}</div>;
-  if (compact) return <div className="model-settings-fields schema-option-form">{navigation}{fieldGrid}{more}{showNoMatch && visible.length === 0 && <p>{copy.noMatch}</p>}</div>;
+  if (compact) return <div className="model-settings-fields schema-option-form">{navigation}{inactiveToggle}{fieldGrid}{more}{showNoMatch && visible.length === 0 && (showInactive || inactiveCount === 0) && <p>{copy.noMatch}</p>}</div>;
 
   return (
     <div className="model-settings-fields schema-option-form">
       {navigation}
+      {inactiveToggle}
       {issues.map((issue, index) => <div key={`${issue.key}:${index}`} id={`${formId}-issue-${index}`}><FeedbackBanner tone="error">{issue.message}</FeedbackBanner></div>)}
       {unknownKeys.map(key => (
         <FeedbackBanner key={key} tone="error">
@@ -70,7 +85,7 @@ export function RuntimeOptionSchemaFormView({ controller }: { controller: Contro
       {fieldGrid}
       <OccurrenceOrder values={values} disabled={disabled} onChange={onChange} />
       {more}
-      {showNoMatch && visible.length === 0 && <p className="app-section-hint">{copy.noMatch}</p>}
+      {showNoMatch && visible.length === 0 && (showInactive || inactiveCount === 0) && <p className="app-section-hint">{copy.noMatch}</p>}
       <CommandImport controller={controller} />
       <div aria-live="polite">
         <h4>{copy.preview}</h4>

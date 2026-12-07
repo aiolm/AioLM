@@ -127,4 +127,42 @@ describe('DraftGpuEditor linkage', () => {
     expect(screen.queryByRole('button', { name: 'Clear GPU assignment' })).not.toBeInTheDocument();
     expect(onChange).not.toHaveBeenCalled();
   });
+
+  it('keeps the draft GPU selector enabled with an inactive hint when stale draft_gpu_id exists under non-draft spec_type', () => {
+    const onChange = vi.fn();
+    render(
+      <I18nProvider initialLocale="en">
+        <DraftGpuEditor
+          placement={{ ...twoGpus, draft_gpu_id: 'gpu-missing' }}
+          device={device}
+          disabled={false}
+          draftModelRelevant={false}
+          onChange={onChange}
+          onInvalid={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.getByText('This saved assignment references a GPU that is not detected. Reselect it before loading.')).toBeVisible();
+    expect(screen.getByRole('combobox', { name: /^--spec-draft-device\b/ })).toBeEnabled();
+    expect(document.querySelector('[data-inactive-note="spec_draft_device"]')).toBeVisible();
+  });
+
+  it('disables empty tensor split in single mode while keeping saved weights editable to clear', () => {
+    const { unmount } = render(
+      <I18nProvider initialLocale="en">
+        <DraftGpuEditor placement={{ ...twoGpus, split_mode: 'single', tensor_split: [] }} device={device} disabled={false} onChange={vi.fn()} onInvalid={vi.fn()} />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole('textbox', { name: /^--tensor-split\b/ })).toBeDisabled();
+    expect(document.querySelector('[data-inactive-note="tensor_split"]')).toBeVisible();
+    unmount();
+
+    render(
+      <I18nProvider initialLocale="en">
+        <DraftGpuEditor placement={{ ...twoGpus, split_mode: 'single', tensor_split: [1, 1] }} device={device} disabled={false} onChange={vi.fn()} onInvalid={vi.fn()} />
+      </I18nProvider>,
+    );
+    expect(screen.getByRole('textbox', { name: /^--tensor-split\b/ })).toBeEnabled();
+    expect(document.querySelector('[data-inactive-note="tensor_split"]')).toBeVisible();
+  });
 });

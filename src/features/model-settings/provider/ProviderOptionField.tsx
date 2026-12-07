@@ -34,6 +34,7 @@ export function OptionField({
   disabled,
   readOnly = false,
   automaticTelemetry = false,
+  hint,
   onChange,
   onInvalid,
 }: {
@@ -42,6 +43,7 @@ export function OptionField({
   disabled: boolean;
   readOnly?: boolean;
   automaticTelemetry?: boolean;
+  hint?: string;
   onChange: (value: unknown) => void;
   onInvalid: (key: string, invalid: boolean) => void;
 }) {
@@ -130,76 +132,81 @@ export function OptionField({
         option.kind.type === 'json' || option.kind.type === 'path' ? ' schema-option-grid__wide' : ''
       }`}
     >
-      {selection ? <span>{label}</span> : <label htmlFor={controlId}>{label}</label>}
-      <p className="schema-option__facts">
-        {option.target === 'request' ? `${copy.request} · ` : ''}
-        {copy.inherit}: {option.runtime_default ?? copy.modelDefault}
-      </p>
-      {option.help && <p className="app-section-hint">{option.help}</p>}
-      {automaticTelemetry && <small>{providerTelemetryCopy[locale].hint}</small>}
-      {readOnly && <small>{modelSettingsCopy[locale].benchmarkRequest}</small>}
-      {readOnly && value !== undefined && (
-        <button
-          type="button"
-          className="app-button app-button--secondary"
-          disabled={disabled}
-          onClick={() => onChange(undefined)}
-        >
-          {runtimeOptionsCopy[locale].useDefault}
-        </button>
-      )}
-      {selection ? (
-        <CustomSelect
-          ariaLabel={option.flag ?? option.key}
-          disabled={disabled || readOnly}
-          value={text}
-          onChange={(selected) =>
-            onChange(
-              selected === ''
-                ? undefined
-                : ['flag', 'toggle'].includes(option.kind.type)
-                  ? selected === 'true'
-                  : selected,
-            )
-          }
-          options={[
-            {
-              value: '',
-              label: automaticTelemetry ? providerTelemetryCopy[locale].automatic : copy.inherit,
-            },
-            ...(option.kind.choices ?? ['true', 'false']).map((choice) => ({
-              value: String(choice),
-              label: String(choice),
-            })),
-          ]}
-        />
-      ) : option.kind.type === 'json' ? (
-        <textarea
-          id={controlId}
-          className="app-textarea"
-          disabled={disabled || readOnly}
-          value={draft}
-          aria-invalid={invalid || undefined}
-          aria-describedby={invalid ? errorId : undefined}
-          onChange={(event) => edit(event.target.value)}
-        />
-      ) : (
-        <input
-          id={controlId}
-          className="app-input"
-          disabled={disabled || readOnly}
-          value={draft}
-          aria-invalid={invalid || undefined}
-          aria-describedby={invalid ? errorId : undefined}
-          inputMode={['integer', 'number'].includes(option.kind.type) ? 'decimal' : 'text'}
-          onChange={(event) => edit(event.target.value)}
-        />
-      )}
-      {invalid && (
-        <span id={errorId} role="alert" className="text-error">
-          {jsonNumberError ? runtimeOptionsCopy[locale].jsonNumberRange : copy.invalid}
-        </span>
-      )}
+      <div className="schema-option__info">
+        {selection ? <span>{label}</span> : <label htmlFor={controlId}>{label}</label>}
+        <p className="schema-option__facts">
+          {option.target === 'request' ? `${copy.request} · ` : ''}
+          {copy.inherit}: {option.runtime_default ?? copy.modelDefault}
+        </p>
+        {option.help && <p className="app-section-hint">{option.help}</p>}
+        {hint && <small className="tuning-option-inactive-note">{hint}</small>}
+        {automaticTelemetry && <small>{providerTelemetryCopy[locale].hint}</small>}
+        {readOnly && <small>{modelSettingsCopy[locale].benchmarkRequest}</small>}
+        {readOnly && value !== undefined && (
+          <button
+            type="button"
+            className="app-button app-button--secondary"
+            disabled={disabled}
+            onClick={() => onChange(undefined)}
+          >
+            {runtimeOptionsCopy[locale].useDefault}
+          </button>
+        )}
+      </div>
+      <div className="schema-option__control">
+        {selection ? (
+          <CustomSelect
+            ariaLabel={option.flag ?? option.key}
+            disabled={disabled || readOnly}
+            value={text}
+            onChange={(selected) =>
+              onChange(
+                selected === ''
+                  ? undefined
+                  : ['flag', 'toggle'].includes(option.kind.type)
+                    ? selected === 'true'
+                    : selected,
+              )
+            }
+            options={[
+              {
+                value: '',
+                label: automaticTelemetry ? providerTelemetryCopy[locale].automatic : copy.inherit,
+              },
+              ...(option.kind.choices ?? ['true', 'false']).map((choice) => ({
+                value: String(choice),
+                label: String(choice),
+              })),
+            ]}
+          />
+        ) : option.kind.type === 'json' ? (
+          <textarea
+            id={controlId}
+            className="app-textarea"
+            disabled={disabled || readOnly}
+            value={draft}
+            aria-invalid={invalid || undefined}
+            aria-describedby={invalid ? errorId : undefined}
+            onChange={(event) => edit(event.target.value)}
+          />
+        ) : (
+          <input
+            id={controlId}
+            className="app-input"
+            disabled={disabled || readOnly}
+            value={draft}
+            aria-invalid={invalid || undefined}
+            aria-describedby={invalid ? errorId : undefined}
+            inputMode={['integer', 'number'].includes(option.kind.type) ? 'decimal' : 'text'}
+            onChange={(event) => edit(event.target.value)}
+          />
+        )}
+        {invalid && (
+          <span id={errorId} role="alert" className="text-error">
+            {jsonNumberError ? runtimeOptionsCopy[locale].jsonNumberRange : copy.invalid}
+          </span>
+        )}
+      </div>
     </div>
   );
 }

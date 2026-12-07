@@ -79,6 +79,19 @@ Changing the runtime retains the saved model path for correction and checks it a
 
 Metal launches currently bind one local device. Its KV dtype choices are `auto`, `float16` and `bfloat16`; an explicit KV dtype must match an explicit model dtype. Quantization overrides must match the checkpoint's supported loader method. Text safetensors generation can use PEFT LoRA, and validated local draft, MTP or ngram settings can use speculative decoding. LoRA and speculative decoding cannot be combined. Pooling, native image and GGUF LoRA combinations, distributed topology and arbitrary loader overrides have no app binding in this version.
 
+### Conditional option visibility (vLLM and MLX)
+
+For vLLM and MLX-VLM, dependency rules are evaluated strictly against the active runtime's exposed schema, probed `--help` flags and saved overrides (`provider_options`), and never execute for custom/external providers or runtimes lacking the referenced parent flag:
+
+- **vLLM:**
+  - **LoRA sizing (Tier 1):** When `--enable-lora` is in the active schema, its effective value (saved option or runtime default) is not `true`, `lora_adapters` is empty, and `extra_args` does not pass `--enable-lora`, `max_loras` and `max_lora_rank` collapse unless they hold a saved override or validation issue (because AioLM auto-injects `--enable-lora` whenever `lora_adapters` is non-empty).
+  - **Pooling runner (Tier 2 hint):** When `--runner` is in the schema and effectively set to `pooling`, request sampling parameters and generation-only flags (`--speculative-config`, `--reasoning-parser`, `--enable-auto-tool-choice`, `--tool-call-parser`, `--generation-config`) remain editable and show a 1-line note that generation options typically do not apply in pooling mode.
+- **MLX-VLM:**
+  - **KV quantization (Tier 1):** When `--kv-bits` is in the schema and `--kv-bits` (plus split keys `kv_key_bits`/`kv_value_bits` if exposed by that runtime) are all unset, `--kv-quant-scheme`, `--kv-group-size` and `--quantized-kv-start` collapse unless overridden or carrying an issue.
+  - **Quantization & scheme hints (Tier 2):** When KV quantization is active, `--max-kv-size` notes that current MLX-VLM builds may ignore rotating KV size limits (depending on version and `MAX_KV_SIZE` environment usage), and `--kv-group-size` notes when `kv_quant_scheme` is `turboquant` or `--kv-bits` is fractional that group size applies only to `uniform` quantization.
+  - **Speculative & thinking hints (Tier 2):** When `--draft-model` is supported and empty, `--draft-kind` and `--draft-block-size` carry a note that they apply with a draft model (unless using built-in MTP heads). When `--enable-thinking` is in the schema and not `true`, `--thinking-budget` notes that it still applies if per-request thinking is enabled.
+- **Search and toggle access:** Searching inside a runtime's schema form reveals matching collapsed Tier 1 options in an editable state with their inactive hint. Without a search query, both the schema form and legacy catalog grid display a **Show inactive options** toggle whenever any inactive options are hidden.
+
 ## Complete model snapshots
 
 Discovery can download GGUF files or complete Safetensors model bundles for Python engines. Downloads and resumes run beside loaded models; serving sessions keep running while bytes arrive. The library's **Update** action replaces installed files, so it requires every session to be stopped first. Choosing an HF/MLX weight file downloads that model's weights with its config, tokenizer/processor and associated loading assets, excluding other model folders and alternative weight variants. A single `model.safetensors` contains weights, not the self-contained model configuration and tokenizer that a typical GGUF contains. Standard split Safetensors files appear as one choice with their combined weight size and part count; every required shard and applicable index dependency must be present.

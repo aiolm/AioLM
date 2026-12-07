@@ -31,6 +31,7 @@ const en = {
   gpu: 'GPU placement', automatic: 'Automatic', tensorSplit: 'Tensor split (comma-separated weights)', truncated: 'The model list was truncated. Narrow the model folder or enter a path.', failureDetails: 'Details',
   optionsTruncated: 'Showing {shown} of {total} matching options. Narrow the search to see the rest.',
   options: 'Runtime options', optionSearch: 'Search runtime options', optionApply: 'Update editor', unavailable: 'Unavailable',
+  optionFilter: 'Search execution options', optionFilterPlaceholder: 'Filter by name or flag (e.g. ctx, ngl, temp, flash)', optionFilterEmpty: 'No execution options match your search.', advancedSummary: 'Advanced · Command paste & runtime flags',
 };
 type Copy = { [K in keyof typeof en]: string };
 const ko: Copy = {
@@ -65,6 +66,7 @@ const ko: Copy = {
   gpu: 'GPU 배치', automatic: '자동', tensorSplit: '텐서 분할 (쉼표로 구분한 비중)', truncated: '모델 목록이 일부만 표시됩니다. 모델 폴더 범위를 줄이거나 경로를 입력하세요.', failureDetails: '자세히',
   optionsTruncated: '일치하는 {total}개 중 {shown}개를 표시합니다. 검색으로 좁히면 나머지를 볼 수 있습니다.',
   options: '런타임 옵션', optionSearch: '런타임 옵션 검색', optionApply: '편집기에 반영', unavailable: '사용 불가',
+  optionFilter: '실행 옵션 검색', optionFilterPlaceholder: '옵션 이름이나 플래그로 검색 (예: ctx, ngl, temp, flash)', optionFilterEmpty: '검색어와 일치하는 실행 옵션이 없습니다.', advancedSummary: '고급 · 명령어 붙여넣기·런타임 전체 옵션',
 };
 const ja: Copy = {
   ...modelSettingsLaunchCopy.ja,
@@ -97,6 +99,7 @@ const ja: Copy = {
   load: 'エディターに読み込む', saveProfile: '共有プロファイルを保存', newProfile: '新規プロファイルとして保存', deleteProfile: '共有プロファイルを削除', profileName: 'プロファイル名', serverProfile: 'サーバープロファイル', modelProfile: '生成プロファイル', prompt: '既定のシステムプロンプト', stop: '停止文字列（1行に1つ）', profileSaved: '共有プロファイルを保存しました。', profileDeleted: '共有プロファイルを削除しました。', profileDeleteConfirm: 'この共有プロファイルを削除しますか？',
   optionsTruncated: '一致する{total}件のうち{shown}件を表示しています。検索で絞り込むと残りを確認できます。',
   gpu: 'GPU 配置', automatic: '自動', tensorSplit: 'テンソル分割（カンマ区切りの重み）', truncated: 'モデル一覧が省略されています。フォルダーを絞るかパスを入力してください。', failureDetails: '詳細', options: 'ランタイムオプション', optionSearch: 'オプションを検索', optionApply: 'エディターを更新', unavailable: '利用不可',
+  optionFilter: '実行オプションを検索', optionFilterPlaceholder: 'オプション名やフラグで検索（例: ctx, ngl, temp, flash）', optionFilterEmpty: '一致する実行オプションがありません。', advancedSummary: '詳細・コマンド貼り付けとランタイムオプション',
 };
 const zh: Copy = {
   ...modelSettingsLaunchCopy.zh,
@@ -129,6 +132,7 @@ const zh: Copy = {
   load: '加载到编辑器', saveProfile: '保存共享预设', newProfile: '另存为新预设', deleteProfile: '删除共享预设', profileName: '预设名称', serverProfile: '服务器预设', modelProfile: '生成预设', prompt: '默认系统提示词', stop: '停止字符串（每行一个）', profileSaved: '已保存共享预设。', profileDeleted: '已删除共享预设。', profileDeleteConfirm: '删除此共享预设？',
   optionsTruncated: '在匹配的 {total} 项中显示 {shown} 项。请缩小搜索范围以查看其余项。',
   gpu: 'GPU 分配', automatic: '自动', tensorSplit: '张量分割（逗号分隔权重）', truncated: '模型列表已截断。请缩小模型目录范围或输入路径。', failureDetails: '详情', options: '运行时选项', optionSearch: '搜索运行时选项', optionApply: '更新编辑器', unavailable: '不可用',
+  optionFilter: '搜索运行选项', optionFilterPlaceholder: '按选项名称或参数筛选（如 ctx、ngl、temp、flash）', optionFilterEmpty: '没有匹配的运行选项。', advancedSummary: '高级·命令粘贴与运行时全部选项',
 };
 export const modelSettingsCopy = { en, ko, ja, zh };
 export type ModelSettingsCopy = Copy;

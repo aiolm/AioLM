@@ -235,10 +235,10 @@ describe('draft tuning field resets', () => {
   });
 
   it.each([
-    ['spec_type', /^--spec-type\b/, 'Speculative type(s)', 'Custom / comma-separated', 'Custom value for Speculative type(s)', 'future-draft'],
-    ['spec_draft_ngl', /^--spec-draft-ngl\b/, 'Draft GPU layers', 'Custom numeric value', 'Custom value for Draft GPU layers', '37'],
-  ])('clears the %s custom input through the real caller reset path', (_key, identifier, label, customOption, inputName, value) => {
-    const { config } = mount('adapters', { ...testConfig, runtime_defaults: [] });
+    ['spec_type', /^--spec-type\b/, 'Speculative type(s)', 'Custom / comma-separated', 'Custom value for Speculative type(s)', 'future-draft', testConfig],
+    ['spec_draft_ngl', /^--spec-draft-ngl\b/, 'Draft GPU layers', 'Custom numeric value', 'Custom value for Draft GPU layers', '37', { ...testConfig, spec_type: 'draft-simple' }],
+  ])('clears the %s custom input through the real caller reset path', (key, identifier, label, customOption, inputName, value, baseCfg) => {
+    const { config } = mount('adapters', { ...baseCfg, runtime_defaults: [] });
     const select = screen.getByRole('combobox', { name: identifier });
     fireEvent.click(select);
     fireEvent.click(screen.getByRole('option', { name: customOption }));
@@ -248,7 +248,10 @@ describe('draft tuning field resets', () => {
     fireEvent.click(screen.getByRole('button', { name: `Reset ${label} to default` }));
 
     expect(screen.queryByRole('textbox', { name: inputName })).not.toBeInTheDocument();
-    expect(config().runtime_defaults).toContain(_key);
+    expect(config().runtime_defaults).toContain(key);
+    if (key === 'spec_type') {
+      expect(document.querySelector('[data-default-field="spec_draft_ngl"]')).toHaveAttribute('hidden');
+    }
   });
 
   it('clears stale invalid drafts on external config replacement and revalidates paired batch sizes on reset', () => {

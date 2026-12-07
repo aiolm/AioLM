@@ -1,6 +1,9 @@
 import { CACHE_TYPE_OPTIONS, MIROSTAT_OPTIONS } from "../../shared/config/tuningValidation";
 import { serverAliasesForRequest } from '../../shared/config/tuningDefaults';
 import type { TooltipContent } from "../../shared/ui/Tooltip";
+import { tuningHelp } from "../../shared/i18n/tuningHelp";
+import type { Locale } from "../../shared/i18n/i18n";
+import { matchesOptionFilter } from "./OptionFilterContext";
 
 export type NumericKey =
   | "ngl" | "ctx_size" | "batch_size" | "ubatch_size" | "keep"
@@ -233,4 +236,55 @@ export function tuningFieldDescription(
 ): string {
   const description = tuningFieldTooltip(t, field).description;
   return description || tuningFieldHint(t, field);
+}
+
+/** Combined searchable terms (key, flags, label, description) for inline option filtering. */
+export function tuningFieldSearchText(
+  t: FieldTranslator,
+  field: { key: string; label: string; aliases?: readonly string[]; requestKey?: string; tooltip: TuningTooltip; hint?: string },
+  extraTerms: readonly (string | undefined)[] = [],
+): string {
+  return [
+    field.key,
+    tuningFieldLabel(t, field),
+    ...serverAliasesForRequest(field.key),
+    ...(field.aliases ?? []),
+    field.requestKey,
+    tuningFieldDescription(t, field),
+    ...extraTerms,
+  ].filter(Boolean).join(' ');
+}
+
+/** Search terms for a SERVER_TEXT_FIELDS entry by key, merged with extra localized strings. */
+export function serverTextSearchText(
+  t: FieldTranslator,
+  key: ServerTextKey,
+  extraTerms: readonly (string | undefined)[] = [],
+): string {
+  const field = SERVER_TEXT_FIELDS.find(item => item.key === key);
+  return field ? tuningFieldSearchText(t, field, extraTerms) : [key, ...extraTerms].filter(Boolean).join(' ');
+}
+
+/** Shared match check per native tuning group so sections and fields filter in lockstep. */
+export function tuningSectionMatches(query: string, t: FieldTranslator, locale: Locale, benchmark: boolean) {
+  const help = tuningHelp[locale];
+  const tuning = SERVER_FIELDS.some(field => matchesOptionFilter(query, tuningFieldSearchText(t, field)))
+    || matchesOptionFilter(query, `flash_attn --flash-attn -fa ${t("ui.flashAttention")} ${help.flashAttention}`)
+    || (["cache_type_k", "cache_type_v"] as const).some(key => matchesOptionFilter(query, serverTextSearchText(t, key)));
+  const sampling = !benchmark && (
+    SAMPLING_FIELDS.some(field => matchesOptionFilter(query, tuningFieldSearchText(t, field)))
+    || matchesOptionFilter(query, `samplers --samplers ${t("ui.samplerChain")} ${t("extra.samplerChainTitle")} ${help.samplerChain}`)
+    || ADVANCED_SAMPLING_FIELDS.some(field => matchesOptionFilter(query, tuningFieldSearchText(t, field)))
+  );
+  const reasoning = matchesOptionFilter(query, serverTextSearchText(t, "reasoning", [t("ui.reasoningMode"), help.reasoning]))
+    || matchesOptionFilter(query, serverTextSearchText(t, "reasoning_format", [t("ui.reasoningFormat"), help.reasoningFormat]))
+    || matchesOptionFilter(query, serverTextSearchText(t, "reasoning_preserve", [t("ui.reasoningPreserve"), help.reasoningPreserve]))
+    || (!benchmark && matchesOptionFilter(query, `reasoning_effort --reasoning-effort ${t("ui.reasoningEffort")} ${help.reasoningEffort}`))
+    || REASONING_FIELDS.some(field => matchesOptionFilter(query, tuningFieldSearchText(t, field)))
+    || matchesOptionFilter(query, serverTextSearchText(t, "reasoning_budget_message", [t("ui.budgetMessageLabel"), help.reasoningBudgetMessage]));
+  const speculative = matchesOptionFilter(query, serverTextSearchText(t, "spec_type", [t("ui.specTypeLabel"), help.specType]))
+    || matchesOptionFilter(query, serverTextSearchText(t, "spec_draft_model", [t("ui.specDraftModelLabel"), help.specDraftModel]))
+    || matchesOptionFilter(query, serverTextSearchText(t, "spec_draft_ngl", [t("ui.specDraftNglLabel"), help.specDraftGpuLayers]))
+    || MTP_FIELDS.some(field => matchesOptionFilter(query, tuningFieldSearchText(t, field)));
+  return { tuning, sampling, reasoning, speculative };
 }

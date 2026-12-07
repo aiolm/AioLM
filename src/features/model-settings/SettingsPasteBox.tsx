@@ -40,7 +40,7 @@ export default function SettingsPasteBox({ cfg, options, disabled, benchmark = f
   return <div className="model-settings-paste">
     <label htmlFor="model-settings-paste">{copy.pasteLabel}</label>
     <p className="app-section-hint">{copy.pasteHint}</p>
-    <textarea id="model-settings-paste" className="app-textarea font-mono" rows={5} spellCheck={false} disabled={disabled}
+    <textarea id="model-settings-paste" className="app-textarea font-mono" rows={3} spellCheck={false} disabled={disabled}
       value={text} onChange={event => { setText(event.target.value); setResult(null); }} placeholder={copy.pastePlaceholder} />
     <div className="model-settings-paste-actions">
       <button type="button" className="app-button app-button--secondary app-button--sm" disabled={disabled || !text.trim()} onClick={apply}>{copy.pasteApply}</button>

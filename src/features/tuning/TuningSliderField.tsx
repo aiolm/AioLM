@@ -111,10 +111,6 @@ export default function TuningSliderField({
         <div className="tuning-slider-field__label-wrap">
           <label id={labelId} htmlFor={inputId} className="tuning-slider-field__label">{optionKey ? <TuningOptionLabel fieldKey={optionKey} label={resolvedLabel} /> : resolvedLabel}</label>
           {labelExtra}
-          {headerAction}
-        </div>
-        <div className="tuning-slider-field__value-wrap">
-          <output className="tuning-slider-field__value" htmlFor={inputId}>{value}</output>
           {valueMeta}
         </div>
       </div>
@@ -153,6 +149,7 @@ export default function TuningSliderField({
           className="tuning-slider-field__number app-input"
         />
       </div>
+      {headerAction && <div className="tuning-slider-field__action">{headerAction}</div>}
       {resolvedHint && <span id={hintId} className="tuning-slider-field__hint">{resolvedHint}</span>}
       {invalid && <span id={errorId} className="text-error" role="alert">{executionText[locale].invalidNumber} ({allowZero ? '0, ' : ''}{minExclusive ? `> ${resolvedMin}, ≤ ${resolvedMax}` : `${resolvedMin}–${resolvedMax}`}{excludedValues?.map(value => `, ≠ ${value}`).join('')})</span>}
     </div>

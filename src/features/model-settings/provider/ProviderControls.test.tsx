@@ -1377,4 +1377,52 @@ describe('in-place runtime and option recovery', () => {
     expect(screen.getByRole('button', { name: 'Save recovery draft' })).toBeDisabled();
     expect(state.onChange).not.toHaveBeenCalled(); expect(cfg).toEqual(before);
   });
+
+  it('reveals conditionally hidden vLLM schema options on search or explicit inactive-options toggle', async () => {
+    const vllmOptions: api.ProviderOption[] = [
+      { key: 'enable_lora', flag: '--enable-lora', group: 'lora', target: 'launch', kind: { type: 'flag' }, runtime_default: 'false' },
+      { key: 'max_loras', flag: '--max-loras', group: 'lora', target: 'launch', kind: { type: 'integer' }, runtime_default: '1' },
+      { key: 'max_lora_rank', flag: '--max-lora-rank', group: 'lora', target: 'launch', kind: { type: 'integer' }, runtime_default: '16' },
+    ];
+    vi.mocked(api.providerCatalog).mockResolvedValue([]);
+    vi.mocked(api.providerRuntimes).mockResolvedValue([]);
+    vi.mocked(api.providerRuntimeOptions).mockResolvedValue(vllmOptions);
+    vi.mocked(api.providerOptionSchema).mockResolvedValue(effectiveSchema(vllmOptions));
+    vi.mocked(api.providerOptionIssues).mockResolvedValue([]);
+    const cfg: api.AppConfig = { ...testConfig, active_provider: 'vllm', active_runtime: 'build', provider_options: { vllm: {} } };
+    render(<I18nProvider initialLocale="en"><ProviderOptions cfg={cfg} disabled={false} onChange={vi.fn()} onInvalid={vi.fn()} /></I18nProvider>);
+
+    expect(await screen.findByLabelText(/^--enable-lora/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^--max-loras/)).not.toBeInTheDocument();
+    const toggle = screen.getByRole('button', { name: 'Show inactive options (2)' });
+    expect(toggle).toBeVisible();
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search options' }), { target: { value: 'max_loras' } });
+    expect(await screen.findByLabelText(/^--max-loras/)).toBeEnabled();
+    expect(screen.getByText(/Inactive while --enable-lora is off/)).toBeVisible();
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search options' }), { target: { value: '' } });
+    await waitFor(() => expect(screen.queryByLabelText(/^--max-loras/)).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Show inactive options (2)' }));
+    expect(await screen.findByLabelText(/^--max-loras/)).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Hide inactive options' })).toBeVisible();
+  });
+
+  it('reveals hidden legacy catalog options for MLX via inactive toggle', async () => {
+    const mlxOptions: api.ProviderOption[] = [
+      { key: 'kv_bits', flag: '--kv-bits', group: 'memory', target: 'launch', kind: { type: 'number' } },
+      { key: 'kv_group_size', flag: '--kv-group-size', group: 'memory', target: 'launch', kind: { type: 'integer' } },
+    ];
+    vi.mocked(api.providerCatalog).mockResolvedValue([{ id: 'mlx-vlm', engine: 'mlx-vlm', server: 'synthetic', availability: { supported: true, detail: '' }, options: mlxOptions }]);
+    vi.mocked(api.providerRuntimes).mockResolvedValue([]);
+    vi.mocked(api.providerOptionIssues).mockResolvedValue([]);
+    const cfg: api.AppConfig = { ...testConfig, active_provider: 'mlx-vlm', active_runtime: '', provider_options: { 'mlx-vlm': {} } };
+    render(<I18nProvider initialLocale="en"><ProviderOptions cfg={cfg} disabled={false} onChange={vi.fn()} onInvalid={vi.fn()} /></I18nProvider>);
+
+    expect(await screen.findByLabelText(/^--kv-bits/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^--kv-group-size/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show inactive options (1)' }));
+    expect(screen.getByLabelText(/^--kv-group-size/)).toBeEnabled();
+    expect(screen.getByText(/Inactive while --kv-bits/)).toBeVisible();
+  });
 });

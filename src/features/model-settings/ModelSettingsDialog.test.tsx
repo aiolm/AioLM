@@ -1,4 +1,5 @@
 import { cfg, mount, numeric, openOptions } from '../../testing/modelSettingsDialog';
+import { modelSettingsCopy } from '../../shared/i18n/modelSettingsCopy';
 import { defined } from '../../testing/assertDefined';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -26,7 +27,6 @@ describe('model settings editor', { timeout: 45000 }, () => {
     const { onProfileCommit, onApply, getSaved } = mount({ initialConfig: saved, initialSection: 'profiles' });
     expect(screen.getAllByRole('button', { name: 'Reset options to defaults' })).toHaveLength(1);
     openOptions();
-    fireEvent.click(screen.getByRole('tab', { name: provider === 'llama.cpp' ? 'Generation' : 'Conversation instructions' }));
     const prompt = screen.getByRole('textbox', { name: 'Default system prompt' });
     const instructions = '  Keep my edited instructions.\nSecond line.  ';
     fireEvent.change(prompt, { target: { value: instructions } });
@@ -102,7 +102,7 @@ describe('model settings editor', { timeout: 45000 }, () => {
       fireEvent.change(numeric('ctx_size'), { target: { value: '8192' } });
       fireEvent.blur(numeric('ctx_size'));
     }
-    fireEvent.click(screen.getByRole('tab', { name: 'Model' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to model' }));
     const oldModel = await screen.findByRole('button', { name: /^a\.gguf/ });
     const nextModel = screen.getByRole('button', { name: /^模型-한글-🦊\.gguf/ });
     const path = screen.getByRole('textbox', { name: 'Model path' });
@@ -134,19 +134,20 @@ describe('model settings editor', { timeout: 45000 }, () => {
     await act(async () => {
       expect(fireEvent.keyDown(path, { key: 'Enter', keyCode: 13, isComposing: false })).toBe(false);
     });
-    // Model selection stays on Adjust options and keeps the selected profile
+    // Model selection stays on Choose model and keeps the selected profile
     // and any edited options while restoring only the model's paired companions.
     await waitFor(() => expect(nextModel).toHaveAttribute('aria-pressed', 'true'));
     expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Choose model' })).toBeVisible();
     await waitFor(() => expect(header()).toHaveAttribute('title', nextPath));
     expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).not.toBeInTheDocument();
     expect(oldModel).toHaveAttribute('aria-pressed', 'false');
     expect(nextModel).toHaveAttribute('aria-pressed', 'true');
-    expect(numeric('ctx_size')).toHaveValue(dirty ? 8192 : cfg.ctx_size);
     expect(path).toHaveValue(nextPath);
     expect(screen.queryByRole('button', { name: 'Load into editor' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: 'Auxiliary models & LoRA' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to options' }));
+    expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
+    expect(numeric('ctx_size')).toHaveValue(dirty ? 8192 : cfg.ctx_size);
     expect(screen.getByRole('combobox', { name: /^--mmproj\b/ })).toHaveValue('models/next-mmproj.gguf');
     expect(onApply).not.toHaveBeenCalled(); expect(onClose).not.toHaveBeenCalled();
     expect(onProfileCommit).not.toHaveBeenCalled(); expect(onReloadProfile).not.toHaveBeenCalled();
@@ -169,8 +170,8 @@ describe('model settings editor', { timeout: 45000 }, () => {
     await screen.findByRole('radio', { name: /^build-two/ });
     fireEvent.click(screen.getByRole('radio', { name: /^build-two/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Continue to profile' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Use this profile and adjust options' }));
-    expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to model' }));
+    expect(screen.getByRole('heading', { name: 'Choose model' })).toBeVisible();
     // Runtime selection is not a profile-owned setting; it must not make the
     // profile look edited or turn a local path load into a discard prompt.
     expect(screen.getByRole('heading', { name: selection === 'engine' ? 'Default' : 'Engine profile' })).toBeVisible();
@@ -389,7 +390,7 @@ describe('context size bounds', () => {
     expect((await screen.findAllByText(/형식 미확인/)).length).toBeGreaterThan(0);
     expect(screen.getByText(/형식 미확인 · 텍스트, 이미지, depth, constructor · —/)).toBeVisible();
     expect(screen.queryByText('unknown', { exact: true })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: '성능·메모리' }));
+    fireEvent.click(screen.getByRole('button', { name: '실행 옵션 조정' }));
     await waitFor(() => expect(numeric('ctx_size')).toBeInTheDocument());
     fireEvent.change(numeric('ctx_size'), { target: { value: '99999999' } });
     await waitFor(() => expect(screen.getByText('잘못 입력된 항목을 수정한 뒤 적용하세요. (컨텍스트 크기)')).toBeVisible());
@@ -403,5 +404,38 @@ describe('context size bounds', () => {
     await waitFor(() => expect(screen.getByText(/Correct invalid fields/)).toBeVisible());
     fireEvent.change(numeric('ctx_size'), { target: { value: '8192' } });
     await waitFor(() => expect(screen.queryByText(/Correct invalid fields/)).not.toBeInTheDocument());
+  });
+
+  it('lists all execution sections without tabs, collapses advanced by default, and filters options inline', () => {
+    mount({ initialSection: 'tuning' });
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /Tensor split/ })).toBeVisible();
+    expect(numeric('ctx_size')).toBeVisible();
+    expect(numeric('temperature')).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'Default system prompt' })).toBeVisible();
+    expect(screen.getByRole('combobox', { name: /^--mmproj\b/ })).toBeVisible();
+
+    const advancedDetails = document.querySelector<HTMLDetailsElement>('details.model-settings-advanced-disclosure')!;
+    expect(advancedDetails.open).toBe(false);
+    expect(screen.getByText(modelSettingsCopy.en.advancedSummary)).toBeVisible();
+
+    const search = screen.getByRole('searchbox', { name: modelSettingsCopy.en.optionFilter });
+    fireEvent.change(search, { target: { value: '--min-p' } });
+    expect(numeric('min_p')).toBeVisible();
+    expect(numeric('ctx_size')).not.toBeVisible();
+    expect(numeric('min_p')).toHaveValue(cfg.chat_options.min_p as number);
+    fireEvent.change(numeric('min_p'), { target: { value: '0.15' } });
+
+    fireEvent.change(search, { target: { value: 'definitely-no-such-option' } });
+    expect(screen.getByText(modelSettingsCopy.en.optionFilterEmpty)).toBeVisible();
+
+    fireEvent.change(search, { target: { value: '' } });
+    expect(numeric('ctx_size')).toBeVisible();
+    expect(numeric('temperature')).toBeVisible();
+    expect(numeric('min_p')).toHaveValue(0.15);
+
+    cleanup();
+    mount({ initialSection: 'advanced' });
+    expect(document.querySelector<HTMLDetailsElement>('details.model-settings-advanced-disclosure')!.open).toBe(true);
   });
 });

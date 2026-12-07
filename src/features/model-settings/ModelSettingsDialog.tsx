@@ -16,7 +16,6 @@ import ModelName from '../../shared/ui/ModelName';
 import ProgressBar from '../../shared/ui/ProgressBar';
 import RuntimeSelectionLabel from '../../shared/ui/RuntimeSelectionLabel';
 import StableLabel from '../../shared/ui/StableLabel';
-import TabNav from '../../shared/ui/TabNav';
 import './model-settings.css';
 import { modelSettingsCopy } from '../../shared/i18n/modelSettingsCopy';
 import ModelSettingsEditors from './editors/ModelSettingsEditors';
@@ -52,7 +51,7 @@ export interface ModelSettingsDialogProps {
 /** A target-scoped editor. No configuration or model-profile writes happen on preview. */
 export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
   const controller = useModelSettingsDialogController(props);
-  const { open, targetLabel, mode, onClose, onManageRuntimes, liveState, executionNotice, onCancelStart, onStop, preflightState, t, locale, copy, flowCopy, profileCopy, id, baseline, settings, cfg, llama, external, runtimeSchema, setProviderReady, profileBannerTarget, setProfileBannerTarget, sections, section, error, applying, starting, pending, setPending, pendingCancel, cancelPending, confirmIntent, setConfirmIntent, invalid, providerOptionsPending, profileDirty, setProfileDirty, resourceError, resourceRevision, setResourceRevision, overlay, setOverlay, runtime, catalog, selectedMetadata, disabled, closingStart, benchmark, profiles, runtimeSelection, dialog, heading, body, scroller, startButton, cancelFocus, flowHeading, tabOrientation, showSection, profilePreview, setProfilePreview, canProfile, canOptions, step, navigateStep, continueStep, manageRuntimes, running, live, serverChanged, startText, executionCopy, stateText, liveMatches, profileItems, defaultProfileId, displayId, profileInUse, saveTarget, working, pathPending, change, guarded, closeEditor, resetProfile, commitProfile, revertProfile, selectProfile, apply, requestStart, runtimeKnown, runtimeMissing, runtimeSelected, chooseProvider, device, selected, compatibility, supportedInputs, compatibilityBlocked, incomplete, setupGaps, launchStage, onDialogKeyDown, onDialogFocus } = controller;
+  const { open, targetLabel, mode, onClose, onManageRuntimes, liveState, executionNotice, onCancelStart, onStop, preflightState, t, locale, copy, flowCopy, profileCopy, id, baseline, settings, cfg, llama, external, runtimeSchema, setProviderReady, profileBannerTarget, setProfileBannerTarget, error, applying, starting, pending, setPending, pendingCancel, cancelPending, confirmIntent, setConfirmIntent, invalid, providerOptionsPending, profileDirty, setProfileDirty, resourceError, resourceRevision, setResourceRevision, overlay, setOverlay, runtime, catalog, selectedMetadata, disabled, closingStart, benchmark, profiles, runtimeSelection, dialog, heading, body, scroller, startButton, cancelFocus, flowHeading, profilePreview, setProfilePreview, canProfile, canModel, canOptions, step, navigateStep, continueStep, manageRuntimes, running, live, serverChanged, startText, executionCopy, stateText, liveMatches, profileItems, defaultProfileId, displayId, profileInUse, saveTarget, working, pathPending, change, guarded, closeEditor, resetProfile, commitProfile, revertProfile, selectProfile, apply, requestStart, runtimeKnown, runtimeMissing, runtimeSelected, chooseProvider, device, selected, compatibility, supportedInputs, compatibilityBlocked, incomplete, setupGaps, launchStage, onDialogKeyDown, onDialogFocus } = controller;
   return <ProfileRuntimeSchemaContext.Provider value={llama ? null : runtimeSchema}><dialog ref={dialog} className="app-dialog model-settings-dialog" aria-labelledby={`${id}-title`} aria-busy={disabled || undefined}
     onKeyDown={onDialogKeyDown}
     onCancel={event => {
@@ -63,19 +62,17 @@ export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
     <OverlayContainerContext.Provider value={overlay}>
       <div className="model-settings-shell">
       <div className="model-settings-main" ref={scroller} onFocus={onDialogFocus}>
-        <header className="model-settings-header"><div className="model-settings-heading"><span className="app-eyebrow">{targetLabel}{stateText ? ` · ${stateText}` : ''}</span><h2 id={`${id}-title`} ref={heading} tabIndex={-1}>{copy.title}</h2>{(step === 'options' || !!cfg.active_model) && <p className="model-settings-target" title={normalizeDisplayPath(cfg.active_model)}><ModelIcon model={cfg.active_model} /><span><ModelName model={cfg.active_model} empty={copy.model} /></span></p>}{step === 'options' && <ModelBadges mode="detail" model={cfg.active_model} metadata={selectedMetadata} artifact={selected?.artifact} />}</div>
+        <header className="model-settings-header"><div className="model-settings-heading"><span className="app-eyebrow">{targetLabel}{stateText ? ` · ${stateText}` : ''}</span><h2 id={`${id}-title`} ref={heading} tabIndex={-1}>{copy.title}</h2>{(step === 'model' || step === 'options' || !!cfg.active_model) && <p className="model-settings-target" title={normalizeDisplayPath(cfg.active_model)}><ModelIcon model={cfg.active_model} /><span><ModelName model={cfg.active_model} empty={copy.model} /></span></p>}{(step === 'model' || step === 'options') && <ModelBadges mode="detail" model={cfg.active_model} metadata={selectedMetadata} artifact={selected?.artifact} />}</div>
           <button type="button" className="app-icon-button" aria-label={copy.close} disabled={disabled && !closingStart} onClick={closeEditor}><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 3 9 9M9 3 3 9" /></svg></button>
         </header>
-        <div inert={!!pending || !!confirmIntent || disabled}><SettingsFlowNav step={step} runtime={runtimeSelection ? <RuntimeSelectionLabel config={cfg} /> : flowCopy.choose} profile={profileDisplayName(profiles.selected, locale)} canProfile={canProfile} canOptions={canOptions} disabled={disabled || profileDirty} onSelect={navigateStep} /></div>
-        <div className={`model-settings-layout${step !== 'options' ? ' model-settings-layout--setup' : ''}`} inert={!!pending || !!confirmIntent || disabled}>
-          {step === 'options' && <TabNav items={sections.map(value => ({ id: value, label: value === 'prompt' ? copy.promptSection : copy[value] }))} active={section} onSelect={showSection} label={copy.title}
-            tabId={value => `${id}-tab-${value}`} panelId={() => `${id}-panel`} orientation={tabOrientation} className="model-settings-nav" />}
+        <div inert={!!pending || !!confirmIntent || disabled}><SettingsFlowNav step={step} runtime={runtimeSelection ? <RuntimeSelectionLabel config={cfg} /> : flowCopy.choose} profile={profileDisplayName(profiles.selected, locale)} model={cfg.active_model ? modelDisplayName(cfg.active_model) : ''} canProfile={canProfile} canModel={canModel} canOptions={canOptions} disabled={disabled || profileDirty} onSelect={navigateStep} /></div>
+        <div className="model-settings-layout" inert={!!pending || !!confirmIntent || disabled}>
           <div className="model-settings-content">
-            <div className="model-settings-context" hidden={step !== 'options'}>
+            <div className="model-settings-context" hidden={step !== 'model' && step !== 'options'}>
               <p className="model-settings-context-model" title={normalizeDisplayPath(cfg.active_model)}><ModelIcon model={cfg.active_model} /><span><ModelName model={cfg.active_model} empty={copy.model} /></span></p>
               <div ref={setProfileBannerTarget} />
             </div>
-            <div className="model-settings-body" ref={body} id={`${id}-panel`} role={step === 'options' ? 'tabpanel' : 'region'} aria-labelledby={step === 'options' ? `${id}-tab-${section}` : `${id}-step-title`}>
+            <div className="model-settings-body" ref={body} id={`${id}-panel`} role="region" aria-labelledby={`${id}-step-title`}>
             <h3 id={`${id}-step-title`} ref={flowHeading} tabIndex={-1}>{flowCopy[step]}</h3>
             <p className="app-section-hint">{flowCopy[`${step}Hint`]}</p>
               <div className="model-settings-runtime-selection" hidden={step !== 'runtime'}>
@@ -86,7 +83,7 @@ export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
               </div>
             <div hidden={step === 'runtime'}>
             <SettingsProfileControl bannerTarget={profileBannerTarget} items={profileItems} state={working ? 'working' : 'named'} activeId={displayId} basedOnId={working ? displayId : null}
-              showBanner={step !== 'runtime'} lockSelection={step === 'options'} selectionOnly={step === 'profile'} benchmark={benchmark} onPreviewChange={setProfilePreview}
+              showBanner={step !== 'runtime'} lockSelection={step === 'model' || step === 'options'} selectionOnly={step === 'profile'} benchmark={benchmark} onPreviewChange={setProfilePreview}
               defaultProfileId={defaultProfileId} onSetDefault={id => commitProfile(() => profiles.prepareSetDefault(id), true)}
               modelPath={cfg.active_model} currentSettings={settings} runtimeConfig={cfg} currentPrompt={profiles.systemPrompt} defaults={executionSettings(resetProfileSettings(cfg, false))} runtimeOptions={runtime.options} runtimeVerified={runtime.verified} gpuDevices={device?.profile.gpus} full={step === 'profile'}
               disabled={disabled} resetDisabled={!llama && (runtimeSchema.pending || !runtimeSchema.view || ['stale', 'unchecked'].includes(runtimeSchema.view.help_state))} blocked={providerOptionsPending || invalid.size > 0 || pathPending} onEditingChange={setProfileDirty}
@@ -94,11 +91,15 @@ export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
               onSaveAs={(name, scope) => commitProfile(() => profiles.prepareSaveAs(name, scope))}
               onRename={(id, name) => commitProfile(() => profiles.prepareRename(id, name))} onDelete={id => commitProfile(() => profiles.prepareDelete(id))} onRevert={revertProfile} onReset={resetProfile}
               saveAction={step !== 'runtime' && <><span id={`${id}-save-target`} className="sr-only">{saveTarget}</span><button type="button" className="app-button app-button--secondary app-button--sm" data-icon="save" aria-describedby={`${id}-save-target`} disabled={disabled || providerOptionsPending || invalid.size > 0 || profileDirty || pathPending || profileInUse} onClick={() => setConfirmIntent('save')}><StableLabel value={applying ? copy.pending : copy.save} labels={[copy.pending, copy.save]} /></button></>}>
+            <div hidden={step !== 'model' && step !== 'options'}>
+              {running && !liveMatches && <p className="model-settings-profile-status">{serverChanged ? profileCopy.next : profileCopy.request}</p>}
+              {benchmark && <FeedbackBanner tone="info" className="model-settings-scope">{copy.benchmarkControlled}</FeedbackBanner>}
+            </div>
+            <div hidden={step !== 'model'}>
+              <ModelSettingsModelPicker controller={controller} />
+            </div>
             <div hidden={step !== 'options'}>
-            {running && !liveMatches && <p className="model-settings-profile-status">{serverChanged ? profileCopy.next : profileCopy.request}</p>}
-            {benchmark && <FeedbackBanner tone="info" className="model-settings-scope">{copy.benchmarkControlled}</FeedbackBanner>}
-            <ModelSettingsModelPicker controller={controller} />
-            <ModelSettingsEditors controller={controller} />
+              <ModelSettingsEditors controller={controller} />
             </div>
             </SettingsProfileControl>
             </div>
@@ -123,22 +124,22 @@ export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
               return key.startsWith('-') ? key : profileFieldLabel(key, locale);
             }).join(', ')})</FeedbackBanner>}{incomplete && <FeedbackBanner tone="error">{selected?.shards ? t('ui.modelShardsMissing', { count: selected.shards.missing.length, total: selected.shards.total }) : providerCopy[locale].files}</FeedbackBanner>}
               {compatibilityBlocked && <FeedbackBanner tone="error">{providerCopy[locale].compatibility}: {[...(compatibility?.reasons.map(reason => reason.detail) ?? []), ...(compatibility?.readiness ?? [])].join('; ') || (compatibility?.status === 'unknown' ? copy.unverifiedModel : copy.unavailable)}</FeedbackBanner>}
-              {step === 'options' && !benchmark && mode !== 'project' && !live && setupGaps.length > 0 && <FeedbackBanner tone="warning" title={executionCopy.blockedTitle}><ul className="model-settings-blocked" aria-label={executionCopy.blockedTitle}>
+              {(step === 'model' || step === 'options') && !benchmark && mode !== 'project' && !live && setupGaps.length > 0 && <FeedbackBanner tone="warning" title={executionCopy.blockedTitle}><ul className="model-settings-blocked" aria-label={executionCopy.blockedTitle}>
                 {setupGaps.map(gap => <li key={gap}><span>{runSetupGapMessage(gap, locale)}</span>
                   {gap === 'runtimeMissing' && onManageRuntimes && <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="settings" onClick={manageRuntimes}>{executionCopy.manageRuntime}</button>}
                 </li>)}
               </ul></FeedbackBanner>}</div>
-            {step === 'options' && (!external || supportedInputs !== '—') && <div className="model-settings-footer-bar">
+            {(step === 'model' || step === 'options') && (!external || supportedInputs !== '—') && <div className="model-settings-footer-bar">
               {llama ? <ResourceEstimatePanel cfg={cfg} options={runtime.options} verified={runtime.verified} runtimeDevices={runtime.capabilities?.devices} open={open} invalid={invalid.size > 0 || pathPending} benchmark={benchmark} /> : <span>{providerCopy[locale].modalities}: {supportedInputs}</span>}
             </div>}
           </div>
           <div className="model-settings-actions">
-            {step !== 'runtime' && <button type="button" className="app-button app-button--secondary" disabled={disabled || profileDirty} onClick={() => navigateStep(step === 'profile' ? 'runtime' : 'profile')}>{step === 'profile' ? flowCopy.backRuntime : flowCopy.backProfile}</button>}
-            {step !== 'options' && <button type="button" className="app-button app-button--primary" disabled={disabled || profileDirty || !runtimeSelection || step === 'profile' && !!profilePreview && profilePreview !== displayId} onClick={continueStep}>{step === 'runtime' ? flowCopy.nextProfile : flowCopy.nextOptions}</button>}
-            {step === 'options' && !benchmark && mode !== 'project' && (live
+            {step !== 'runtime' && <button type="button" className="app-button app-button--secondary" disabled={disabled || profileDirty} onClick={() => navigateStep(step === 'profile' ? 'runtime' : step === 'model' ? 'profile' : 'model')}>{step === 'profile' ? flowCopy.backRuntime : step === 'model' ? flowCopy.backProfile : flowCopy.backModel}</button>}
+            {step !== 'options' && <button type="button" className={step === 'model' ? 'app-button app-button--secondary' : 'app-button app-button--primary'} disabled={disabled || profileDirty || !runtimeSelection || step === 'profile' && !!profilePreview && profilePreview !== displayId} onClick={continueStep}>{step === 'runtime' ? flowCopy.nextProfile : step === 'profile' ? flowCopy.nextModel : flowCopy.nextOptions}</button>}
+            {(step === 'model' || step === 'options') && !benchmark && mode !== 'project' && (live
               ? <button type="button" className="app-button app-button--danger" disabled={disabled || liveState === 'stopping' || !onStop} onClick={() => onStop?.()}><StableLabel value={liveState === 'stopping' ? t('status.working') : t('action.stop')} labels={[t('action.stop'), t('status.working')]} /></button>
               : <button type="button" ref={startButton} className="app-button app-button--primary" disabled={disabled || providerOptionsPending || invalid.size > 0 || profileDirty || pathPending || !cfg.active_model.trim() || !runtimeSelected || incomplete || compatibilityBlocked || (!llama && catalog.loading) || !runtimeKnown || runtimeMissing} onClick={requestStart}>{startText}</button>)}
-            {step === 'options' && benchmark && (
+            {(step === 'model' || step === 'options') && benchmark && (
               <button type="button" className="app-button app-button--primary" disabled={disabled || providerOptionsPending || invalid.size > 0 || profileDirty || pathPending || !cfg.active_model.trim() || !runtimeSelected || incomplete || compatibilityBlocked} onClick={() => void apply('apply')}>{copy.applyBenchmark}</button>
             )}
             {disabled && onCancelStart && <button type="button" className="app-button app-button--secondary" data-icon="close" disabled={preflightState === 'cancelling'} onClick={event => { cancelFocus.current = document.activeElement === event.currentTarget; onCancelStart(); }}>{copy.cancel}</button>}

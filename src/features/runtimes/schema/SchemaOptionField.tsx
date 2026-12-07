@@ -121,24 +121,28 @@ export const SchemaOptionField = memo(function SchemaOptionField({ option, store
     const value = current?.rows[0]?.[0];
     return (
       <div className="schema-option">
-        {header}
-        {metadata}
-        {description}
-        {rangeHint}
-        <CustomSelect
-          ariaLabel={name}
-          ariaDescribedBy={[describedBy, validationDescription].filter(Boolean).join(' ') || undefined}
-          ariaInvalid={!!validationDescription || undefined}
-          value={value === true ? 'true' : value === false ? 'false' : ''}
-          disabled={locked}
-          options={[
-            { value: '', label: inheritLabel ?? copy.inherit },
-            { value: 'true', label: 'true' },
-            ...(falseAllowed || value === false ? [{ value: 'false', label: 'false' }] : []),
-          ]}
-          onChange={selected => onStore(selected === '' ? undefined : selected === 'true')}
-        />
-        {help}
+        <div className="schema-option__info">
+          {header}
+          {metadata}
+          {description}
+          {rangeHint}
+          {help}
+        </div>
+        <div className="schema-option__control">
+          <CustomSelect
+            ariaLabel={name}
+            ariaDescribedBy={[describedBy, validationDescription].filter(Boolean).join(' ') || undefined}
+            ariaInvalid={!!validationDescription || undefined}
+            value={value === true ? 'true' : value === false ? 'false' : ''}
+            disabled={locked}
+            options={[
+              { value: '', label: inheritLabel ?? copy.inherit },
+              { value: 'true', label: 'true' },
+              ...(falseAllowed || value === false ? [{ value: 'false', label: 'false' }] : []),
+            ]}
+            onChange={selected => onStore(selected === '' ? undefined : selected === 'true')}
+          />
+        </div>
       </div>
     );
   }
@@ -148,26 +152,30 @@ export const SchemaOptionField = memo(function SchemaOptionField({ option, store
     const explicitEmpty = value === '' && textual(option);
     return (
       <div className="schema-option">
-        <label htmlFor={`${id}-single`}>{header}</label>
-        {metadata}
-        {description}
-        {rangeHint}
-        {explicitEmpty ? (
-          <span className="schema-option__value">
-            <span>{copy.emptySet}</span>
-            {!readOnly && <button type="button" className="app-button app-button--secondary" disabled={locked} onClick={() => onStore(undefined)}>{copy.useDefault}</button>}
-          </span>
-        ) : (
-          <SingleValue option={option} value={value} label={name} disabled={locked} copy={copy} describedBy={describedBy} validationDescription={validationDescription}
-            inputId={`${id}-single`}
-            onValue={next => onStore(next === undefined ? undefined : writeStored([[next]], current?.spelling ?? null))}
-            onInvalid={invalid => report('single', invalid)} />
-        )}
-        {!explicitEmpty && value === undefined && textual(option) && !supported(option.choices) && (
-          <button type="button" className="app-button app-button--secondary" disabled={locked} onClick={() => onStore('')}>{copy.useEmpty}</button>
-        )}
-        {aliasSelect}
-        {help}
+        <div className="schema-option__info">
+          <label htmlFor={`${id}-single`}>{header}</label>
+          {metadata}
+          {description}
+          {rangeHint}
+          {help}
+        </div>
+        <div className="schema-option__control">
+          {explicitEmpty ? (
+            <span className="schema-option__value">
+              <span>{copy.emptySet}</span>
+              {!readOnly && <button type="button" className="app-button app-button--secondary" disabled={locked} onClick={() => onStore(undefined)}>{copy.useDefault}</button>}
+            </span>
+          ) : (
+            <SingleValue option={option} value={value} label={name} disabled={locked} copy={copy} describedBy={describedBy} validationDescription={validationDescription}
+              inputId={`${id}-single`}
+              onValue={next => onStore(next === undefined ? undefined : writeStored([[next]], current?.spelling ?? null))}
+              onInvalid={invalid => report('single', invalid)} />
+          )}
+          {!explicitEmpty && value === undefined && textual(option) && !supported(option.choices) && (
+            <button type="button" className="app-button app-button--secondary" disabled={locked} onClick={() => onStore('')}>{copy.useEmpty}</button>
+          )}
+          {aliasSelect}
+        </div>
       </div>
     );
   }

@@ -15,14 +15,16 @@ const modalityLabel: Record<Locale, Record<string, string>> = {
   zh: { text: '文本', image: '图像', audio: '音频', video: '视频' },
 };
 export default function ModelSettingsModelPicker({ controller }: { controller: ModelSettingsDialogController }) {
-  const { t, locale, copy, help, id, cfg, provider, section, query, setQuery, pathDraft, setPathDraft, catalog, selectedMetadata, enteredPath, pathImeHandlers, pathPending, chooseModel, models } = controller;
+  const { t, locale, copy, help, id, cfg, provider, query, setQuery, pathDraft, setPathDraft, catalog, selectedMetadata, enteredPath, pathImeHandlers, pathPending, chooseModel, models } = controller;
   return (
-            <div hidden={section !== 'model'} className="model-settings-fields">
-              <div className="model-settings-section-heading"><h3>{copy.model}</h3><button type="button" className="app-button app-button--ghost app-button--sm" data-icon="refresh" onClick={catalog.refresh}>{copy.refresh}</button></div>
+            <div className="model-settings-fields">
               <p id={`${id}-model-help`} className="app-section-hint">{help.model}</p>
               {api.isExternalProvider(provider) && <p className="app-section-hint">{catalog.selection?.source === 'runtime-bindings' ? copy.runtimeBindings : copy.unverifiedCatalog}</p>}
               {catalog.selection?.source === 'runtime-bindings' && <button type="button" className="app-button app-button--secondary" onClick={catalog.exploreLibrary}>{copy.exploreModels}</button>}
-              <input type="search" className="app-input" value={query} onChange={event => setQuery(event.target.value)} placeholder={copy.search} aria-label={copy.search} />
+              <div role="search" className="model-settings-model-toolbar">
+                <input type="search" className="app-input" value={query} onChange={event => setQuery(event.target.value)} placeholder={copy.search} aria-label={copy.search} autoCorrect="off" autoCapitalize="none" spellCheck={false} />
+                <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="refresh" onClick={catalog.refresh}>{copy.refresh}</button>
+              </div>
               {catalog.error && <FeedbackBanner tone="error">{normalizeDisplayText(catalog.error)}</FeedbackBanner>}
               {catalog.loading && <p role="status">{t('extra.loading')}</p>}
               {catalog.truncated && <p role="status">{copy.truncated}</p>}

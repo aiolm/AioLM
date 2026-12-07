@@ -4,7 +4,10 @@ import { useI18n } from '../../../shared/i18n/i18n';
 import { providerCopy } from '../../../shared/i18n/providerCopy';
 import FeedbackBanner from '../../../shared/ui/FeedbackBanner';
 import { automaticProviderTelemetry, providerTelemetryCopy } from './providerTelemetry';
+import { optionRelevance, type ProviderOptionEntry } from './optionRelevance';
+import { supported } from '../../runtimes/schema/optionPresentation';
 import type { ConfirmedSyntax, EffectiveSchema, OptionSchemaDefinition } from '../../../shared/api/runtimeHelp';
+import { optionRelevanceCopy } from '../../../shared/i18n/optionRelevanceCopy';
 import RuntimeOptionSchemaForm from '../../runtimes/schema/RuntimeOptionSchemaForm';
 import { OccurrenceOrder } from '../../runtimes/schema/OccurrenceOrder';
 import { SchemaOptionField } from '../../runtimes/schema/SchemaOptionField';
@@ -91,6 +94,7 @@ export function ProviderOptions({
     [],
   );
   const [schema, setSchema] = useState<api.ProviderOption[]>([]);
+  const [showInactiveLegacy, setShowInactiveLegacy] = useState(false);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [schemaKnown, setSchemaKnown] = useState(false);
   const [catalogError, setCatalogError] = useState('');
@@ -107,7 +111,7 @@ export function ProviderOptions({
   }, [issues, issueId]);
   const [validating, setValidating] = useState(true);
   const [error, setError] = useState('');
-  const values = cfg.provider_options?.[provider] ?? {};
+  const values = useMemo(() => cfg.provider_options?.[provider] ?? {}, [cfg.provider_options, provider]);
   const {
     paste,
     importSyntax,
@@ -173,6 +177,7 @@ export function ProviderOptions({
   useEffect(() => {
     let active = true;
     setSchema([]);
+    setShowInactiveLegacy(false);
     setRuntimeFlags(undefined);
     setLoadingCatalog(true);
     setSchemaKnown(false);
@@ -287,6 +292,41 @@ export function ProviderOptions({
       option.spellings.some((spelling) => runtimeFlags.includes(spelling.flag)) ||
       values[option.key] !== undefined);
   const hasSchemaOptions = effective ? effective.schema.options.some(schemaFilter) : visible.length > 0;
+  const schemaEntries = useMemo<ProviderOptionEntry[]>(() => {
+    if (formEffective) {
+      return formEffective.schema.options.map(option => ({
+        key: option.key,
+        flags: option.spellings.map(spelling => spelling.flag),
+        runtimeDefault: supported(option.runtime_default)?.literal,
+      }));
+    }
+    return schema.map(option => ({
+      key: option.key,
+      flags: option.flag ? [option.flag] : [],
+      runtimeDefault: option.runtime_default,
+    }));
+  }, [formEffective, schema]);
+  const relevanceFor = useMemo(
+    () => (option: { key: string; target?: 'launch' | 'request'; group?: string }) =>
+      optionRelevance(provider, option, values, schemaEntries, runtimeFlags, issues, locale),
+    [provider, values, schemaEntries, runtimeFlags, issues, locale],
+  );
+  const schemaInactive = useMemo(
+    () => (option: OptionSchemaDefinition) => {
+      const relevance = relevanceFor(option);
+      return relevance.hide ? relevance.hint : undefined;
+    },
+    [relevanceFor],
+  );
+  const legacyVisible = visible.map(option => ({
+    option,
+    relevance: relevanceFor({ key: option.key, target: option.target, group: option.group }),
+  }));
+  const inactiveLegacyCount = legacyVisible.filter(item => item.relevance.hide).length;
+  const displayedVisible = showInactiveLegacy
+    ? legacyVisible
+    : legacyVisible.filter(item => !item.relevance.hide);
+  const relevanceCopy = optionRelevanceCopy[locale];
 
   // Confirmations are runtime metadata pinned to the accepted help, saved
   // immediately and apart from the profile's values.
@@ -409,6 +449,7 @@ export function ProviderOptions({
               onChange({ provider_options: { ...cfg.provider_options, [provider]: next } });
             }}
             filter={schemaFilter}
+            inactive={schemaInactive}
             readOnlyForOption={benchmark ? (option) => option.target === 'request' : undefined}
             inheritLabel={(option) =>
               automaticProviderTelemetry(provider, option.key, runtimeFlags, values)
@@ -420,7 +461,7 @@ export function ProviderOptions({
                 ? modelSettingsCopy[locale].benchmarkRequest
                 : automaticProviderTelemetry(provider, option.key, runtimeFlags, values)
                   ? providerTelemetryCopy[locale].hint
-                  : undefined
+                  : relevanceFor(option).hint
             }
             onInvalid={onInvalid}
             validationDescriptions={issueDescriptions}
@@ -430,20 +471,36 @@ export function ProviderOptions({
         </div>
       )}
       {visible.length > 0 && (
-        <div className="schema-option-grid">
-          {visible.map((option) => (
-            <OptionField
-              key={`${provider}:${option.key}`}
-              option={option}
-              value={values[option.key]}
-              disabled={disabled}
-              readOnly={benchmark && option.target === 'request'}
-              automaticTelemetry={automaticProviderTelemetry(provider, option.key, runtimeFlags, values)}
-              onChange={(value) => update(option.key, value)}
-              onInvalid={onInvalid}
-            />
-          ))}
-        </div>
+        <>
+          {inactiveLegacyCount > 0 && (
+            <button
+              type="button"
+              className="app-button app-button--ghost app-button--sm"
+              onClick={() => setShowInactiveLegacy((current) => !current)}
+            >
+              {showInactiveLegacy
+                ? relevanceCopy.hideInactiveOptions
+                : `${relevanceCopy.showInactiveOptions} (${inactiveLegacyCount})`}
+            </button>
+          )}
+          {displayedVisible.length > 0 && (
+            <div className="schema-option-grid">
+              {displayedVisible.map(({ option, relevance }) => (
+                <OptionField
+                  key={`${provider}:${option.key}`}
+                  option={option}
+                  value={values[option.key]}
+                  disabled={disabled}
+                  readOnly={benchmark && option.target === 'request'}
+                  automaticTelemetry={automaticProviderTelemetry(provider, option.key, runtimeFlags, values)}
+                  hint={relevance.hint}
+                  onChange={(value) => update(option.key, value)}
+                  onInvalid={onInvalid}
+                />
+              ))}
+            </div>
+          )}
+        </>
       )}
       {adapters && (showLora || showBinding) && <h3>{copy.adapters}</h3>}
       {adapters && showLora && (

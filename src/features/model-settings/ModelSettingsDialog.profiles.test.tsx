@@ -116,7 +116,7 @@ describe('model settings editor', { timeout: 45000 }, () => {
     expect(document.querySelectorAll('.settings-profile-chip')).toHaveLength(3);
     expect(screen.getByRole('button', { name: 'Shared settings · Selected · Editing' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Shared settings · Default profile' }));
-    expect(screen.getByRole('button', { name: 'Use this profile and adjust options' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Continue to model' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Recovered settings' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /^Adjust options/ }));
     expect(screen.getByRole('button', { name: 'Save profile' })).toHaveAccessibleDescription('Save to: Shared settings');
@@ -155,7 +155,7 @@ describe('model settings editor', { timeout: 45000 }, () => {
     await waitFor(() => expect(numeric('temperature')).toHaveValue(cfg.temperature));
     expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
     expect(screen.getByRole('button', { name: /^Choose runtime/ })).toHaveTextContent('b456');
-    fireEvent.click(screen.getByRole('button', { name: 'Back to profile' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Choose profile/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Saved options · Selected' }));
     fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
     fireEvent.change(screen.getByLabelText('Profile name'), { target: { value: 'Renamed options' } });
@@ -191,7 +191,6 @@ describe('model settings editor', { timeout: 45000 }, () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Saved profile · Editing' })).not.toBeInTheDocument());
     openOptions();
-    fireEvent.click(screen.getByRole('tab', { name: 'Generation' }));
     expect(screen.getByRole('textbox', { name: 'Default system prompt' })).toHaveValue('Saved prompt');
     expect(getSaved().settings_profiles?.entries.filter(profile => (profile.provider ?? 'llama.cpp') === 'llama.cpp')[0]).toMatchObject({ name: 'Renamed profile', system_prompt: 'Saved prompt' });
   });
@@ -205,7 +204,6 @@ describe('model settings editor', { timeout: 45000 }, () => {
     fireEvent.change(numeric('temperature'), { target: { value: '1.3' } });
     fireEvent.blur(numeric('temperature'));
     fireEvent.change(screen.getByRole('textbox', { name: 'Default system prompt' }), { target: { value: 'Working prompt' } });
-    fireEvent.click(screen.getByRole('tab', { name: 'Advanced' }));
     fireEvent.change(rawChat(), { target: { value: '{' } });
     fireEvent.click(screen.getByRole('button', { name: /^Choose profile/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Saved profile · Selected · Editing' }));
@@ -215,7 +213,6 @@ describe('model settings editor', { timeout: 45000 }, () => {
     expect(getSaved().temperature).toBe(cfg.temperature);
     expect(appliedProfile(getSaved())).toMatchObject({ system_prompt: 'Saved prompt', settings: { temperature: cfg.temperature } });
     fireEvent.click(screen.getByRole('button', { name: /^Adjust options/ }));
-    fireEvent.click(screen.getByRole('tab', { name: 'Generation' }));
     expect(numeric('temperature')).toHaveValue(1.3);
     expect(screen.getByRole('textbox', { name: 'Default system prompt' })).toHaveValue('Working prompt');
     expect(rawChat()).toHaveValue('{');
@@ -247,7 +244,6 @@ describe('model settings editor', { timeout: 45000 }, () => {
     mount({ initialSection: 'sampling', liveState: 'running', liveConfig: cfg });
     fireEvent.change(numeric('temperature'), { target: { value: '0.9' } });
     expect(screen.getByRole('button', { name: 'Save profile' })).toBeEnabled();
-    fireEvent.click(screen.getByRole('tab', { name: 'Performance & memory' }));
     fireEvent.change(numeric('ctx_size'), { target: { value: '8192' } });
     expect(screen.getByRole('button', { name: 'Save profile' })).toBeEnabled();
     expect(screen.getByText('Save the profile and reload to use these execution options.')).toBeVisible();
@@ -283,7 +279,6 @@ describe('model settings editor', { timeout: 45000 }, () => {
       expect(screen.queryByRole('heading', { name: 'Original settings · Editing' })).not.toBeInTheDocument();
       expect(numeric('ctx_size')).toHaveValue(16384);
       expect(rawChat()).toHaveValue(JSON.stringify(custom.chat_options, null, 2));
-      fireEvent.click(screen.getByRole('tab', { name: 'Generation' }));
       expect(screen.getByRole('textbox', { name: 'Default system prompt' })).toHaveValue('Saved prompt');
     } finally { cleanup(); vi.useRealTimers(); }
   });
@@ -488,14 +483,15 @@ describe('model settings editor', { timeout: 45000 }, () => {
     fireEvent.click(screen.getByRole('button', { name: 'Chosen profile' }));
     fireEvent.click(within(screen.getByRole('region', { name: 'Preview' })).getByRole('button', { name: 'Select this profile' }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Preview' })).not.toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: 'Use this profile and adjust options' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to model' }));
 
     const modelB = await screen.findByRole('button', { name: /^b\.gguf/ });
     fireEvent.click(modelB);
-    expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Choose model' })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Chosen profile' })).toBeVisible();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Generation' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to options' }));
+    expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
     fireEvent.change(numeric('temperature'), { target: { value: '1.3' } });
     fireEvent.blur(numeric('temperature'));
     expect(screen.getByRole('heading', { name: 'Chosen profile · Editing' })).toBeVisible();
@@ -505,7 +501,7 @@ describe('model settings editor', { timeout: 45000 }, () => {
     expect(screen.getByRole('heading', { name: 'Chosen profile' })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Back to profile' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Choose profile/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Chosen profile · Selected' }));
     fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
     fireEvent.change(screen.getByLabelText('Profile name'), { target: { value: 'Renamed profile' } });
@@ -516,10 +512,9 @@ describe('model settings editor', { timeout: 45000 }, () => {
     await waitFor(() => expect(store.cfg!.settings_profiles!.default_profile_id).toBe(chosen.id));
     expect(screen.getByRole('button', { name: /Renamed profile · Selected/ })).toBeVisible();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Use this profile and adjust options' }));
-    expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to model' }));
+    expect(screen.getByRole('heading', { name: 'Choose model' })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Renamed profile' })).toBeVisible();
-    fireEvent.click(screen.getByRole('tab', { name: 'Model' }));
     expect(screen.getByRole('button', { name: /^b\.gguf/ })).toHaveAttribute('aria-pressed', 'true');
   });
 });

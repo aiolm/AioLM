@@ -91,14 +91,13 @@ describe('model settings editor', { timeout: 45000 }, () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Editable profile' })).toBeVisible());
     expect(getSaved().settings_profiles?.entries.filter(profile => (profile.provider ?? 'llama.cpp') === 'llama.cpp')).toEqual([match.objectContaining({ id: source.id, revision: source.revision + 1, settings: match.objectContaining({ ctx_size: 8192 }) })]);
-    expect(screen.getByRole('tab', { name: 'Performance & memory' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
     expect(numeric('ctx_size')).toHaveValue(8192);
 
     fireEvent.change(numeric('ctx_size'), { target: { value: '12288' } });
     expect(screen.getByRole('heading', { name: 'Editable profile · Editing' })).toBeVisible();
     fireEvent.change(numeric('ctx_size'), { target: { value: '8192' } });
     expect(screen.getByRole('heading', { name: 'Editable profile' })).toBeVisible();
-    fireEvent.click(screen.getByRole('tab', { name: 'Generation' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Default system prompt' }), { target: { value: 'Updated prompt' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -306,9 +305,7 @@ describe('model settings editor', { timeout: 45000 }, () => {
     expect(numeric('ngl')).toBeEnabled();
     fireEvent.focus(numeric('ngl')); fireEvent.blur(numeric('ngl'));
     fireEvent.pointerUp(document.querySelector('input[id$="-ngl-range"]')!);
-    fireEvent.click(screen.getByRole('tab', { name: 'Generation' }));
     fireEvent.focus(numeric('temperature')); fireEvent.blur(numeric('temperature'));
-    fireEvent.click(screen.getByRole('tab', { name: 'Reasoning' }));
     const message = document.querySelector<HTMLInputElement>('input[id$="-reasoning-budget-message"]')!;
     expect(message).toHaveValue('');
     fireEvent.focus(message); fireEvent.blur(message);
@@ -339,7 +336,8 @@ describe('model settings editor', { timeout: 45000 }, () => {
     const saved = { ...cfg, ctx_size: 12288, mmproj: 'models/projector.gguf' };
     const { onApply } = mount({ initialConfig: saved, requireModelSelection: true });
     expect(screen.getByRole('dialog', { name: 'Model & settings' })).toBeVisible();
-    expect(within(screen.getByRole('tablist', { name: 'Model & settings' })).getByRole('tab', { name: 'Runtime & GPU' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Choose model' })).toBeVisible();
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
     const first = await screen.findByRole('button', { name: /a.gguf/ });
     const second = await screen.findByRole('button', { name: /b.gguf/ });
     expect(first).toHaveAttribute('aria-pressed', 'false');
@@ -369,7 +367,10 @@ describe('model settings editor', { timeout: 45000 }, () => {
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
     expect(onApply).not.toHaveBeenCalled();
     expect(onProfileCommit).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Use this profile and adjust options' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to model' }));
+    expect(screen.getByRole('heading', { name: 'Choose model' })).toBeVisible();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save profile & start' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to options' }));
     expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save profile & start' })).toBeEnabled());
     expect(onApply).not.toHaveBeenCalled();
@@ -506,12 +507,11 @@ describe('model settings editor', { timeout: 45000 }, () => {
     const writes = vi.spyOn(Storage.prototype, 'setItem');
     const { onProfileCommit } = mount();
     fireEvent.click(await screen.findByRole('button', { name: /b.gguf/ }));
+    expect(screen.getByRole('heading', { name: 'Choose model' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to options' }));
     expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
-    fireEvent.click(screen.getByRole('tab', { name: 'Performance & memory' }));
     expect(numeric('ctx_size').value).toBe('4096');
-    fireEvent.click(screen.getByRole('tab', { name: 'Auxiliary models & LoRA' }));
     expect(screen.getByRole('combobox', { name: /^--mmproj\b/ })).toHaveValue('models/b-mmproj.gguf');
-    fireEvent.click(screen.getByRole('tab', { name: 'Performance & memory' }));
     fireEvent.change(numeric('ctx_size'), { target: { value: '12288' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -647,9 +647,11 @@ describe('model settings editor', { timeout: 45000 }, () => {
     expect(confirm).not.toHaveTextContent('Speculative decoding');
     fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Use this profile and adjust options' }));
-    expect(screen.queryByRole('tab', { name: 'Generation' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('tab', { name: 'Reasoning' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to model' }));
+    expect(screen.getByRole('heading', { name: 'Choose model' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to options' }));
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(screen.queryByText('Temperature')).not.toBeInTheDocument();
     expect(screen.queryByText('Reasoning effort')).not.toBeInTheDocument();
   });
 });

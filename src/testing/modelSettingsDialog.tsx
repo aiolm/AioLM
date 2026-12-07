@@ -2,6 +2,7 @@ import { vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { I18nProvider, type Locale } from '../shared/i18n/i18n';
+import { modelSettingsCopy } from '../shared/i18n/modelSettingsCopy';
 import { testConfig } from './appStore';
 import { ModelSettingsDialog, type ModelSettingsDialogProps } from '../features/model-settings/ModelSettingsDialog';
 import { appliedProfile, mergeProfileEditor, profileLibraryConfigPatch } from '../features/model-settings/profiles/profileEditor';
@@ -47,18 +48,27 @@ function mount(props: Partial<ModelSettingsDialogProps> = {}, locale: Locale = '
   return { onApply, onClose, onProfileCommit, onReloadProfile, getSaved: () => persisted };
 }
 function rawChat() {
-  const direct = screen.getByRole('button', { name: 'Enter arguments directly', hidden: true });
+  let direct = screen.queryByRole('button', { name: 'Enter arguments directly', hidden: true });
+  if (!direct) {
+    fireEvent.click(screen.getByText(modelSettingsCopy.en.advancedSummary));
+    direct = screen.getByRole('button', { name: 'Enter arguments directly', hidden: true });
+  }
   if (direct.getAttribute('aria-pressed') !== 'true') fireEvent.click(direct);
   return screen.getByLabelText('Extra request JSON');
 }
 function numeric(key: string) { return document.querySelector<HTMLInputElement>(`input[id$="-${key}"]`)!; }
-function openOptions() {
+function openModel() {
   const runtimeNext = screen.queryByRole('button', { name: 'Continue to profile' });
   if (runtimeNext) fireEvent.click(runtimeNext);
-  const profileNext = screen.queryByRole('button', { name: 'Use this profile and adjust options' });
+  const profileNext = screen.queryByRole('button', { name: 'Continue to model' });
   if (profileNext) fireEvent.click(profileNext);
+}
+function openOptions() {
+  openModel();
+  const modelNext = screen.queryByRole('button', { name: 'Continue to options' });
+  if (modelNext) fireEvent.click(modelNext);
 }
 
 // Every test file gets isolated module state and the same production-shaped fixture.
 
-export { cfg, mount, rawChat, numeric, openOptions };
+export { cfg, mount, rawChat, numeric, openModel, openOptions };

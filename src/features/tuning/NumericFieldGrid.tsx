@@ -2,8 +2,10 @@ import type { AppConfig } from "../../shared/api/types";
 import { useI18n } from "../../shared/i18n/i18n";
 import TuningSliderField from "./TuningSliderField";
 import TuningDefaultField from "./TuningDefaultField";
-import { tuningFieldDescription, tuningFieldLabel, type NumericField, type NumericKey } from "./tuningFields";
+import { tuningFieldDescription, tuningFieldLabel, tuningFieldSearchText, type NumericField, type NumericKey } from "./tuningFields";
 import { useTuningId } from './TuningIdScope';
+
+import type { FieldRelevance } from "./tuningRelevance";
 
 interface NumericFieldGridProps {
   fields: readonly NumericField[];
@@ -12,9 +14,10 @@ interface NumericFieldGridProps {
   disabled: boolean;
   onChange: (key: NumericKey, value: string) => void;
   onCommit: (field: NumericField, value: string) => void;
+  fieldRelevance?: (key: NumericKey) => Partial<FieldRelevance> | undefined;
 }
 
-export default function NumericFieldGrid({ fields, cfg, drafts, disabled, onChange, onCommit }: NumericFieldGridProps) {
+export default function NumericFieldGrid({ fields, cfg, drafts, disabled, onChange, onCommit, fieldRelevance }: NumericFieldGridProps) {
   const { t } = useI18n();
   const id = useTuningId();
   return (
@@ -25,8 +28,17 @@ export default function NumericFieldGrid({ fields, cfg, drafts, disabled, onChan
         const inputId = `${id}-${field.key}`;
         const label = tuningFieldLabel(t, field);
         const description = tuningFieldDescription(t, field);
+        const relevance = fieldRelevance?.(field.key);
         return (
-          <TuningDefaultField key={field.key} fieldKey={field.key} label={label}>{(resetAction) => <TuningSliderField
+          <TuningDefaultField
+            key={field.key}
+            fieldKey={field.key}
+            label={label}
+            searchText={tuningFieldSearchText(t, field)}
+            inactiveReason={relevance?.inactiveReason}
+            hideWhenInactive={relevance?.hideWhenInactive}
+            keepVisible={relevance?.keepVisible}
+          >{(resetAction) => <TuningSliderField
             id={inputId}
             optionKey={field.key}
             label={label}

@@ -164,3 +164,27 @@ describe("download transfer layout stability", () => {
     });
   });
 });
+
+describe("model settings single-column option layout", () => {
+  const modelSettings = css("../features/model-settings/model-settings.css");
+  const components = css("./app-components.css");
+
+  it("uses a 4-step flow without a left sidebar tablist and renders all option lists in one column", () => {
+    expect(rule(modelSettings, null, ".model-settings-flow ol")["grid-template-columns"]).toBe("repeat(4, minmax(0, 1fr))");
+    expect(rule(modelSettings, null, ".model-settings-layout")["grid-template-columns"]).toBe("minmax(0, 1fr)");
+    expect(modelSettings).not.toContain(".model-settings-nav");
+    expect(rule(modelSettings, null, ".model-settings-body .schema-option-grid,\n.model-settings-body .tuning-field-list,\n.model-settings-option-list")).toMatchObject({
+      display: "flex",
+      "flex-direction": "column",
+    });
+  });
+
+  it("aligns sliders and generic option rows on shared control and reset tracks", () => {
+    expect(rule(modelSettings, null, ".model-settings-body")["--option-control-width"]).toBe("min(22rem, 42cqi)");
+    expect(rule(modelSettings, null, ".model-settings-body")["--option-reset-width"]).toBe("28px");
+    expect(rule(components, "@container tuning-field (min-width: 560px)", ".tuning-slider-field,\n    .tuning-option-row")["grid-template-columns"])
+      .toBe("minmax(0, 1fr) var(--option-control-width, minmax(180px, 22rem)) var(--option-reset-width, 28px)");
+    expect(rule(modelSettings, "@container model-editor (min-width: 560px)", ".model-settings-body .tuning-slider-field,\n  .model-settings-body .tuning-option-row")["grid-template-columns"])
+      .toBe("minmax(0, 1fr) var(--option-control-width, 220px) var(--option-reset-width, 28px)");
+  });
+});

@@ -1,6 +1,6 @@
-/* Model & settings editor: one top context (target, model, steps), a 184px
-   option navigation beside the editor, and a footer that keeps the estimate and
-   blocking reasons apart from the actions. */
+/* Model & settings editor: one top context (target, model, 4-step flow), a
+   single-column editor body with uniform option alignment, and a footer that
+   keeps the estimate and blocking reasons apart from the actions. */
 .model-settings-dialog {
   width: min(1180px, calc(100dvw - 32px));
   max-width: none;
@@ -111,7 +111,7 @@
 
 .model-settings-flow ol {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
   margin: 0;
   padding: 0;
@@ -206,32 +206,10 @@
 /* Editor area */
 .model-settings-layout {
   display: grid;
-  grid-template-columns: 184px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   flex: 1;
   min-height: 0;
   overflow: hidden;
-}
-
-.model-settings-layout--setup {
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.model-settings-nav {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 12px;
-  border-right: 1px solid var(--ui-border);
-  background: var(--ui-panel);
-  overflow-y: auto;
-}
-
-.model-settings-nav .app-tab {
-  flex-shrink: 0;
-  justify-content: flex-start;
-  width: 100%;
-  text-align: start;
-  white-space: normal;
 }
 
 .model-settings-content {
@@ -308,10 +286,12 @@
 }
 
 .model-settings-body {
+  --option-control-width: min(22rem, 42cqi);
+  --option-reset-width: 28px;
   flex: 1;
   min-width: 0;
   min-height: 0;
-  padding: 16px 20px 24px;
+  padding: 12px 20px 20px;
   overflow: auto;
   scrollbar-gutter: stable;
   overscroll-behavior: contain;
@@ -454,11 +434,11 @@
   grid-column: 1 / -1;
 }
 
-/* Shared form language for every option tab */
+/* Shared form language for execution option sections */
 .model-settings-fields {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   min-width: 0;
 }
 
@@ -469,6 +449,13 @@
   min-width: 0;
   color: var(--ui-ink);
   font-size: var(--ui-text-support);
+}
+
+.model-settings-fields label.tuning-option-row__label {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 6px;
 }
 
 .model-settings-fields h3 {
@@ -566,13 +553,25 @@
 .model-settings-prompt {
   display: grid;
   gap: 6px;
-  margin-bottom: 24px;
+  margin-bottom: 12px;
 }
 
 .model-settings-prompt > label {
   color: var(--ui-ink);
   font-size: var(--ui-text-support);
   font-weight: 600;
+}
+
+.model-settings-model-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.model-settings-model-toolbar > input[type="search"] {
+  flex: 1 1 220px;
+  min-width: 0;
 }
 
 /* Model tab */
@@ -648,9 +647,9 @@
 
 /* GPU placement */
 .model-settings-gpus {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .model-settings-gpus:empty {
@@ -711,25 +710,27 @@
 
 /* Runtime-reported options */
 .model-settings-options {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
-  align-items: stretch;
-  gap: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
 }
 
 .model-settings-options > p {
-  grid-column: 1 / -1;
   margin: 0;
-  padding: 12px;
+  padding: 8px 0;
 }
 
 .model-settings-option {
   display: grid;
   align-content: start;
+  gap: 6px;
   min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-control);
+  padding: 8px 0;
+  border-bottom: 1px solid color-mix(in oklab, var(--ui-border) 65%, transparent);
+}
+
+.model-settings-option:last-child {
+  border-bottom: 0;
 }
 
 .model-settings-option summary {
@@ -775,8 +776,8 @@
 .model-settings-paste {
   display: grid;
   gap: 6px;
-  margin-bottom: 8px;
-  padding-bottom: 16px;
+  margin-bottom: 4px;
+  padding-bottom: 10px;
   border-bottom: 1px solid var(--ui-border);
 }
 
@@ -912,9 +913,32 @@
   font-weight: 650;
 }
 
-.model-settings-body .schema-option > :is(.app-input, .app-custom-select-container, .schema-option__single, .schema-option__value) {
+.model-settings-body .schema-option-grid,
+.model-settings-body .tuning-field-list,
+.model-settings-option-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.model-settings-body .schema-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 6px 16px;
+  padding: 8px 0;
+  border: 0;
+  border-bottom: 1px solid color-mix(in oklab, var(--ui-border) 65%, transparent);
+  border-radius: 0;
+}
+
+.model-settings-body .schema-option:last-child {
+  border-bottom: 0;
+}
+
+.model-settings-body .schema-option__control > :is(.app-input, .app-textarea, .app-custom-select-container, .schema-option__single, .schema-option__value) {
   inline-size: 100%;
-  max-inline-size: 32rem;
+  max-inline-size: none;
   min-inline-size: 0;
 }
 
@@ -930,36 +954,180 @@
   }
 }
 
-.model-settings-body .schema-option-grid__wide .schema-option > :is(.schema-option__single, .schema-option__value) {
-  max-inline-size: none;
-}
-
-.model-settings-body .tuning-field-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
-  align-items: stretch;
+.model-settings-options-stack {
+  display: flex;
+  flex-direction: column;
   gap: 16px;
+  min-width: 0;
 }
 
-.model-settings-body .tuning-section .tuning-default-field:not(:has(.tuning-sampler-chain)) {
-  padding: 12px;
-  border: 1px solid color-mix(in oklab, var(--ui-border) 80%, transparent);
-  border-radius: var(--ui-radius-control);
-  background: var(--ui-surface);
-}
-
-.model-settings-body .tuning-default-field {
+.model-settings-options-search {
+  display: flex;
+  align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
-.model-settings-body .tuning-subgroup > .app-section-title {
+.model-settings-options-search > .app-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.model-settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--ui-border);
+}
+
+.model-settings-options-stack > .model-settings-section:first-of-type {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.model-settings-subsection-title {
+  margin: 0;
+  color: var(--ui-ink);
   font-size: var(--ui-text-group);
   font-weight: 650;
 }
 
-.model-settings-body .tuning-disclosure > summary {
+.model-settings-option-list > .tuning-option-row {
+  padding: 8px 0;
+  border-bottom: 1px solid color-mix(in oklab, var(--ui-border) 65%, transparent);
+}
+
+.model-settings-option-list > .tuning-option-row:last-child {
+  border-bottom: 0;
+}
+
+.model-settings-body .tuning-default-field {
+  padding: 8px 0;
+  border-bottom: 1px solid color-mix(in oklab, var(--ui-border) 65%, transparent);
+}
+
+.model-settings-body .tuning-field-list > .tuning-default-field:last-child {
+  border-bottom: 0;
+}
+
+.model-settings-body .tuning-subgroup > .app-section-title,
+.tuning-subgroup-title {
+  margin: 0;
   color: var(--ui-ink);
+  font-size: var(--ui-text-group);
+  font-weight: 650;
+}
+
+.model-settings-advanced-disclosure {
+  padding-top: 14px;
+  border-top: 1px solid var(--ui-border);
+  min-width: 0;
+}
+
+.model-settings-advanced-disclosure > summary,
+.model-settings-body .tuning-disclosure > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 0;
+  color: var(--ui-ink);
+  font-size: var(--ui-text-support);
   font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.model-settings-advanced-disclosure > summary::-webkit-details-marker,
+.model-settings-body .tuning-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.model-settings-advanced-disclosure > summary::after,
+.model-settings-body .tuning-disclosure > summary::after {
+  float: none;
+  margin-inline-start: auto;
+  flex-shrink: 0;
+}
+
+.model-settings-advanced-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 10px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .model-settings-advanced-disclosure,
+  .model-settings-body .tuning-disclosure {
+    interpolate-size: allow-keywords;
+  }
+
+  .model-settings-advanced-disclosure::details-content,
+  .model-settings-body .tuning-disclosure::details-content {
+    block-size: 0;
+    overflow: hidden;
+    transition: block-size 160ms var(--ui-ease), content-visibility 160ms allow-discrete;
+  }
+
+  .model-settings-advanced-disclosure[open]::details-content,
+  .model-settings-body .tuning-disclosure[open]::details-content {
+    block-size: auto;
+  }
+}
+
+@container model-editor (min-width: 560px) {
+  .model-settings-body .tuning-slider-field,
+  .model-settings-body .tuning-option-row {
+    grid-template-columns: minmax(0, 1fr) var(--option-control-width, 220px) var(--option-reset-width, 28px);
+  }
+
+  .model-settings-body .tuning-slider-field__header,
+  .model-settings-body .tuning-option-row__meta {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .model-settings-body .tuning-slider-field__hint {
+    grid-column: 1;
+    grid-row: 2;
+    margin-top: -2px;
+  }
+
+  .model-settings-body .tuning-slider-field__controls,
+  .model-settings-body .tuning-slider-field:not(:has(> .tuning-slider-field__action)) > .tuning-slider-field__controls,
+  .model-settings-body .tuning-option-row__control,
+  .model-settings-body .tuning-option-row:not(:has(> .tuning-option-row__action)) > .tuning-option-row__control {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .model-settings-body .tuning-slider-field__action,
+  .model-settings-body .tuning-option-row__action {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .model-settings-body .tuning-default-field > :is(.tuning-option-metadata, .tuning-option-inactive-note) {
+    max-inline-size: calc(100% - var(--option-control-width, 220px) - var(--option-reset-width, 28px) - 24px);
+  }
+
+  .model-settings-body .schema-option:has(> .schema-option__info):has(> .schema-option__control) {
+    grid-template-columns: minmax(0, 1fr) calc(var(--option-control-width, 220px) + var(--option-reset-width, 28px));
+  }
+}
+
+@media (pointer: fine) {
+  .model-settings-options-stack :is(.app-input, .app-custom-select-trigger) {
+    min-height: 30px;
+  }
+
+  .model-settings-options-stack .app-icon-button--sm {
+    min-width: 26px;
+    min-height: 26px;
+  }
 }
 
 /* Footer: estimate and blocking reasons first, then actions. */
@@ -1078,6 +1246,7 @@
   }
 
   .model-settings-flow ol {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 4px;
   }
 
@@ -1119,11 +1288,6 @@
     flex-basis: 100%;
   }
 
-  .model-settings-grid,
-  .model-settings-gpus {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .model-settings-lora {
     grid-template-columns: auto minmax(0, 1fr);
   }
@@ -1145,23 +1309,6 @@
   .model-settings-layout {
     display: flex;
     flex-direction: column;
-  }
-
-  .model-settings-nav {
-    flex-direction: row;
-    flex-wrap: nowrap;
-    flex-shrink: 0;
-    gap: 4px;
-    padding: 8px 16px;
-    overflow-x: auto;
-    border-right: 0;
-    border-bottom: 1px solid var(--ui-border);
-    scrollbar-width: thin;
-  }
-
-  .model-settings-nav .app-tab {
-    width: auto;
-    white-space: nowrap;
   }
 
   .model-settings-footer {
@@ -1280,16 +1427,5 @@
 @media (min-width: 721px) and (max-height: 800px) {
   .model-settings-layout {
     flex: 1 0 auto;
-  }
-
-  .model-settings-nav {
-    position: sticky;
-    top: 0;
-    align-self: start;
-    border-right: 0;
-  }
-
-  .model-settings-nav + .model-settings-content {
-    border-left: 1px solid var(--ui-border);
   }
 }

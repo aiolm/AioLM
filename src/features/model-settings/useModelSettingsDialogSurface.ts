@@ -9,9 +9,6 @@ const dialogScroller = (outer: HTMLElement | null) =>
 const revealFocused = (outer: HTMLElement, target: HTMLElement) => {
   // Portalled menus bubble focus here through React but are not in this scroll.
   if (!outer.contains(target)) return;
-  // A tab column pinned beside the editor in a short wide window is always in view.
-  const tabs = target.closest<HTMLElement>('.model-settings-nav');
-  if (tabs && getComputedStyle(tabs).position === 'sticky') return;
   const box = outer.getBoundingClientRect();
   const field = target.getBoundingClientRect();
   const gap = 16;
@@ -20,18 +17,17 @@ const revealFocused = (outer: HTMLElement, target: HTMLElement) => {
   if (field.top < top) outer.scrollTop -= top - field.top;
   else if (field.bottom > bottom) outer.scrollTop += Math.min(field.bottom - bottom, field.top - top);
 };
-// The region scroll position that starts the options layout (tabs, profile bar, editor) at the top.
+// The region scroll position that starts the step layout (profile bar and editor) at the top.
 const layoutStart = (outer: HTMLElement) => {
   const layout = outer.querySelector<HTMLElement>('.model-settings-layout');
   return layout ? outer.scrollTop + layout.getBoundingClientRect().top - outer.getBoundingClientRect().top : 0;
 };
 interface DialogSurfaceOptions {
   open: boolean; disabled: boolean; initialSection?: string; runtimeSelection: string;
-  runtimeKey: string; profileId: string; profileDirty: boolean; setSection: (value: string) => void;
+  runtimeKey: string; profileId: string; profileDirty: boolean;
 }
 
-export function useModelSettingsDialogSurface({ open, disabled, initialSection, runtimeSelection, runtimeKey, profileId, profileDirty, setSection }: DialogSurfaceOptions) {
-  const [tabOrientation, setTabOrientation] = useState<'horizontal' | 'vertical'>('vertical');
+export function useModelSettingsDialogSurface({ open, disabled, initialSection, runtimeSelection, runtimeKey, profileId, profileDirty }: DialogSurfaceOptions) {
   const body = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const focusFrame = useRef<number | null>(null);
@@ -39,17 +35,6 @@ export function useModelSettingsDialogSurface({ open, disabled, initialSection, 
     if (focusFrame.current !== null) cancelAnimationFrame(focusFrame.current);
     focusFrame.current = null;
   }, [open]);
-  // Sections are tall; arriving at one part-scrolled from the last shows its
-  // middle, which reads as a half-rendered panel. When the header, steps and
-  // editor scroll as one region, the tabs and panel start return to the top
-  // unless they are already in view.
-  const showSection = (value: string) => {
-    setSection(value); body.current?.scrollTo({ top: 0 });
-    const outer = dialogScroller(scroller.current);
-    if (!outer) return;
-    const start = layoutStart(outer);
-    if (start < outer.scrollTop) outer.scrollTo({ top: Math.max(0, start) });
-  };
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const invoker = useRef<HTMLElement | null>(null);
@@ -69,13 +54,28 @@ export function useModelSettingsDialogSurface({ open, disabled, initialSection, 
   }, [disabled]);
   // An explicit section is an existing-context deep link. Ordinary entry and
   // runtime repair begin at selection; an absent runtime can never be skipped.
-  const firstStep: SettingsStep = !initialSection || ['setup', 'runtime'].includes(initialSection) ? 'runtime' : initialSection === 'profiles' ? 'profile' : 'options';
-  const [flow, setFlow] = useState(() => ({ step: firstStep, runtime: firstStep === 'runtime' ? null : runtimeKey, profile: firstStep === 'options' ? profileId : null as string | null }));
+  const firstStep: SettingsStep = !initialSection || ['setup', 'runtime'].includes(initialSection)
+    ? 'runtime'
+    : initialSection === 'profiles'
+      ? 'profile'
+      : initialSection === 'model'
+        ? 'model'
+        : 'options';
+  const [flow, setFlow] = useState(() => ({
+    step: firstStep,
+    runtime: firstStep === 'runtime' ? null : runtimeKey,
+    profile: firstStep === 'model' || firstStep === 'options' ? profileId : null as string | null,
+  }));
   const [profilePreview, setProfilePreview] = useState<string | null>(null);
   const flowHeading = useRef<HTMLHeadingElement>(null);
   const canProfile = !!runtimeSelection && flow.runtime === runtimeKey;
-  const canOptions = canProfile && flow.profile === profileId;
-  const step: SettingsStep = !runtimeSelection || flow.step !== 'runtime' && !canProfile ? 'runtime' : flow.step === 'options' && !canOptions ? 'profile' : flow.step;
+  const canModel = canProfile && flow.profile === profileId;
+  const canOptions = canModel;
+  const step: SettingsStep = !runtimeSelection || flow.step !== 'runtime' && !canProfile
+    ? 'runtime'
+    : (flow.step === 'model' || flow.step === 'options') && !canModel
+      ? 'profile'
+      : flow.step;
   // The new step is focused and back at its top in the commit that shows it,
   // before paint. Deferred to a frame, the focus scroll moved the painted step
   // under a pointer press already aimed at it.
@@ -93,45 +93,40 @@ export function useModelSettingsDialogSurface({ open, disabled, initialSection, 
     const outer = dialogScroller(scroller.current);
     if (outer) { outer.scrollTo({ top: 0 }); flowHeading.current?.scrollIntoView({ block: 'nearest' }); }
   }, [flow]);
-  // In a region-wide scroll the options step opens with the header and steps
-  // scrolled away and the tabs, profile bar (which names the model and
-  // profile) and editor starting at the top. The header's model metadata can
-  // still change height after this commit, so the start is kept until the
-  // region is scrolled some other way.
-  const optionsStep = step === 'options';
+  // In a region-wide scroll the model and options steps open with the header and
+  // steps scrolled away and the profile bar (which names the model and profile)
+  // and editor starting at the top. The header's model metadata can still change
+  // height after this commit, so the start is kept until the region is scrolled
+  // some other way.
+  const modelOrOptionsStep = step === 'model' || step === 'options';
   useLayoutEffect(() => {
     const outer = scroller.current;
     const header = outer?.querySelector<HTMLElement>('.model-settings-header');
     const steps = outer?.querySelector<HTMLElement>('.model-settings-flow');
-    if (!optionsStep || !outer || !header || !steps || typeof ResizeObserver === 'undefined') return;
-    const syncTabOrientation = () => {
-      const tabs = outer.querySelector<HTMLElement>('.model-settings-nav');
-      if (tabs) setTabOrientation(getComputedStyle(tabs).flexDirection === 'row' ? 'horizontal' : 'vertical');
-    };
+    if (!modelOrOptionsStep || !outer || !header || !steps || typeof ResizeObserver === 'undefined') return;
     let entryTop: number | null = null;
     const alignEntry = () => {
       if (!dialogScroller(outer)) { entryTop = null; return; }
       outer.scrollTo({ top: Math.max(0, layoutStart(outer)) });
       entryTop = outer.scrollTop;
     };
-    syncTabOrientation();
     alignEntry();
     const observer = new ResizeObserver(() => {
-      syncTabOrientation();
       if (entryTop === null) return;
       if (outer.scrollTop === entryTop) alignEntry(); else entryTop = null;
     });
     observer.observe(header); observer.observe(steps);
     return () => observer.disconnect();
-  }, [optionsStep]);
+  }, [modelOrOptionsStep]);
   const navigateStep = (next: SettingsStep) => {
-    if (disabled || profileDirty || next === 'profile' && !canProfile || next === 'options' && !canOptions) return;
+    if (disabled || profileDirty || next === 'profile' && !canProfile || next === 'model' && !canModel || next === 'options' && !canOptions) return;
     setFlow(previous => ({ ...previous, step: next }));
     focusStepHeading();
   };
   const continueStep = () => {
     if (disabled || profileDirty || !runtimeSelection) return;
-    setFlow({ step: step === 'runtime' ? 'profile' : 'options', runtime: runtimeKey, profile: step === 'runtime' ? null : profileId });
+    const nextStep: SettingsStep = step === 'runtime' ? 'profile' : step === 'profile' ? 'model' : 'options';
+    setFlow({ step: nextStep, runtime: runtimeKey, profile: step === 'runtime' ? null : profileId });
     focusStepHeading();
   };
   useEffect(() => {
@@ -175,5 +170,5 @@ export function useModelSettingsDialogSurface({ open, disabled, initialSection, 
           revealFocused(outer, target);
         });
   };
-  return { dialog, heading, body, scroller, startButton, cancelFocus, flowHeading, tabOrientation, showSection, setFlow, profilePreview, setProfilePreview, canProfile, canOptions, step, navigateStep, continueStep, onDialogKeyDown, onDialogFocus };
+  return { dialog, heading, body, scroller, startButton, cancelFocus, flowHeading, setFlow, profilePreview, setProfilePreview, canProfile, canModel, canOptions, step, navigateStep, continueStep, onDialogKeyDown, onDialogFocus };
 }

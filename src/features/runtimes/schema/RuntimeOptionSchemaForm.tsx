@@ -16,6 +16,8 @@ export interface RuntimeOptionSchemaFormProps {
   /** Embedded hosts can provide their own message when a category has no options. */
   showNoMatch?: boolean;
   filter?: (option: OptionSchemaDefinition) => boolean;
+  /** Returns an activation reason when an option can be collapsed unless searched or manually revealed. */
+  inactive?: (option: OptionSchemaDefinition) => string | undefined;
   readOnlyForOption?: (option: OptionSchemaDefinition) => boolean;
   inheritLabel?: (option: OptionSchemaDefinition) => string | undefined;
   hint?: (option: OptionSchemaDefinition) => string | undefined;

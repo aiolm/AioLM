@@ -202,4 +202,30 @@ mod tests {
             .windows(2)
             .any(|pair| pair == ["--n-gpu-layers", "12"]));
     }
+
+    #[test]
+    fn speculative_enabled_matches_frontend_truth_table() {
+        let check = |spec_type: &str, inherited_spec: bool, normalize_first: bool| {
+            let mut cfg = AppConfig {
+                spec_type: spec_type.into(),
+                runtime_defaults: if inherited_spec {
+                    vec!["spec_type".into()]
+                } else {
+                    vec![]
+                },
+                ..AppConfig::default()
+            };
+            if normalize_first {
+                cfg.normalize();
+            }
+            speculative_enabled(&cfg)
+        };
+        assert!(!check("draft-mtp", true, false));
+        assert!(!check("", false, false));
+        assert!(!check("none", false, false));
+        assert!(!check(" none ", false, true));
+        assert!(check("ngram-mod", false, false));
+        assert!(check("draft-mtp,ngram-mod", false, false));
+        assert!(check("future-draft", false, false));
+    }
 }

@@ -93,3 +93,39 @@ Ordinary runtime tunings such as `--top-k` retain their saved overrides and
 argument order.
 
 Benchmarks launch the selected engine through the common adapter path using its configured launch profile. Workload controls do not override context size, parallel capacity, cache, GPU or thinking settings. AioLM still manages the run's local server binding and authentication; see [Benchmarks](benchmarks.md) for the workflow and recorded configuration.
+
+## Conditional option dependencies
+
+Native llama.cpp controls evaluate dependency relevance against the unmasked configuration (saved overrides, `runtime_defaults`, `chat_options` including legacy aliases such as `mirostat_eta`/`mirostat_tau`, and raw `server_args`) rather than merged display placeholders. For every rule below, a field with an emitted backend value, chat/server override, invalid/custom local draft or matching option search query stays visible and editable with a 1-line hint.
+
+### Speculative decoding (`--spec-type`)
+
+Frontend visibility separates two predicates so UI behavior matches `src-tauri/src/tuning_defaults.rs` and `src-tauri/src/server/args.rs`:
+
+1. **`speculativeEnabled`:** Matches Rust `speculative_enabled` verbatim (`--spec-type` is not marked inherited in `runtime_defaults`, non-empty after trim, and not `"none"`). Both draft-model modes and `ngram-*` modes are enabled under this predicate.
+2. **`draftModelRelevant`:** True when `speculativeEnabled` holds and at least one comma-separated token in `--spec-type` is neither `"none"` nor prefixed with `"ngram-"`. Because this uses a denylist rather than an allowlist, `draft`, `draft-simple`, `draft-mtp`, `draft-dflash`, `draft-dflash2`, `medusa` and custom/future draft strategies keep draft controls active.
+
+| Option | Rule | Condition | Exception / safeguard |
+| --- | --- | --- | --- |
+| `--spec-draft-model` | Tier 2 (hint only) | Placed directly below `--spec-type` inside the Speculative block; shows an inactive hint when `!draftModelRelevant`. | Never hidden, allowing users to pick a draft GGUF before choosing a draft type. |
+| `--spec-draft-n-max`, `--spec-draft-n-min`, `--spec-draft-p-min`, `--spec-draft-p-split` | Tier 1 (hide) | Hidden when `!speculativeEnabled`. | Shown with hint if manually set away from backend omission thresholds (`3`, `0`, `0`, `0.1`), overridden in `server_args`, actively drafted or searched. |
+| `--spec-draft-ngl` | Tier 1 (hide) | Hidden when `!draftModelRelevant` (including `none` and `ngram-*` modes). | Shown with hint if not inherited and set to a concrete value other than `'auto'`/`''`, actively drafted or searched. |
+| `--spec-draft-device` / draft GPU selector | Tier 2 (hint only) | Kept in **Runtime › GPU** with a 1-line inactive hint when `!draftModelRelevant`; the Speculative section notes that Draft GPU selection lives under Runtime › GPU. | Never disabled, because `gpu::resolve` validates stale `draft_gpu_id` entries regardless of `--spec-type` and users must remain able to clear or replace a missing GPU. |
+
+### Sampling and Mirostat dependencies
+
+Parent sampler values resolve in runtime priority order: `chat_options` overrides (including aliases) take precedence over raw `server_args`, which take precedence over runtime defaults. If the parent inherits its default, Tier 1 hiding applies only when `runtime.verified === true` and `--help` confirms the parent option; otherwise, a soft Tier 2 hint is shown.
+
+- **Tier 1 child hiding (when parent equals `0`):**
+  - `--mirostat = 0` → hides `--mirostat-lr` (`mirostat_eta`) and `--mirostat-ent` (`mirostat_tau`).
+  - `--dry-multiplier = 0` → hides `--dry-base`, `--dry-allowed-length`, `--dry-penalty-last-n`.
+  - `--dynatemp-range = 0` → hides `--dynatemp-exponent`.
+  - `--xtc-probability = 0` → hides `--xtc-threshold`.
+- **Tier 2 soft hints (always editable):**
+  - `repeat_last_n = 0` → hints on `--repeat-penalty`, `presence_penalty`, `frequency_penalty`.
+  - `--mirostat != 0` → hints on standard samplers (`top_p`, `top_k`, `--samplers`, `min_p`, `top_n_sigma`, `typical_p`, `xtc_*`, `dynatemp_*`, `repeat_last_n`, penalties, `dry_*`, `min_keep`) that current llama.cpp builds bypass them while Mirostat is active.
+
+### Reasoning and GPU placement
+
+- **Reasoning (Tier 2 hints only):** `--reasoning-budget` and `--reasoning-format` remain unrestricted (`--reasoning-budget 0` still suppresses thinking when model templates ignore `--reasoning`). When `--reasoning` exists in runtime help (or help is unverified) and is set to `off`, `--reasoning-preserve` and `--reasoning-effort` show a 1-line inactive hint. `--reasoning-budget-message` displays a distinct hint when `--reasoning-budget < 0` (unlimited) or `0` (immediate termination).
+- **GPU `--tensor-split` and `--split-mode`:** `--tensor-split` is disabled when fewer than two GPUs are selected or `--split-mode` is `single` (`none`), **unless** `tensor_split` already contains saved weights or an invalid draft—because Rust emits stored `tensor_split` weights regardless of `split_mode`, non-empty weights remain editable and clearable with an inactive hint. `--split-mode` remains enabled with a single selected GPU so saved `tensor`/`row` modes can always be switched back cleanly.
