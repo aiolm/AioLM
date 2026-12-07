@@ -775,10 +775,11 @@ async fn list_models(stream: &mut TcpStream, ctx: &Ctx) -> Handled {
 async fn get_model(stream: &mut TcpStream, ctx: &Ctx, raw_id: &str) -> Handled {
     let model_id = percent_decode(raw_id)?;
     if !model_id.is_empty() {
+        let wanted = routing::requested_model_id(&model_id);
         if let Some((id, loaded)) = listed_models(ctx)
             .await
             .into_iter()
-            .find(|(id, _)| *id == model_id)
+            .find(|(id, _)| *id == wanted)
         {
             let body = model_object(&id, chrono_like_timestamp(), loaded);
             write_json_response(stream, 200, body).await?;
@@ -804,7 +805,8 @@ async fn acquire_model(ctx: &Ctx, requested: Option<&str>) -> Result<Lease, ApiE
     };
     let name = requested.map(str::trim).filter(|name| !name.is_empty());
     if let Some(name) = name.filter(|_| error.is_missing_model()) {
-        if ctx.models.listed_ids().await.iter().any(|id| id == name) {
+        let wanted = routing::requested_model_id(name);
+        if ctx.models.listed_ids().await.contains(&wanted) {
             return Err(ApiError::new(
                 503,
                 "model_not_loaded",

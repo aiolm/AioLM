@@ -52,7 +52,7 @@ impl ModelSource {
         tokio::task::spawn_blocking(move || {
             let mut ids: Vec<String> = Vec::new();
             for path in listed() {
-                let id = crate::model_names::resolve_display_name(&path);
+                let id = api_model_id(crate::model_names::resolve_display_name(&path));
                 if !id.is_empty() && !ids.contains(&id) {
                     ids.push(id);
                 }
@@ -98,7 +98,7 @@ impl ModelSource {
                     Some((
                         state.url.clone(),
                         state.api_key.clone(),
-                        state.model.clone(),
+                        loaded_model(&state),
                     )),
                     None,
                 ),
@@ -112,13 +112,13 @@ impl ModelSource {
             drop(state);
             drop(teardown);
             if let Some(Some(model)) = starting_model {
-                let model_id = crate::model_names::resolve_display_name(&model);
+                let model_id = api_model_id(crate::model_names::resolve_display_name(&model));
                 if !model_id.is_empty() {
                     loading_models.push((session_id.clone(), model_id));
                 }
             }
             if let Some((url, key, model)) = ready_model {
-                let resolved = crate::model_names::resolve_display_name(&model);
+                let resolved = api_model_id(crate::model_names::resolve_display_name(&model));
                 let model_id = if resolved.is_empty() {
                     session_id.clone()
                 } else {
@@ -140,7 +140,8 @@ impl ModelSource {
         loading += pending.len();
         for (session_id, launch) in pending {
             if !launch.model.trim().is_empty() {
-                let model_id = crate::model_names::resolve_display_name(&launch.model);
+                let model_id =
+                    api_model_id(crate::model_names::resolve_display_name(&launch.model));
                 if !model_id.is_empty() {
                     loading_models.push((session_id, model_id));
                 }
@@ -205,6 +206,50 @@ impl ModelSource {
             "the transcription session changed; retry",
         ))
     }
+}
+
+/// The id the API gives a model: its display name without the `.gguf`
+/// extension, which external apps would otherwise show as part of the name.
+/// Safetensors names keep theirs, since a bare stem there usually names a
+/// directory-based snapshot model instead.
+pub(super) fn api_model_id(display: String) -> String {
+    let len = display.len();
+    if len > 5
+        && display.is_char_boundary(len - 5)
+        && display[len - 5..].eq_ignore_ascii_case(".gguf")
+    {
+        display[..len - 5].to_owned()
+    } else {
+        display
+    }
+}
+
+/// A model name from a request, in the form the API lists it. Clients set up
+/// while ids still carried `.gguf` may keep sending it, on the bare name or
+/// before an `@session` suffix.
+pub(super) fn requested_model_id(name: &str) -> String {
+    let name = api_model_id(name.to_owned());
+    match name.rsplit_once('@') {
+        Some((model, session)) if !model.is_empty() && !session.is_empty() => {
+            format!("{}@{session}", api_model_id(model.to_owned()))
+        }
+        _ => name,
+    }
+}
+
+/// The model file a ready session loaded. Readiness replaces `state.model`
+/// with the id the runtime itself reports (a registered runtime's served name
+/// or a llama.cpp alias, often without the `.gguf` extension), so the API
+/// names the session after the launched file instead. That keeps a loaded
+/// model on the same id it is listed under while unloaded, so it is listed
+/// once and a client's configured id keeps working after the model loads.
+fn loaded_model(state: &ServerState) -> String {
+    state
+        .execution
+        .as_ref()
+        .map(|execution| execution.active_model.trim())
+        .filter(|model| !model.is_empty())
+        .map_or_else(|| state.model.clone(), str::to_owned)
 }
 
 fn lock(target: &Mutex<ServerState>) -> MutexGuard<'_, ServerState> {
@@ -337,7 +382,11 @@ impl Catalog {
                 loading: self.loading > 0,
             });
         }
-        let Some(name) = requested.map(str::trim).filter(|name| !name.is_empty()) else {
+        let Some(name) = requested
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(requested_model_id)
+        else {
             if let Some(default) = self
                 .ready
                 .iter()
@@ -380,7 +429,7 @@ impl Catalog {
             });
         }
         if self.loading_models.iter().any(|(session_id, model_id)| {
-            model_id == name || format!("{model_id}@{session_id}") == name
+            *model_id == name || format!("{model_id}@{session_id}") == name
         }) {
             return Err(RouteError::Loading {
                 requested: name.to_string(),
@@ -579,7 +628,9 @@ mod tests {
             .iter()
             .map(|candidate| candidate.advertised.clone())
             .collect();
-        assert_eq!(ids, ["gemma", "llama.gguf", "qwen.gguf"]);
+        assert_eq!(ids, ["gemma", "llama", "qwen"]);
+        assert_eq!(resolved(&source, Some("qwen")), Ok("default".into()));
+        // A client still configured with the extension reaches the same model.
         assert_eq!(resolved(&source, Some("qwen.gguf")), Ok("default".into()));
         assert_eq!(resolved(&source, Some("llama.gguf")), Ok("s1".into()));
         assert_eq!(resolved(&source, Some("gemma")), Ok("s2".into()));
@@ -606,7 +657,7 @@ mod tests {
             .iter()
             .map(|candidate| candidate.advertised.clone())
             .collect();
-        assert_eq!(ids, ["qwen.gguf@default", "qwen.gguf@s1"]);
+        assert_eq!(ids, ["qwen@default", "qwen@s1"]);
         assert_eq!(
             resolved(&source, Some("qwen.gguf")),
             Err("ambiguous_model".into())
@@ -692,11 +743,12 @@ mod tests {
             .iter()
             .map(|c| c.advertised.as_str())
             .collect();
-        assert_eq!(ids, ["other.gguf", "same.gguf@default", "same.gguf@s1"]);
+        assert_eq!(ids, ["other", "same@default", "same@s1"]);
         assert_eq!(
             resolved(&source, Some("same.gguf")),
             Err("ambiguous_model".into())
         );
+        assert_eq!(resolved(&source, Some("same@s1")), Ok("s1".into()));
         assert_eq!(resolved(&source, Some("same.gguf@s1")), Ok("s1".into()));
         assert_eq!(
             resolved(&source, Some("same.gguf@default")),
@@ -708,7 +760,7 @@ mod tests {
             .unwrap()
             .into_api_error()
             .message;
-        assert!(message.contains("same.gguf@default") && message.contains("same.gguf@s1"));
+        assert!(message.contains("same@default") && message.contains("same@s1"));
         // Once the duplicate goes away the plain name works again.
         sessions.get("s1").unwrap().state.lock().unwrap().lifecycle = Lifecycle::Stopped;
         assert_eq!(resolved(&source, Some("same.gguf")), Ok("default".into()));
@@ -743,11 +795,11 @@ mod tests {
         assert_eq!(
             actual,
             vec![
-                ("shared.gguf", "default", "shared.gguf@default"),
-                ("shared.gguf", "s2", "shared.gguf@s2"),
-                ("unique-a.gguf", "s1", "unique-a.gguf@s1"),
-                ("unique-a.gguf", "s4", "unique-a.gguf@s4"),
-                ("unique-b.gguf", "s3", "unique-b.gguf"),
+                ("shared", "default", "shared@default"),
+                ("shared", "s2", "shared@s2"),
+                ("unique-a", "s1", "unique-a@s1"),
+                ("unique-a", "s4", "unique-a@s4"),
+                ("unique-b", "s3", "unique-b"),
             ]
         );
         assert_eq!(catalog.select(None).ok().unwrap().session_id, "default");

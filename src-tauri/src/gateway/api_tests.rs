@@ -527,7 +527,7 @@ async fn listed_models_appear_before_they_load_and_are_refused_as_not_loaded() {
     // Each is listed by the id it is advertised under once loaded, once.
     assert_eq!(
         api.listed_models().await,
-        [("qwen.gguf".into(), false), ("llama.gguf".into(), false)]
+        [("qwen".into(), false), ("llama".into(), false)]
     );
     let model: Value = api
         .get("/v1/models/llama.gguf")
@@ -539,7 +539,7 @@ async fn listed_models_appear_before_they_load_and_are_refused_as_not_loaded() {
         .unwrap();
     assert_eq!(
         (model["id"].as_str(), model["loaded"].as_bool()),
-        (Some("llama.gguf"), Some(false))
+        (Some("llama"), Some(false))
     );
 
     let refused = |model: &str| json!({"model":model,"messages":[{"role":"user","content":"hi"}]});
@@ -562,7 +562,7 @@ async fn listed_models_appear_before_they_load_and_are_refused_as_not_loaded() {
     api.load_default(&upstream, "worker-q", "/library/qwen.gguf");
     assert_eq!(
         api.listed_models().await,
-        [("qwen.gguf".into(), true), ("llama.gguf".into(), false)]
+        [("qwen".into(), true), ("llama".into(), false)]
     );
     let answered = api
         .post("/v1/chat/completions", &refused("qwen.gguf"))
@@ -604,7 +604,32 @@ async fn listed_models_appear_before_they_load_and_are_refused_as_not_loaded() {
 
     // Taking a model off the list applies to the next request.
     api.listed.lock().unwrap().clear();
-    assert_eq!(api.listed_models().await, [("qwen.gguf".into(), true)]);
+    assert_eq!(api.listed_models().await, [("qwen".into(), true)]);
+}
+
+#[tokio::test]
+async fn a_listed_model_loaded_under_a_runtime_served_name_is_listed_once_by_its_file() {
+    let api = TestApi::start().await;
+    *api.listed.lock().unwrap() = vec!["/library/qwen.gguf".into()];
+    let upstream = Upstream::json(200, completion("from qwen")).await;
+    // Readiness stores the id the runtime reports, which here drops the
+    // extension; the launched file is kept in the execution settings.
+    api.load_default(&upstream, "worker-q", "qwen");
+    api.default.lock().unwrap().execution = Some(crate::config::AppConfig {
+        active_model: "/library/qwen.gguf".into(),
+        ..Default::default()
+    });
+    assert_eq!(api.listed_models().await, [("qwen".into(), true)]);
+    let answered = api
+        .post(
+            "/v1/chat/completions",
+            &json!({"model":"qwen","messages":[{"role":"user","content":"hi"}]}),
+        )
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(answered.status(), 200);
+    assert_eq!(upstream.count(), 1);
 }
 
 #[tokio::test]
@@ -752,7 +777,7 @@ async fn models_load_unload_and_are_replaced_under_a_listener_that_keeps_running
     let second = Upstream::json(200, completion("from second")).await;
 
     api.load_default(&first, "worker-1", "C:\\models\\first.gguf");
-    assert_eq!(api.model_ids().await, ["first.gguf"]);
+    assert_eq!(api.model_ids().await, ["first"]);
     let request = json!({"model":"first.gguf","messages":[{"role":"user","content":"hello"}],"temperature":0.2});
     let response = api
         .post("/v1/chat/completions", &request)
@@ -787,7 +812,7 @@ async fn models_load_unload_and_are_replaced_under_a_listener_that_keeps_running
 
     // A different model in the same slot is served by the very same listener.
     api.load_default(&second, "worker-2", "/models/second.gguf");
-    assert_eq!(api.model_ids().await, ["second.gguf"]);
+    assert_eq!(api.model_ids().await, ["second"]);
     let stale = api
         .post("/v1/chat/completions", &request)
         .send()
@@ -818,7 +843,7 @@ async fn models_load_unload_and_are_replaced_under_a_listener_that_keeps_running
 
     // Replacing in place, with no unload in between, is picked up on the next request.
     api.load_default(&first, "worker-3", "/models/first.gguf");
-    assert_eq!(api.model_ids().await, ["first.gguf"]);
+    assert_eq!(api.model_ids().await, ["first"]);
     api.post("/v1/chat/completions", &request)
         .send()
         .await
@@ -880,10 +905,7 @@ async fn requests_reach_the_session_named_by_their_model_and_ambiguity_is_never_
     api.load_default(&default, "k-default", "/m/base.gguf");
     api.load_named("s-alpha", &alpha, "k-alpha", "/m/alpha.gguf");
     api.load_named("s-beta", &beta, "k-beta", "/other/beta.gguf");
-    assert_eq!(
-        api.model_ids().await,
-        ["alpha.gguf", "base.gguf", "beta.gguf"]
-    );
+    assert_eq!(api.model_ids().await, ["alpha", "base", "beta"]);
     let ask = |model: Option<&str>| {
         let mut body = json!({"messages":[{"role":"user","content":"hi"}]});
         if let Some(model) = model {
@@ -916,19 +938,14 @@ async fn requests_reach_the_session_named_by_their_model_and_ambiguity_is_never_
     assert!(error["error"]["message"]
         .as_str()
         .unwrap()
-        .contains("alpha.gguf"));
+        .contains("alpha"));
 
     // The same file loaded twice: both stay reachable, neither by the bare name.
     let twin = Upstream::json(200, completion("twin")).await;
     api.load_named("s-twin", &twin, "k-twin", "/elsewhere/alpha.gguf");
     assert_eq!(
         api.model_ids().await,
-        [
-            "alpha.gguf@s-alpha",
-            "alpha.gguf@s-twin",
-            "base.gguf",
-            "beta.gguf"
-        ]
+        ["alpha@s-alpha", "alpha@s-twin", "base", "beta"]
     );
     let before = (alpha.count(), twin.count());
     let ambiguous = ask(Some("alpha.gguf")).send().await.unwrap();
@@ -936,7 +953,7 @@ async fn requests_reach_the_session_named_by_their_model_and_ambiguity_is_never_
     let error: Value = ambiguous.json().await.unwrap();
     assert_eq!(error["error"]["code"], "ambiguous_model");
     let message = error["error"]["message"].as_str().unwrap();
-    assert!(message.contains("alpha.gguf@s-alpha") && message.contains("alpha.gguf@s-twin"));
+    assert!(message.contains("alpha@s-alpha") && message.contains("alpha@s-twin"));
     assert_eq!(
         (alpha.count(), twin.count()),
         before,
