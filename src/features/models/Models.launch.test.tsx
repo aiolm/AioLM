@@ -1,9 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { I18nProvider } from '../../shared/i18n/i18n';
 import { defaultPreferences, savePreferences } from '../../shared/config/preferences';
+import { getTaskSnapshot, registerTask, removeTask } from '../../shared/state/taskRegistry';
 import { createTestStore } from '../../testing/appStore';
 import * as api from '../../shared/api/index';
+import * as modelApi from '../../shared/api/models';
 import { IpcError } from '../../shared/api/ipcError';
 import ModelsPanel from './Models';
 
@@ -15,13 +17,27 @@ vi.mock('../../shared/api/index', async importOriginal => ({
   sessionList: vi.fn(async () => []),
 }));
 
+vi.mock('../../shared/api/models', async importOriginal => ({
+  ...await importOriginal<typeof modelApi>(),
+  hfCheckModelUpdates: vi.fn(async () => []),
+}));
+
 describe('model library replacement launches', () => {
   beforeEach(() => {
     localStorage.clear();
     vi.mocked(api.isNativeRuntimeAvailable).mockReturnValue(false);
+    vi.mocked(api.listModels).mockResolvedValue({ models: [{ name: 'next.gguf', path: 'models/next.gguf', size_mb: 1, is_vision: false }], truncated: false });
+    vi.mocked(api.sessionList).mockResolvedValue([]);
+    vi.mocked(modelApi.hfCheckModelUpdates).mockResolvedValue([]);
     const preferences = defaultPreferences();
     preferences.advanced.confirmDestructiveActions = false;
     savePreferences(preferences);
+  });
+
+  afterEach(() => {
+    act(() => {
+      for (const task of getTaskSnapshot()) removeTask(task.id);
+    });
   });
 
   it.each(['save', 'preflight'] as const)('preserves the running process when replacement %s fails', async failure => {
@@ -68,6 +84,103 @@ describe('model library replacement launches', () => {
     const deleteBtn = await screen.findByRole('button', { name: 'Delete: next.gguf' });
     await waitFor(() => expect(deleteBtn).toBeDisabled());
     expect(deleteBtn).toHaveAttribute('title', 'Unload the model before deleting a model.');
+  });
+
+  it('keeps library interactions and update checks enabled while a new model downloads', async () => {
+    const alpha = 'models/alpha.gguf';
+    const beta = 'models/beta.gguf';
+    vi.mocked(api.isNativeRuntimeAvailable).mockReturnValue(true);
+    vi.mocked(api.listModels).mockResolvedValue({
+      models: [
+        { name: 'alpha.gguf', path: alpha, size_mb: 10, is_vision: false },
+        { name: 'beta.gguf', path: beta, size_mb: 20, is_vision: false },
+      ],
+      truncated: false,
+    });
+    vi.mocked(modelApi.hfCheckModelUpdates).mockResolvedValue([
+      { path: alpha, supported: true, repository: 'owner/alpha', current_revision: 'a'.repeat(40), latest_revision: 'b'.repeat(40), update_available: true, changed_files: 1, removed_files: 0, download_bytes: 1024, reused_bytes: 2048 },
+      { path: beta, supported: true, repository: 'owner/beta', current_revision: 'a'.repeat(40), latest_revision: 'c'.repeat(40), update_available: true, changed_files: 1, removed_files: 0, download_bytes: 1024, reused_bytes: 2048 },
+    ]);
+    act(() => {
+      registerTask({
+        id: 'model-download:new-model',
+        kind: 'model-download',
+        downloadKind: 'gguf',
+        repoId: 'owner/new',
+        filePath: 'models/new.gguf',
+        label: 'new.gguf',
+        interruptible: true,
+        cancel: () => undefined,
+      });
+    });
+
+    const store = createTestStore({ active_model: '', models_dir: 'models' });
+    render(<I18nProvider initialLocale="en"><ModelsPanel store={store} /></I18nProvider>);
+
+    const alphaSelect = await screen.findByRole('button', { name: 'Select alpha.gguf' });
+    const alphaRow = within(alphaSelect.closest<HTMLElement>('[role="listitem"]')!);
+    await waitFor(() => expect(alphaRow.getByRole('button', { name: 'Update: alpha.gguf' })).toBeEnabled());
+    expect(alphaRow.getByText(/Update available/)).toBeVisible();
+    expect(alphaSelect).toBeEnabled();
+    expect(alphaRow.getByRole('button', { name: 'Start: alpha.gguf' })).toBeEnabled();
+    expect(alphaRow.getByRole('button', { name: 'Delete: alpha.gguf' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Browse' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Rescan' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Check for updates' })).toBeEnabled();
+
+    fireEvent.click(alphaRow.getByRole('button', { name: 'Start: alpha.gguf' }));
+    await waitFor(() => expect(store.start).toHaveBeenCalledWith(expect.objectContaining({ active_model: alpha }), false));
+  });
+
+  it('disables only the updating row while other rows stay interactive', async () => {
+    const alpha = 'models/alpha.gguf';
+    const beta = 'models/beta.gguf';
+    vi.mocked(api.isNativeRuntimeAvailable).mockReturnValue(true);
+    vi.mocked(api.listModels).mockResolvedValue({
+      models: [
+        { name: 'alpha.gguf', path: alpha, size_mb: 10, is_vision: false },
+        { name: 'beta.gguf', path: beta, size_mb: 20, is_vision: false },
+      ],
+      truncated: false,
+    });
+    vi.mocked(modelApi.hfCheckModelUpdates).mockResolvedValue([
+      { path: alpha, supported: true, repository: 'owner/alpha', current_revision: 'a'.repeat(40), latest_revision: 'b'.repeat(40), update_available: true, changed_files: 1, removed_files: 0, download_bytes: 1024, reused_bytes: 2048 },
+      { path: beta, supported: true, repository: 'owner/beta', current_revision: 'a'.repeat(40), latest_revision: 'c'.repeat(40), update_available: true, changed_files: 1, removed_files: 0, download_bytes: 1024, reused_bytes: 2048 },
+    ]);
+    act(() => {
+      registerTask({
+        id: 'model-download:upd-alpha',
+        kind: 'model-download',
+        downloadKind: 'update',
+        repoId: 'owner/alpha',
+        filePath: alpha,
+        label: 'alpha.gguf',
+        interruptible: true,
+        cancel: () => undefined,
+      });
+    });
+
+    const store = createTestStore({ active_model: '', models_dir: 'models' });
+    render(<I18nProvider initialLocale="en"><ModelsPanel store={store} /></I18nProvider>);
+
+    const alphaSelect = await screen.findByRole('button', { name: 'Select alpha.gguf' });
+    const betaSelect = screen.getByRole('button', { name: 'Select beta.gguf' });
+    const alphaRow = within(alphaSelect.closest<HTMLElement>('[role="listitem"]')!);
+    const betaRow = within(betaSelect.closest<HTMLElement>('[role="listitem"]')!);
+
+    await waitFor(() => expect(betaRow.getByRole('button', { name: 'Update: beta.gguf' })).toBeEnabled());
+    expect(alphaSelect).toBeDisabled();
+    expect(alphaRow.getByRole('button', { name: 'Start: alpha.gguf' })).toBeDisabled();
+    expect(alphaRow.getByRole('button', { name: 'Update: alpha.gguf' })).toBeDisabled();
+    expect(alphaRow.getByRole('button', { name: 'Delete: alpha.gguf' })).toBeDisabled();
+    expect(alphaRow.getByText('Updating…')).toBeVisible();
+
+    expect(betaSelect).toBeEnabled();
+    expect(betaRow.getByRole('button', { name: 'Start: beta.gguf' })).toBeEnabled();
+    expect(betaRow.getByRole('button', { name: 'Delete: beta.gguf' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Browse' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Rescan' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Check for updates' })).toBeEnabled();
   });
 });
 

@@ -35,7 +35,7 @@ function UpdateLine({ text }: { text: string }) {
 
 export default function ModelsPanel(props: ModelsPanelProps) {
   const { store, onSelectModel, onDiscoverModels, compact = false, active = true, children } = props;
-  const { t, locale, copy, cfg, models, updateCatalog, scanning, scanError, scanTruncated, modelQuery, setModelQuery, modelSort, setModelSort, modelFilterInput, providerFilter, setProviderFilter, dir, folderSaved, setFolderSaved, folderAction, folderError, setFolderError, setScanRequest, showVision, setShowVision, flash, notify, dismissFlash, pendingConfirm, setPendingConfirm, updatesCopy, sessionsReady, updateBlocked, modelUpdates, cancelScan, visible, onlyHiddenVision, hasModelFilters, clearModelFilters, liveModel, serverRunning, memoryLine, lifecycle, lifecycleLine, runtimeGap, modelUsage, selectModel, setProjector, browse, selectAndStart, copyPath, removeModel, modelSettings } = useModelsController(props);
+  const { t, locale, copy, cfg, models, updateCatalog, scanning, scanError, scanTruncated, modelQuery, setModelQuery, modelSort, setModelSort, modelFilterInput, providerFilter, setProviderFilter, dir, folderSaved, setFolderSaved, folderAction, folderError, setFolderError, setScanRequest, showVision, setShowVision, flash, notify, dismissFlash, pendingConfirm, setPendingConfirm, updatesCopy, sessionsReady, updateBlockedFor, modelUpdates, cancelScan, visible, onlyHiddenVision, hasModelFilters, clearModelFilters, liveModel, serverRunning, memoryLine, lifecycle, lifecycleLine, runtimeGap, modelUsage, modelInUse, selectModel, setProjector, browse, selectAndStart, copyPath, removeModel, modelSettings } = useModelsController(props);
   const sortCopy = modelSortCopy[locale];
   // Catalog names are already labels; only a model outside the catalog is resolved from its path.
   const liveCatalogName = models?.find((model) => model.path === liveModel)?.name;
@@ -50,7 +50,7 @@ export default function ModelsPanel(props: ModelsPanelProps) {
           <div className="models-folder-actions min-w-0 items-center gap-2">
             <FolderPath label={t("panel.modelsDirectory")} path={dir} empty={t("panel.loading")} />
             <div className="models-folder-buttons">
-              <button type="button" data-icon="folder" onClick={() => void browse()} disabled={modelUpdates.busy || scanning || folderAction !== 'idle'} className="app-button app-button--secondary app-button--sm shrink-0"><StableLabel value={folderAction === 'saving' ? copy.saving : folderAction === 'choosing' ? t('status.working') : t("panel.browse")} labels={[copy.saving, t('status.working'), t("panel.browse")]} /></button>
+              <button type="button" data-icon="folder" onClick={() => void browse()} disabled={scanning || folderAction !== 'idle'} className="app-button app-button--secondary app-button--sm shrink-0"><StableLabel value={folderAction === 'saving' ? copy.saving : folderAction === 'choosing' ? t('status.working') : t("panel.browse")} labels={[copy.saving, t('status.working'), t("panel.browse")]} /></button>
             </div>
           </div>
         </div>
@@ -60,7 +60,6 @@ export default function ModelsPanel(props: ModelsPanelProps) {
         {folderError && <FeedbackBanner tone="error" onDismiss={() => setFolderError(null)}>{folderError}</FeedbackBanner>}
         {!scanning && scanError && <FeedbackBanner tone="error">{scanError}</FeedbackBanner>}
         {modelUpdates.lookupError && <FeedbackBanner tone="error" title={updatesCopy.lookupFailed} action={{ label: t('panel.retry'), onClick: modelUpdates.refresh }}>{normalizeDisplayText(modelUpdates.lookupError)}</FeedbackBanner>}
-        {modelUpdates.updateError && <FeedbackBanner tone="error" title={updatesCopy.updateFailed} action={{ label: t('panel.retry'), onClick: modelUpdates.refresh }}>{normalizeDisplayText(modelUpdates.updateError)}</FeedbackBanner>}
         {flash && <FeedbackBanner tone="info" onDismiss={dismissFlash}>{flash}</FeedbackBanner>}
         {folderSaved && (
           <FeedbackBanner tone="info" onDismiss={() => setFolderSaved(false)}>
@@ -154,8 +153,8 @@ export default function ModelsPanel(props: ModelsPanelProps) {
         </div>
         <div className="models-list-actions">
           <label className="models-list-toggle"><input type="checkbox" checked={showVision} onChange={(event) => setShowVision(event.target.checked)} /> {t("panel.visionModels")}</label>
-          {scanning ? <button type="button" onClick={cancelScan} className="app-button app-button--secondary app-button--sm"><StableLabel value={t("panel.cancelScan")} labels={[t("panel.retry"), t("panel.rescan")]} /></button> : <button type="button" data-icon="refresh" onClick={() => setScanRequest((current) => current + 1)} disabled={modelUpdates.busy || folderAction !== 'idle'} className="app-button app-button--secondary app-button--sm"><StableLabel value={scanError ? t("panel.retry") : t("panel.rescan")} labels={[t("panel.retry"), t("panel.rescan"), t("panel.cancelScan")]} /></button>}
-          <button type="button" data-icon="refresh" onClick={modelUpdates.refresh} disabled={!active || !updateCatalog || scanning || modelUpdates.checking || modelUpdates.busy || folderAction !== 'idle'} title={updatesCopy.incremental} className="app-button app-button--secondary app-button--sm"><StableLabel value={modelUpdates.checking ? updatesCopy.checking : updatesCopy.check} labels={[updatesCopy.checking, updatesCopy.check]} /></button>
+          {scanning ? <button type="button" onClick={cancelScan} className="app-button app-button--secondary app-button--sm"><StableLabel value={t("panel.cancelScan")} labels={[t("panel.retry"), t("panel.rescan")]} /></button> : <button type="button" data-icon="refresh" onClick={() => setScanRequest((current) => current + 1)} disabled={folderAction !== 'idle'} className="app-button app-button--secondary app-button--sm"><StableLabel value={scanError ? t("panel.retry") : t("panel.rescan")} labels={[t("panel.retry"), t("panel.rescan"), t("panel.cancelScan")]} /></button>}
+          <button type="button" data-icon="refresh" onClick={modelUpdates.refresh} disabled={!active || !updateCatalog || scanning || modelUpdates.checking || folderAction !== 'idle'} title={updatesCopy.incremental} className="app-button app-button--secondary app-button--sm"><StableLabel value={modelUpdates.checking ? updatesCopy.checking : updatesCopy.check} labels={[updatesCopy.checking, updatesCopy.check]} /></button>
         </div>
       </div>
 
@@ -177,7 +176,7 @@ export default function ModelsPanel(props: ModelsPanelProps) {
           models.length === 0 ? <EmptyState title={t("panel.noModels")} description={t("ui.modelsEmptyBody", { dir: dir ? normalizeDisplayPath(dir) : t("ui.modelsEmptyFolder") })}
           ><div className="app-empty-actions">
             {onDiscoverModels && <button type="button" className="app-button app-button--primary min-w-0 max-w-full" onClick={onDiscoverModels}>{modelActions(locale).find}</button>}
-            <button type="button" className="app-button app-button--secondary min-w-0 max-w-full" onClick={() => void browse()} disabled={modelUpdates.busy || folderAction !== 'idle'}>{t("panel.chooseFolder")}</button>
+            <button type="button" className="app-button app-button--secondary min-w-0 max-w-full" onClick={() => void browse()} disabled={folderAction !== 'idle'}>{t("panel.chooseFolder")}</button>
           </div></EmptyState>
             : onlyHiddenVision ? <EmptyState title={t("ui.modelsVisionHidden")} description={hasModelFilters ? matchingSupportingFilesCopy[locale] : t("ui.modelsVisionHiddenBody")}
               action={{ label: t("ui.modelsShowVision"), onClick: () => { setShowVision(true); modelFilterInput.current?.focus(); } }} />
@@ -188,6 +187,10 @@ export default function ModelsPanel(props: ModelsPanelProps) {
           const displayName = formatModelLabel(model.name);
           const incomplete = !!model.shards?.missing.length;
           const usage = modelUsage(model);
+          const inUse = modelInUse(model);
+          const updating = modelUpdates.isUpdating(model.path);
+          const updateBlocked = updateBlockedFor(model);
+          const rowUpdateError = modelUpdates.updateErrorFor(model.path);
           const running = usage === 'running';
           const actionLabel = onSelectModel ? copy.setupAction : running ? t("ui.rowRunning") : serverRunning ? t("ui.rowRestartSwitch") : t("ui.rowStart");
           const updateStatus = modelUpdates.statuses[model.path];
@@ -207,7 +210,7 @@ export default function ModelsPanel(props: ModelsPanelProps) {
                 // dialog, which is where starting and stopping are decided. Gating
                 // it on the server made every card dead for the length of a VRAM
                 // load, while the header opened the same dialog throughout.
-                disabled={incomplete || modelUpdates.busy}
+                disabled={incomplete || updating}
                 onClick={() => void selectModel(model)}
                 className="models-model-name app-list-row__action flex-col items-start"
 
@@ -219,12 +222,23 @@ export default function ModelsPanel(props: ModelsPanelProps) {
               <div className="models-model-actions">
                 {model.is_vision && <Badge>{t("ui.visionTag")}</Badge>}
                 {running && <StatusBadge label={copy.running} tone="success" />}
-                {onSelectModel && <button type="button" data-icon="settings" onClick={() => void selectModel(model)} disabled={incomplete || modelUpdates.busy} aria-label={`${modelActions(locale).settings}: ${displayName}`} className="app-button app-button--secondary app-button--sm">{modelActions(locale).settings}</button>}
-                {model.is_vision && <button type="button" onClick={() => { if (cfg?.mmproj !== model.path) void setProjector(model); }} disabled={modelUpdates.busy || incomplete || cfg?.mmproj === model.path || store.busy || !projectorChangeAllowed(store.status.state)} title={!projectorChangeAllowed(store.status.state) ? t("ui.stopBeforeProjector") : undefined} aria-label={`${cfg?.mmproj === model.path ? t("ui.rowProjectorActive") : t("ui.rowUseProjector")}: ${displayName}`} className="app-button app-button--secondary app-button--sm shrink-0"><StableLabel value={cfg?.mmproj === model.path ? t("ui.rowProjectorActive") : t("ui.rowUseProjector")} labels={[t("ui.rowProjectorActive"), t("ui.rowUseProjector")]} /></button>}
-                {!onSelectModel && <button type="button" onClick={() => { if (!usage) void selectAndStart(model); }} disabled={modelUpdates.busy || incomplete || !!usage || store.busy || (!modelSettings && runtimeGap)} title={!modelSettings && runtimeGap ? runSetupGapMessage('runtime', locale) : undefined} aria-label={`${actionLabel}: ${displayName}`} className="app-button app-button--primary app-button--sm shrink-0"><StableLabel value={actionLabel} labels={[t("ui.rowRunning"), t("ui.rowRestartSwitch"), t("ui.rowStart")]} /></button>}
+                {onSelectModel && <button type="button" data-icon="settings" onClick={() => void selectModel(model)} disabled={incomplete || updating} aria-label={`${modelActions(locale).settings}: ${displayName}`} className="app-button app-button--secondary app-button--sm">{modelActions(locale).settings}</button>}
+                {model.is_vision && <button type="button" onClick={() => { if (cfg?.mmproj !== model.path) void setProjector(model); }} disabled={updating || incomplete || cfg?.mmproj === model.path || store.busy || !projectorChangeAllowed(store.status.state)} title={!projectorChangeAllowed(store.status.state) ? t("ui.stopBeforeProjector") : undefined} aria-label={`${cfg?.mmproj === model.path ? t("ui.rowProjectorActive") : t("ui.rowUseProjector")}: ${displayName}`} className="app-button app-button--secondary app-button--sm shrink-0"><StableLabel value={cfg?.mmproj === model.path ? t("ui.rowProjectorActive") : t("ui.rowUseProjector")} labels={[t("ui.rowProjectorActive"), t("ui.rowUseProjector")]} /></button>}
+                {!onSelectModel && <button type="button" onClick={() => { if (!usage) void selectAndStart(model); }} disabled={updating || incomplete || !!usage || store.busy || (!modelSettings && runtimeGap)} title={!modelSettings && runtimeGap ? runSetupGapMessage('runtime', locale) : undefined} aria-label={`${actionLabel}: ${displayName}`} className="app-button app-button--primary app-button--sm shrink-0"><StableLabel value={actionLabel} labels={[t("ui.rowRunning"), t("ui.rowRestartSwitch"), t("ui.rowStart")]} /></button>}
               </div>
               <div className="models-model-path">
                 <code>{normalizeDisplayPath(model.path)}</code>
+                {rowUpdateError && (
+                  <FeedbackBanner
+                    tone="error"
+                    className="relative z-[2]"
+                    title={updatesCopy.updateFailed}
+                    onDismiss={() => modelUpdates.dismissUpdateError(model.path)}
+                    action={canUpdate && !updateBlocked && !incomplete ? { label: t('panel.retry'), onClick: () => void modelUpdates.update(model.path) } : undefined}
+                  >
+                    {normalizeDisplayText(rowUpdateError)}
+                  </FeedbackBanner>
+                )}
                 {updateStatus?.supported && updateStatus.error ? <FeedbackBanner tone="error" className="relative z-[2]" title={updatesCopy.lookupFailed} action={{ label: t('panel.retry'), onClick: modelUpdates.refresh }}>{normalizeDisplayText(updateStatus.error)}</FeedbackBanner>
                   : updateStatus?.supported ? <UpdateLine text={updateStatus.update_available ? `${updatesCopy.available} · ${updatesCopy.download}: ${formatBytes(updateStatus.download_bytes)} · ${updatesCopy.reuse}: ${formatBytes(updateStatus.reused_bytes)}` : updatesCopy.current} />
                     : updateStatus ? <UpdateLine text={`${updatesCopy.unsupported}${updateStatus.error ? `: ${normalizeDisplayText(updateStatus.error)}` : ''}`} />
@@ -233,10 +247,10 @@ export default function ModelsPanel(props: ModelsPanelProps) {
                       : modelUpdates.checking && updateCatalog?.paths.includes(model.path) ? <UpdateLine text={updatesCopy.checking} /> : null}
               </div>
               <div className="models-file-actions">
-                {canUpdate && <button type="button" data-icon="refresh" onClick={() => void modelUpdates.update(model.path)} disabled={updateBlocked || modelUpdates.busy || incomplete || scanning} title={!sessionsReady ? updatesCopy.sessionsPending : updateBlocked ? updatesCopy.stopFirst : updatesCopy.incremental} aria-label={`${updatesCopy.update}: ${displayName}`} className="app-button app-button--secondary app-button--sm shrink-0">{updatesCopy.update}</button>}
-                {modelUpdates.updating === model.path && <span role="status" className="text-xs ui-color-muted">{updatesCopy.updating}</span>}
+                {canUpdate && <button type="button" data-icon="refresh" onClick={() => void modelUpdates.update(model.path)} disabled={updateBlocked || incomplete} title={!sessionsReady ? updatesCopy.sessionsPending : inUse ? updatesCopy.stopFirst : updating ? updatesCopy.updating : updatesCopy.incremental} aria-label={`${updatesCopy.update}: ${displayName}`} className="app-button app-button--secondary app-button--sm shrink-0">{updatesCopy.update}</button>}
+                {updating && <span role="status" className="text-xs ui-color-muted">{updatesCopy.updating}</span>}
                   <button type="button" data-icon="copy" onClick={() => void copyPath(model.path)} aria-label={`${t("panel.copyPath")}: ${displayName}`} className="app-button app-button--ghost app-button--sm">{t("panel.copyPath")}</button>
-                  <button type="button" data-icon="delete" onClick={() => void removeModel(model)} disabled={modelUpdates.updatingAny || !!usage || store.busy || serverRunning} title={(usage || serverRunning) ? t("ui.stopBeforeDelete") : undefined} aria-label={`${t("panel.delete")}: ${displayName}`} className="app-button app-button--ghost app-button--danger app-button--sm">{t("panel.delete")}</button>
+                  <button type="button" data-icon="delete" onClick={() => void removeModel(model)} disabled={updating || !!inUse || store.busy} title={updating ? updatesCopy.updatingDelete : inUse ? t("ui.stopBeforeDelete") : undefined} aria-label={`${t("panel.delete")}: ${displayName}`} className="app-button app-button--ghost app-button--danger app-button--sm">{t("panel.delete")}</button>
               </div>
             </div>
           );

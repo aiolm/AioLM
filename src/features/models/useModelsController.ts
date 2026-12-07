@@ -14,7 +14,6 @@ import { formatMebibytes } from '../../shared/lib/units';
 import { loadedModelPath } from '../../shared/runtime/loadedModel';
 import { startModelScan } from '../../shared/runtime/modelScan';
 import { runSetupGaps } from '../../shared/runtime/runReadiness';
-import { hasActiveModelDownload } from '../../shared/state/modelDownloadTask';
 import type { AppStore } from "../../shared/state/store";
 import { getTaskSnapshot } from "../../shared/state/taskRegistry";
 import { projectorChangeAllowed } from "../../shared/runtime/visionState";
@@ -28,6 +27,45 @@ import type { ModelSortOrder } from './modelSortCopy';
 import { modelUpdatesCopy } from './modelUpdatesCopy';
 import { isCurrentScan, nextScanGeneration } from "./scanGeneration";
 import { useModelUpdates, type ModelUpdateCatalog } from './useModelUpdates';
+
+/** Collect string path values nested inside provider_options objects/arrays. */
+function collectProviderOptionStrings(value: unknown, out: string[]): void {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (trimmed) out.push(trimmed);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectProviderOptionStrings(item, out);
+    return;
+  }
+  if (value && typeof value === 'object') {
+    for (const entry of Object.values(value)) collectProviderOptionStrings(entry, out);
+  }
+}
+
+function statusResourcePaths(status: api.ServerStatus | api.SessionStatus): string[] {
+  const paths: string[] = [];
+  const push = (value: string | undefined) => {
+    const trimmed = value?.trim();
+    if (trimmed) paths.push(trimmed);
+  };
+  push(loadedModelPath(status));
+  push(status.model);
+  push(status.mmproj);
+  if ('draft_model' in status) push(status.draft_model);
+  push(status.execution?.mmproj);
+  push(status.execution?.spec_draft_model);
+  for (const adapter of status.execution?.lora_adapters ?? []) {
+    if (adapter.enabled) push(adapter.path);
+  }
+  if (status.execution?.provider_options) {
+    for (const options of Object.values(status.execution.provider_options)) {
+      collectProviderOptionStrings(options, paths);
+    }
+  }
+  return paths;
+}
 
 /** A running benchmark owns the backend operation gate, which rejects deletion. */
 const benchmarkActive = () => getTaskSnapshot().some(task => task.kind === 'benchmark' && (task.state === 'running' || task.state === 'cancelling'));
@@ -73,9 +111,74 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
   const modelSettings = useModelSettings();
   const updatesCopy = modelUpdatesCopy[locale];
   const sessionsReady = providedSessions ? providedSessionsReady : ownSessionsReady;
-  const updateBlocked = store.busy || scanning || folderAction !== 'idle' || !sessionsReady || !['stopped', 'failed', 'crashed'].includes(store.status.state)
-    || sessions.some(session => isServerBusy(session.state));
-  const modelUpdates = useModelUpdates({ active, directory: dir, catalog: updateCatalog, blocked: updateBlocked });
+
+  const usageByPath = new Map<string, 'running' | 'transitioning'>();
+  const inUseByPath = new Map<string, 'running' | 'transitioning'>();
+  for (const status of [store.status, ...sessions.filter(session => session.id !== 'default')]) {
+    const path = loadedModelPath(status);
+    if (!path || !isServerBusy(status.state)) continue;
+    const key = modelPathIdentity(path);
+    if (status.state === 'running' || !usageByPath.has(key)) {
+      usageByPath.set(key, status.state === 'running' ? 'running' : 'transitioning');
+    }
+  }
+  for (const status of [store.status, ...sessions]) {
+    if (!isServerBusy(status.state)) continue;
+    const level: 'running' | 'transitioning' = status.state === 'running' ? 'running' : 'transitioning';
+    for (const path of statusResourcePaths(status)) {
+      const key = modelPathIdentity(path);
+      if (level === 'running' || !inUseByPath.has(key)) {
+        inUseByPath.set(key, level);
+      }
+    }
+  }
+  const pathInUse = (path: string, isSnapshot = false): 'running' | 'transitioning' | undefined => {
+    const key = modelPathIdentity(path);
+    let usage = inUseByPath.get(key);
+    if (!isSnapshot || usage === 'running') return usage;
+    const prefix = `${key}/`;
+    for (const [usedKey, level] of inUseByPath) {
+      if (usedKey === key || usedKey.startsWith(prefix)) {
+        if (level === 'running') return 'running';
+        usage ??= level;
+      }
+    }
+    return usage;
+  };
+  const modelUsage = (model: api.GgufModel) => {
+    let usage = usageByPath.get(modelPathIdentity(model.path));
+    if (usage === 'running') return usage;
+    for (const path of model.shards?.files ?? []) {
+      const shard = usageByPath.get(modelPathIdentity(path));
+      if (shard === 'running') return shard;
+      usage ??= shard;
+    }
+    return usage;
+  };
+  const modelInUse = (model: api.GgufModel): 'running' | 'transitioning' | undefined => {
+    const isSnapshot = !!model.artifact && model.artifact.format !== 'gguf';
+    let usage = pathInUse(model.path, isSnapshot);
+    if (usage === 'running') return usage;
+    for (const path of model.shards?.files ?? []) {
+      const shard = pathInUse(path, false);
+      if (shard === 'running') return shard;
+      usage ??= shard;
+    }
+    return usage;
+  };
+
+  const modelsByKey = new Map<string, api.GgufModel>();
+  for (const model of models ?? []) {
+    modelsByKey.set(modelPathIdentity(model.path), model);
+  }
+  const isUpdatePathBlocked = (path: string) => {
+    if (store.busy || scanning || folderAction !== 'idle' || !sessionsReady) return true;
+    const matched = modelsByKey.get(modelPathIdentity(path));
+    return matched ? !!modelInUse(matched) : !!pathInUse(path);
+  };
+  const modelUpdates = useModelUpdates({ active, directory: dir, catalog: updateCatalog, isBlocked: isUpdatePathBlocked });
+  const updateBlockedFor = (model: api.GgufModel) =>
+    store.busy || scanning || folderAction !== 'idle' || !sessionsReady || !!modelInUse(model) || modelUpdates.isUpdating(model.path);
 
   useEffect(() => {
     if (!active) setOwnSessionsReady(false);
@@ -215,25 +318,6 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
   // missing is the runtime — and without one the launch fails in the backend.
   // Say so here and disable the rows rather than letting each click fail.
   const runtimeGap = !!cfg && runSetupGaps({ activeModel: cfg.active_model, activeProvider: cfg.active_provider, activeRuntime: cfg.active_runtime, activeBackend: cfg.active_backend, activeBuild: cfg.active_build }).includes('runtime');
-  const usageByPath = new Map<string, 'running' | 'transitioning'>();
-  for (const status of [store.status, ...sessions.filter(session => session.id !== 'default')]) {
-    const path = loadedModelPath(status);
-    if (!path || !isServerBusy(status.state)) continue;
-    const key = modelPathIdentity(path);
-    if (status.state === 'running' || !usageByPath.has(key)) {
-      usageByPath.set(key, status.state === 'running' ? 'running' : 'transitioning');
-    }
-  }
-  const modelUsage = (model: api.GgufModel) => {
-    let usage = usageByPath.get(modelPathIdentity(model.path));
-    if (usage === 'running') return usage;
-    for (const path of model.shards?.files ?? []) {
-      const shard = usageByPath.get(modelPathIdentity(path));
-      if (shard === 'running') return shard;
-      usage ??= shard;
-    }
-    return usage;
-  };
   const visible = modelSort === 'default' ? filteredVisible : [...filteredVisible].sort((left, right) => {
     if (modelSort === 'loaded') {
       const rank = (model: api.GgufModel) => {
@@ -254,7 +338,7 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
   });
 
   const selectModel = async (model: api.GgufModel) => {
-    if (modelUpdates.busy || model.shards?.missing.length) return;
+    if (modelUpdates.isUpdating(model.path) || model.shards?.missing.length) return;
     try {
       if (onSelectModel) { await onSelectModel(model); return; }
       await store.updateConfig({ active_model: model.path });
@@ -265,7 +349,7 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
   };
 
   const setProjector = async (model: api.GgufModel) => {
-    if (modelUpdates.busy || model.shards?.missing.length) return;
+    if (modelUpdates.isUpdating(model.path) || model.shards?.missing.length) return;
     if (!projectorChangeAllowed(store.status.state)) {
       notify(t("ui.stopBeforeProjector"));
       return;
@@ -279,7 +363,7 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
   };
 
   const browse = async () => {
-    if (modelUpdates.busy || folderInFlight.current) return;
+    if (folderInFlight.current) return;
     folderInFlight.current = true;
     setDirDraft(dir);
     setFolderAction('choosing');
@@ -307,7 +391,6 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
   };
 
   const performSelectAndStart = async (model: api.GgufModel) => {
-    if (hasActiveModelDownload()) return;
     const switching = serverRunning && liveModel !== model.path;
     try {
       const next = await store.updateConfig({ active_model: model.path });
@@ -320,7 +403,7 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
   };
 
   const selectAndStart = async (model: api.GgufModel) => {
-    if (modelUpdates.busy || model.shards?.missing.length) return;
+    if (modelUpdates.isUpdating(model.path) || model.shards?.missing.length) return;
     const switching = serverRunning && liveModel !== model.path;
     if (switching && shouldConfirmDestructive()) {
       setPendingConfirm({
@@ -345,7 +428,11 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
   };
 
   const removeModel = async (model: api.GgufModel) => {
-    if (modelUpdates.updatingAny || serverRunning || modelUsage(model)) {
+    if (modelUpdates.isUpdating(model.path)) {
+      notify(updatesCopy.updatingDelete);
+      return;
+    }
+    if (modelInUse(model)) {
       notify(t("ui.stopBeforeDelete"));
       return;
     }
@@ -451,5 +538,5 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
       onConfirm: () => void remove(),
     });
   };
-  return { t, locale, copy, cfg, models, updateCatalog, scanning, scanError, scanTruncated, modelQuery, setModelQuery, modelSort, setModelSort, modelFilterInput, providerFilter, setProviderFilter, dir, folderSaved, setFolderSaved, folderAction, folderError, setFolderError, setScanRequest, showVision, setShowVision, flash, notify, dismissFlash, pendingConfirm, setPendingConfirm, updatesCopy, sessionsReady, updateBlocked, modelUpdates, cancelScan, visible, onlyHiddenVision, hasModelFilters, clearModelFilters, liveModel, serverRunning, memoryLine, lifecycle, lifecycleLine, runtimeGap, modelUsage, selectModel, setProjector, browse, selectAndStart, copyPath, removeModel, modelSettings };
+  return { t, locale, copy, cfg, models, updateCatalog, scanning, scanError, scanTruncated, modelQuery, setModelQuery, modelSort, setModelSort, modelFilterInput, providerFilter, setProviderFilter, dir, folderSaved, setFolderSaved, folderAction, folderError, setFolderError, setScanRequest, showVision, setShowVision, flash, notify, dismissFlash, pendingConfirm, setPendingConfirm, updatesCopy, sessionsReady, updateBlockedFor, modelUpdates, cancelScan, visible, onlyHiddenVision, hasModelFilters, clearModelFilters, liveModel, serverRunning, memoryLine, lifecycle, lifecycleLine, runtimeGap, modelUsage, modelInUse, selectModel, setProjector, browse, selectAndStart, copyPath, removeModel, modelSettings };
 }

@@ -104,6 +104,32 @@ fn gguf_metadata(path: &Path) -> Result<PathBuf, AppError> {
     Ok(path.with_file_name(format!(".{name}.aiolm-update.json")))
 }
 
+/// Whether `path` is a GGUF update that owns shared companion files in its
+/// parent folder. Snapshots and legacy-receipt GGUFs do not share companions;
+/// unreadable metadata fails closed (`true`) so companion isolation still holds.
+pub(crate) fn gguf_update_uses_companions(path: &Path) -> bool {
+    if path.is_dir() {
+        return false;
+    }
+    let Ok(metadata) = gguf_metadata(path) else {
+        return true;
+    };
+    match bounded_metadata(&metadata) {
+        Ok(None) => false,
+        Ok(Some(bytes)) => {
+            #[derive(Deserialize)]
+            struct CompanionFlag {
+                #[serde(default)]
+                companions: bool,
+            }
+            serde_json::from_slice::<CompanionFlag>(&bytes)
+                .map(|manifest| manifest.companions)
+                .unwrap_or(true)
+        }
+        Err(_) => true,
+    }
+}
+
 // Check every existing component, not just the final canonical target. This
 // refuses links even when they point back inside the selected library.
 fn safe_destination(root: &Path, relative: &str) -> Result<PathBuf, AppError> {
@@ -993,8 +1019,15 @@ async fn verify_baseline(plan: &Plan, cancel: &AtomicBool) -> Result<(), AppErro
 // Validate model loading metadata against a hard-linked view. This reads no
 // network bytes and copies no unchanged weights. The view is never published.
 fn validate_staged_model(plan: &Plan, stage: &Path) -> Result<(), AppError> {
+    struct RemoveDir(PathBuf);
+    impl Drop for RemoveDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
     let view = stage.join("view");
     fs::create_dir(&view).map_err(|error| AppError::from_io(&error))?;
+    let _cleanup = RemoveDir(view.clone());
     let changed: HashSet<_> = plan.changed.iter().copied().collect();
     for (index, file) in plan.files.iter().enumerate() {
         let source = if changed.contains(&index) {

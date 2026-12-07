@@ -464,7 +464,12 @@ fn inspect_catalog_view(
                 pending.clear();
                 break;
             }
-            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            if entry.file_type().is_ok_and(|kind| kind.is_dir())
+                && !entry
+                    .file_name()
+                    .to_str()
+                    .is_some_and(|name| name.starts_with(".aiolm-update-"))
+            {
                 pending.push((entry.path(), depth + 1));
             }
         }

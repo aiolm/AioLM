@@ -251,6 +251,13 @@ fn walk(
             continue;
         }
         if file_type.is_dir() {
+            if path
+                .file_name()
+                .and_then(|value| value.to_str())
+                .is_some_and(|name| name.starts_with(".aiolm-update-"))
+            {
+                continue;
+            }
             walk(&path, models, depth + 1, progress)?;
             continue;
         }
@@ -699,5 +706,21 @@ mod grouping_cancellation_tests {
             assert!(model.path.contains("한글 모델 dir"));
             assert!(model.path.contains("sub folder"));
         }
+    }
+
+    #[test]
+    fn scan_ignores_model_update_staging_directories() {
+        let root =
+            std::env::temp_dir().join(format!("aiolm-scan-update-stage-{}", uuid::Uuid::new_v4()));
+        let repo = root.join("hf").join("owner").join("model");
+        let view = repo.join(".aiolm-update-deadbeef").join("view");
+        fs::create_dir_all(&view).unwrap();
+        fs::write(repo.join("model.gguf"), b"synthetic gguf bytes").unwrap();
+        fs::write(view.join("model.gguf"), b"synthetic gguf bytes").unwrap();
+
+        let scanned = scan(&root.to_string_lossy()).unwrap();
+        let _ = fs::remove_dir_all(&root);
+        assert_eq!(scanned.models.len(), 1);
+        assert_eq!(scanned.models[0].name, "model.gguf");
     }
 }

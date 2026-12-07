@@ -166,17 +166,76 @@ describe('model deletion beside downloads', () => {
     await waitFor(() => expect(f.removed).toEqual(new Set([alpha])));
   });
 
-  it('keeps library models from deletion while any model update is active', async () => {
+  it('blocks deletion only for the updating model while allowing other models to be deleted', async () => {
     const f = fixture(beta);
     render(<f.View />);
     act(() => { download(alpha, 'update'); });
     const updating = await screen.findByRole('button', { name: 'Delete: alpha.gguf' });
     const sibling = screen.getByRole('button', { name: 'Delete: beta.gguf' });
     await waitFor(() => expect(updating).toBeDisabled());
-    expect(sibling).toBeDisabled();
+    expect(updating).toHaveAttribute('title', 'Wait for the model update to finish before deleting it.');
+    expect(sibling).toBeEnabled();
+
+    // Unrelated beta can be deleted while alpha is updating.
+    fireEvent.click(sibling);
+    fireEvent.click(await screen.findByRole('button', { name: confirmLabel }));
+    await waitFor(() => expect(api.deleteModel).toHaveBeenCalledOnce());
+    await act(async () => { f.release(); await f.guarded; });
+    await waitFor(() => expect(f.removed).toEqual(new Set([beta])));
+
     act(() => { removeTask(`model-download:`); });
     await waitFor(() => expect(updating).toBeEnabled());
-    expect(sibling).toBeEnabled();
+  });
+
+  it('allows deleting an unrelated model while the default server runs and blocks models used as primary or draft', async () => {
+    const draft = '/models/draft.gguf';
+    const extraCatalog = [...catalog, { path: draft, name: 'draft.gguf', size_mb: 1, is_vision: false }];
+    const f = fixture(alpha);
+    vi.mocked(api.listModels).mockResolvedValue({ models: extraCatalog, truncated: false });
+    const store: AppStore = {
+      cfg: { ...f.initial, active_model: alpha, spec_draft_model: draft },
+      status: {
+        state: 'running',
+        model: alpha,
+        execution: { active_model: alpha, spec_draft_model: draft },
+      },
+      busy: false,
+      bootState: 'ready', bootError: null, actionError: null, statusPollError: null,
+      getConfig: () => ({ ...f.initial, active_model: alpha, spec_draft_model: draft }),
+      getConfigRevision: () => 1,
+      updateConfig: async () => f.initial,
+      loadConfig: async () => undefined,
+      refreshStatus: async () => undefined,
+      start: async () => '', stop: async () => undefined,
+      clearActionError: () => undefined, clearErrors: () => undefined,
+    };
+    render(<I18nProvider initialLocale="en"><ModelsPanel store={store} compact /></I18nProvider>);
+
+    const alphaDelete = await screen.findByRole('button', { name: 'Delete: alpha.gguf' });
+    const draftDelete = screen.getByRole('button', { name: 'Delete: draft.gguf' });
+    const betaDelete = screen.getByRole('button', { name: 'Delete: beta.gguf' });
+    expect(alphaDelete).toBeDisabled();
+    expect(alphaDelete).toHaveAttribute('title', 'Unload the model before deleting a model.');
+    expect(draftDelete).toBeDisabled();
+    expect(draftDelete).toHaveAttribute('title', 'Unload the model before deleting a model.');
+    expect(betaDelete).toBeEnabled();
+
+    fireEvent.click(betaDelete);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete model' }));
+    await waitFor(() => expect(api.deleteModel).toHaveBeenCalledWith(beta, undefined, 'journal-1'));
+    await act(async () => { f.release(); await firstDeletion(); });
+  });
+
+  it('translates active update and download deletion refusals', async () => {
+    const { deletionRefusal } = await import('./modelDeletionCopy');
+    expect(deletionRefusal('wait for the active model update to finish before deleting this model', 'en'))
+      .toBe('Wait for the active model update to finish before deleting this model.');
+    expect(deletionRefusal('wait for the active model update to finish before deleting this model', 'ko'))
+      .toBe('진행 중인 모델 업데이트가 끝난 뒤 이 모델을 삭제하세요.');
+    expect(deletionRefusal('stop or discard the active download before deleting this model', 'en'))
+      .toBe('Stop or discard the active download before deleting this model.');
+    expect(deletionRefusal('stop or discard the active download before deleting this model', 'ko'))
+      .toBe('진행 중인 다운로드를 중지하거나 폐기한 뒤 이 모델을 삭제하세요.');
   });
 });
 

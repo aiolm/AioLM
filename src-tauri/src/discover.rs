@@ -29,6 +29,7 @@ use std::sync::{
 use std::time::Duration;
 use tauri::AppHandle;
 use tokio::io::AsyncWriteExt;
+pub(crate) use updates::gguf_update_uses_companions;
 pub use updates::{check_model_updates, update_model, ModelUpdateResult, ModelUpdateStatus};
 use uuid::Uuid;
 

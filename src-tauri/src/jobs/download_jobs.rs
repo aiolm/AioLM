@@ -20,6 +20,7 @@ const MAX_CANCEL_TOMBSTONES: usize = 128;
 struct JobEntry {
     cancel: Arc<AtomicBool>,
     targets: Vec<String>,
+    is_update: bool,
 }
 
 #[derive(Default)]
@@ -82,13 +83,32 @@ impl Drop for DiscardLease {
 }
 
 impl DownloadJobs {
-    /// Register one transfer for `targets`. Overlapping transfers or
+    /// Register one download transfer for `targets`. Overlapping transfers or
     /// cleanups are rejected per target; no global gate is held, so model
     /// sessions continue beside the transfer.
     pub(crate) fn begin(
         self: &Arc<Self>,
         id: &str,
         targets: Vec<String>,
+    ) -> Result<DownloadLease, AppError> {
+        self.begin_with_kind(id, targets, false)
+    }
+
+    /// Register one model update transfer for `targets` without holding the
+    /// global `operation` gate.
+    pub(crate) fn begin_update(
+        self: &Arc<Self>,
+        id: &str,
+        targets: Vec<String>,
+    ) -> Result<DownloadLease, AppError> {
+        self.begin_with_kind(id, targets, true)
+    }
+
+    fn begin_with_kind(
+        self: &Arc<Self>,
+        id: &str,
+        targets: Vec<String>,
+        is_update: bool,
     ) -> Result<DownloadLease, AppError> {
         let id = id.trim();
         if id.is_empty() || id.len() > 128 {
@@ -107,20 +127,33 @@ impl DownloadJobs {
             return Err(AppError::cancelled("model download cancelled"));
         }
         if inner.jobs.contains_key(id) {
-            return Err(AppError::busy("download is already in progress"));
+            return Err(AppError::busy(if is_update {
+                "model update is already in progress"
+            } else {
+                "download is already in progress"
+            }));
         }
-        if inner
+        if let Some(conflicting) = inner
             .jobs
             .values()
-            .any(|entry| target_lists_conflict(&entry.targets, &targets))
-            || inner
-                .discard_claims
-                .iter()
-                .any(|(_, claim)| transfer_overlaps_paths(claim, &targets))
+            .find(|entry| transfer_overlaps_paths(&entry.targets, &targets))
         {
-            return Err(AppError::busy(
-                "a download for this model destination is already in progress",
-            ));
+            return Err(AppError::busy(if is_update || conflicting.is_update {
+                "a model update or download for this destination is already in progress"
+            } else {
+                "a download for this model destination is already in progress"
+            }));
+        }
+        if inner
+            .discard_claims
+            .iter()
+            .any(|(_, claim)| transfer_overlaps_paths(claim, &targets))
+        {
+            return Err(AppError::busy(if is_update {
+                "this model is being cleaned up before update"
+            } else {
+                "a download for this model destination is already in progress"
+            }));
         }
         let cancel = Arc::new(AtomicBool::new(false));
         inner.jobs.insert(
@@ -128,6 +161,7 @@ impl DownloadJobs {
             JobEntry {
                 cancel: cancel.clone(),
                 targets,
+                is_update,
             },
         );
         Ok(DownloadLease {
@@ -180,6 +214,51 @@ impl DownloadJobs {
             .any(|entry| target_lists_conflict(&entry.targets, &targets))
     }
 
+    /// Whether any active model update lease overlaps `paths` (including
+    /// split-GGUF sibling shards and snapshot subtrees).
+    pub(crate) fn updating_paths_conflict(&self, paths: &[String]) -> bool {
+        let keys = expanded_local_target_keys(paths);
+        if keys.is_empty() {
+            return false;
+        }
+        let inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        inner
+            .jobs
+            .values()
+            .any(|entry| entry.is_update && transfer_overlaps_paths(&entry.targets, &keys))
+    }
+
+    /// Whether an active model update writes shared companion files in the
+    /// parent folder of any file in `paths` (used by non-llama.cpp engines).
+    pub(crate) fn updating_companion_dirs_conflict(&self, paths: &[String]) -> bool {
+        let keys: Vec<String> = paths
+            .iter()
+            .filter_map(|raw| {
+                let trimmed = raw.trim();
+                let local = Path::new(trimmed);
+                (!trimmed.is_empty() && !local.is_dir()).then(|| {
+                    local
+                        .parent()
+                        .map(|parent| format!("companion-dir:{}", normalize_path_key(parent)))
+                })?
+            })
+            .collect();
+        if keys.is_empty() {
+            return false;
+        }
+        let inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        inner
+            .jobs
+            .values()
+            .any(|entry| entry.is_update && transfer_overlaps_paths(&entry.targets, &keys))
+    }
+
     /// Reserve exclusive cleanup access for local model `paths` against every
     /// active transfer and cleanup. Library deletions hold it for the whole
     /// deletion; transfers no longer hold the `operation` gate, so this
@@ -196,14 +275,16 @@ impl DownloadJobs {
             .inner
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
-        if inner
+        if let Some(active) = inner
             .jobs
             .values()
-            .any(|entry| transfer_overlaps_paths(&entry.targets, &keys))
+            .find(|entry| transfer_overlaps_paths(&entry.targets, &keys))
         {
-            return Err(AppError::busy(
-                "stop or discard the active download before deleting this model",
-            ));
+            return Err(AppError::busy(if active.is_update {
+                "wait for the active model update to finish before deleting this model"
+            } else {
+                "stop or discard the active download before deleting this model"
+            }));
         }
         if inner
             .discard_claims
@@ -269,6 +350,31 @@ fn target_lists_conflict(left: &[String], right: &[String]) -> bool {
 fn local_target_keys(path: &str) -> Vec<String> {
     let key = normalize_path_key(Path::new(path.trim()));
     vec![format!("file:{key}"), format!("tree:{key}")]
+}
+
+fn expanded_local_target_keys(paths: &[String]) -> Vec<String> {
+    let mut keys = Vec::new();
+    for raw in paths {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        keys.extend(local_target_keys(trimmed));
+        let local = Path::new(trimmed);
+        if !local.is_dir() {
+            if let (Some(parent), Some(name)) = (
+                local.parent(),
+                local.file_name().and_then(|value| value.to_str()),
+            ) {
+                if let Some(shards) = shard_group(name) {
+                    for shard in shards {
+                        keys.push(format!("file:{}", normalize_path_key(&parent.join(shard))));
+                    }
+                }
+            }
+        }
+    }
+    keys
 }
 
 /// Destination directory of a snapshot transfer key
@@ -348,7 +454,7 @@ fn path_within(path: &str, dir: &str) -> bool {
 fn companion_file_in_dir(file: &str, dir: &str) -> bool {
     file.strip_prefix(dir)
         .and_then(|rest| rest.strip_prefix('/'))
-        .is_some_and(|name| !name.contains('/') && !name.ends_with(".gguf"))
+        .is_some_and(|name| !name.contains('/') && !name.to_ascii_lowercase().ends_with(".gguf"))
 }
 
 fn lexical_normalize(path: &Path) -> PathBuf {
@@ -466,7 +572,11 @@ pub(crate) fn snapshot_target_keys(
     )])
 }
 
-pub(crate) fn update_target_keys(path: &str, models_dir: &str) -> Result<Vec<String>, AppError> {
+pub(crate) fn update_target_keys(
+    path: &str,
+    models_dir: &str,
+    include_companions: bool,
+) -> Result<Vec<String>, AppError> {
     let trimmed_path = path.trim();
     if trimmed_path.is_empty() || models_dir.trim().is_empty() {
         return Err(AppError::validation("model path or directory is empty"));
@@ -474,13 +584,18 @@ pub(crate) fn update_target_keys(path: &str, models_dir: &str) -> Result<Vec<Str
     let local = Path::new(trimmed_path);
     let key = normalize_path_key(local);
     let mut keys = vec![format!("file:{key}"), format!("tree:{key}")];
-    if let (Some(parent), Some(name)) = (
-        local.parent(),
-        local.file_name().and_then(|value| value.to_str()),
-    ) {
-        if let Some(shards) = shard_group(name) {
-            for shard in shards {
-                keys.push(format!("file:{}", normalize_path_key(&parent.join(shard))));
+    if !local.is_dir() {
+        if let (Some(parent), Some(name)) = (
+            local.parent(),
+            local.file_name().and_then(|value| value.to_str()),
+        ) {
+            if let Some(shards) = shard_group(name) {
+                for shard in shards {
+                    keys.push(format!("file:{}", normalize_path_key(&parent.join(shard))));
+                }
+            }
+            if include_companions {
+                keys.push(format!("companion-dir:{}", normalize_path_key(parent)));
             }
         }
     }
@@ -731,5 +846,154 @@ mod tests {
                 .kind,
             crate::error::ErrorKind::Busy
         );
+    }
+
+    #[test]
+    fn concurrent_updates_isolate_by_target_and_companion_usage() {
+        let jobs = Arc::new(DownloadJobs::default());
+        let root = std::env::temp_dir().join(format!("aiolm-upd-jobs-{}", uuid::Uuid::new_v4()));
+        let root_str = root.to_string_lossy().into_owned();
+
+        let alpha = root.join("hf/owner/alpha/Q4.gguf");
+        let alpha_q8 = root.join("hf/owner/alpha/Q8.gguf");
+        let beta = root.join("hf/owner/beta/beta.gguf");
+        let split_1 = root.join("hf/owner/split/m-00001-of-00002.gguf");
+        let split_2 = root.join("hf/owner/split/m-00002-of-00002.gguf");
+
+        // Distinct repositories update concurrently.
+        let upd_alpha = jobs
+            .begin_update(
+                "upd-alpha",
+                update_target_keys(&alpha.to_string_lossy(), &root_str, false).unwrap(),
+            )
+            .unwrap();
+        let upd_beta = jobs
+            .begin_update(
+                "upd-beta",
+                update_target_keys(&beta.to_string_lossy(), &root_str, true).unwrap(),
+            )
+            .unwrap();
+
+        // Sibling GGUF in the same folder with companions=false runs beside alpha(companions=false),
+        // while a companion-owning update in beta's folder conflicts via companion-dir.
+        let upd_alpha_q8 = jobs
+            .begin_update(
+                "upd-alpha-q8",
+                update_target_keys(&alpha_q8.to_string_lossy(), &root_str, false).unwrap(),
+            )
+            .unwrap();
+        let beta_q8 = root.join("hf/owner/beta/beta-q8.gguf");
+        let beta_conflict = jobs.begin_update(
+            "upd-beta-q8",
+            update_target_keys(&beta_q8.to_string_lossy(), &root_str, true).unwrap(),
+        );
+        assert_eq!(
+            beta_conflict
+                .err()
+                .expect("shared companions must conflict")
+                .kind,
+            crate::error::ErrorKind::Busy
+        );
+
+        // Split GGUF updates conflict across sibling shards.
+        let upd_split = jobs
+            .begin_update(
+                "upd-split",
+                update_target_keys(&split_1.to_string_lossy(), &root_str, false).unwrap(),
+            )
+            .unwrap();
+        assert!(jobs.updating_paths_conflict(&[split_2.to_string_lossy().into_owned()]));
+        assert!(jobs.updating_paths_conflict(&[alpha.to_string_lossy().into_owned()]));
+
+        // Non-GGUF companion files conflict with companion-owning update, while a plain
+        // GGUF without companions in alpha's folder does not trigger companion conflict.
+        let beta_tokenizer = root.join("hf/owner/beta/tokenizer.json");
+        assert!(jobs.updating_paths_conflict(&[beta_tokenizer.to_string_lossy().into_owned()]));
+        assert!(jobs.updating_companion_dirs_conflict(&[beta_q8.to_string_lossy().into_owned()]));
+        assert!(!jobs.updating_paths_conflict(&[beta_q8.to_string_lossy().into_owned()]));
+        assert!(!jobs.updating_companion_dirs_conflict(&[alpha_q8.to_string_lossy().into_owned()]));
+
+        // Cleanup claims on an updating model return the update-specific busy message,
+        // while a normal download lease does not trigger `updating_paths_conflict`.
+        let err = jobs
+            .claim_paths_for_cleanup(&[alpha.to_string_lossy().into_owned()])
+            .err()
+            .unwrap();
+        assert_eq!(err.kind, crate::error::ErrorKind::Busy);
+        assert_eq!(
+            err.message,
+            "wait for the active model update to finish before deleting this model"
+        );
+
+        let dl_other = jobs
+            .begin(
+                "dl-gamma",
+                gguf_target_keys("owner/gamma", "gamma.gguf", &root_str, false).unwrap(),
+            )
+            .unwrap();
+        let gamma_path = root.join("hf/owner/gamma/gamma.gguf");
+        assert!(!jobs.updating_paths_conflict(&[gamma_path.to_string_lossy().into_owned()]));
+        let dl_err = jobs
+            .claim_paths_for_cleanup(&[gamma_path.to_string_lossy().into_owned()])
+            .err()
+            .unwrap();
+        assert_eq!(
+            dl_err.message,
+            "stop or discard the active download before deleting this model"
+        );
+
+        drop((upd_alpha, upd_alpha_q8, upd_beta, upd_split, dl_other));
+    }
+
+    #[test]
+    fn snapshot_download_and_snapshot_update_exclude_each_other() {
+        let jobs = Arc::new(DownloadJobs::default());
+        let root = std::env::temp_dir().join(format!("aiolm-snap-upd-{}", uuid::Uuid::new_v4()));
+        let snap_dir = root.join("hf/owner/snap/snapshots").join("a".repeat(40));
+        std::fs::create_dir_all(&snap_dir).unwrap();
+        let root_str = root.to_string_lossy().into_owned();
+
+        let dl = jobs
+            .begin(
+                "dl-snap",
+                snapshot_target_keys("owner/snap", &root_str, Some("model.safetensors")).unwrap(),
+            )
+            .unwrap();
+        let upd_blocked = jobs.begin_update(
+            "upd-snap",
+            update_target_keys(&snap_dir.to_string_lossy(), &root_str, false).unwrap(),
+        );
+        assert_eq!(
+            upd_blocked
+                .err()
+                .expect("snapshot update must reject while snapshot download runs")
+                .kind,
+            crate::error::ErrorKind::Busy
+        );
+        drop(dl);
+
+        let upd = jobs
+            .begin_update(
+                "upd-snap",
+                update_target_keys(&snap_dir.to_string_lossy(), &root_str, false).unwrap(),
+            )
+            .unwrap();
+        assert!(jobs.updating_paths_conflict(&[snap_dir
+            .join("config.json")
+            .to_string_lossy()
+            .into_owned()]));
+        let dl_blocked = jobs.begin(
+            "dl-snap-2",
+            snapshot_target_keys("owner/snap", &root_str, Some("other.safetensors")).unwrap(),
+        );
+        assert_eq!(
+            dl_blocked
+                .err()
+                .expect("snapshot download must reject while snapshot update runs")
+                .kind,
+            crate::error::ErrorKind::Busy
+        );
+        drop(upd);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

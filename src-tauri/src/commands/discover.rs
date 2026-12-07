@@ -1,6 +1,7 @@
 //! Hugging Face model discovery and download IPC.
 //! Failures preserve source error kinds, including cancellation through transfers.
 use crate::{config, discover, download_jobs, error::AppError, state::AppState};
+use std::path::Path;
 use std::sync::atomic::Ordering;
 use tauri::State;
 
@@ -14,6 +15,13 @@ fn resolve_models_dir(models_dir: String) -> Result<String, AppError> {
     }
 }
 
+fn normalize_transfer_id(download_id: Option<String>) -> String {
+    download_id
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string())
+}
+
 /// Start one tracked transfer for a new model. Downloads need no session
 /// gate: they stage bytes outside final paths and never replace existing
 /// files, so they run beside loaded models.
@@ -25,16 +33,12 @@ fn begin_download(
     if state.exiting.load(Ordering::Acquire) {
         return Err(AppError::busy("application is exiting"));
     }
-    let id = download_id
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let id = normalize_transfer_id(download_id);
     let lease = state.download_jobs.begin(&id, targets)?;
     Ok((id, lease))
 }
 
 struct UpdateLease {
-    _operation: tokio::sync::OwnedMutexGuard<()>,
     lease: download_jobs::DownloadLease,
 }
 
@@ -44,32 +48,49 @@ impl UpdateLease {
     }
 }
 
-/// An update replaces files of an already-installed model, which a running
-/// engine may hold open, so it keeps the every-session-stopped requirement and
-/// holds `state.operation` for the duration of the replacement.
+/// Register one model update lease without holding `state.operation` across
+/// the transfer. The global gate is held only long enough to atomically check
+/// active/pending sessions on this model and register the per-target lease.
 fn begin_update(
     state: &AppState,
+    path: &str,
     download_id: Option<String>,
     targets: Vec<String>,
+    include_companions: bool,
 ) -> Result<(String, UpdateLease), AppError> {
-    let operation = state.operation.clone().try_lock_owned().map_err(|_| {
+    let _operation = state.operation.try_lock().map_err(|_| {
         AppError::busy(
             "wait for the current model or benchmark operation to finish before updating a model",
         )
     })?;
-    if super::runtimes::runtime_resources_in_use(state)? {
+    if state.exiting.load(Ordering::Acquire) {
+        return Err(AppError::busy("application is exiting"));
+    }
+    let local = Path::new(path.trim());
+    let mut files = vec![local.to_path_buf()];
+    if !local.is_dir() {
+        if let (Some(parent), Some(name)) = (
+            local.parent(),
+            local.file_name().and_then(|value| value.to_str()),
+        ) {
+            if let Some(shards) = discover::shard_group(name) {
+                for shard in shards {
+                    let sibling = parent.join(shard);
+                    if !files.contains(&sibling) {
+                        files.push(sibling);
+                    }
+                }
+            }
+        }
+    }
+    if super::models::model_in_use_by(state, local, &files, include_companions)?.is_some() {
         return Err(AppError::busy(
-            "stop model sessions before updating a model",
+            "stop sessions using this model before updating it",
         ));
     }
-    let (id, lease) = begin_download(state, download_id, targets)?;
-    Ok((
-        id,
-        UpdateLease {
-            _operation: operation,
-            lease,
-        },
-    ))
+    let id = normalize_transfer_id(download_id);
+    let lease = state.download_jobs.begin_update(&id, targets)?;
+    Ok((id, UpdateLease { lease }))
 }
 
 #[tauri::command]
@@ -139,8 +160,9 @@ pub(crate) async fn hf_update_model(
     download_id: Option<String>,
 ) -> Result<discover::ModelUpdateResult, AppError> {
     let root = resolve_models_dir(models_dir)?;
-    let targets = download_jobs::update_target_keys(&path, &root)?;
-    let (id, lease) = begin_update(&state, download_id, targets)?;
+    let include_companions = discover::gguf_update_uses_companions(Path::new(path.trim()));
+    let targets = download_jobs::update_target_keys(&path, &root, include_companions)?;
+    let (id, lease) = begin_update(&state, &path, download_id, targets, include_companions)?;
     discover::update_model(
         app,
         &id,
@@ -351,51 +373,120 @@ mod tests {
     }
 
     #[test]
-    fn loaded_models_block_updates_but_not_new_downloads() {
+    fn loaded_models_block_only_matching_updates_and_never_block_new_downloads() {
         let state = AppState::default();
         let root = test_models_dir();
-        let targets =
-            download_jobs::gguf_target_keys("owner/alpha", "alpha.gguf", &root, false).unwrap();
-        state.server.lock().unwrap().lifecycle = crate::server::Lifecycle::Ready;
-        let error = begin_update(&state, None, targets.clone())
+        let alpha = std::path::Path::new(&root).join("hf/owner/alpha/alpha.gguf");
+        let beta = std::path::Path::new(&root).join("hf/owner/beta/beta.gguf");
+        std::fs::create_dir_all(alpha.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(beta.parent().unwrap()).unwrap();
+        std::fs::write(&alpha, b"alpha").unwrap();
+        std::fs::write(&beta, b"beta").unwrap();
+        let alpha_path = alpha.to_string_lossy().into_owned();
+        let beta_path = beta.to_string_lossy().into_owned();
+
+        {
+            let mut server = state.server.lock().unwrap();
+            server.lifecycle = crate::server::Lifecycle::Ready;
+            server.model = beta_path.clone();
+        }
+
+        let alpha_targets = download_jobs::update_target_keys(&alpha_path, &root, false).unwrap();
+        let (_id, unrelated_update) = begin_update(&state, &alpha_path, None, alpha_targets, false)
+            .expect("a loaded unrelated model must not block updating another model");
+        drop(unrelated_update);
+
+        let beta_targets = download_jobs::update_target_keys(&beta_path, &root, false).unwrap();
+        let error = begin_update(&state, &beta_path, None, beta_targets, false)
             .err()
             .expect("an update replacing loaded files must be blocked");
         assert_eq!(error.kind, crate::error::ErrorKind::Busy);
-        let (_id, lease) = begin_download(&state, None, targets)
+
+        let dl_targets =
+            download_jobs::gguf_target_keys("owner/beta", "beta.gguf", &root, false).unwrap();
+        let (_id, lease) = begin_download(&state, None, dl_targets)
             .expect("a loaded model must not block new downloads");
         drop(lease);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
-    fn named_sessions_block_updates_and_exit_blocks_downloads() {
+    fn named_and_pending_sessions_block_only_their_target_update_and_exit_blocks_transfers() {
         let state = AppState::default();
         let root = test_models_dir();
-        let targets =
+        let alpha = std::path::Path::new(&root).join("hf/owner/alpha/alpha.gguf");
+        let beta = std::path::Path::new(&root).join("hf/owner/beta/beta.gguf");
+        std::fs::create_dir_all(alpha.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(beta.parent().unwrap()).unwrap();
+        std::fs::write(&alpha, b"alpha").unwrap();
+        std::fs::write(&beta, b"beta").unwrap();
+        let alpha_path = alpha.to_string_lossy().into_owned();
+        let beta_path = beta.to_string_lossy().into_owned();
+        let alpha_upd = download_jobs::update_target_keys(&alpha_path, &root, false).unwrap();
+        let beta_upd = download_jobs::update_target_keys(&beta_path, &root, false).unwrap();
+        let alpha_dl =
             download_jobs::gguf_target_keys("owner/alpha", "alpha.gguf", &root, false).unwrap();
+
         let named = state
             .sessions
             .get_or_create("synthetic-session", "Synthetic session")
             .unwrap();
-        named.state.lock().unwrap().lifecycle = crate::server::Lifecycle::Ready;
-        let error = begin_update(&state, None, targets.clone())
+        {
+            let mut server = named.state.lock().unwrap();
+            server.lifecycle = crate::server::Lifecycle::Ready;
+            server.model = alpha_path.clone();
+        }
+        let error = begin_update(&state, &alpha_path, None, alpha_upd.clone(), false)
             .err()
-            .expect("an update must wait for the named session");
+            .expect("an update must wait for the named session using it");
         assert_eq!(error.kind, crate::error::ErrorKind::Busy);
-        let (_id, lease) = begin_download(&state, None, targets.clone())
+        let (_id, beta_lease) = begin_update(&state, &beta_path, None, beta_upd.clone(), false)
+            .expect("a named session on alpha must allow updating beta");
+        drop(beta_lease);
+
+        let (_id, lease) = begin_download(&state, None, alpha_dl.clone())
             .expect("a named session must not block new downloads");
         drop(lease);
+
         named.state.lock().unwrap().lifecycle = crate::server::Lifecycle::Stopped;
+        let pending = state
+            .sessions
+            .begin_pending_launch(
+                "synthetic-session",
+                crate::session::PendingLaunch::new(&alpha_path, None),
+            )
+            .unwrap();
+        assert_eq!(
+            begin_update(&state, &alpha_path, None, alpha_upd.clone(), false)
+                .err()
+                .expect("a pending launch on alpha must block updating alpha")
+                .kind,
+            crate::error::ErrorKind::Busy
+        );
+        let (_id, beta_lease) = begin_update(&state, &beta_path, None, beta_upd.clone(), false)
+            .expect("a pending launch on alpha must allow updating beta");
+        drop(beta_lease);
+        drop(pending);
+
         state.exiting.store(true, Ordering::Release);
         assert_eq!(
-            begin_download(&state, None, targets.clone())
+            begin_download(&state, None, alpha_dl.clone())
                 .err()
                 .expect("download must be blocked")
                 .kind,
             crate::error::ErrorKind::Busy,
         );
+        assert_eq!(
+            begin_update(&state, &alpha_path, None, alpha_upd, false)
+                .err()
+                .expect("update must be blocked on exit")
+                .kind,
+            crate::error::ErrorKind::Busy,
+        );
         state.exiting.store(false, Ordering::Release);
-        let (_id, download) = begin_download(&state, None, targets).unwrap();
+        let (_id, download) = begin_download(&state, None, alpha_dl).unwrap();
         drop(download);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]
@@ -425,44 +516,112 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn updates_hold_operation_gate_against_concurrent_launches_until_dropped() {
+    async fn updates_release_operation_gate_run_concurrently_and_protect_non_llama_companions() {
         let state = AppState::default();
         let root = test_models_dir();
-        let update_targets =
-            download_jobs::gguf_target_keys("owner/alpha", "alpha.gguf", &root, false).unwrap();
-        let download_targets =
-            download_jobs::gguf_target_keys("owner/beta", "beta.gguf", &root, false).unwrap();
+        let alpha_q4 = std::path::Path::new(&root).join("hf/owner/alpha/Q4.gguf");
+        let alpha_q8 = std::path::Path::new(&root).join("hf/owner/alpha/Q8.gguf");
+        let beta = std::path::Path::new(&root).join("hf/owner/beta/beta.gguf");
+        std::fs::create_dir_all(alpha_q4.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(beta.parent().unwrap()).unwrap();
+        std::fs::write(&alpha_q4, b"q4").unwrap();
+        std::fs::write(&alpha_q8, b"q8").unwrap();
+        std::fs::write(&beta, b"beta").unwrap();
 
-        // An existing launch or benchmark holding `operation` blocks starting an update.
+        let q4_path = alpha_q4.to_string_lossy().into_owned();
+        let q8_path = alpha_q8.to_string_lossy().into_owned();
+        let beta_path = beta.to_string_lossy().into_owned();
+        let q4_targets = download_jobs::update_target_keys(&q4_path, &root, false).unwrap();
+        let q8_targets = download_jobs::update_target_keys(&q8_path, &root, false).unwrap();
+        let beta_targets = download_jobs::update_target_keys(&beta_path, &root, true).unwrap();
+
+        // An existing launch or benchmark holding `operation` still blocks starting an update.
         let operation = state.operation.lock().await;
-        let blocked = begin_update(&state, None, update_targets.clone())
+        let blocked = begin_update(&state, &q4_path, None, q4_targets.clone(), false)
             .err()
             .expect("update must be rejected while an operation holds the gate");
         assert_eq!(blocked.kind, crate::error::ErrorKind::Busy);
         drop(operation);
 
-        let (_id, update_lease) =
-            begin_update(&state, Some("upd-1".into()), update_targets.clone()).unwrap();
-        assert!(state.operation.try_lock().is_err());
-        assert_eq!(
-            begin_update(&state, Some("upd-2".into()), download_targets.clone())
-                .err()
-                .expect("concurrent update must be rejected while update holds operation")
-                .kind,
-            crate::error::ErrorKind::Busy
-        );
-        assert_eq!(
-            super::super::runtimes::runtime_change_gate(&state)
-                .expect_err("runtime change must be rejected while update holds operation")
-                .kind,
-            crate::error::ErrorKind::Busy
-        );
-
-        // Separate-destination downloads still run concurrently without claiming `operation`.
-        let (_dl_id, download_lease) = begin_download(&state, None, download_targets).unwrap();
-        drop(download_lease);
-
-        drop(update_lease);
+        let (_id, upd_q4) = begin_update(
+            &state,
+            &q4_path,
+            Some("upd-q4".into()),
+            q4_targets.clone(),
+            false,
+        )
+        .unwrap();
+        // Once registered, the update does not hold `operation`, so concurrent updates,
+        // runtime changes, and unrelated operations proceed normally.
         assert!(state.operation.try_lock().is_ok());
+        assert!(super::super::runtimes::runtime_change_gate(&state).is_ok());
+
+        let (_id2, upd_beta) = begin_update(
+            &state,
+            &beta_path,
+            Some("upd-beta".into()),
+            beta_targets,
+            true,
+        )
+        .unwrap();
+        let (_id3, upd_q8) =
+            begin_update(&state, &q8_path, Some("upd-q8".into()), q8_targets, false).unwrap();
+
+        // Same-file duplicate update is rejected.
+        assert_eq!(
+            begin_update(&state, &q4_path, Some("upd-dup".into()), q4_targets, false)
+                .err()
+                .expect("duplicate update must be rejected")
+                .kind,
+            crate::error::ErrorKind::Busy
+        );
+
+        // Same-folder companion update is rejected when another companion update runs in beta's folder.
+        let beta_q8 = std::path::Path::new(&root)
+            .join("hf/owner/beta/beta-q8.gguf")
+            .to_string_lossy()
+            .into_owned();
+        let beta_q8_targets = download_jobs::update_target_keys(&beta_q8, &root, true).unwrap();
+        assert_eq!(
+            begin_update(&state, &beta_q8, None, beta_q8_targets, true)
+                .err()
+                .expect("concurrent companion update in same folder must conflict")
+                .kind,
+            crate::error::ErrorKind::Busy
+        );
+
+        drop((upd_q4, upd_beta, upd_q8));
+
+        // Running llama.cpp session on Q4 allows a companion-owning update on Q8 in the same folder;
+        // running non-llama.cpp session (vllm) on Q4 blocks a companion-owning update on Q8.
+        let q8_comp_targets = download_jobs::update_target_keys(&q8_path, &root, true).unwrap();
+        {
+            let mut server = state.server.lock().unwrap();
+            server.lifecycle = crate::server::Lifecycle::Ready;
+            server.model = q4_path.clone();
+            server.execution = Some(config::AppConfig {
+                active_provider: "llama.cpp".into(),
+                active_model: q4_path.clone(),
+                ..Default::default()
+            });
+        }
+        let (_id, llama_ok) = begin_update(&state, &q8_path, None, q8_comp_targets.clone(), true)
+            .expect("llama.cpp sibling quantization must not block Q8 companion update");
+        drop(llama_ok);
+
+        {
+            let mut server = state.server.lock().unwrap();
+            server.execution = Some(config::AppConfig {
+                active_provider: "vllm".into(),
+                active_model: q4_path,
+                ..Default::default()
+            });
+        }
+        let vllm_blocked = begin_update(&state, &q8_path, None, q8_comp_targets, true)
+            .err()
+            .expect("non-llama sibling quantization must block companion-owning update");
+        assert_eq!(vllm_blocked.kind, crate::error::ErrorKind::Busy);
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

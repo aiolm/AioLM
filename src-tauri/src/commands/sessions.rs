@@ -1,7 +1,7 @@
 //! Named model session IPC.
 use super::server::{
-    acquire_launch_operation, ensure_no_active_requests, prepare_launch_for_operation,
-    start_on_target, stop_session_by_id,
+    acquire_launch_operation, ensure_no_active_requests, ensure_not_updating,
+    prepare_launch_for_operation, start_on_target, stop_session_by_id,
 };
 use crate::error::AppError;
 use crate::{config, server, session, state::AppState};
@@ -54,6 +54,7 @@ pub(super) async fn run_session_start(
     if launch_cancel.load(Ordering::Acquire) {
         return Err(AppError::cancelled("server start cancelled"));
     }
+    ensure_not_updating(state, &cfg)?;
     ensure_no_active_requests(state, &id)?;
     let name = Some(crate::model_names::resolve_display_name(
         cfg.active_model.trim(),
@@ -71,6 +72,7 @@ pub(super) async fn run_session_start(
             .map(crate::launch_jobs::ServingLaunch::operation_id),
     )
     .await?;
+    ensure_not_updating(state, &prepared.cfg)?;
     ensure_no_active_requests(state, &id)?;
     if launch_cancel.load(Ordering::Acquire) {
         return Err(AppError::cancelled("server start cancelled"));
@@ -283,13 +285,7 @@ mod tests {
             active_model: "models/queued.gguf".into(),
             ..Default::default()
         };
-        let start = run_session_start(
-            &state,
-            "synthetic-new".into(),
-            cfg,
-            Some(false),
-            None,
-        );
+        let start = run_session_start(&state, "synthetic-new".into(), cfg, Some(false), None);
         tokio::pin!(start);
         tokio::select! {
             biased;

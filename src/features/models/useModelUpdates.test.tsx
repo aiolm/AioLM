@@ -29,7 +29,7 @@ const available: ModelUpdateStatus = {
 const committed: ModelUpdateResult = {
   path: modelPath, revision: 'b'.repeat(40), downloaded_bytes: 2048, reused_bytes: 4096, updated_files: 1, removed_files: 0,
 };
-const initialProps = { active: true, directory: catalog.directory, catalog: catalog as ModelUpdateCatalog | null, blocked: false };
+const initialProps = { active: true, directory: catalog.directory, catalog: catalog as ModelUpdateCatalog | null, isBlocked: () => false };
 
 beforeEach(() => {
   vi.mocked(invoke).mockReset();
@@ -71,12 +71,12 @@ describe('model update lifecycle', () => {
     await act(async () => result.current.update(modelPath));
     act(() => result.current.refresh());
     await waitFor(() => expect(result.current.statuses[modelPath]?.update_available).toBe(true));
-    rerender({ ...initialProps, blocked: true });
+    rerender({ ...initialProps, isBlocked: () => true });
     await act(async () => result.current.update(modelPath));
     expect(vi.mocked(invoke).mock.calls.every(([command]) => command === 'hf_check_model_updates')).toBe(true);
   });
 
-  it('uses the confirmed revision, releases local busy after task removal, and refreshes only a committed model', async () => {
+  it('uses the confirmed revision, releases per-path updating after task removal, and refreshes only a committed model', async () => {
     const transfer = deferred<ModelUpdateResult>();
     vi.mocked(invoke).mockResolvedValueOnce([available]).mockReturnValueOnce(transfer.promise).mockResolvedValue([available]);
     const changed = vi.fn();
@@ -86,7 +86,7 @@ describe('model update lifecycle', () => {
       await waitFor(() => expect(result.current.checking).toBe(false));
       let updating!: Promise<void>;
       act(() => { updating = result.current.update(modelPath); });
-      expect(result.current.busy).toBe(true);
+      expect(result.current.isUpdating(modelPath)).toBe(true);
       const task = getTaskSnapshot()[0]!;
       expect(task.id.startsWith(`${MODEL_DOWNLOAD_TASK_ID}:`)).toBe(true);
       expect(task).toMatchObject({ label: 'model.gguf', received: 0, total: 2048, interruptible: true });
@@ -98,9 +98,9 @@ describe('model update lifecycle', () => {
       });
       expect(typeof updateArgs?.downloadId).toBe('string');
       act(() => removeTask(task.id));
-      expect(result.current.busy).toBe(true);
+      expect(result.current.isUpdating(modelPath)).toBe(true);
       await act(async () => { transfer.resolve(committed); await updating; });
-      expect(result.current.busy).toBe(false);
+      expect(result.current.isUpdating(modelPath)).toBe(false);
       expect(changed).toHaveBeenCalledTimes(1);
       expect(getTaskSnapshot()).toEqual([]);
     } finally { window.removeEventListener(MODEL_CATALOG_CHANGED, changed); }
@@ -143,12 +143,12 @@ describe('model update lifecycle', () => {
       let updating!: Promise<void>;
       act(() => { updating = result.current.update(modelPath); });
       await act(async () => { transfer.reject(cause); await updating; });
-      expect(result.current.updateError).toBe(error);
-      expect(result.current.busy).toBe(false);
+      expect(result.current.updateErrorFor(modelPath)).toBe(error);
+      expect(result.current.isUpdating(modelPath)).toBe(false);
       expect(changed).not.toHaveBeenCalled();
       expect(defined(getTaskSnapshot()[0]).state).toBe(state);
       act(() => result.current.refresh());
-      expect(result.current.updateError).toBeUndefined();
+      expect(result.current.updateErrorFor(modelPath)).toBeUndefined();
       await waitFor(() => expect(result.current.checking).toBe(false));
     } finally { window.removeEventListener(MODEL_CATALOG_CHANGED, changed); }
   });
@@ -166,8 +166,8 @@ describe('model update lifecycle', () => {
       removeTask(ownTaskId);
     });
     await act(async () => { transfer.reject(new IpcError('internal', 'Old transfer failed')); await updating; });
-    expect(result.current.updateError).toBeUndefined();
-    expect(result.current.busy).toBe(false);
+    expect(result.current.updateErrorFor(modelPath)).toBeUndefined();
+    expect(result.current.isUpdating(modelPath)).toBe(false);
     expect(getTaskSnapshot()).toEqual([]);
   });
 
@@ -185,5 +185,80 @@ describe('model update lifecycle', () => {
     act(() => { updating = result.current.update(splitPath); });
     expect(getTaskSnapshot()[0]).toMatchObject({ label: 'Qwen.gguf', filePath: splitPath });
     await act(async () => { transfer.resolve({ ...committed, path: splitPath }); await updating; });
+  });
+
+  it('updates two models concurrently and keeps a per-row failure across catalog rescans', async () => {
+    const modelA = '/synthetic/models/alpha.gguf';
+    const modelB = '/synthetic/models/beta.gguf';
+    const twoCatalog: ModelUpdateCatalog = { directory: '/synthetic/models', paths: [modelA, modelB] };
+    const transferA = deferred<ModelUpdateResult>();
+    const transferB = deferred<ModelUpdateResult>();
+    const statusA: ModelUpdateStatus = { ...available, path: modelA };
+    const statusB: ModelUpdateStatus = { ...available, path: modelB };
+    vi.mocked(invoke)
+      .mockResolvedValueOnce([statusA, statusB])
+      .mockReturnValueOnce(transferA.promise)
+      .mockReturnValueOnce(transferB.promise)
+      .mockResolvedValue([{ ...statusA, update_available: false }, statusB]);
+    const { result, rerender } = renderHook(props => useModelUpdates(props), {
+      initialProps: { ...initialProps, catalog: twoCatalog },
+    });
+    await waitFor(() => expect(result.current.checking).toBe(false));
+
+    let updA!: Promise<void>;
+    let updB!: Promise<void>;
+    act(() => {
+      updA = result.current.update(modelA);
+      updB = result.current.update(modelB);
+    });
+    expect(result.current.isUpdating(modelA)).toBe(true);
+    expect(result.current.isUpdating(modelB)).toBe(true);
+
+    // Model A finishes and causes a rescan (new catalog object reference in the same folder).
+    await act(async () => { transferA.resolve({ ...committed, path: modelA }); await updA; });
+    rerender({ ...initialProps, catalog: { directory: '/synthetic/models', paths: [modelA, modelB] } });
+    await waitFor(() => expect(result.current.checking).toBe(false));
+    expect(result.current.isUpdating(modelA)).toBe(false);
+    expect(result.current.isUpdating(modelB)).toBe(true);
+
+    await act(async () => { transferB.reject(new IpcError('unavailable', 'Mirror offline')); await updB; });
+    expect(result.current.isUpdating(modelB)).toBe(false);
+    expect(result.current.updateErrorFor(modelA)).toBeUndefined();
+    expect(result.current.updateErrorFor(modelB)).toBe('Mirror offline');
+
+    act(() => result.current.dismissUpdateError(modelB));
+    expect(result.current.updateErrorFor(modelB)).toBeUndefined();
+  });
+
+  it('keeps update lookups running while a new model download is active and normalizes Windows paths', async () => {
+    vi.mocked(invoke).mockResolvedValueOnce([available]);
+    act(() => {
+      registerTask({
+        id: 'model-download:dl-1',
+        kind: 'model-download',
+        downloadKind: 'gguf',
+        filePath: '/synthetic/models/new.gguf',
+        label: 'new.gguf',
+        interruptible: true,
+        cancel: vi.fn(),
+      });
+    });
+    const { result } = renderHook(() => useModelUpdates(initialProps));
+    await waitFor(() => expect(result.current.checking).toBe(false));
+    expect(result.current.statuses[modelPath]?.update_available).toBe(true);
+    expect(result.current.isUpdating(modelPath)).toBe(false);
+
+    act(() => {
+      registerTask({
+        id: 'model-download:upd-win',
+        kind: 'model-download',
+        downloadKind: 'update',
+        filePath: 'C:\\Models\\Example.gguf',
+        label: 'Example.gguf',
+        interruptible: true,
+        cancel: vi.fn(),
+      });
+    });
+    expect(result.current.isUpdating('c:/models/example.gguf')).toBe(true);
   });
 });

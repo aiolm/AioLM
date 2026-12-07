@@ -275,6 +275,211 @@ impl DeletionTarget {
     }
 }
 
+/// Which active or pending session currently holds a model file or snapshot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum ModelUser {
+    DefaultServer,
+    NamedSession(String),
+}
+
+fn collect_string_values(value: &serde_json::Value, out: &mut Vec<String>) {
+    match value {
+        serde_json::Value::String(text) => {
+            let trimmed = text.trim();
+            if !trimmed.is_empty() {
+                out.push(trimmed.to_owned());
+            }
+        }
+        serde_json::Value::Object(values) => {
+            for item in values.values() {
+                collect_string_values(item, out);
+            }
+        }
+        serde_json::Value::Array(values) => {
+            for item in values {
+                collect_string_values(item, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Every model, projector, draft, enabled LoRA adapter, and provider option
+/// path referenced by `cfg`.
+pub(super) fn config_model_paths(cfg: &config::AppConfig) -> Vec<String> {
+    let mut paths = Vec::new();
+    for value in [&cfg.active_model, &cfg.mmproj, &cfg.spec_draft_model] {
+        let trimmed = value.trim();
+        if !trimmed.is_empty() {
+            paths.push(trimmed.to_owned());
+        }
+    }
+    for adapter in &cfg.lora_adapters {
+        if adapter.enabled {
+            let trimmed = adapter.path.trim();
+            if !trimmed.is_empty() {
+                paths.push(trimmed.to_owned());
+            }
+        }
+    }
+    for options in cfg.provider_options.values() {
+        for value in options.values() {
+            collect_string_values(value, &mut paths);
+        }
+    }
+    paths
+}
+
+fn same_local_path(left: &Path, right: &Path) -> bool {
+    if let (Ok(left_canon), Ok(right_canon)) = (fs::canonicalize(left), fs::canonicalize(right)) {
+        return left_canon == right_canon;
+    }
+    !left.as_os_str().is_empty()
+        && !right.as_os_str().is_empty()
+        && crate::download_jobs::normalize_path_key(left)
+            == crate::download_jobs::normalize_path_key(right)
+}
+
+fn session_uses_non_llama_companion_dir(server: &server::ServerState, target_file: &Path) -> bool {
+    if !server.lifecycle.blocks_resource_change() {
+        return false;
+    }
+    let is_non_llama = server
+        .engine
+        .as_ref()
+        .is_some_and(|engine| engine.provider != crate::providers::ProviderId::Llama)
+        || server.execution.as_ref().is_some_and(|cfg| {
+            crate::providers::provider_of(cfg) != crate::providers::ProviderId::Llama
+        });
+    if !is_non_llama {
+        return false;
+    }
+    let Some(target_parent) = target_file
+        .parent()
+        .map(crate::download_jobs::normalize_path_key)
+    else {
+        return false;
+    };
+    let mut paths = vec![&server.model, &server.mmproj, &server.draft_model]
+        .into_iter()
+        .filter(|path| !path.trim().is_empty())
+        .cloned()
+        .collect::<Vec<_>>();
+    if let Some(cfg) = &server.execution {
+        paths.extend(config_model_paths(cfg));
+    }
+    paths.into_iter().any(|path| {
+        Path::new(&path)
+            .parent()
+            .map(crate::download_jobs::normalize_path_key)
+            .is_some_and(|parent| parent == target_parent)
+    })
+}
+
+fn session_uses_model_target(
+    server: &server::ServerState,
+    path: &Path,
+    extra_files: &[PathBuf],
+    check_non_llama_companion_dir: bool,
+) -> bool {
+    if path.is_dir() {
+        return session_uses_snapshot(server, path);
+    }
+    let files = if extra_files.is_empty() {
+        vec![path.to_path_buf()]
+    } else {
+        extra_files.to_vec()
+    };
+    if files
+        .iter()
+        .any(|candidate| session_uses_model_file(server, candidate))
+    {
+        return true;
+    }
+    check_non_llama_companion_dir && session_uses_non_llama_companion_dir(server, path)
+}
+
+fn launch_binds_into_snapshot(launch_model: &str, candidate: &Path) -> bool {
+    if binds_into(launch_model, candidate) {
+        return true;
+    }
+    let trimmed = launch_model.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let launch_key = crate::download_jobs::normalize_path_key(Path::new(trimmed));
+    let dir_key = crate::download_jobs::normalize_path_key(candidate);
+    launch_key == dir_key
+        || launch_key
+            .strip_prefix(&dir_key)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+/// Return the first active or pending-launch session using `path` (or any shard
+/// in `extra_files`), including the default server.
+pub(super) fn model_in_use_by(
+    state: &AppState,
+    path: &Path,
+    extra_files: &[PathBuf],
+    check_non_llama_companion_dir: bool,
+) -> Result<Option<ModelUser>, AppError> {
+    {
+        let server = state
+            .server
+            .lock()
+            .map_err(|_| "server state lock was poisoned".to_string())?;
+        if session_uses_model_target(&server, path, extra_files, check_non_llama_companion_dir) {
+            return Ok(Some(ModelUser::DefaultServer));
+        }
+    }
+    for entry in state.sessions.entries() {
+        let server = entry
+            .state
+            .lock()
+            .map_err(|_| "server state lock was poisoned".to_string())?;
+        if session_uses_model_target(&server, path, extra_files, check_non_llama_companion_dir) {
+            return Ok(Some(ModelUser::NamedSession(entry.display_name())));
+        }
+    }
+    let is_dir = path.is_dir();
+    let files: Vec<PathBuf> = if extra_files.is_empty() {
+        vec![path.to_path_buf()]
+    } else {
+        extra_files.to_vec()
+    };
+    for (session_id, launch) in state.sessions.pending_launches() {
+        if launch.model.trim().is_empty() {
+            continue;
+        }
+        let matches = if is_dir {
+            launch_binds_into_snapshot(&launch.model, path)
+        } else {
+            files
+                .iter()
+                .any(|candidate| model_binding_uses_file(Path::new(&launch.model), candidate))
+        };
+        if matches {
+            if session_id == crate::session::DEFAULT_SESSION_ID {
+                return Ok(Some(ModelUser::DefaultServer));
+            }
+            let name = state
+                .sessions
+                .get(&session_id)
+                .map(|entry| entry.display_name())
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| {
+                    if launch.name.is_empty() {
+                        session_id.clone()
+                    } else {
+                        launch.name.clone()
+                    }
+                });
+            return Ok(Some(ModelUser::NamedSession(name)));
+        }
+    }
+    Ok(None)
+}
+
 /// The deletion plan and the deletion itself both call this, so the refusals
 /// the confirmation can show are the ones the deletion would raise. The saved
 /// model, projector and draft selection is left to the caller: the plan
@@ -285,31 +490,21 @@ fn deletion_target(
     path: &str,
     paths: Option<Vec<String>>,
 ) -> Result<DeletionTarget, AppError> {
-    if state
-        .server
-        .lock()
-        .map_err(|_| "server state lock was poisoned".to_string())?
-        .lifecycle
-        .blocks_resource_change()
-    {
-        return Err(AppError::busy("stop the server before deleting a model"));
-    }
     if Path::new(path).is_dir() {
         let candidate = resolve_snapshot(cfg, Path::new(path))?;
         if let Some(problem) = snapshot_binding_problem(cfg, &candidate) {
             return Err(AppError::busy(problem));
         }
-        for entry in state.sessions.entries() {
-            let live = entry
-                .state
-                .lock()
-                .map_err(|_| "server state lock was poisoned")?;
-            if session_uses_snapshot(&live, &candidate) {
+        match model_in_use_by(state, &candidate, &[], false)? {
+            Some(ModelUser::DefaultServer) => {
+                return Err(AppError::busy("stop the server before deleting a model"));
+            }
+            Some(ModelUser::NamedSession(name)) => {
                 return Err(AppError::busy(format!(
-                    "stop session '{}' before deleting a snapshot it is using",
-                    entry.display_name()
+                    "stop session '{name}' before deleting a snapshot it is using"
                 )));
             }
+            None => {}
         }
         // Ownership and every listed file are checked before anything is
         // released, not only when the deletion starts.
@@ -321,34 +516,36 @@ fn deletion_target(
         return Err(AppError::validation("invalid model file selection"));
     }
     let mut candidates = Vec::new();
-    // Validate the entire selection before removing any shard. This preserves
-    // configured models and running sessions even when they reference a later part.
+    // Validate the entire selection before checking bindings or removing any shard.
     for requested_path in requested {
         let candidate = resolve_model_file(Path::new(&cfg.models_dir), Path::new(&requested_path))?;
-        for entry in state.sessions.entries() {
-            let server = entry
-                .state
-                .lock()
-                .map_err(|_| "server state lock was poisoned".to_string())?;
-            if session_uses_model_file(&server, &candidate) {
+        if !candidates.contains(&candidate) {
+            candidates.push(candidate);
+        }
+    }
+    if let Some(first) = candidates.first() {
+        match model_in_use_by(state, first, &candidates, false)? {
+            Some(ModelUser::DefaultServer) => {
+                return Err(AppError::busy("stop the server before deleting a model"));
+            }
+            Some(ModelUser::NamedSession(name)) => {
                 return Err(AppError::busy(format!(
-                    "stop session '{}' before deleting a model it is using",
-                    entry.display_name()
+                    "stop session '{name}' before deleting a model it is using"
                 )));
             }
+            None => {}
         }
+    }
+    for candidate in &candidates {
         if cfg.lora_adapters.iter().any(|adapter| {
             adapter.enabled
                 && fs::canonicalize(&adapter.path)
                     .ok()
-                    .is_some_and(|adapter_path| adapter_path == candidate)
+                    .is_some_and(|adapter_path| adapter_path == *candidate)
         }) {
             return Err(AppError::busy(
                 "select another configuration before deleting an enabled LoRA adapter",
             ));
-        }
-        if !candidates.contains(&candidate) {
-            candidates.push(candidate);
         }
     }
     Ok(DeletionTarget::Files(candidates))
@@ -791,27 +988,26 @@ pub fn delete_owned_snapshot(cfg: &config::AppConfig, path: &Path) -> Result<Pat
 }
 
 fn session_uses_model_file(server: &server::ServerState, candidate: &Path) -> bool {
-    server.lifecycle.blocks_resource_change()
-        && [&server.model, &server.mmproj, &server.draft_model]
-            .into_iter()
-            .chain(server.execution.iter().flat_map(|cfg| {
-                [&cfg.active_model, &cfg.mmproj, &cfg.spec_draft_model]
-                    .into_iter()
-                    .chain(
-                        cfg.lora_adapters
-                            .iter()
-                            .filter(|adapter| adapter.enabled)
-                            .map(|adapter| &adapter.path),
-                    )
-            }))
-            .filter(|path| !path.trim().is_empty())
-            .any(|path| model_binding_uses_file(Path::new(path), candidate))
+    if !server.lifecycle.blocks_resource_change() {
+        return false;
+    }
+    let mut paths = vec![&server.model, &server.mmproj, &server.draft_model]
+        .into_iter()
+        .filter(|path| !path.trim().is_empty())
+        .cloned()
+        .collect::<Vec<_>>();
+    if let Some(cfg) = &server.execution {
+        paths.extend(config_model_paths(cfg));
+    }
+    paths
+        .into_iter()
+        .any(|path| model_binding_uses_file(Path::new(&path), candidate))
 }
 
 /// A split binding names its entrypoint, but every shard remains in use.
 /// Resolve each declared sibling so file aliases receive the same protection.
 fn model_binding_uses_file(path: &Path, candidate: &Path) -> bool {
-    if fs::canonicalize(path).is_ok_and(|bound| bound == candidate) {
+    if same_local_path(path, candidate) {
         return true;
     }
     let Some(parts) = path
@@ -822,10 +1018,8 @@ fn model_binding_uses_file(path: &Path, candidate: &Path) -> bool {
         return false;
     };
     let parent = path.parent().unwrap_or(Path::new(""));
-    (1..=parts.total).any(|index| {
-        fs::canonicalize(parent.join(parts.format_part(index)))
-            .is_ok_and(|shard| shard == candidate)
-    })
+    (1..=parts.total)
+        .any(|index| same_local_path(&parent.join(parts.format_part(index)), candidate))
 }
 
 #[tauri::command]
@@ -1895,5 +2089,73 @@ mod tests {
         assert!(plan_model_deletion(&state, &cfg, &first_path, None).is_ok());
 
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn default_server_running_allows_deleting_unrelated_models_and_blocks_its_own_models() {
+        let (root, first, second, other) = split_model_fixture("default-server-delete");
+        let projector = root.join("mmproj-vision.gguf");
+        let draft = root.join("draft.gguf");
+        let adapter = root.join("adapter.gguf");
+        for path in [&projector, &draft, &adapter] {
+            fs::write(path, b"synthetic").unwrap();
+        }
+        let cfg = config::AppConfig {
+            models_dir: root.to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        let state = crate::state::AppState::default();
+        {
+            let mut server = state.server.lock().unwrap();
+            server.lifecycle = crate::server::Lifecycle::Ready;
+            server.model = first.to_string_lossy().into_owned();
+            server.mmproj = projector.to_string_lossy().into_owned();
+            server.draft_model = draft.to_string_lossy().into_owned();
+            server.execution = Some(config::AppConfig {
+                lora_adapters: vec![config::LoraAdapterConfig {
+                    path: adapter.to_string_lossy().into_owned(),
+                    scale: 1.0,
+                    enabled: true,
+                }],
+                ..Default::default()
+            });
+        }
+
+        // Unrelated model can be planned/deleted while the default server is running.
+        assert!(deletion_target(&state, &cfg, &other.to_string_lossy(), None).is_ok());
+
+        // Primary model, second shard, projector, draft, and enabled LoRA are blocked.
+        for used in [&first, &second, &projector, &draft, &adapter] {
+            let err = deletion_target(&state, &cfg, &used.to_string_lossy(), None)
+                .err()
+                .expect("model used by default server must be rejected");
+            assert_eq!(err.kind, crate::error::ErrorKind::Busy);
+            assert_eq!(err.message, "stop the server before deleting a model");
+        }
+
+        // Pending launches also protect their target model while leaving others deletable.
+        {
+            let mut server = state.server.lock().unwrap();
+            server.lifecycle = crate::server::Lifecycle::Stopped;
+            server.execution = None;
+        }
+        let _pending = state
+            .sessions
+            .begin_pending_launch(
+                crate::session::DEFAULT_SESSION_ID,
+                crate::session::PendingLaunch::new(&first.to_string_lossy(), None),
+            )
+            .unwrap();
+        assert!(deletion_target(&state, &cfg, &other.to_string_lossy(), None).is_ok());
+        let pending_err = deletion_target(&state, &cfg, &second.to_string_lossy(), None)
+            .err()
+            .expect("pending launch target shard must be protected");
+        assert_eq!(pending_err.kind, crate::error::ErrorKind::Busy);
+        assert_eq!(
+            pending_err.message,
+            "stop the server before deleting a model"
+        );
+
+        let _ = fs::remove_dir_all(root);
     }
 }

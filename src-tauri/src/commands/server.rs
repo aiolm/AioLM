@@ -163,6 +163,32 @@ fn ensure_launch_allowed(state: &AppState, launch_cancel: &AtomicBool) -> Result
     Ok(())
 }
 
+/// Reject launches, preflights, deep verification, and benchmarks whose
+/// target weights, sidecars, or non-Llama companions are currently being updated.
+pub(super) fn ensure_not_updating(
+    state: &AppState,
+    cfg: &config::AppConfig,
+) -> Result<(), AppError> {
+    let paths = super::models::config_model_paths(cfg);
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let active_trimmed = cfg.active_model.trim();
+    let companion_conflict = crate::providers::provider_of(cfg)
+        != crate::providers::ProviderId::Llama
+        && !active_trimmed.is_empty()
+        && !std::path::Path::new(active_trimmed).is_dir()
+        && state
+            .download_jobs
+            .updating_companion_dirs_conflict(&[active_trimmed.to_owned()]);
+    if state.download_jobs.updating_paths_conflict(&paths) || companion_conflict {
+        return Err(AppError::busy(
+            "this model is being updated; wait for the update to finish",
+        ));
+    }
+    Ok(())
+}
+
 /// Starting replaces only the selected target; other sessions keep running.
 /// Active responses on that target must finish before the transition.
 pub(super) fn ensure_no_active_requests(state: &AppState, target_id: &str) -> Result<(), AppError> {
@@ -485,6 +511,7 @@ pub(super) async fn run_start_server(
     if launch_cancel.load(Ordering::Acquire) {
         return Err(AppError::cancelled("server start cancelled"));
     }
+    ensure_not_updating(state, &cfg)?;
     ensure_no_active_requests(state, session::DEFAULT_SESSION_ID)?;
     let prepared = prepare_launch_for_operation(
         state,
@@ -494,6 +521,7 @@ pub(super) async fn run_start_server(
         serving.as_ref().map(ServingLaunch::operation_id),
     )
     .await?;
+    ensure_not_updating(state, &prepared.cfg)?;
     ensure_no_active_requests(state, session::DEFAULT_SESSION_ID)?;
     let target = state.server.clone();
     let err = state.err.clone();
@@ -1850,6 +1878,121 @@ mod tests {
             "{mismatch_error}"
         );
         assert!(state.launch_jobs.take_handoff("handoff-mismatch").is_none());
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn ensure_not_updating_rejects_updating_roles_and_allows_unrelated_models() {
+        let state = AppState::default();
+        let root = std::env::temp_dir().join(format!("aiolm-launch-upd-{}", uuid::Uuid::new_v4()));
+        let root_str = root.to_string_lossy().into_owned();
+        let updating_dir = root.join("hf/owner/updating");
+        let other_dir = root.join("hf/owner/other");
+        std::fs::create_dir_all(&updating_dir).unwrap();
+        std::fs::create_dir_all(&other_dir).unwrap();
+
+        let shard_1 = updating_dir.join("m-00001-of-00002.gguf");
+        let shard_2 = updating_dir.join("m-00002-of-00002.gguf");
+        let companion_gguf = updating_dir.join("sibling.gguf");
+        let other_model = other_dir.join("other.gguf");
+        for file in [&shard_1, &shard_2, &companion_gguf, &other_model] {
+            std::fs::write(file, b"synthetic").unwrap();
+        }
+
+        let shard_1_str = shard_1.to_string_lossy().into_owned();
+        let shard_2_str = shard_2.to_string_lossy().into_owned();
+        let companion_gguf_str = companion_gguf.to_string_lossy().into_owned();
+        let other_str = other_model.to_string_lossy().into_owned();
+
+        let targets =
+            crate::download_jobs::update_target_keys(&shard_1_str, &root_str, true).unwrap();
+        let _lease = state
+            .download_jobs
+            .begin_update("upd-launch-test", targets)
+            .unwrap();
+
+        // Unrelated model and a normal download-only target are allowed.
+        let dl_targets =
+            crate::download_jobs::gguf_target_keys("owner/other", "other.gguf", &root_str, false)
+                .unwrap();
+        let _dl = state.download_jobs.begin("dl-other", dl_targets).unwrap();
+        let ok_cfg = config::AppConfig {
+            active_model: other_str.clone(),
+            ..Default::default()
+        };
+        assert!(ensure_not_updating(&state, &ok_cfg).is_ok());
+
+        // Primary shard, second shard, mmproj, draft, enabled LoRA, and provider_options are blocked.
+        let mut opt_map = serde_json::Map::new();
+        opt_map.insert("draft".into(), serde_json::json!(shard_2_str));
+        let blocked_configs = [
+            config::AppConfig {
+                active_model: shard_1_str.clone(),
+                ..Default::default()
+            },
+            config::AppConfig {
+                active_model: shard_2_str.clone(),
+                ..Default::default()
+            },
+            config::AppConfig {
+                active_model: other_str.clone(),
+                mmproj: shard_1_str.clone(),
+                ..Default::default()
+            },
+            config::AppConfig {
+                active_model: other_str.clone(),
+                spec_draft_model: shard_2_str.clone(),
+                ..Default::default()
+            },
+            config::AppConfig {
+                active_model: other_str.clone(),
+                lora_adapters: vec![config::LoraAdapterConfig {
+                    path: shard_1_str.clone(),
+                    scale: 1.0,
+                    enabled: true,
+                }],
+                ..Default::default()
+            },
+            config::AppConfig {
+                active_model: other_str.clone(),
+                provider_options: [("vllm".into(), opt_map)].into(),
+                ..Default::default()
+            },
+        ];
+        for cfg in &blocked_configs {
+            let err = ensure_not_updating(&state, cfg).unwrap_err();
+            assert_eq!(err.kind, crate::error::ErrorKind::Busy);
+        }
+
+        // Disabled LoRA does not block.
+        let disabled_lora = config::AppConfig {
+            active_model: other_str,
+            lora_adapters: vec![config::LoraAdapterConfig {
+                path: shard_1_str,
+                scale: 1.0,
+                enabled: false,
+            }],
+            ..Default::default()
+        };
+        assert!(ensure_not_updating(&state, &disabled_lora).is_ok());
+
+        // Same-folder sibling GGUF is allowed on llama.cpp, blocked on non-llama.cpp when companions=true.
+        let sibling_llama = config::AppConfig {
+            active_provider: "llama.cpp".into(),
+            active_model: companion_gguf_str.clone(),
+            ..Default::default()
+        };
+        assert!(ensure_not_updating(&state, &sibling_llama).is_ok());
+        let sibling_vllm = config::AppConfig {
+            active_provider: "vllm".into(),
+            active_model: companion_gguf_str,
+            ..Default::default()
+        };
+        assert_eq!(
+            ensure_not_updating(&state, &sibling_vllm).unwrap_err().kind,
+            crate::error::ErrorKind::Busy
+        );
 
         let _ = std::fs::remove_dir_all(root);
     }

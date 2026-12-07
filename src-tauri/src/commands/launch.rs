@@ -31,6 +31,7 @@ async fn run_launch_preflight(
     if state.exiting.load(Ordering::Acquire) || job.cancel.load(Ordering::Acquire) {
         return Err(AppError::cancelled("server start cancelled"));
     }
+    super::server::ensure_not_updating(state, &cfg)?;
     let target = session_id.map(|id| match id.trim() {
         "" => crate::session::DEFAULT_SESSION_ID.to_string(),
         trimmed => trimmed.to_string(),
@@ -47,6 +48,9 @@ async fn run_launch_preflight(
                 .track_pending_launch(id, job.cancel.clone(), launch.clone())
         })
         .transpose()?;
+    // Re-check after registering the pending launch so a concurrent update that
+    // started before registration cannot race validation or handoff.
+    super::server::ensure_not_updating(state, &cfg)?;
     let result = validate_launch_detailed(&mut cfg, Some(&job.cancel), false).await;
     // A cancellation racing a successful probe must not publish settings for
     // the caller to save or use to replace a running model.
@@ -134,6 +138,7 @@ pub(crate) async fn verify_model_deeply(
     let _operation = begin_deep_verification(&state)?;
     cfg.normalize();
     cfg.validate().map_err(AppError::validation)?;
+    super::server::ensure_not_updating(&state, &cfg)?;
     if crate::providers::provider_of(&cfg) != crate::providers::ProviderId::Llama {
         return crate::verify::engine::run_deep(&cfg, state.verify_cancel.clone()).await;
     }
@@ -261,5 +266,40 @@ mod tests {
         let recovered = begin_deep_verification(&state).unwrap();
         assert!(!state.verify_cancel.load(Ordering::Acquire));
         drop(recovered);
+    }
+
+    #[tokio::test]
+    async fn preflight_rejects_an_updating_model_without_registering_a_pending_launch() {
+        let state = AppState::default();
+        let root =
+            std::env::temp_dir().join(format!("aiolm-preflight-upd-{}", uuid::Uuid::new_v4()));
+        let model = root.join("hf/owner/alpha/model.gguf");
+        std::fs::create_dir_all(model.parent().unwrap()).unwrap();
+        std::fs::write(&model, b"synthetic").unwrap();
+        let model_path = model.to_string_lossy().into_owned();
+        let targets =
+            crate::download_jobs::update_target_keys(&model_path, &root.to_string_lossy(), false)
+                .unwrap();
+        let _lease = state
+            .download_jobs
+            .begin_update("upd-preflight", targets)
+            .unwrap();
+
+        let cfg = config::AppConfig {
+            active_model: model_path,
+            ..Default::default()
+        };
+        let err = run_launch_preflight(
+            &state,
+            cfg,
+            Some("op-preflight-upd".into()),
+            Some("default".into()),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.kind, crate::error::ErrorKind::Busy);
+        assert!(state.sessions.pending_launches().is_empty());
+
+        let _ = std::fs::remove_dir_all(root);
     }
 }
