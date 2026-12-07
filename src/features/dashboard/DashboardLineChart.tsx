@@ -294,6 +294,19 @@ export default function DashboardLineChart({
             )}
           </svg>
 
+          {/* Short marks hang below the baseline at the exact x of each
+              axis label; drawn in HTML so they keep a fixed pixel size
+              while the SVG stretches. */}
+          <div
+            className="dashboard-chart-x-ticks"
+            style={{ top: `${toTopPercent(padTop + plotHeight)}%` }}
+            aria-hidden="true"
+          >
+            <span className="dashboard-chart-x-tick dashboard-chart-x-tick--start" />
+            <span className="dashboard-chart-x-tick dashboard-chart-x-tick--mid" />
+            <span className="dashboard-chart-x-tick dashboard-chart-x-tick--now" />
+          </div>
+
           {!hasRenderableSeries ? (
             <div className="dashboard-chart-empty">{emptyText}</div>
           ) : null}

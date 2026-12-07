@@ -679,6 +679,37 @@
   vector-effect: non-scaling-stroke;
 }
 
+/* Ticks at 0%, 50% and 100% of the plot width mark where the -120s, -60s and
+   now labels sit on the time axis. */
+.dashboard-chart-x-ticks {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.dashboard-chart-x-tick {
+  position: absolute;
+  top: 0;
+  width: 1px;
+  height: 4px;
+  background: var(--ui-faint);
+}
+
+.dashboard-chart-x-tick--start {
+  left: 0;
+}
+
+.dashboard-chart-x-tick--mid {
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.dashboard-chart-x-tick--now {
+  right: 0;
+}
+
 .dashboard-chart-empty {
   position: absolute;
   inset: 0;
