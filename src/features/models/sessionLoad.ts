@@ -3,7 +3,7 @@ import * as api from "../../shared/api/index";
 import { IpcError, isIpcErrorKind } from "../../shared/api/ipcError";
 import { useI18n } from "../../shared/i18n/i18n";
 import { notifySessionStatusChanged } from "../../shared/runtime/sessionUtils";
-import { anySessionActivity, sessionHasActivity } from "../../shared/state/sessionActivity";
+import { sessionHasActivity } from "../../shared/state/sessionActivity";
 import type { AppStore } from "../../shared/state/store";
 import { finishTask, getTaskSnapshot, registerTask } from "../../shared/state/taskRegistry";
 import { prepareSessionProfile } from "../model-settings/profiles/prepareSessionProfile";
@@ -11,7 +11,7 @@ import { sameData } from './useExecutionStore';
 type EditSnapshot = { selectedId: string; editing: api.SessionDefinition | null };
 interface SessionLoadOptions {
   store: AppStore; cfg: api.AppConfig | null; t: ReturnType<typeof useI18n>['t'];
-  stopExisting: boolean; editing: api.SessionDefinition | null; hasUnsavedChanges: boolean;
+  editing: api.SessionDefinition | null; hasUnsavedChanges: boolean;
   currentEdit: RefObject<EditSnapshot>; currentSelection: RefObject<string>; currentLoad: RefObject<object | null>;
   setBusyId: Dispatch<SetStateAction<string | null>>; setLoadingId: Dispatch<SetStateAction<string | null>>;
   setNotice: Dispatch<SetStateAction<string | null>>; setFailure: Dispatch<SetStateAction<string | null>>;
@@ -24,8 +24,9 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export async function loadSession(definition: api.SessionDefinition, { store, cfg, t, stopExisting, editing, hasUnsavedChanges, currentEdit, currentSelection, currentLoad, setBusyId, setLoadingId, setNotice, setFailure, updateStatus, setEditing, refresh }: SessionLoadOptions) {
-    if (sessionHasActivity(definition.id) || (stopExisting && anySessionActivity())) {
+export async function loadSession(definition: api.SessionDefinition, { store, cfg, t, editing, hasUnsavedChanges, currentEdit, currentSelection, currentLoad, setBusyId, setLoadingId, setNotice, setFailure, updateStatus, setEditing, refresh }: SessionLoadOptions) {
+    // Other sessions keep running, so only a reply on this session blocks the load.
+    if (sessionHasActivity(definition.id)) {
       setFailure(t("ui.sessionActiveResponseLoad"));
       return;
     }
@@ -77,7 +78,7 @@ export async function loadSession(definition: api.SessionDefinition, { store, cf
           && sameData({ selectedId: runnableDefinition.id, editing: current }, editSnapshot) ? structuredClone(prepared) : current);
       }
       if (cancelRequested || getTaskSnapshot().find(task => task.id === taskId)?.state !== 'running') throw new IpcError('cancelled', 'Session load cancelled.');
-      const loaded = await api.sessionStart(runnableDefinition.id, launchConfig, stopExisting);
+      const loaded = await api.sessionStart(runnableDefinition.id, launchConfig);
       notifySessionStatusChanged();
       updateStatus(loaded.id, () => loaded);
       finishTask(taskId, "completed");

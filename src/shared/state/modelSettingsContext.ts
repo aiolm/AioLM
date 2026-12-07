@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { AppConfig, ServerStatus, SessionDefinition, SessionStatus } from '../api/types';
 import type { ProfileApplication } from '../config/settingsProfiles';
+import { newSessionDefinition } from '../runtime/sessionUtils';
 
 /** The request-level settings one chat send runs with, read from the profile
  * applied to its target. */
@@ -22,6 +23,19 @@ export interface ModelSettingsRequest {
   temporary?: boolean;
   onApply?: (cfg: AppConfig, application?: ProfileApplication, options?: { temporary?: boolean }) => Promise<void> | void;
 }
+/**
+ * The editor request for picking a model. While the default slot is free the
+ * pick fills it. Once it holds a model, the pick becomes a new session that
+ * loads alongside it, so the editor offers Run instead of only Stop. `config`
+ * is the previewed choice, if any; otherwise the editor starts from `cfg`.
+ */
+export function modelChoiceRequest(cfg: AppConfig, defaultState: ServerStatus['state'], config?: AppConfig, section?: string): ModelSettingsRequest {
+  const step = section ? { section } : {};
+  if (!['running', 'starting', 'stopping'].includes(defaultState)) return { target: { kind: 'default' }, ...step, ...(config ? { config } : {}) };
+  const definition = newSessionDefinition(config ?? cfg);
+  return { target: { kind: 'session', sessionId: definition.id }, definition, ...step };
+}
+
 export interface ModelSettingsContext {
   open: (request: ModelSettingsRequest) => void;
   suspended: boolean;

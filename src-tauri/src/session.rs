@@ -387,28 +387,6 @@ impl SessionManager {
         }
     }
 
-    pub fn cancel_other_pending_starts(&self, keep_id: &str) {
-        let cancelled = {
-            let pending = self
-                .pending_starts
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            let mut cancelled = false;
-            for (id, tokens) in &*pending {
-                if id == keep_id {
-                    continue;
-                }
-                for start in tokens {
-                    cancelled |= !start.cancel.swap(true, Ordering::AcqRel);
-                }
-            }
-            cancelled
-        };
-        if cancelled {
-            self.notify_launch_change();
-        }
-    }
-
     /// Fetch the tracked entry for `id`, creating one named `name` if this is
     /// the first time this id has been seen.
     pub fn get_or_create(&self, id: &str, name: &str) -> Result<Arc<SessionEntry>, String> {
@@ -464,18 +442,6 @@ impl SessionManager {
             })
             .collect()
     }
-}
-
-/// Every id a "stop existing sessions before loading" policy must terminate
-/// before `starting_id` comes up: every currently tracked id except itself.
-/// Pure and side-effect-free so the policy decision is unit-testable without
-/// spawning any process.
-pub fn ids_to_stop_for_policy(all_ids: &[String], starting_id: &str) -> Vec<String> {
-    all_ids
-        .iter()
-        .filter(|id| id.as_str() != starting_id)
-        .cloned()
-        .collect()
 }
 
 /// Reserve an ephemeral loopback port, then release it immediately so
@@ -803,22 +769,6 @@ mod tests {
     }
 
     #[test]
-    fn cancel_other_pending_starts_leaves_target_intact() {
-        let manager = Arc::new(SessionManager::new());
-        let keep = manager
-            .begin_pending_launch("keep", PendingLaunch::new("models/keep.gguf", None))
-            .unwrap();
-        let other = manager
-            .begin_pending_launch("other", PendingLaunch::new("models/other.gguf", None))
-            .unwrap();
-        manager.cancel_other_pending_starts("keep");
-        assert!(!keep.is_cancelled());
-        assert!(other.is_cancelled());
-        assert!(manager.pending_launch("keep").is_some());
-        assert!(manager.pending_launch("other").is_none());
-    }
-
-    #[test]
     fn registry_creates_reuses_and_forgets_entries_independently() {
         let manager = SessionManager::new();
         assert!(manager.get("s1").is_none());
@@ -857,24 +807,6 @@ mod tests {
         drop(second_pending);
         let replacement = manager.begin_pending_start("queued").unwrap();
         assert!(!replacement.cancel_flag().load(Ordering::Acquire));
-    }
-
-    #[test]
-    fn stop_existing_policy_targets_every_other_tracked_session() {
-        let all = vec!["default".to_string(), "s1".to_string(), "s2".to_string()];
-        let mut to_stop = ids_to_stop_for_policy(&all, "s1");
-        to_stop.sort();
-        assert_eq!(to_stop, vec!["default".to_string(), "s2".to_string()]);
-
-        // Starting a brand-new id (not yet tracked) still spares nothing that
-        // already exists.
-        let mut to_stop = ids_to_stop_for_policy(&all, "s3-not-yet-created");
-        to_stop.sort();
-        assert_eq!(to_stop, all);
-
-        let mut to_stop = ids_to_stop_for_policy(&all, DEFAULT_SESSION_ID);
-        to_stop.sort();
-        assert_eq!(to_stop, vec!["s1".to_string(), "s2".to_string()]);
     }
 
     #[test]

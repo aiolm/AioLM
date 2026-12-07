@@ -29,6 +29,16 @@ export function defaultSessionDefinition(cfg: AppConfig): SessionDefinition {
   };
 }
 
+/**
+ * A fresh session for `cfg`'s model and execution settings. Sessions always
+ * load alongside each other, so this is how a second model is started while
+ * another one is up. The name stays empty until the first save, which names it
+ * after the model the user finally picked.
+ */
+export function newSessionDefinition(cfg: AppConfig): SessionDefinition {
+  return { ...defaultSessionDefinition(cfg), execution: sessionExecutionSettings(cfg) };
+}
+
 export function sessionPort(status: Pick<SessionStatus, "port" | "url"> | null | undefined, fallback = 0): number {
   if (typeof status?.port === "number" && status.port > 0) return status.port;
   const match = status?.url?.match(/:(\d+)(?:\/|$)/);

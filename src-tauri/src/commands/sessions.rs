@@ -1,7 +1,7 @@
 //! Named model session IPC.
 use super::server::{
     acquire_launch_operation, ensure_no_active_requests, prepare_launch_for_operation,
-    start_on_target, stop_models_for_replacement, stop_session_by_id,
+    start_on_target, stop_session_by_id,
 };
 use crate::error::AppError;
 use crate::{config, server, session, state::AppState};
@@ -9,9 +9,8 @@ use std::sync::atomic::Ordering;
 use tauri::State;
 use uuid::Uuid;
 
-/// Load one session's model bundle, honoring the "stop existing sessions on
-/// load" policy (`stop_existing` overrides the persisted default for this
-/// call only). `session_id` may be `"default"`/empty to (re)start the
+/// Load one session's model bundle. Other sessions keep running: a load
+/// never stops any session but the one it (re)starts. `session_id` may be `"default"`/empty to (re)start the
 /// legacy single session, an existing tracked id to restart it in place, or
 /// a new id (typically a UUID the frontend generates) to start an
 /// additional session alongside whatever is already running.
@@ -20,26 +19,16 @@ pub(crate) async fn session_start(
     state: State<'_, AppState>,
     session_id: String,
     cfg: config::AppConfig,
-    stop_existing: Option<bool>,
     persist: Option<bool>,
     operation_id: Option<String>,
 ) -> Result<session::SessionStatus, AppError> {
-    run_session_start(
-        &state,
-        session_id,
-        cfg,
-        stop_existing,
-        persist,
-        operation_id,
-    )
-    .await
+    run_session_start(&state, session_id, cfg, persist, operation_id).await
 }
 
 pub(super) async fn run_session_start(
     state: &AppState,
     session_id: String,
     cfg: config::AppConfig,
-    stop_existing: Option<bool>,
     persist: Option<bool>,
     operation_id: Option<String>,
 ) -> Result<session::SessionStatus, AppError> {
@@ -52,7 +41,7 @@ pub(super) async fn run_session_start(
         }
     };
     // Status views report this session as starting from here on, through the
-    // queue wait, validation and the stop of replaced sessions.
+    // queue wait and validation.
     let pending = state.sessions.begin_pending_launch(
         &id,
         session::PendingLaunch::new(&cfg.active_model, operation_id.as_deref()),
@@ -65,11 +54,7 @@ pub(super) async fn run_session_start(
     if launch_cancel.load(Ordering::Acquire) {
         return Err(AppError::cancelled("server start cancelled"));
     }
-    let policy = match stop_existing {
-        Some(explicit) => explicit,
-        None => config::load_result()?.stop_existing_sessions_on_load,
-    };
-    ensure_no_active_requests(state, &id, policy)?;
+    ensure_no_active_requests(state, &id)?;
     let name = Some(crate::model_names::resolve_display_name(
         cfg.active_model.trim(),
     ))
@@ -86,13 +71,7 @@ pub(super) async fn run_session_start(
             .map(crate::launch_jobs::ServingLaunch::operation_id),
     )
     .await?;
-    ensure_no_active_requests(state, &id, policy)?;
-    if launch_cancel.load(Ordering::Acquire) {
-        return Err(AppError::cancelled("server start cancelled"));
-    }
-    if policy {
-        stop_models_for_replacement(state, &id, Some(&launch_cancel)).await?;
-    }
+    ensure_no_active_requests(state, &id)?;
     if launch_cancel.load(Ordering::Acquire) {
         return Err(AppError::cancelled("server start cancelled"));
     }
@@ -308,7 +287,6 @@ mod tests {
             &state,
             "synthetic-new".into(),
             cfg,
-            Some(true),
             Some(false),
             None,
         );

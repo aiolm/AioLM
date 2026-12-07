@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import * as api from '../../shared/api';
 import { executionSettings } from '../../shared/config/executionSettings';
 import { type ProfileApplication } from '../../shared/config/settingsProfiles';
@@ -36,6 +36,8 @@ export interface ModelSettingsDialogProps {
   mode: 'default' | 'session' | 'benchmark' | 'project'; initialSection?: string;
   /** The owner closes this editor after durable save and launch acceptance. */
   onApply: (cfg: api.AppConfig, intent: 'save' | 'start' | 'apply', profiles: ProfileEditorResult) => Promise<void>;
+  /** Starts the draft as a new saved session while this target keeps running. */
+  onStartNew?: (cfg: api.AppConfig, profiles: ProfileEditorResult) => Promise<void>;
   onProfileCommit: (cfg: api.AppConfig, edit: ProfileEditorResult, applyTarget: boolean, profileId?: string) => Promise<ProfileCommitResult>;
   onReloadProfile: (draft: api.AppConfig, profileId?: string) => Promise<ProfileCommitResult>;
   onClose: () => void; onManageRuntimes?: () => void;
@@ -44,14 +46,15 @@ export interface ModelSettingsDialogProps {
   liveConfig?: api.AppConfig;
   initialApplication?: ProfileApplication; liveApplication?: ProfileApplication; sessionId?: string;
   requireModelSelection?: boolean;
-  executionNotice?: ReactNode; onCancelStart?: () => void;
+  onCancelStart?: () => void;
   /** Stops this target. Offered in place of a launch while the model is up. */
   onStop?: () => void;
 }
 /** A target-scoped editor. No configuration or model-profile writes happen on preview. */
 export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
   const controller = useModelSettingsDialogController(props);
-  const { open, targetLabel, mode, onClose, onManageRuntimes, liveState, executionNotice, onCancelStart, onStop, preflightState, t, locale, copy, flowCopy, profileCopy, id, baseline, settings, cfg, llama, external, runtimeSchema, setProviderReady, profileBannerTarget, setProfileBannerTarget, error, applying, starting, pending, setPending, pendingCancel, cancelPending, confirmIntent, setConfirmIntent, invalid, providerOptionsPending, profileDirty, setProfileDirty, resourceError, resourceRevision, setResourceRevision, overlay, setOverlay, runtime, catalog, selectedMetadata, disabled, closingStart, benchmark, profiles, runtimeSelection, dialog, heading, body, scroller, startButton, cancelFocus, flowHeading, profilePreview, setProfilePreview, canProfile, canModel, canOptions, step, navigateStep, continueStep, manageRuntimes, running, live, serverChanged, startText, executionCopy, stateText, liveMatches, profileItems, defaultProfileId, displayId, profileInUse, saveTarget, working, pathPending, change, guarded, closeEditor, resetProfile, commitProfile, revertProfile, selectProfile, apply, requestStart, runtimeKnown, runtimeMissing, runtimeSelected, chooseProvider, device, selected, compatibility, supportedInputs, compatibilityBlocked, incomplete, setupGaps, launchStage, onDialogKeyDown, onDialogFocus } = controller;
+  const { open, targetLabel, mode, onClose, onManageRuntimes, liveState, onCancelStart, onStop, preflightState, t, locale, copy, flowCopy, profileCopy, id, baseline, settings, cfg, llama, external, runtimeSchema, setProviderReady, profileBannerTarget, setProfileBannerTarget, error, applying, starting, pending, setPending, pendingCancel, cancelPending, confirmIntent, setConfirmIntent, invalid, providerOptionsPending, profileDirty, setProfileDirty, resourceError, resourceRevision, setResourceRevision, overlay, setOverlay, runtime, catalog, selectedMetadata, disabled, closingStart, benchmark, profiles, runtimeSelection, dialog, heading, body, scroller, startButton, cancelFocus, flowHeading, profilePreview, setProfilePreview, canProfile, canModel, canOptions, step, navigateStep, continueStep, manageRuntimes, running, live, serverChanged, startText, executionCopy, stateText, liveMatches, profileItems, defaultProfileId, displayId, profileInUse, saveTarget, working, pathPending, change, guarded, closeEditor, resetProfile, commitProfile, revertProfile, selectProfile, apply, requestStart, requestStartNew, runtimeKnown, runtimeMissing, runtimeSelected, chooseProvider, device, selected, compatibility, supportedInputs, compatibilityBlocked, incomplete, setupGaps, launchStage, onDialogKeyDown, onDialogFocus } = controller;
+  const startBlocked = disabled || providerOptionsPending || invalid.size > 0 || profileDirty || pathPending || !cfg.active_model.trim() || !runtimeSelected || incomplete || compatibilityBlocked || (!llama && catalog.loading) || !runtimeKnown || runtimeMissing;
   const [optionsVisited, setOptionsVisited] = useState(() => step === 'options');
   if (step === 'options' && !optionsVisited) setOptionsVisited(true);
   const mountEditors = !llama || step === 'options' || optionsVisited;
@@ -117,7 +120,7 @@ export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
               <ProgressBar label={`${targetLabel} · ${modelDisplayName(cfg.active_model)}: ${launchStage}`} />
             </div>}
             {providerOptionsPending && <p className="app-section-hint" role="status">{copy.checkingOptions}</p>}
-            <div className="model-settings-notices">{profileInUse && <FeedbackBanner tone="info">{copy.profileInUse}</FeedbackBanner>}{profileDirty && <FeedbackBanner tone="warning">{copy.profilePending}</FeedbackBanner>}{pathPending && <FeedbackBanner tone="warning">{copy.pathPending}</FeedbackBanner>}{executionNotice}{error && <LaunchFailureNotice text={error} locale={locale} />}{invalid.size > 0 && <FeedbackBanner tone="error">{copy.invalid} ({[...invalid].map(key => {
+            <div className="model-settings-notices">{profileInUse && <FeedbackBanner tone="info">{copy.profileInUse}</FeedbackBanner>}{profileDirty && <FeedbackBanner tone="warning">{copy.profilePending}</FeedbackBanner>}{pathPending && <FeedbackBanner tone="warning">{copy.pathPending}</FeedbackBanner>}{error && <LaunchFailureNotice text={error} locale={locale} />}{invalid.size > 0 && <FeedbackBanner tone="error">{copy.invalid} ({[...invalid].map(key => {
               if (key === 'provider-options') return profileFieldLabel('provider_options', locale);
               if (key === 'gpu_tensor_split') return profileFieldLabel('tensor_split', locale);
               if (key.startsWith('provider:') || key.startsWith('schema:')) {
@@ -140,8 +143,11 @@ export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
             {step !== 'runtime' && <button type="button" className="app-button app-button--secondary" disabled={disabled || profileDirty} onClick={() => navigateStep(step === 'profile' ? 'runtime' : step === 'model' ? 'profile' : 'model')}>{step === 'profile' ? flowCopy.backRuntime : step === 'model' ? flowCopy.backProfile : flowCopy.backModel}</button>}
             {step !== 'options' && <button type="button" className={step === 'model' ? 'app-button app-button--secondary' : 'app-button app-button--primary'} disabled={disabled || profileDirty || !runtimeSelection || step === 'profile' && !!profilePreview && profilePreview !== displayId} onClick={continueStep}>{step === 'runtime' ? flowCopy.nextProfile : step === 'profile' ? flowCopy.nextModel : flowCopy.nextOptions}</button>}
             {(step === 'model' || step === 'options') && !benchmark && mode !== 'project' && (live
-              ? <button type="button" className="app-button app-button--danger" disabled={disabled || liveState === 'stopping' || !onStop} onClick={() => onStop?.()}><StableLabel value={liveState === 'stopping' ? t('status.working') : t('action.stop')} labels={[t('action.stop'), t('status.working')]} /></button>
-              : <button type="button" ref={startButton} className="app-button app-button--primary" disabled={disabled || providerOptionsPending || invalid.size > 0 || profileDirty || pathPending || !cfg.active_model.trim() || !runtimeSelected || incomplete || compatibilityBlocked || (!llama && catalog.loading) || !runtimeKnown || runtimeMissing} onClick={requestStart}>{startText}</button>)}
+              ? <>
+                <button type="button" className="app-button app-button--danger" disabled={disabled || liveState === 'stopping' || !onStop} onClick={() => onStop?.()}><StableLabel value={liveState === 'stopping' ? t('status.working') : t('action.stop')} labels={[t('action.stop'), t('status.working')]} /></button>
+                {requestStartNew && <button type="button" className="app-button app-button--primary" disabled={startBlocked} onClick={requestStartNew}>{copy.startNew}</button>}
+              </>
+              : <button type="button" ref={startButton} className="app-button app-button--primary" disabled={startBlocked} onClick={requestStart}>{startText}</button>)}
             {(step === 'model' || step === 'options') && benchmark && (
               <button type="button" className="app-button app-button--primary" disabled={disabled || providerOptionsPending || invalid.size > 0 || profileDirty || pathPending || !cfg.active_model.trim() || !runtimeSelected || incomplete || compatibilityBlocked} onClick={() => void apply('apply')}>{copy.applyBenchmark}</button>
             )}
@@ -156,13 +162,13 @@ export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
       {confirmIntent && (() => {
         const savedPrompt = benchmark ? '' : profiles.savedApplication.system_prompt;
         const currentPrompt = benchmark ? '' : profiles.systemPrompt;
-        return <ConfirmDialog open={open} title={(confirmIntent === 'start' ? copy.startConfirmTitle : copy.saveConfirmTitle).replace('{name}', profileDisplayName(profiles.selected, locale))}
+        return <ConfirmDialog open={open} title={(confirmIntent !== 'save' ? copy.startConfirmTitle : copy.saveConfirmTitle).replace('{name}', profileDisplayName(profiles.selected, locale))}
           description={changeCount(baseline, settings, savedPrompt, currentPrompt) === 0
             ? copy.saveConfirmUnchanged
             : <SettingsChangeList saved={baseline} current={settings} savedPrompt={savedPrompt} currentPrompt={currentPrompt}
               runtimeOptions={runtime.options} runtimeVerified={runtime.verified} runtimeConfig={cfg} />}
           scrollableDescription
-          confirmLabel={confirmIntent === 'start' ? copy.startConfirmAction : copy.saveConfirmAction} cancelLabel={copy.cancel} tone="primary" busy={disabled}
+          confirmLabel={confirmIntent !== 'save' ? copy.startConfirmAction : copy.saveConfirmAction} cancelLabel={copy.cancel} tone="primary" busy={disabled}
           onCancel={() => setConfirmIntent(null)} onConfirm={() => { const intent = confirmIntent; setConfirmIntent(null); void apply(intent); }} />;
       })()}
     </OverlayContainerContext.Provider>

@@ -9,7 +9,7 @@ import type { Locale } from '../../shared/i18n/i18n';
 import { modelDisplayName } from '../../shared/lib/displayPaths';
 import { isLifecycleCancellation } from '../../shared/lib/serverLifecycle';
 import { notifySessionStatusChanged, sessionConfig } from '../../shared/runtime/sessionUtils';
-import { anySessionActivity, sessionHasActivity } from '../../shared/state/sessionActivity';
+import { sessionHasActivity } from '../../shared/state/sessionActivity';
 import type { AppStore } from '../../shared/state/store';
 import { finishTask, getTaskSnapshot, registerTask, removeTask, updateTask } from '../../shared/state/taskRegistry';
 import { type ModelSettingsRequest } from '../../shared/state/modelSettingsContext';
@@ -262,7 +262,7 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
       const cached = liveProfiles.current.get(id);
       if (cached && (cached.pid !== status?.pid || cached.model !== live.active_model)) liveProfiles.current.delete(id);
       const requestOnly = status?.state === 'running' && !serverSettingsChanged(live, next);
-      if (intent === 'start' && (sessionHasActivity(id) || (status?.active_requests ?? 0) > 0 || (current.stop_existing_sessions_on_load !== false && (anySessionActivity() || list.some(session => (session.active_requests ?? 0) > 0))))) throw new Error(copy.activity);
+      if (intent === 'start' && (sessionHasActivity(id) || (status?.active_requests ?? 0) > 0)) throw new Error(copy.activity);
       if (status?.state === 'running' && !liveProfiles.current.has(id)) liveProfiles.current.set(id, { model: live.active_model, pid: status.pid,
         application: structuredClone(resolveProfileApplicationOrDefault(live, profileLibrary(live), appliedProfile(live, id), profileTargetKey(live.active_model, id, providerOf(live))).application) });
       assertNotCancelled();
@@ -284,6 +284,9 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
             if (source[field] !== original[field] && source[field] !== metadata[field]) throw new Error(copy.conflict + field);
             Object.assign(metadataPatch, { [field]: metadata[field] });
           }
+          // A session saved for the first time without a name is named after
+          // the model it was saved with, as the library names its sessions.
+          if (!latestDefinition && !(metadataPatch.name ?? source.name).trim()) metadataPatch.name = modelDisplayName(resolved.active_model);
           application = { ...application, model: resolved.active_model, settings: profileSettingsSnapshot(resolved) };
           return profileTargetConfigPatch(latestCfg, resolved, mergeProfileEditor(latestCfg, { ...edit, application }, id), { ...source, ...metadataPatch });
         });

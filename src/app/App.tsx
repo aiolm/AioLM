@@ -42,6 +42,7 @@ import { usePendingDeletionCleanup } from '../features/models/usePendingDeletion
 import { executionText } from '../shared/i18n/executionI18n';
 import type { ExecutionSection } from '../features/models/ModelWorkspace';
 import { ModelSettingsProvider, useModelSettings, MANAGE_MODEL_RUNTIMES } from '../features/model-settings/ModelSettingsProvider';
+import { modelChoiceRequest } from '../shared/state/modelSettingsContext';
 import AppUpdateNotice from '../features/updates/AppUpdateNotice';
 import RuntimeFailureDetails from '../shared/ui/RuntimeFailureDetails';
 
@@ -345,7 +346,11 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
     window.addEventListener("keydown", onShortcut);
     return () => window.removeEventListener("keydown", onShortcut);
   }, []);
-  const openModels = () => { modelSettings.open({ target: { kind: 'default' }, section: 'model' }); };
+  // Choosing a model while the default slot is loaded starts a new session beside it.
+  const openModels = () => {
+    const cfg = store.getConfig();
+    modelSettings.open(cfg ? modelChoiceRequest(cfg, store.status.state, undefined, 'model') : { target: { kind: 'default' }, section: 'model' });
+  };
   const openTuning = () => { navigate("tuning"); };
   const openProfiles = () => { navigate("profiles"); };
   const openModelSettingsSection = (section: "runtime" | "tuning" | "sampling" | "reasoning" | "adapters" | "advanced" | "profiles") => {
@@ -382,14 +387,9 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   const configureDownloadedModel = ({ path, projector }: { path: string; projector?: boolean }) => {
     const cfg = store.getConfig();
     if (!cfg) return;
-    const config = projector
-      ? { ...cfg, mmproj: path }
-      : { ...cfg, ...previewExecution(cfg, path), active_model: path };
-    modelSettings.open({
-      target: { kind: 'default' },
-      config,
-      section: projector ? 'adapters' : 'model',
-    });
+    // A projector attaches to the default slot's model; a new model may load beside it.
+    if (projector) modelSettings.open({ target: { kind: 'default' }, config: { ...cfg, mmproj: path }, section: 'adapters' });
+    else modelSettings.open(modelChoiceRequest(cfg, store.status.state, { ...cfg, ...previewExecution(cfg, path), active_model: path }, 'model'));
   };
   const startDefaultSession = async () => {
     const cfg = store.getConfig();
@@ -450,7 +450,7 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
     ? focusedBusy || focusedSession.state === "stopping" ? t("status.working") : focusedRetry ? t("action.start") : t("action.stop")
     : serverActionLabel;
   const canControlHeader = !headerStopBlocked && (headerTargetsSession
-    ? !focusedBusy && (focusedFailed ? !(focusedRetry && headerSessions.concurrentPending) : focusedCanStop)
+    ? !focusedBusy && (focusedFailed || focusedCanStop)
     : Boolean(store.cfg) && !isStoppingOrBusy);
   const headerCopy = headerSessionsCopy[locale];
   // A live named session that was never saved is described from its summary, as the model library does.

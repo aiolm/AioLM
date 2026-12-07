@@ -819,7 +819,7 @@ describe('model launch preparation', () => {
       await act(async () => { await apply(dialog, dialog.initialConfig, 'start'); });
       await waitFor(() => expect(mocks.sessionStart).toHaveBeenCalledOnce());
       const task = getTaskSnapshot().find(item => item.state === 'running')!;
-      expect(mocks.sessionStart).toHaveBeenCalledWith('work', expect.objectContaining({ active_model: 'work.gguf' }), dialog.initialConfig.stop_existing_sessions_on_load, { persist: false, operationId: task.id });
+      expect(mocks.sessionStart).toHaveBeenCalledWith('work', expect.objectContaining({ active_model: 'work.gguf' }), { persist: false, operationId: task.id });
       await act(async () => { await task.cancel!(); });
       expect(mocks.cancelLaunch).toHaveBeenCalledExactlyOnceWith(task.id, 'work');
       await act(async () => readiness.resolve(running(dialog.initialConfig, 'work')));
@@ -870,8 +870,8 @@ describe('model launch preparation', () => {
     expect(store.stop).not.toHaveBeenCalled();
   });
 
-  it.each(['default', 'session'] as const)('keeps the accepted stop policy when preferences change during a normalized %s launch', async kind => {
-    const store = createTestStore({ stop_existing_sessions_on_load: false, sessions: [namedSession()] });
+  it.each(['default', 'session'] as const)('completes a normalized %s launch while another session is responding', async kind => {
+    const store = createTestStore({ sessions: [namedSession()] });
     const preflight = deferred<AppConfig>();
     mocks.preflightLaunch.mockReturnValueOnce(preflight.promise);
     const target: ModelSettingsRequest['target'] = kind === 'default' ? { kind } : { kind, sessionId: 'work' };
@@ -880,22 +880,44 @@ describe('model launch preparation', () => {
     await waitFor(() => expect(mocks.preflightLaunch).toHaveBeenCalledOnce());
     const captured = structuredClone(defined(mocks.preflightLaunch.mock.calls[0])[0]);
     const operationId = defined(mocks.preflightLaunch.mock.calls[0])[1];
-    await act(async () => { await store.updateConfig({ stop_existing_sessions_on_load: true }); });
     setSessionActivity(kind === 'default' ? 'work' : 'default', true);
     await act(async () => { preflight.resolve({ ...captured, ctx_size: 8192 }); });
     await waitFor(() => expect(getTaskSnapshot().find(task => task.id === operationId)?.state).toBe('completed'));
     const saved = store.getConfig()!;
-    expect(saved.stop_existing_sessions_on_load).toBe(true);
     const savedTarget = kind === 'session' ? sessionConfig(saved, saved.sessions!.find(session => session.id === 'work')!) : saved;
     expect(savedTarget.ctx_size).toBe(8192);
   });
 
-  it('blocks a default launch that would interrupt another active response', async () => {
-    const store = createTestStore({ stop_existing_sessions_on_load: true });
+  it('blocks a default launch only for a response on the default target itself', async () => {
+    const store = createTestStore();
     const dialog = await open(store, { target: { kind: 'default' } });
-    setSessionActivity('work', true);
+    setSessionActivity('default', true);
     await act(async () => { await expect(apply(dialog, dialog.initialConfig, 'start')).rejects.toThrow('current response'); });
     expect(mocks.preflightLaunch).not.toHaveBeenCalled(); expect(store.start).not.toHaveBeenCalled();
+    setSessionActivity('default', false);
+    setSessionActivity('work', true);
+    await act(async () => { await apply(dialog, dialog.initialConfig, 'start'); });
+    await waitFor(() => expect(store.start).toHaveBeenCalledOnce());
+  });
+
+  it('starts a live default draft as a new saved session beside it', async () => {
+    const store = createTestStore();
+    const live = running(store.cfg!); store.status = live;
+    mocks.serverStatus.mockResolvedValue(live);
+    const dialog = await open(store, { target: { kind: 'default' } });
+    expect(dialog.onStartNew).toBeDefined();
+    const draft = { ...dialog.initialConfig, active_model: 'models/second.gguf', ctx_size: 4096 };
+    await act(async () => { await dialog.onStartNew!(draft, editorResult(dialog, draft)); });
+    await waitFor(() => expect(mocks.sessionStart).toHaveBeenCalledOnce());
+    const created = defined(store.cfg!.sessions?.find(session => session.models.primary_model === 'models/second.gguf'));
+    expect(created.id).not.toBe('default');
+    expect(created.name).toBe('second.gguf');
+    expect(sessionConfig(store.cfg!, created).ctx_size).toBe(4096);
+    expect(mocks.sessionStart).toHaveBeenCalledWith(created.id, expect.objectContaining({ active_model: 'models/second.gguf', ctx_size: 4096 }), expect.objectContaining({ persist: false }));
+    // The running default keeps its model and settings.
+    expect(store.cfg!.active_model).toBe(live.model);
+    expect(store.stop).not.toHaveBeenCalled(); expect(store.start).not.toHaveBeenCalled(); expect(mocks.sessionStop).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByTestId('settings-dialog')).not.toBeInTheDocument());
   });
 
   it('stops the default target from inside the dialog', async () => {
@@ -1144,7 +1166,7 @@ describe('session polling', () => {
     expect(mocks.dialog?.liveApplication?.system_prompt).toBe('Old prompt');
   });
 
-  it('updates the load-policy notice when another session arrives, stops or disappears', async () => {
+  it('offers a new-session launch only while its own session is live', async () => {
     const store = createTestStore({ sessions: [namedSession()] });
     const cfg = sessionConfig(store.cfg!, defined(store.cfg!.sessions![0]));
     const selected = running(cfg, 'work');
@@ -1153,19 +1175,17 @@ describe('session polling', () => {
     mocks.sessionList.mockImplementation(async () => statuses);
     await open(store, { target: { kind: 'session', sessionId: 'work' } });
     await initialPoll();
-    expect(mocks.dialog?.executionNotice).toBeUndefined();
+    expect(mocks.dialog?.onStartNew).toBeDefined();
 
+    // Other sessions coming and going never change what this target offers.
     statuses = [selected, { ...running(cfg, 'other'), state: 'starting' }];
     await pollSessions();
-    expect(mocks.dialog?.executionNotice).toBeTruthy();
-    statuses = [selected, { ...running(cfg, 'other'), state: 'stopped' }];
-    await pollSessions();
-    expect(mocks.dialog?.executionNotice).toBeUndefined();
+    expect(mocks.dialog?.onStartNew).toBeDefined();
     statuses = [{ ...running(cfg, 'other'), state: 'running' }];
     await pollSessions();
     expect(mocks.dialog?.liveState).toBe('stopped');
     expect(mocks.dialog?.liveConfig).toBeUndefined();
-    expect(mocks.dialog?.executionNotice).toBeTruthy();
+    expect(mocks.dialog?.onStartNew).toBeUndefined();
   });
 
   it('refreshes the editor label and missing-session feedback when the locale changes between polls', async () => {

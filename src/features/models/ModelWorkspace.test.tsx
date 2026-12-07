@@ -82,12 +82,14 @@ describe('model management and settings', () => {
     if (state === 'stopped') expect(remove).toBeEnabled();
     else expect(remove).toBeDisabled();
   });
-  it('opens a model draft while preserving the saved model and running server', async () => {
+  it('opens a model chosen beside a running model as a new session draft', async () => {
     const base = createTestStore({ active_model: 'a.gguf' }); base.status = { state: 'running', model: 'a.gguf' };
     mount(base);
     const stored = vi.spyOn(Storage.prototype, 'setItem');
     fireEvent.click(await findModelButton('b.gguf'));
-    expect(settings.open).toHaveBeenCalledWith(match.objectContaining({ target: { kind: 'default' }, config: match.objectContaining({ active_model: 'b.gguf' }) }));
+    const request = vi.mocked(settings.open).mock.calls[0]![0];
+    expect(request.target).toEqual({ kind: 'session', sessionId: request.definition?.id });
+    expect(request.definition?.models.primary_model).toBe('b.gguf');
     expect(base.cfg?.active_model).toBe('a.gguf');
     expect(base.start).not.toHaveBeenCalled(); expect(base.stop).not.toHaveBeenCalled(); expect(base.updateConfig).not.toHaveBeenCalled();
     expect(stored).not.toHaveBeenCalled(); stored.mockRestore();

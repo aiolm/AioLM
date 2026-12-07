@@ -651,8 +651,6 @@ export default {
     "sessionDelete": "Remove",
     "sessionEnabled": "Available to load",
     "sessionEmpty": "No saved sessions yet. Create one from the current model settings.",
-    "sessionStopExisting": "Stop existing sessions when loading",
-    "sessionStopExistingHint": "Stop other model sessions before starting a new one. Turn this off to keep them running together.",
     "sessionNoModel": "No primary model selected",
     "sessionActiveResponseLoad": "Stop the active response before loading a model.",
     "sessionActiveResponseUnload": "Stop the active response before unloading its model.",

@@ -3,7 +3,7 @@ import * as api from '../../shared/api/index';
 import type { ChatTextKey } from '../../shared/i18n/chatI18n';
 import { isLifecycleCancellation } from '../../shared/lib/serverLifecycle';
 import { notifySessionStatusChanged } from '../../shared/runtime/sessionUtils';
-import { anySessionActivity, sessionHasActivity } from '../../shared/state/sessionActivity';
+import { sessionHasActivity } from '../../shared/state/sessionActivity';
 import { finishTask, getTaskSnapshot, registerTask, updateTask } from '../../shared/state/taskRegistry';
 import { prepareSessionProfile } from '../model-settings/profiles/prepareSessionProfile';
 import type { ChatSessionOptions } from './useChatSession';
@@ -37,7 +37,7 @@ export function useChatSessionLoad({ store, modelSettings, t, selectedSessionId,
     if (selectedSessionId === 'default') { openModelSettings(); return; }
     const latest = store.getConfig?.() ?? store.cfg;
     if (!latest) return;
-    if (sessionHasActivity(selectedSessionId) || ((latest.stop_existing_sessions_on_load ?? true) && anySessionActivity())) {
+    if (sessionHasActivity(selectedSessionId)) {
       setError(ct('stopActiveResponseBeforeLoad'));
       return;
     }
@@ -68,7 +68,7 @@ export function useChatSessionLoad({ store, modelSettings, t, selectedSessionId,
         setSessionLoadNotice(true);
         return;
       }
-      await api.sessionStart(sessionId, prepared, prepared.stop_existing_sessions_on_load ?? true);
+      await api.sessionStart(sessionId, prepared);
       // A stop can race readiness. Do not leave a late successful launch running
       // after the user cancelled this operation.
       if (operation.cancelled) {

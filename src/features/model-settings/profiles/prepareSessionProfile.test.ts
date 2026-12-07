@@ -13,7 +13,7 @@ function fixture() {
     gpu: { gpu_ids: [], main_gpu: null, split_mode: 'none', tensor_split: [], draft_gpu_id: null },
     execution: { ctx_size: 8192, temperature: 0.2 } };
   const other = { ...structuredClone(definition), id: 'other', name: 'Other', models: { ...definition.models, primary_model: 'models/other.gguf' } };
-  const config: AppConfig = { ...structuredClone(testConfig), sessions: [definition, other], stop_existing_sessions_on_load: false };
+  const config: AppConfig = { ...structuredClone(testConfig), sessions: [definition, other] };
   config.settings_profiles = profileLibrary(config);
   return { config, definition, other };
 }

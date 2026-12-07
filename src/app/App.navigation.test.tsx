@@ -43,7 +43,7 @@ vi.mock("../features/bench/Bench", () => ({ default: function Bench() {
   if (benchmarkLoading) use(benchmarkLoading);
   return <><input aria-label="Benchmark result" />{showBenchmarkCancel && <LocalTaskCancelButton taskId="performance-benchmark-active" onClick={cancelBenchmark}>Cancel benchmark</LocalTaskCancelButton>}</>;
 } }));
-vi.mock("../features/model-settings/ModelSettingsDialog", () => ({ default: ({ open, initialConfig, initialSection, requireModelSelection, onClose }: ModelSettingsDialogProps) => open ? <div role="dialog" aria-label="Model settings editor"><p>{initialSection ?? "model"}</p><input aria-label="Editor model" value={requireModelSelection ? '' : initialConfig.active_model} readOnly /><button onClick={onClose}>Close editor</button></div> : null }));
+vi.mock("../features/model-settings/ModelSettingsDialog", () => ({ default: ({ open, mode, initialConfig, initialSection, requireModelSelection, onClose }: ModelSettingsDialogProps) => open ? <div role="dialog" aria-label="Model settings editor" data-mode={mode}><p>{initialSection ?? "model"}</p><input aria-label="Editor model" value={requireModelSelection ? '' : initialConfig.active_model} readOnly /><button onClick={onClose}>Close editor</button></div> : null }));
 
 function storedPreferenceValues(): unknown {
   const stored: unknown = JSON.parse(localStorage.getItem("aiolm-preferences")!);
@@ -269,14 +269,16 @@ describe("Workspace navigation", () => {
     expect(store.updateConfig).not.toHaveBeenCalled();
   });
 
-  it('shows the loaded model and opens its live settings when another model was saved', async () => {
+  it('names the loaded model and opens model choice as a new session beside it', async () => {
     store = createTestStore({ active_model: 'models/next.gguf', ctx_size: 8192 });
     store.status = { state: 'running', model: 'models/loaded.gguf', execution: { active_model: 'models/loaded.gguf', ctx_size: 4096 } };
     mount();
     expect(screen.queryByText('next.gguf')).not.toBeInTheDocument();
     await chooseModel(screen.getByRole('button', { name: 'Choose model: loaded.gguf' }));
-    await screen.findByRole('dialog', { name: 'Model settings editor' });
-    expect(screen.getByLabelText('Editor model')).toHaveValue('models/loaded.gguf');
+    // The loaded default keeps serving, so the choice can be run beside it.
+    const editor = await screen.findByRole('dialog', { name: 'Model settings editor' });
+    expect(editor).toHaveAttribute('data-mode', 'session');
+    expect(screen.getByLabelText('Editor model')).toHaveValue('models/next.gguf');
     expect(store.cfg?.active_model).toBe('models/next.gguf');
     expect(store.updateConfig).not.toHaveBeenCalled();
   });
@@ -680,7 +682,8 @@ describe("Workspace navigation", () => {
     // A saved failure is retried as that session, never by starting the default model.
     const retry = await screen.findByRole("button", { name: "Load coder.gguf" });
     await act(async () => { fireEvent.click(retry); });
-    expect(load).toHaveBeenCalledWith(coder, expect.objectContaining({ stopExisting: true }));
+    expect(load).toHaveBeenCalledWith(coder, expect.anything());
+    expect(load.mock.calls[0]?.[1]).not.toHaveProperty("stopExisting");
     expect(store.start).not.toHaveBeenCalled();
     view.unmount();
 

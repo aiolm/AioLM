@@ -630,8 +630,6 @@ export default {
     "sessionDelete": "削除",
     "sessionEnabled": "読み込み可能",
     "sessionEmpty": "保存済みセッションはまだありません。現在のモデル設定から作成してください。",
-    "sessionStopExisting": "読み込み時に既存のセッションを停止",
-    "sessionStopExistingHint": "新しいセッションを起動する前に他のモデルセッションを停止します。オフにすると複数のセッションを同時に実行できます。",
     "sessionNoModel": "主モデルが選択されていません",
     "sessionActiveResponseLoad": "モデルを読み込む前に進行中の応答を停止してください。",
     "sessionActiveResponseUnload": "モデルをアンロードする前に進行中の応答を停止してください。",

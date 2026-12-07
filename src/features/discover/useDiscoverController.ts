@@ -6,6 +6,7 @@ import { modelActions } from '../../shared/i18n/modelActions';
 import { useDraftGuard } from '../../shared/state/draftGuard';
 import { refreshHfTokenStatus, useHfTokenStatus } from '../../shared/state/hfTokenStore';
 import { useModelSettings } from '../model-settings/ModelSettingsProvider';
+import { modelChoiceRequest } from '../../shared/state/modelSettingsContext';
 import { previewExecution } from '../../shared/state/modelExecutionState';
 import type { DiscoverProps, DownloadedChoice, DownloadNotice } from './discoverControllerTypes';
 import { discoverTokenCopy } from './discoverTokenCopy';
@@ -132,11 +133,10 @@ export function useDiscoverController({ store, active = true, onSelectModel, onO
         ? { ...cfg, mmproj: choice.path }
         : { ...cfg, ...previewExecution(cfg, choice.path), active_model: choice.path };
       if (modelSettings) {
-        modelSettings.open({
-          target: { kind: 'default' },
-          config,
-          section: choice.projector ? 'adapters' : 'model',
-        });
+        // A projector attaches to the default slot's model; a new model may load beside it.
+        modelSettings.open(choice.projector
+          ? { target: { kind: 'default' }, config, section: 'adapters' }
+          : modelChoiceRequest(cfg, latestStore.current.status.state, config, 'model'));
       } else {
         void guard
           .run(async () => {

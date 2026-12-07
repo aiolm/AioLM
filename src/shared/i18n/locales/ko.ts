@@ -632,8 +632,6 @@ export default {
     "sessionDelete": "제거",
     "sessionEnabled": "로드 가능",
     "sessionEmpty": "저장된 세션이 없습니다. 현재 모델 설정으로 새 세션을 만드세요.",
-    "sessionStopExisting": "로드할 때 기존 세션 중지",
-    "sessionStopExistingHint": "새 세션을 시작하기 전에 다른 모델 세션을 중지합니다. 끄면 여러 세션을 함께 실행할 수 있습니다.",
     "sessionNoModel": "주 모델이 선택되지 않음",
     "sessionActiveResponseLoad": "모델을 로드하기 전에 진행 중인 응답을 중지하세요.",
     "sessionActiveResponseUnload": "모델을 언로드하기 전에 진행 중인 응답을 중지하세요.",

@@ -2,10 +2,7 @@
 use super::*;
 
 async fn start_for_target(state: &AppState, id: &str, operation: &str) -> Result<(), AppError> {
-    let cfg = config::AppConfig {
-        stop_existing_sessions_on_load: true,
-        ..Default::default()
-    };
+    let cfg = config::AppConfig::default();
     if id == "start-server" {
         run_start_server(state, cfg, Some(false), Some(operation.into())).await?;
     } else {
@@ -13,7 +10,6 @@ async fn start_for_target(state: &AppState, id: &str, operation: &str) -> Result
             state,
             id.into(),
             cfg,
-            Some(true),
             Some(false),
             Some(operation.into()),
         )

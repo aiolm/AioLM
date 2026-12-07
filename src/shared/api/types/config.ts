@@ -52,7 +52,6 @@ export interface AppConfig {
   sleep_idle_seconds: number;
   lora_adapters: LoraAdapterConfig[];
   /** Added by the multi-session config schema; optional for older app builds. */
-  stop_existing_sessions_on_load?: boolean;
   /** Hide the window to the system tray on close instead of quitting; on unless saved as `false`. */
   close_to_tray?: boolean;
   /** Start the external API listener on the saved port when the app launches; off unless saved as `true`. */

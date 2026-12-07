@@ -32,7 +32,7 @@ const later: api.SessionDefinition = { ...structuredClone(work), id: 'later', na
 const base = {
   active_model: 'models/default.gguf', mmproj: '', spec_draft_model: '', port: 8080,
   ctx_size: 4096, temperature: 0.7, gpu: structuredClone(work.gpu),
-  sessions: [work, other], stop_existing_sessions_on_load: false,
+  sessions: [work, other],
   synthetic_unrelated: { nested: ['keep exact'] },
 } as unknown as api.AppConfig;
 

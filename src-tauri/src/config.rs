@@ -432,12 +432,6 @@ pub struct AppConfig {
     pub sleep_idle_seconds: i64,
     #[serde(default)]
     pub lora_adapters: Vec<LoraAdapterConfig>,
-    /// Whether starting a session stops every other running session first.
-    /// Defaults to `true` (relying on the container-level `#[serde(default)]`
-    /// above, deliberately with no field-level override) so a config file
-    /// written before multi-session support existed keeps behaving like the
-    /// single-server app it was saved from.
-    pub stop_existing_sessions_on_load: bool,
     /// Whether closing the window hides the app to the system tray instead of
     /// quitting it. Defaults to `true` (relying on the container-level
     /// `#[serde(default)]` above): a fresh installation, and a config file
@@ -591,7 +585,6 @@ impl Default for AppConfig {
             request_timeout_seconds: default_request_timeout_seconds(),
             sleep_idle_seconds: default_sleep_idle_seconds(),
             lora_adapters: Vec::new(),
-            stop_existing_sessions_on_load: true,
             close_to_tray: true,
             start_api_on_launch: false,
             api_listed_models: Vec::new(),

@@ -262,7 +262,7 @@ mod tests {
             models_dir: "current-models".into(),
             port: 9123,
             iters: 7,
-            stop_existing_sessions_on_load: false,
+            close_to_tray: false,
             sessions: vec![SessionDefinition {
                 id: "saved-session".into(),
                 ..Default::default()
@@ -278,7 +278,7 @@ mod tests {
         assert_eq!(merged.models_dir, "current-models");
         assert_eq!(merged.port, 9123);
         assert_eq!(merged.iters, 7);
-        assert!(!merged.stop_existing_sessions_on_load);
+        assert!(!merged.close_to_tray);
         assert_eq!(merged.sessions, latest.sessions);
         assert_eq!(merged.active_model, "selected.gguf");
         assert_eq!(merged.ctx_size, 16384);
@@ -289,7 +289,7 @@ mod tests {
             "iters",
             "sessions",
             "config_version",
-            "stop_existing_sessions_on_load",
+            "close_to_tray",
             "api_key",
         ] {
             assert!(!snapshot.contains_key(forbidden));

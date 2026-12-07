@@ -729,15 +729,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.aiolm-session-popover__option {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  font-size: var(--ui-text-support);
-  color: var(--ui-muted);
-}
-
 .aiolm-session-popover__section {
   display: grid;
   gap: 6px;

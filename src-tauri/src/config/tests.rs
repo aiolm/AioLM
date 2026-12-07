@@ -938,32 +938,29 @@ fn model_source_arguments_survive_migration_for_explicit_runtime_review() {
 }
 
 #[test]
-fn v8_config_migrates_without_panicking_and_defaults_the_session_policy() {
+fn v8_config_migrates_without_panicking() {
     // A config saved before multi-session support existed carries
-    // config_version 8 and has never heard of `stop_existing_sessions_on_load`,
-    // `sessions`, or `gpu`. The version match must not treat 8 as "future"
-    // now that CURRENT_CONFIG_VERSION is 9 (see the v7 regression above
-    // for why this class of bug is easy to reintroduce).
+    // config_version 8 and has never heard of `sessions` or `gpu`. The
+    // version match must not treat 8 as "future" now that
+    // CURRENT_CONFIG_VERSION is newer (see the v7 regression above for why
+    // this class of bug is easy to reintroduce).
     let v8 = serde_json::json!({ "config_version": 8, "models_dir": "models" });
     let migrated = migrate_value(v8).expect("v8 config migrates without panicking");
     assert_eq!(migrated.config_version, CURRENT_CONFIG_VERSION);
-    assert!(
-        migrated.stop_existing_sessions_on_load,
-        "policy must default true for backwards compatibility"
-    );
     assert!(migrated.sessions.is_empty());
     assert!(migrated.gpu.is_empty());
 }
 
 #[test]
-fn stop_existing_sessions_on_load_defaults_true_when_field_is_absent() {
-    let migrated = migrate_value(serde_json::json!({})).expect("empty config migrates");
-    assert!(migrated.stop_existing_sessions_on_load);
-    // An explicit `false` must still be honored, i.e. this is a default,
-    // not a value pinned by migration.
-    let explicit = migrate_value(serde_json::json!({ "stop_existing_sessions_on_load": false }))
-        .expect("explicit policy value migrates");
-    assert!(!explicit.stop_existing_sessions_on_load);
+fn retired_stop_existing_sessions_policy_is_ignored() {
+    // Sessions always load alongside each other now. A config that saved
+    // either value of the old policy still loads, and the key is not kept.
+    for value in [true, false] {
+        let migrated = migrate_value(serde_json::json!({ "stop_existing_sessions_on_load": value }))
+            .expect("retired policy key migrates");
+        let saved = serde_json::to_value(&migrated).unwrap();
+        assert!(saved.get("stop_existing_sessions_on_load").is_none());
+    }
 }
 
 #[test]
@@ -1392,6 +1389,8 @@ mod configuration_contract_tests {
                     source["config_version"] = json!(original_version);
                     source["owned_unknown"] = json!({"exact_original":true});
                     source["ctx_size"] = json!(0);
+                    // Retired load policy: concurrent loading is now always on,
+                    // so an old document carrying it must still load.
                     source["stop_existing_sessions_on_load"] = json!(false);
                     if mode == "versionless" {
                         source.as_object_mut().unwrap().remove("config_version");
@@ -1516,7 +1515,6 @@ mod configuration_contract_tests {
                     }
                     "legacy" | "existing-backup" | "versionless" | "legacy-absent" => {
                         assert_eq!(cfg.ctx_size, 0);
-                        assert!(!cfg.stop_existing_sessions_on_load);
                         if mode == "versionless" {
                             assert_eq!(cfg.spec_draft_n_max, 0);
                             assert_eq!(cfg.spec_draft_p_split, 0.0);

@@ -9,6 +9,7 @@ import { useSessionPolling } from '../../shared/hooks/useSessionPolling';
 import FeedbackBanner from '../../shared/ui/FeedbackBanner';
 import PanelFeedback from '../../shared/ui/PanelFeedback';
 import { useModelSettings } from '../model-settings/ModelSettingsProvider';
+import { modelChoiceRequest } from '../../shared/state/modelSettingsContext';
 import { previewExecution } from '../../shared/state/modelExecutionState';
 import ModelsPanel from './Models';
 import LoadedModels, { type SessionPoll } from './LoadedModels';
@@ -40,8 +41,8 @@ export default function ModelWorkspace({ store, onSelectModel, onNavigate, activ
         const selectable = modelSelectable(model, provider);
         const active_provider = selectable ? provider : registeredProviderIds().find(candidate => modelLoadable(model, candidate)) ?? provider;
         const selected = { ...store.cfg, active_provider };
-        settings.open({ target: { kind: 'default' }, config: { ...selected, ...previewExecution(selected, model.path), active_model: model.path,
-          active_runtime: selectable ? store.cfg.active_runtime : '' } });
+        settings.open(modelChoiceRequest(store.cfg, store.status.state, { ...selected, ...previewExecution(selected, model.path), active_model: model.path,
+          active_runtime: selectable ? store.cfg.active_runtime : '' }));
       }
       else await onSelectModel(model.path);
     } catch (cause) { setError(String(cause)); }

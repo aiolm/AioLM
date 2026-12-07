@@ -351,8 +351,8 @@ describe('execution store', () => {
     const hook = renderHook(() => useExecutionStore(base));
     const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Storage full'); });
     try {
-      await act(async () => { await hook.result.current.store.updateConfig({ sessions: [], stop_existing_sessions_on_load: false }); });
-      expect(base.cfg?.stop_existing_sessions_on_load).toBe(false);
+      await act(async () => { await hook.result.current.store.updateConfig({ sessions: [], close_to_tray: false }); });
+      expect(base.cfg?.close_to_tray).toBe(false);
       expect(write).not.toHaveBeenCalled();
     } finally { write.mockRestore(); }
   });

@@ -17,12 +17,12 @@ it.each(['start', 'stop', 'unload'] as const)('holds the runtime lock while sess
   const ready = { id: 'synthetic-session', name: 'Synthetic session', state: 'running' };
   let operation!: Promise<unknown>;
   act(() => {
-    operation = action === 'start' ? sessionStart('synthetic-session', cfg, false)
+    operation = action === 'start' ? sessionStart('synthetic-session', cfg)
       : action === 'stop' ? sessionStop('synthetic-session') : sessionUnload('synthetic-session');
   });
   expect(result.current).toBe(true);
   expect(invoke).toHaveBeenCalledExactlyOnceWith(`session_${action}`, action === 'start'
-    ? { sessionId: 'synthetic-session', cfg, stopExisting: false } : { sessionId: 'synthetic-session' });
+    ? { sessionId: 'synthetic-session', cfg } : { sessionId: 'synthetic-session' });
   await act(async () => { resolve(action === 'start' ? ready : undefined); expect(await operation).toEqual(action === 'start' ? ready : undefined); });
   expect(result.current).toBe(false);
 });

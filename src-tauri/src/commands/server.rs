@@ -163,15 +163,11 @@ fn ensure_launch_allowed(state: &AppState, launch_cancel: &AtomicBool) -> Result
     Ok(())
 }
 
-/// Starting can replace the selected target and, under the load policy,
-/// every other session. Active responses must finish before that transition.
-pub(super) fn ensure_no_active_requests(
-    state: &AppState,
-    target_id: &str,
-    stop_existing: bool,
-) -> Result<(), AppError> {
+/// Starting replaces only the selected target; other sessions keep running.
+/// Active responses on that target must finish before the transition.
+pub(super) fn ensure_no_active_requests(state: &AppState, target_id: &str) -> Result<(), AppError> {
     let mut targets = Vec::new();
-    if target_id == session::DEFAULT_SESSION_ID || stop_existing {
+    if target_id == session::DEFAULT_SESSION_ID {
         targets.push((
             session::DEFAULT_SESSION_ID.to_string(),
             state.server.clone(),
@@ -182,7 +178,7 @@ pub(super) fn ensure_no_active_requests(
             .sessions
             .entries()
             .into_iter()
-            .filter(|entry| stop_existing || entry.id == target_id)
+            .filter(|entry| entry.id == target_id)
             .map(|entry| (entry.id.clone(), entry.state.clone())),
     );
     for (id, target) in targets {
@@ -194,66 +190,6 @@ pub(super) fn ensure_no_active_requests(
                 "finish or stop the active response in session '{id}' before loading a model"
             )));
         }
-    }
-    Ok(())
-}
-
-/// Admit a replacement under the stop-existing policy as one operation. Every
-/// target is locked before checking activity, so a late API request cannot make
-/// a later session refuse after an earlier session has already been stopped.
-/// The caller holds `state.operation`, which serializes model launches.
-pub(super) async fn stop_models_for_replacement(
-    state: &AppState,
-    target_id: &str,
-    launch_cancel: Option<&AtomicBool>,
-) -> Result<(), AppError> {
-    let mut targets = vec![(
-        session::DEFAULT_SESSION_ID.to_string(),
-        state.server.clone(),
-        state.err.clone(),
-    )];
-    targets.extend(
-        state
-            .sessions
-            .entries()
-            .into_iter()
-            .map(|entry| (entry.id.clone(), entry.state.clone(), entry.err.clone())),
-    );
-    targets.sort_by(|left, right| left.0.cmp(&right.0));
-    let teardown = {
-        let mut locked = targets
-            .iter()
-            .map(|(_, target, _)| {
-                target
-                    .lock()
-                    .map_err(|_| "server state lock was poisoned".to_string())
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        for ((id, _, _), model) in targets.iter().zip(&locked) {
-            if model.lifecycle.blocks_resource_change() && model.active_requests > 0 {
-                return Err(AppError::busy(format!(
-                    "finish or stop the active response in session '{id}' before loading a model"
-                )));
-            }
-        }
-        if let Some(cancel) = launch_cancel {
-            ensure_launch_allowed(state, cancel)?;
-        }
-        // Commit every state transition together, but reclaim process resources
-        // and cancel unrelated pending starts only after every session lock has
-        // been released.
-        targets
-            .iter()
-            .zip(&mut locked)
-            .map(|((_, _, err), model)| stop_target(model, err))
-            .collect::<Vec<_>>()
-    };
-    state.sessions.cancel_other_pending_starts(target_id);
-    drop(teardown);
-    for (_, target, err) in &targets {
-        server::wait_teardowns(target).await;
-        err.clear();
-        err.clear_secret();
     }
     Ok(())
 }
@@ -536,7 +472,7 @@ pub(super) async fn run_start_server(
     operation_id: Option<String>,
 ) -> Result<String, AppError> {
     // Status views report the default session as starting from here on,
-    // through the queue wait, validation and the stop of replaced sessions.
+    // through the queue wait and validation.
     let pending = state.sessions.begin_pending_launch(
         session::DEFAULT_SESSION_ID,
         session::PendingLaunch::new(&cfg.active_model, operation_id.as_deref()),
@@ -549,11 +485,7 @@ pub(super) async fn run_start_server(
     if launch_cancel.load(Ordering::Acquire) {
         return Err(AppError::cancelled("server start cancelled"));
     }
-    ensure_no_active_requests(
-        state,
-        session::DEFAULT_SESSION_ID,
-        cfg.stop_existing_sessions_on_load,
-    )?;
+    ensure_no_active_requests(state, session::DEFAULT_SESSION_ID)?;
     let prepared = prepare_launch_for_operation(
         state,
         cfg,
@@ -562,15 +494,7 @@ pub(super) async fn run_start_server(
         serving.as_ref().map(ServingLaunch::operation_id),
     )
     .await?;
-    ensure_no_active_requests(
-        state,
-        session::DEFAULT_SESSION_ID,
-        prepared.cfg.stop_existing_sessions_on_load,
-    )?;
-    if prepared.cfg.stop_existing_sessions_on_load {
-        stop_models_for_replacement(state, session::DEFAULT_SESSION_ID, Some(&launch_cancel))
-            .await?;
-    }
+    ensure_no_active_requests(state, session::DEFAULT_SESSION_ID)?;
     let target = state.server.clone();
     let err = state.err.clone();
     start_on_target(
@@ -1364,26 +1288,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn stop_models_for_replacement_cancels_brand_new_pending_sessions() {
-        let state = AppState::default();
-        let brand_new = state
-            .sessions
-            .begin_pending_launch(
-                "brand-new",
-                session::PendingLaunch::new("models/other.gguf", Some("op-other")),
-            )
-            .unwrap();
-        assert!(state.sessions.get("brand-new").is_none());
-
-        stop_models_for_replacement(&state, session::DEFAULT_SESSION_ID, None)
-            .await
-            .unwrap();
-
-        assert!(brand_new.is_cancelled());
-        assert!(state.sessions.pending_launch("brand-new").is_none());
-    }
-
-    #[tokio::test]
     async fn a_launch_retaining_a_forgotten_entry_cannot_revive_that_model() {
         let state = AppState::default();
         let original = state.sessions.get_or_create("retired", "Retired").unwrap();
@@ -1560,53 +1464,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn replacing_all_models_refuses_before_stopping_any_active_session() {
-        let state = AppState::default();
-        let named = state.sessions.get_or_create("named", "Named").unwrap();
-        state.server.lock().unwrap().lifecycle = server::Lifecycle::Ready;
-        {
-            let mut model = named.state.lock().unwrap();
-            model.lifecycle = server::Lifecycle::Ready;
-            model.begin_request();
-        }
-        assert!(stop_models_for_replacement(&state, "default", None)
-            .await
-            .is_err());
-        assert_eq!(
-            state.server.lock().unwrap().lifecycle,
-            server::Lifecycle::Ready
-        );
-        assert_eq!(
-            named.state.lock().unwrap().lifecycle,
-            server::Lifecycle::Ready
-        );
-        assert_eq!(named.state.lock().unwrap().active_requests, 1);
-    }
-
-    #[tokio::test]
-    async fn replacing_all_models_cancels_other_pending_loads_but_preserves_its_own() {
-        let state = AppState::default();
-        let named = state.sessions.get_or_create("named", "Named").unwrap();
-        let current = state.sessions.begin_pending_start("default").unwrap();
-        let other = state.sessions.begin_pending_start("named").unwrap();
-        state.server.lock().unwrap().lifecycle = server::Lifecycle::Ready;
-        named.state.lock().unwrap().lifecycle = server::Lifecycle::Ready;
-        stop_models_for_replacement(&state, "default", None)
-            .await
-            .unwrap();
-        assert!(!current.cancel_flag().load(Ordering::Acquire));
-        assert!(other.cancel_flag().load(Ordering::Acquire));
-        assert_eq!(
-            state.server.lock().unwrap().lifecycle,
-            server::Lifecycle::Stopped
-        );
-        assert_eq!(
-            named.state.lock().unwrap().lifecycle,
-            server::Lifecycle::Stopped
-        );
-    }
-
-    #[tokio::test]
     async fn default_idle_unload_spares_active_responses_and_clears_execution() {
         let state = AppState::default();
         {
@@ -1693,7 +1550,9 @@ mod tests {
     }
 
     #[test]
-    fn launch_activity_guard_respects_target_and_stop_existing_policy() {
+    fn launch_activity_guard_checks_only_the_target_session() {
+        // Sessions always load alongside each other, so a response on one
+        // session never blocks loading another.
         let state = AppState::default();
         let work = state.sessions.get_or_create("work", "Work").unwrap();
         {
@@ -1701,11 +1560,9 @@ mod tests {
             server.lifecycle = server::Lifecycle::Ready;
             server.active_requests = 1;
         }
-        assert!(ensure_no_active_requests(&state, "default", true).is_err());
-        assert!(ensure_no_active_requests(&state, "work", false).is_err());
-        assert!(ensure_no_active_requests(&state, "other", true).is_err());
-        assert!(ensure_no_active_requests(&state, "default", false).is_ok());
-        assert!(ensure_no_active_requests(&state, "other", false).is_ok());
+        assert!(ensure_no_active_requests(&state, "work").is_err());
+        assert!(ensure_no_active_requests(&state, "default").is_ok());
+        assert!(ensure_no_active_requests(&state, "other").is_ok());
         assert_eq!(work.state.lock().unwrap().active_requests, 1);
         assert_eq!(
             work.state.lock().unwrap().lifecycle,
@@ -1713,21 +1570,19 @@ mod tests {
         );
 
         work.state.lock().unwrap().active_requests = 0;
-        assert!(ensure_no_active_requests(&state, "default", true).is_ok());
         {
             let mut default = state.server.lock().unwrap();
             default.lifecycle = server::Lifecycle::Ready;
             default.begin_request();
         }
-        assert!(ensure_no_active_requests(&state, "default", false).is_err());
-        assert!(ensure_no_active_requests(&state, "work", true).is_err());
-        assert!(ensure_no_active_requests(&state, "work", false).is_ok());
+        assert!(ensure_no_active_requests(&state, "default").is_err());
+        assert!(ensure_no_active_requests(&state, "work").is_ok());
     }
 
     #[tokio::test]
     async fn prepared_launch_rechecks_activity_before_replacing_its_target() {
         let state = AppState::default();
-        assert!(ensure_no_active_requests(&state, "default", false).is_ok());
+        assert!(ensure_no_active_requests(&state, "default").is_ok());
         {
             let mut current = state.server.lock().unwrap();
             current.lifecycle = server::Lifecycle::Ready;
@@ -1863,12 +1718,12 @@ mod tests {
                 assert_eq!(model.frontend_active_requests, 0);
                 assert_eq!(model.active_requests, 1);
             }
-            let err = ensure_no_active_requests(&state, id, false).unwrap_err();
+            let err = ensure_no_active_requests(&state, id).unwrap_err();
             assert_eq!(err.kind, crate::error::ErrorKind::Busy);
             assert!(err.message.contains("active response"));
 
             target.lock().unwrap().end_request();
-            ensure_no_active_requests(&state, id, false).unwrap();
+            ensure_no_active_requests(&state, id).unwrap();
             stop_session_by_id(&state, id).await.unwrap();
             assert_eq!(target.lock().unwrap().lifecycle, server::Lifecycle::Stopped);
         }

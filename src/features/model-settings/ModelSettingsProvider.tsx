@@ -10,13 +10,13 @@ import { useI18n } from '../../shared/i18n/i18n';
 import { errorMessage } from '../../shared/api/errors';
 import { normalizeDisplayText } from '../../shared/lib/displayPaths';
 import { loadedModelPath } from '../../shared/runtime/loadedModel';
-import { notifySessionStatusChanged, sessionConfig } from '../../shared/runtime/sessionUtils';
+import { newSessionDefinition, notifySessionStatusChanged, sessionConfig } from '../../shared/runtime/sessionUtils';
 import { cancelSessionActivity, hasPendingSessionActivityRelease, waitSessionActivityRelease } from '../../shared/state/sessionActivity';
 import type { AppStore } from '../../shared/state/store';
 import FeedbackBanner from '../../shared/ui/FeedbackBanner';
 import { modelSettingsContext as Context,MANAGE_MODEL_RUNTIMES,type ModelProfile,type ModelSettingsRequest } from '../../shared/state/modelSettingsContext';
 import { assignedTarget,createProfilePersistence,type LaunchCancellation,type SettingsEditor } from './modelSettingsPersistence';
-import { appliedProfile,profileLibrary,requestProfileFromApplication } from './profiles/profileEditor';
+import { appliedProfile,profileLibrary,requestProfileFromApplication,type ProfileEditorResult } from './profiles/profileEditor';
 
 export { MANAGE_MODEL_RUNTIMES,useModelSettings } from '../../shared/state/modelSettingsContext';
 export type { ExecutionTarget,ModelSettingsContext,ModelSettingsRequest } from '../../shared/state/modelSettingsContext';
@@ -32,14 +32,14 @@ function sessionRefreshKey(list: api.SessionStatus[]): string {
   return JSON.stringify(list.map(({ id, state, pid, model, execution }) => ({ id, state, pid, model, execution })));
 }
 const messages = {
-  en: { default: 'Default execution', session: 'Session', benchmark: 'Benchmark target', project: 'Project settings', busy: 'Wait for the current model operation to finish.', activity: 'Stop the current response before changing its model.', conflict: 'These settings changed elsewhere. Close and reopen settings to review the latest values: ', loading: 'Loading model settings…', stopOthers: 'Starting this model will stop other model sessions according to your load policy.', live: 'Saving server settings keeps the current model running. Reload to use the new settings.', resume: 'Return to model settings', missing: 'The selected session was removed. Reopen settings to choose a session.' },
-  ko: { default: '기본 실행', session: '세션', benchmark: '벤치마크 대상', project: '프로젝트 설정', busy: '진행 중인 모델 작업이 끝날 때까지 기다려 주세요.', activity: '모델을 변경하기 전에 현재 응답을 중지해 주세요.', conflict: '다른 곳에서 설정이 변경되었습니다. 창을 다시 열어 최신 값을 확인해 주세요: ', loading: '모델 설정 불러오는 중…', stopOthers: '이 모델을 실행하면 현재 로드 정책에 따라 다른 모델 세션이 중지됩니다.', live: '서버 설정을 저장해도 현재 모델은 계속 실행됩니다. 새 설정은 다시 실행할 때 적용됩니다.', resume: '모델 설정으로 돌아가기', missing: '선택한 세션이 삭제되었습니다. 설정을 다시 열어 세션을 선택해 주세요.' },
-  ja: { default: '既定の実行', session: 'セッション', benchmark: 'ベンチマーク対象', project: 'プロジェクト設定', busy: '現在のモデル操作が完了するまでお待ちください。', activity: 'モデルを変更する前に現在の応答を停止してください。', conflict: '設定が別の場所で変更されました。設定を開き直してください: ', loading: 'モデル設定を読み込み中…', stopOthers: 'このモデルの起動時に、読み込み設定に従って他のセッションを停止します。', live: '設定の保存後も現在のモデルは動作します。再起動すると新しい設定が適用されます。', resume: 'モデル設定に戻る', missing: '選択したセッションは削除されました。設定を開き直してください。' },
-  zh: { default: '默认运行', session: '会话', benchmark: '基准测试模型', project: '项目设置', busy: '请等待当前模型操作完成。', activity: '更改模型前请停止当前回复。', conflict: '设置已在其他位置更改。请重新打开设置：', loading: '正在加载模型设置…', stopOthers: '启动此模型时，将根据加载策略停止其他会话。', live: '保存设置不会停止当前模型。重新启动后应用新设置。', resume: '返回模型设置', missing: '所选会话已删除。请重新打开设置。' },
+  en: { default: 'Default execution', session: 'Session', benchmark: 'Benchmark target', project: 'Project settings', busy: 'Wait for the current model operation to finish.', activity: 'Stop the current response before changing its model.', conflict: 'These settings changed elsewhere. Close and reopen settings to review the latest values: ', loading: 'Loading model settings…', live: 'Saving server settings keeps the current model running. Reload to use the new settings.', resume: 'Return to model settings', missing: 'The selected session was removed. Reopen settings to choose a session.' },
+  ko: { default: '기본 실행', session: '세션', benchmark: '벤치마크 대상', project: '프로젝트 설정', busy: '진행 중인 모델 작업이 끝날 때까지 기다려 주세요.', activity: '모델을 변경하기 전에 현재 응답을 중지해 주세요.', conflict: '다른 곳에서 설정이 변경되었습니다. 창을 다시 열어 최신 값을 확인해 주세요: ', loading: '모델 설정 불러오는 중…', live: '서버 설정을 저장해도 현재 모델은 계속 실행됩니다. 새 설정은 다시 실행할 때 적용됩니다.', resume: '모델 설정으로 돌아가기', missing: '선택한 세션이 삭제되었습니다. 설정을 다시 열어 세션을 선택해 주세요.' },
+  ja: { default: '既定の実行', session: 'セッション', benchmark: 'ベンチマーク対象', project: 'プロジェクト設定', busy: '現在のモデル操作が完了するまでお待ちください。', activity: 'モデルを変更する前に現在の応答を停止してください。', conflict: '設定が別の場所で変更されました。設定を開き直してください: ', loading: 'モデル設定を読み込み中…', live: '設定の保存後も現在のモデルは動作します。再起動すると新しい設定が適用されます。', resume: 'モデル設定に戻る', missing: '選択したセッションは削除されました。設定を開き直してください。' },
+  zh: { default: '默认运行', session: '会话', benchmark: '基准测试模型', project: '项目设置', busy: '请等待当前模型操作完成。', activity: '更改模型前请停止当前回复。', conflict: '设置已在其他位置更改。请重新打开设置：', loading: '正在加载模型设置…', live: '保存设置不会停止当前模型。重新启动后应用新设置。', resume: '返回模型设置', missing: '所选会话已删除。请重新打开设置。' },
 };
 
 export function ModelSettingsProvider({ store, children }: { store: AppStore; children: ReactNode }) {
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
   const copy = messages[locale];
   const latest = useRef(store); latest.current = store;
   const counter = useRef(0);
@@ -181,11 +181,23 @@ export function ModelSettingsProvider({ store, children }: { store: AppStore; ch
   };
   const liveApplication = cachedApplication && cachedApplication.pid === liveStatus?.pid && cachedApplication.model === liveModel
     ? cachedApplication.application : store.cfg && liveModel ? savedRunningProfile({ ...store.cfg, active_model: liveModel }, id) : undefined;
-  const stopsOtherSessions = (target?.kind === 'session' || target?.kind === 'default') && store.cfg?.stop_existing_sessions_on_load !== false
-    && (sessions.some(session => session.id !== id && ['running', 'starting', 'stopping'].includes(session.state))
-      || (target.kind === 'session' && ['running', 'starting', 'stopping'].includes(store.status.state)));
-  const targetLabel = target ? `${copy[target.kind]}${target.kind === 'session' ? `: ${store.cfg?.sessions?.find(item => item.id === id)?.name || id}` : ''}` : '';
-  const { apply, commitProfile, reloadProfile } = createProfilePersistence({ latest, editor, lock, persistOwner, startInFlight, liveProfiles, deletedProfileFallbacks, setEditor, setBusy, setLaunching, setPreflightState, copy, locale, targetLabel, open });
+  const sessionLabel = (sessionId: string, unsaved: boolean) => `${copy.session}: ${store.cfg?.sessions?.find(item => item.id === sessionId)?.name || (unsaved ? t('ui.newSession') : sessionId)}`;
+  const targetLabel = target ? target.kind === 'session' ? sessionLabel(id, !editor?.existingSession) : copy[target.kind] : '';
+  const persistence = { latest, editor, lock, persistOwner, startInFlight, liveProfiles, deletedProfileFallbacks, setEditor, setBusy, setLaunching, setPreflightState, copy, locale, targetLabel, open };
+  const { apply, commitProfile, reloadProfile } = createProfilePersistence(persistence);
+  // Sessions always load alongside each other. A live target cannot launch
+  // again in place, so its draft starts as a new saved session instead and the
+  // running model keeps serving.
+  const startNewSession = async (draft: api.AppConfig, profile: ProfileEditorResult) => {
+    const current = latest.current.getConfig();
+    if (!editor || !current) throw new Error(copy.loading);
+    const definition = newSessionDefinition(draft);
+    const { section, application, systemPrompt } = editor.request;
+    const retargeted = { ...editor, existingSession: false, base: sessionConfig(current, definition), baseDefinition: structuredClone(definition),
+      request: { target: { kind: 'session' as const, sessionId: definition.id }, definition, section, application, systemPrompt } };
+    await createProfilePersistence({ ...persistence, editor: retargeted, targetLabel: sessionLabel(definition.id, true) }).apply(draft, 'start', profile);
+  };
+  const canStartNew = (target?.kind === 'default' || target?.kind === 'session') && ['running', 'starting', 'stopping'].includes(liveState ?? '');
   // Stopping this target, whether it is still loading or already serving. The
   // dialog offers it in place of a launch while the model is up, so there is
   // somewhere to stop from without closing the settings first.
@@ -217,7 +229,7 @@ export function ModelSettingsProvider({ store, children }: { store: AppStore; ch
       sessionId={id} initialApplication={editor.request.application ?? (editor.request.target.kind === 'project' || editor.request.target.kind === 'benchmark'
         ? assignedTarget(editor.initial, { model: editor.initial.active_model, settings: profileSettingsSnapshot(editor.initial), system_prompt: editor.request.systemPrompt ?? '' }).application : appliedProfile(editor.initial, id))}
       liveApplication={liveApplication}
-      executionNotice={stopsOtherSessions ? <p>{copy.stopOthers}</p> : undefined}
+      onStartNew={canStartNew ? startNewSession : undefined}
       preflightState={preflightState ?? undefined}
       onCancelStart={launching?.editorKey === editor.key ? () => { void launching.cancel().catch((cause: unknown) => setError(errorMessage(cause))); } : undefined} onStop={stopTarget}
       onManageRuntimes={() => {

@@ -205,8 +205,9 @@ export const benchCancel = () => invoke<void>("bench_cancel");
 /** Multi-session facade. The default legacy commands remain the source of truth for id=default. */
 export const sessionList = (phase: LayoutReadPhase = "initial") => invoke<SessionStatus[] | SessionListResult>("session_list", undefined, phase);
 export const sessionSummaryList = () => invoke<SessionSummary[]>("session_summary_list");
-export const sessionStart = (sessionId: string, cfg: AppConfig, stopExisting?: boolean, options?: LaunchOptions) =>
-  withSessionTransition(() => invoke<SessionStatus>("session_start", { sessionId, cfg, stopExisting, ...options }));
+/** Loads one session; every other session keeps running. */
+export const sessionStart = (sessionId: string, cfg: AppConfig, options?: LaunchOptions) =>
+  withSessionTransition(() => invoke<SessionStatus>("session_start", { sessionId, cfg, ...options }));
 export const sessionStop = (sessionId: string) =>
   withSessionTransition(() => invoke<void>("session_stop", { sessionId }));
 export const sessionUnload = (sessionId: string) =>

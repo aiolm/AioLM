@@ -9,7 +9,6 @@ import FeedbackBanner from "../shared/ui/FeedbackBanner";
 import ModelIcon from "../shared/ui/ModelIcon";
 import { useModelNames } from "../shared/ui/ModelName";
 import RuntimeSelectionLabel from "../shared/ui/RuntimeSelectionLabel";
-import Switch from "../shared/ui/Switch";
 import {
   isErrorSessionState,
   isLiveSessionState,
@@ -144,7 +143,7 @@ export default function HeaderSessionSwitcher({ controller, triggerModel, trigge
             className="app-icon-button app-icon-button--sm"
             aria-label={formatHeaderSessionText(copy.loadNamed, { name })}
             title={formatHeaderSessionText(copy.loadNamed, { name })}
-            disabled={busy || controller.concurrentPending || (!session.isDefault && !session.model.trim())}
+            disabled={busy || (!session.isDefault && !session.model.trim())}
             onClick={() => void controller.startSession(session.id)}
           >
             <PlayIcon />
@@ -250,15 +249,6 @@ export default function HeaderSessionSwitcher({ controller, triggerModel, trigge
 
           <div className="aiolm-header-popover__body">
             {error && <FeedbackBanner tone="error" onDismiss={controller.clearError}>{normalizeDisplayText(error)}</FeedbackBanner>}
-            <div className="aiolm-session-popover__option">
-              <label htmlFor={`${popoverId}-concurrent`}>{copy.allowConcurrent}</label>
-              <Switch
-                id={`${popoverId}-concurrent`}
-                checked={controller.allowConcurrent}
-                disabled={controller.concurrentPending}
-                onChange={controller.setAllowConcurrent}
-              />
-            </div>
             {attentionSessions.length > 0 && (
               <div className="aiolm-session-popover__section">
                 <h3 className="aiolm-session-popover__heading">{copy.activeSection}</h3>

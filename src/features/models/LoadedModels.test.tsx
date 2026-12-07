@@ -45,7 +45,7 @@ const otherDefinition: api.SessionDefinition = { ...definition, id: "other", nam
   models: { ...definition.models, primary_model: "models/other.gguf" } };
 const cfg = { active_model: "models/default.gguf", mmproj: "", spec_draft_model: "", port: 8080, temperature: 0.7, ctx_size: 4096,
   gpu: { gpu_ids: [], main_gpu: null, split_mode: "none", tensor_split: [], draft_gpu_id: null },
-  sessions: [definition], stop_existing_sessions_on_load: false,
+  sessions: [definition],
 } as unknown as api.AppConfig;
 const settings: ModelSettingsContext = {
   open: vi.fn(), suspended: false, resume: vi.fn(),
@@ -140,7 +140,7 @@ describe("loaded model and saved session controls", () => {
     fireEvent.click(disclosure);
     expect(within(alert).getByLabelText("Full diagnostic")).toHaveTextContent("synthetic loader line 2");
     fireEvent.click(savedRow().getByRole("button", { name: "Load session" }));
-    await waitFor(() => expect(mocked.sessionStart).toHaveBeenCalledWith("work", expect.objectContaining({ active_model: definition.models.primary_model }), false));
+    await waitFor(() => expect(mocked.sessionStart).toHaveBeenCalledWith("work", expect.objectContaining({ active_model: definition.models.primary_model })));
   });
 
   it("controls a loaded model that is outside the scanned folder and not saved, with no saved default model", async () => {
@@ -206,12 +206,12 @@ describe("loaded model and saved session controls", () => {
     expect(request.config?.active_model).toBe(cfg.active_model);
     expect(store.updateConfig).not.toHaveBeenCalled();
   });
-  it("loads a session directly with its own settings and the existing stop policy", async () => {
+  it("loads a session directly with its own settings beside other sessions", async () => {
     renderPanel();
     fireEvent.click(savedRow().getByRole("button", { name: "Load session" }));
     await waitFor(() => expect(mocked.sessionStart).toHaveBeenCalledWith("work", expect.objectContaining({
       active_model: definition.models.primary_model, ctx_size: 8192, temperature: 0.2, active_backend: "vulkan", gpu: definition.gpu,
-    }), false));
+    })));
   });
 
   it("persists the selected profile's latest saved options before loading a session", async () => {
@@ -225,7 +225,7 @@ describe("loaded model and saved session controls", () => {
     const before = structuredClone(configured);
     const store = renderPanel(configured);
     fireEvent.click(savedRow().getByRole("button", { name: "Load session" }));
-    await waitFor(() => expect(mocked.sessionStart).toHaveBeenCalledWith("work", expect.objectContaining({ ctx_size: 16384 }), false));
+    await waitFor(() => expect(mocked.sessionStart).toHaveBeenCalledWith("work", expect.objectContaining({ ctx_size: 16384 })));
     expect(store.updateConfig).toHaveBeenCalledOnce();
     expect(store.cfg!.settings_profiles!.entries.filter(profile => (profile.provider ?? 'llama.cpp') === 'llama.cpp')).toEqual(before.settings_profiles!.entries.filter(profile => (profile.provider ?? 'llama.cpp') === 'llama.cpp'));
     expect(defined(store.cfg!.settings_profiles!.applied[key]).profile_id).toBe(application.profile_id);
@@ -260,7 +260,7 @@ describe("loaded model and saved session controls", () => {
     expect(getTaskSnapshot().find(task => task.id === 'session-load-work')).toMatchObject({ state: 'failed', detail: diagnostic });
     expect(screen.queryByText('Cancelled')).not.toBeInTheDocument();
     await waitFor(() => expect(savedRow().getByRole('button', { name: 'Load session' })).toBeEnabled());
-    if (phase === 'launch') expect(mocked.sessionStart).toHaveBeenCalledWith('work', expect.objectContaining({ active_model: model }), false);
+    if (phase === 'launch') expect(mocked.sessionStart).toHaveBeenCalledWith('work', expect.objectContaining({ active_model: model }));
     else expect(mocked.sessionStart).not.toHaveBeenCalled();
   });
 
@@ -424,7 +424,7 @@ describe("loaded model and saved session controls", () => {
       await defined(vi.mocked(settings.open).mock.calls[0])[0].onApply?.({ ...store.cfg!, active_model: "models/changed.gguf" });
     });
     fireEvent.click(savedRow().getByRole("button", { name: "Load session" }));
-    await waitFor(() => expect(mocked.sessionStart).toHaveBeenCalledWith("work", expect.objectContaining({ active_model: "models/changed.gguf", ctx_size: 16384 }), false));
+    await waitFor(() => expect(mocked.sessionStart).toHaveBeenCalledWith("work", expect.objectContaining({ active_model: "models/changed.gguf", ctx_size: 16384 })));
   });
   it("preserves newer execution settings when saving only a session name", async () => {
     const before = structuredClone(cfg);
@@ -437,12 +437,18 @@ describe("loaded model and saved session controls", () => {
     expect(store.cfg).toEqual({ ...cfg, sessions: [{ ...latest, name: "Renamed" }] });
     expect(cfg).toEqual(before);
   });
-  it("blocks a load that would interrupt a current response", async () => {
-    renderPanel({ ...cfg, stop_existing_sessions_on_load: true }); await selectWork();
-    setSessionActivity("default", true);
+  it("blocks a load only when it would interrupt that session's own response", async () => {
+    renderPanel(); await selectWork();
+    setSessionActivity("work", true);
     fireEvent.click(savedRow().getByRole("button", { name: "Load session" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Stop the active response");
     expect(mocked.sessionStart).not.toHaveBeenCalled();
+    setSessionActivity("work", false);
+    // A reply on another session keeps running while this one loads beside it.
+    setSessionActivity("default", true);
+    fireEvent.click(savedRow().getByRole("button", { name: "Load session" }));
+    await waitFor(() => expect(mocked.sessionStart).toHaveBeenCalledWith("work", expect.objectContaining({ active_model: definition.models.primary_model })));
+    expect(mocked.sessionStart.mock.calls[0]).toHaveLength(2);
     setSessionActivity("default", false);
   });
   it("keeps an unpersisted session visible and opens its model settings", async () => {
@@ -646,14 +652,10 @@ describe("loaded model and saved session controls", () => {
     await act(async () => { finish(cfg); });
     expect(screen.getByLabelText("Session name")).toHaveValue("Newer edit");
   });
-  it("saves the stop-existing load option from its switch", async () => {
-    const store = renderPanel();
+  it("offers no load-policy switch because sessions always load together", () => {
+    renderPanel();
     openSaved();
-    const option = screen.getByRole("switch", { name: "Stop existing sessions when loading" });
-    expect(option).toHaveAttribute("aria-checked", "false");
-    fireEvent.click(option);
-    expect(option).toHaveAttribute("aria-checked", "true");
-    await waitFor(() => expect(store.updateConfig).toHaveBeenCalledWith({ stop_existing_sessions_on_load: true }));
+    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
   });
   it("loads a saved session regardless of its legacy enabled value", async () => {
     const store = renderPanel({ ...cfg, sessions: [{ ...definition, enabled: false }] }); await selectWork();
@@ -663,7 +665,7 @@ describe("loaded model and saved session controls", () => {
     fireEvent.click(savedRow().getByRole("button", { name: "Load session" }));
     await waitFor(() => expect(mocked.sessionStart).toHaveBeenCalledWith("work", expect.objectContaining({
       active_model: definition.models.primary_model, ctx_size: 8192, temperature: 0.2, active_backend: "vulkan", gpu: definition.gpu,
-    }), false));
+    })));
     expect(store.updateConfig).toHaveBeenCalledOnce();
     expect(defined(store.cfg!.settings_profiles!.applied[profileTargetKey(definition.models.primary_model, definition.id)]).profile_id).toBeTruthy();
   });
@@ -723,7 +725,7 @@ describe("loaded model and saved session controls", () => {
   });
   it("localizes active-response guard alerts and explains why Load session is disabled when no model is selected", async () => {
     const emptyModelSession: api.SessionDefinition = { ...definition, id: "empty", name: "Empty session", models: { primary_model: "", mmproj: "", draft_model: "" } };
-    const current = structuredClone({ ...cfg, stop_existing_sessions_on_load: true, sessions: [definition, emptyModelSession] });
+    const current = structuredClone({ ...cfg, sessions: [definition, emptyModelSession] });
     const store = { cfg: current, getConfig: vi.fn(() => current), status: { state: "stopped" }, busy: false,
       updateConfig: vi.fn(async (patch: Parameters<AppStore['updateConfig']>[0]) => Object.assign(current, typeof patch === 'function' ? patch(current) : patch)), start: vi.fn(), stop: vi.fn(), refreshStatus: vi.fn(),
     } as unknown as AppStore;
@@ -732,11 +734,11 @@ describe("loaded model and saved session controls", () => {
     expect(emptyLoad).toBeDisabled();
     expect(emptyLoad).toHaveAttribute("title", "주 모델이 선택되지 않음");
 
-    setSessionActivity("default", true);
+    setSessionActivity("work", true);
     fireEvent.click(savedRow("Work session", "저장된 세션").getByRole("button", { name: "세션 로드" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("모델을 로드하기 전에 진행 중인 응답을 중지하세요.");
     expect(mocked.sessionStart).not.toHaveBeenCalled();
-    setSessionActivity("default", false);
+    setSessionActivity("work", false);
   });
 
   it("cancelling Remove confirmation keeps the saved session and skips confirmation when destructive prompts are off", async () => {

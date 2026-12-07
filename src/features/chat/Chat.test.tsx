@@ -143,7 +143,7 @@ function namedSessionStore() {
     gpu: { gpu_ids: [], main_gpu: null, split_mode: "none", tensor_split: [], draft_gpu_id: null },
     execution: { ctx_size: 8192, temperature: 0.2 },
   };
-  const panelStore = createTestStore({ ...cfg, sessions: [definition], stop_existing_sessions_on_load: false });
+  const panelStore = createTestStore({ ...cfg, sessions: [definition] });
   const target = sessionConfig(panelStore.cfg!, definition);
   const selected = { ...captureProfile({ ...target, ctx_size: 16384, temperature: 0.5, ngl: 17 }, "Saved session profile", "model", "Latest instruction"), revision: 2 };
   const fallback = defaultSettingsProfile();
@@ -574,12 +574,12 @@ describe("ChatPanel document context warning", () => {
       gpu: { gpu_ids: [], main_gpu: null, split_mode: "none", tensor_split: [], draft_gpu_id: null },
       execution: { ctx_size: 8192, temperature: 0.2 },
     };
-    const panelStore = createTestStore({ ...cfg, sessions: [definition], stop_existing_sessions_on_load: false });
+    const panelStore = createTestStore({ ...cfg, sessions: [definition] });
     renderPanel(panelStore);
     fireEvent.click(await screen.findByLabelText("Loaded sessions"));
     fireEvent.click(await screen.findByRole("option", { name: "Work · — · Stopped" }));
     fireEvent.click(await screen.findByRole("button", { name: "Load model" }));
-    await waitFor(() => expect(mocked.sessionStart).toHaveBeenCalledWith("work", expect.objectContaining({ active_model: "models/work.gguf", ctx_size: 8192, temperature: 0.2 }), false));
+    await waitFor(() => expect(mocked.sessionStart).toHaveBeenCalledWith("work", expect.objectContaining({ active_model: "models/work.gguf", ctx_size: 8192, temperature: 0.2 })));
     expect(panelStore.start).not.toHaveBeenCalled();
   });
 
@@ -593,7 +593,7 @@ describe("ChatPanel document context warning", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Load model" }));
     await waitFor(() => expect(mocked.sessionStart).toHaveBeenCalledWith("work", expect.objectContaining({
       active_model: "models/work.gguf", ctx_size: 16384, temperature: 0.5, ngl: 17,
-    }), false));
+    })));
     const library = panelStore.getConfig()!.settings_profiles!;
     expect(library.entries.filter(profile => (profile.provider ?? 'llama.cpp') === 'llama.cpp')).toEqual(entries);
     expect(library.applied["session:work"]).toMatchObject({ profile_id: selected.id, profile_revision: 2, system_prompt: "Latest instruction" });

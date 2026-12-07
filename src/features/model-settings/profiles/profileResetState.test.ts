@@ -118,7 +118,7 @@ describe('full profile defaults', () => {
       applied: { 'model:model.gguf': { model: 'model.gguf', profile_id: 'saved-source', settings: structuredClone(manualSettings), system_prompt: 'Saved prompt' } },
     };
     const cfg = { ...customConfig(), settings_profiles: library, port: 9000, models_dir: 'models/custom', iters: 8,
-      stop_existing_sessions_on_load: false,
+      close_to_tray: false,
       sessions: [{ id: 'saved-session', name: 'Saved session', models: { primary_model: 'models/session.gguf', mmproj: 'models/session-projector.gguf', draft_model: '' },
         gpu: structuredClone(manualSettings.gpu), enabled: true, execution: { threads: 10 }, model_profile_id: 'saved-source' }],
     };
@@ -127,7 +127,7 @@ describe('full profile defaults', () => {
 
     expect(reset.settings_profiles).toBe(cfg.settings_profiles);
     expect(reset.sessions).toBe(cfg.sessions);
-    expect(reset).toMatchObject({ port: 9000, models_dir: 'models/custom', iters: 8, stop_existing_sessions_on_load: false });
+    expect(reset).toMatchObject({ port: 9000, models_dir: 'models/custom', iters: 8, close_to_tray: false });
     expect(cfg).toEqual(original);
   });
 

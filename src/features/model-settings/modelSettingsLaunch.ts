@@ -3,7 +3,7 @@ import { executionSettings, mergeExecutionChanges } from '../../shared/config/ex
 import { profileSettingsSnapshot, settingsEqual, type ProfileApplication } from '../../shared/config/settingsProfiles';
 import { isLifecycleCancellation } from '../../shared/lib/serverLifecycle';
 import { notifySessionStatusChanged, sessionConfig } from '../../shared/runtime/sessionUtils';
-import { anySessionActivity, sessionHasActivity } from '../../shared/state/sessionActivity';
+import { sessionHasActivity } from '../../shared/state/sessionActivity';
 import { finishTask, updateTask } from '../../shared/state/taskRegistry';
 import { type ModelSettingsRequest } from '../../shared/state/modelSettingsContext';
 import { modelSettingsLaunchCopy } from '../../shared/i18n/modelSettingsLaunchCopy';
@@ -47,26 +47,24 @@ export async function launchModelSettings({ latest, liveProfiles, setLaunching, 
                 }, id), definition ?? null);
               });
               const canonicalTarget = target.kind === 'session' ? sessionConfig(canonical, canonical.sessions!.find(item => item.id === id)!) : canonical;
-              // Keep this request's policy without reverting the newer global preference.
-              launchConfig = { ...canonicalTarget, stop_existing_sessions_on_load: saved.stop_existing_sessions_on_load };
+              launchConfig = canonicalTarget;
               launchApplication = appliedProfile(launchConfig, id) ?? launchApplication;
             }
             updateTask(owner.id, { action: { label: modelSettingsLaunchCopy[locale].recoverLaunch, onClick: () => open({
               ...capturedEditor.request, config: launchConfig, application: launchApplication, section: 'model',
             }) } });
             assertNotCancelled();
-            // Activity can start while a lengthy check is pending. Keep the
-            // original stop-other-sessions policy and never interrupt a reply.
+            // Activity can start on this target while a lengthy check is
+            // pending. Never interrupt its reply; other sessions keep running.
             if (launchConfig !== saved) await capturedEditor.request.onApply?.(launchConfig, launchApplication);
             assertNotCancelled();
             const list = api.normalizeSessionList(await api.sessionList());
             assertNotCancelled();
-            if (sessionHasActivity(id) || (list.find(item => item.id === id)?.active_requests ?? 0) > 0
-              || (launchConfig.stop_existing_sessions_on_load !== false && (anySessionActivity() || list.some(session => (session.active_requests ?? 0) > 0)))) throw new Error(copy.activity);
+            if (sessionHasActivity(id) || (list.find(item => item.id === id)?.active_requests ?? 0) > 0) throw new Error(copy.activity);
             stage('loading', modelSettingsLaunchCopy[locale].loadingModel);
             let readyStatus: api.ServerStatus | api.SessionStatus | undefined;
             if (target.kind === 'session') {
-              readyStatus = await api.sessionStart(id, launchConfig, launchConfig.stop_existing_sessions_on_load, { persist: false, operationId: owner.id });
+              readyStatus = await api.sessionStart(id, launchConfig, { persist: false, operationId: owner.id });
               handoffPending = false;
             } else {
               await latest.current.start(launchConfig, status?.state === 'running', { persist: false, operationId: owner.id });

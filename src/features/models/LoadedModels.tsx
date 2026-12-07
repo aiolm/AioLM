@@ -16,7 +16,6 @@ import PanelFeedback from "../../shared/ui/PanelFeedback";
 import RuntimeSelectionLabel from '../../shared/ui/RuntimeSelectionLabel';
 import StableLabel from "../../shared/ui/StableLabel";
 import StatusBadge from "../../shared/ui/StatusBadge";
-import Switch from "../../shared/ui/Switch";
 import { LocalTaskCancelButton } from "../../shared/ui/TaskCancellation";
 import { modelDeletionCopy } from "./modelDeletionCopy";
 import { useMissingSessionModels } from "./useMissingSessionModels";
@@ -32,9 +31,6 @@ function statusTone(state: api.SessionStatus["state"]): "neutral" | "success" | 
   if (label === "running") return "success";
   if (label === "starting" || label === "stopping") return "warning";
   return label === "failed" || label === "crashed" ? "danger" : "neutral";
-}
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 function statusCopy(state: api.SessionStatus["state"], t: ReturnType<typeof useI18n>["t"]): string {
   const label = sessionStatusLabel(state);
@@ -55,8 +51,7 @@ function statusCopy(state: api.SessionStatus["state"], t: ReturnType<typeof useI
  * pauses while the page is hidden; this component adds no polling of its own.
  */
 export default function LoadedModels(props: LoadedModelsProps) {
-  const { store } = props;
-  const { allDefinitions, t, locale, copy, cfg, definitions, selectedId, setSelectedId, detailsOpen, setDetailsOpen, editing, setEditing, stopExisting, setStopExistingDraft, busyId, loadingId, notice, failure, setFailure, pendingNavigation, setPendingNavigation, pendingDelete, setPendingDelete, definitionsById, performSelection, selectDefinition, saveDefinition, addDefinition, requestNewDefinition, load, stop, cancelLoad, remove, requestRemove, updateEditing, closeDetails, openSettings, rowFor, controlsDisabled, modelSettings } = useLoadedModelsController(props);
+  const { allDefinitions, t, locale, copy, cfg, definitions, selectedId, setSelectedId, detailsOpen, setDetailsOpen, editing, setEditing, busyId, loadingId, notice, failure, pendingNavigation, setPendingNavigation, pendingDelete, setPendingDelete, definitionsById, performSelection, selectDefinition, saveDefinition, addDefinition, requestNewDefinition, load, stop, cancelLoad, remove, requestRemove, updateEditing, closeDetails, openSettings, rowFor, controlsDisabled, modelSettings } = useLoadedModelsController(props);
   const missingModels = useMissingSessionModels(definitions);
   const missingCopy = modelDeletionCopy[locale];
   const settingsButton = (definition: api.SessionDefinition) =>
@@ -133,18 +128,6 @@ export default function LoadedModels(props: LoadedModelsProps) {
                 );
               })}
             </div>}
-          {/* A single switch that changes what Load does for every session. */}
-          <div className="loaded-models-option text-xs ui-color-muted">
-            <span className="loaded-models-option-title">{copy.options}</span>
-            <Switch id="sessions-stop-existing" checked={stopExisting} disabled={busyId !== null || store.busy} onChange={(next) => {
-              const draft = { value: next };
-              setStopExistingDraft(draft);
-              void store.updateConfig({ stop_existing_sessions_on_load: next })
-                .catch(error => setFailure(errorText(error)))
-                .finally(() => setStopExistingDraft(current => current === draft ? null : current));
-            }} />
-            <label htmlFor="sessions-stop-existing">{t("ui.sessionStopExisting")}</label>
-          </div>
         </div>
       </details>
       <ConfirmDialog open={pendingNavigation !== null} title={t("ui.gpuUnsaved")} description={t("ui.sessionUnsavedSwitchHint")} confirmLabel={t("ui.undoProfileChanges")} tone="danger" onConfirm={() => {

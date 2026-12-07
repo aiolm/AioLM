@@ -167,30 +167,17 @@ describe("useHeaderSessions", () => {
     view.unmount();
   });
 
-  it("stores the concurrent-load choice as the inverse of stopping existing sessions", async () => {
-    const store = createTestStore({ stop_existing_sessions_on_load: true });
-    const view = mount(store, []);
-    expect(view.result.current.allowConcurrent).toBe(false);
-    await act(async () => { view.result.current.setAllowConcurrent(true); });
-    expect(store.updateConfig).toHaveBeenCalledWith({ stop_existing_sessions_on_load: false });
-    view.unmount();
-  });
-
-  it("loads with the concurrent choice as shown while its save is still pending", async () => {
-    const store = createTestStore({ stop_existing_sessions_on_load: true });
+  it("loads a standby session alongside the live default without stopping it or saving a policy", async () => {
+    const store = createTestStore();
+    store.status = { state: "running", model: "models/default.gguf" };
     store.cfg = { ...store.cfg!, sessions: [definition("coder")] };
-    let finishSave: () => void = () => {};
-    vi.mocked(store.updateConfig).mockImplementation(() => new Promise(resolve => { finishSave = () => resolve(store.cfg!); }));
     const load = vi.spyOn(sessionLoad, "loadSession").mockResolvedValue(undefined);
     const view = mount(store, []);
-    act(() => view.result.current.setAllowConcurrent(true));
-    expect(view.result.current.allowConcurrent).toBe(true);
-    expect(view.result.current.concurrentPending).toBe(true);
-    // The saved config still says "stop existing"; the load must follow the switch.
-    expect(store.getConfig()?.stop_existing_sessions_on_load).toBe(true);
     await act(async () => { await view.result.current.startSession("coder"); });
-    expect(load).toHaveBeenCalledWith(expect.objectContaining({ id: "coder" }), expect.objectContaining({ stopExisting: false }));
-    await act(async () => { finishSave(); });
+    expect(load).toHaveBeenCalledWith(expect.objectContaining({ id: "coder" }), expect.anything());
+    expect(load.mock.calls[0]?.[1]).not.toHaveProperty("stopExisting");
+    expect(view.stopDefault).not.toHaveBeenCalled();
+    expect(store.updateConfig).not.toHaveBeenCalled();
     view.unmount();
   });
 });

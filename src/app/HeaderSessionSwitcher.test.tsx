@@ -109,16 +109,11 @@ describe("HeaderSessionSwitcher", () => {
     expect(view.onOpenModels).toHaveBeenCalledOnce();
   });
 
-  it("holds loads while the concurrent-load choice is being saved", async () => {
-    const view = mount([], "stopped");
-    let finishSave: () => void = () => {};
-    vi.mocked(view.store.updateConfig).mockImplementation(() => new Promise(resolve => { finishSave = () => resolve(view.store.cfg!); }));
+  it("offers no load-policy switch because models always load together", async () => {
+    mount([], "stopped");
     const popover = await openSwitcher("Choose model");
-    const load = within(popover).getByRole("button", { name: "Load default.gguf" });
-    fireEvent.click(within(popover).getByRole("switch", { name: "Allow multiple models" }));
-    expect(load).toBeDisabled();
-    await act(async () => { finishSave(); });
-    expect(load).toBeEnabled();
+    expect(within(popover).queryByRole("switch")).not.toBeInTheDocument();
+    expect(within(popover).getByRole("button", { name: "Load default.gguf" })).toBeEnabled();
   });
 
   it("closes on Escape, outside clicks and another header popover opening", async () => {

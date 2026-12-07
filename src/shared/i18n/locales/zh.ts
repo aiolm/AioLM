@@ -630,8 +630,6 @@ export default {
     "sessionDelete": "移除",
     "sessionEnabled": "可供加载",
     "sessionEmpty": "暂无已保存会话。请基于当前模型设置新建一个。",
-    "sessionStopExisting": "加载时停止现有会话",
-    "sessionStopExistingHint": "启动新会话前停止其他模型会话。关闭后可同时运行多个会话。",
     "sessionNoModel": "未选择主模型",
     "sessionActiveResponseLoad": "加载模型前请先停止进行中的响应。",
     "sessionActiveResponseUnload": "卸载模型前请先停止进行中的响应。",

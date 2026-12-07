@@ -193,7 +193,6 @@ export function useHeaderSessions({ store, active, startDefault, stopDefault }: 
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
-  const [concurrentDraft, setConcurrentDraft] = useState<{ value: boolean } | null>(null);
   const currentLoad = useRef<object | null>(null);
 
   const refresh = useSessionPolling({
@@ -234,16 +233,6 @@ export function useHeaderSessions({ store, active, startDefault, stopDefault }: 
   const label = useCallback((session: HeaderSession) => session.isDefault || !session.name
     ? modelDisplayName(session.model) || copy.defaultTag
     : session.name, [copy.defaultTag]);
-
-  // A load reads the switch as shown, even while its save is still in flight.
-  const allowConcurrent = concurrentDraft?.value ?? !(store.cfg?.stop_existing_sessions_on_load ?? true);
-  const setAllowConcurrent = (next: boolean) => {
-    const draft = { value: next };
-    setConcurrentDraft(draft);
-    void store.updateConfig({ stop_existing_sessions_on_load: !next })
-      .catch(failure => setError(errorMessage(failure)))
-      .finally(() => setConcurrentDraft(current => current === draft ? null : current));
-  };
 
   const stopOne = async (session: HeaderSession) => {
     setBusy(session.id, true);
@@ -307,7 +296,6 @@ export function useHeaderSessions({ store, active, startDefault, stopDefault }: 
         store,
         cfg,
         t,
-        stopExisting: !allowConcurrent,
         editing: null,
         hasUnsavedChanges: false,
         currentEdit: { current: { selectedId: "", editing: null } },
@@ -343,9 +331,6 @@ export function useHeaderSessions({ store, active, startDefault, stopDefault }: 
     startSession,
     stopSession,
     stopAllSessions,
-    allowConcurrent,
-    concurrentPending: concurrentDraft !== null,
-    setAllowConcurrent,
     trayTemplate: copy.traySummary,
   };
 }
