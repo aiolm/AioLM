@@ -80,6 +80,10 @@ export interface DashboardCopy {
     eventsCount: string;
     terminalHeader: string;
     terminalStreamHint: string;
+    eventsLabel: string;
+    terminalLabel: string;
+    previewTitle: string;
+    openLogs: string;
     emptyEvents: string;
     emptyTerminal: string;
   };
@@ -168,6 +172,10 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       eventsCount: "{count}",
       terminalHeader: "Process terminal · stdout / stderr",
       terminalStreamHint: "ANSI stripped",
+      eventsLabel: "Event log",
+      terminalLabel: "Process terminal",
+      previewTitle: "Recent logs",
+      openLogs: "Open logs",
       emptyEvents: "No events recorded yet.",
       emptyTerminal: "No process output captured for this session yet.",
     },
@@ -254,6 +262,10 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       eventsCount: "{count}건",
       terminalHeader: "프로세스 터미널 · stdout / stderr 원본",
       terminalStreamHint: "ANSI 정리 스트림",
+      eventsLabel: "이벤트 로그",
+      terminalLabel: "프로세스 터미널",
+      previewTitle: "최근 로그",
+      openLogs: "전체 로그 보기",
       emptyEvents: "기록된 이벤트가 아직 없습니다.",
       emptyTerminal: "이 세션의 프로세스 출력이 아직 없습니다.",
     },
@@ -340,6 +352,10 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       eventsCount: "{count}件",
       terminalHeader: "プロセス端末 · stdout / stderr",
       terminalStreamHint: "ANSI 整形済み",
+      eventsLabel: "イベントログ",
+      terminalLabel: "プロセス端末",
+      previewTitle: "最近のログ",
+      openLogs: "ログを開く",
       emptyEvents: "記録されたイベントはまだありません。",
       emptyTerminal: "このセッションの出力はまだありません。",
     },
@@ -426,6 +442,10 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       eventsCount: "{count}条",
       terminalHeader: "进程终端 · stdout / stderr",
       terminalStreamHint: "已移除 ANSI 转义",
+      eventsLabel: "事件日志",
+      terminalLabel: "进程终端",
+      previewTitle: "最近日志",
+      openLogs: "查看全部日志",
       emptyEvents: "尚无事件记录。",
       emptyTerminal: "当前会话暂无进程输出。",
     },

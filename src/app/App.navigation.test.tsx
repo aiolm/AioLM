@@ -510,11 +510,11 @@ describe("Workspace navigation", () => {
     expect(mainTab("Library")).toHaveAttribute("aria-current", "page");
   });
 
-  it("keeps ten destinations and opens model selection over the current screen", async () => {
+  it("keeps eleven destinations and opens model selection over the current screen", async () => {
     mount();
     fireEvent.click(mainTab("Library"));
     await screen.findByText("Model library");
-    expect(within(screen.getByRole("navigation", { name: "Primary navigation" })).getAllByRole("button")).toHaveLength(10);
+    expect(within(screen.getByRole("navigation", { name: "Primary navigation" })).getAllByRole("button")).toHaveLength(11);
     fireEvent.click(mainTab("Inference engines"));
     await screen.findByText("Saved runtime settings");
     await chooseModel(screen.getByRole("button", { name: "Choose model" }));
@@ -532,7 +532,7 @@ describe("Workspace navigation", () => {
     expect(container.querySelector(".app-shell")).toHaveClass("app-shell--rail");
 
     const rail = within(sidebar).getByRole("navigation", { name: "Primary navigation" });
-    expect(within(rail).getAllByRole("button")).toHaveLength(10);
+    expect(within(rail).getAllByRole("button")).toHaveLength(11);
     expect(within(rail).getByRole("heading", { name: "Workspace" })).toBeInTheDocument();
     expect(within(rail).getByRole("button", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
 
@@ -543,7 +543,7 @@ describe("Workspace navigation", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "false");
 
     const drawerLinks = container.querySelectorAll(".aiolm-drawer .aiolm-nav-link");
-    expect(drawerLinks).toHaveLength(10);
+    expect(drawerLinks).toHaveLength(11);
     drawerLinks.forEach(link => expect(link).not.toHaveAttribute("title"));
 
     fireEvent.pointerEnter(sidebar, { pointerType: "mouse" });

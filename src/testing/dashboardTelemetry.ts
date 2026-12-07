@@ -1,0 +1,182 @@
+// Synthetic dashboard telemetry shared by the Dashboard and Logs view tests.
+import type {
+  DashboardSnapshot,
+  DashboardStreamCursor,
+  DashboardStreamFrame,
+  TerminalLine,
+} from "../shared/api/telemetry";
+
+export const GIB = 1024 ** 3;
+
+export function buildHistoryPoints(count: number, gpuNull = false) {
+  return Array.from({ length: count }, (_, idx) => ({
+    timestampMs: 1_699_999_990_000 + idx * 1000,
+    cpuPercent: 18 + idx * 2,
+    ramUsedBytes: (22 + idx) * GIB,
+    ramTotalBytes: 64 * GIB,
+    vramUsedBytes: gpuNull ? null : (10 + idx) * GIB,
+    vramTotalBytes: 24 * GIB,
+    gpuUtilizationPercent: gpuNull ? null : 45 + idx * 5,
+    gpuTemperatureC: gpuNull ? null : 58 + idx,
+    gpuPowerWatts: gpuNull ? null : 180 + idx * 10,
+  }));
+}
+
+export function buildSyntheticSnapshot(): DashboardSnapshot {
+  return {
+    timestampMs: 1_700_000_000_000,
+    api: {
+      running: true,
+      url: "http://127.0.0.1:8080/v1",
+      port: 8080,
+    },
+    system: {
+      cpuPercent: 24,
+      cpuName: "Synthetic CPU",
+      logicalCores: 16,
+      physicalCores: 8,
+      ramUsedBytes: 24 * GIB,
+      ramTotalBytes: 64 * GIB,
+      ramPercent: 37.5,
+      gpus: [
+        {
+          index: 0,
+          name: "Synthetic GPU 24G",
+          vendor: "amd",
+          vramUsedBytes: 12 * GIB,
+          vramTotalBytes: 24 * GIB,
+          utilizationPercent: 64,
+          temperatureC: 62,
+          powerWatts: 210,
+          powerLimitWatts: 350,
+        },
+      ],
+      history: buildHistoryPoints(4, false),
+    },
+    throughput: {
+      livePpTps: 1842,
+      liveTgTps: 72.4,
+      lastPpTps: 1842,
+      lastTgTps: 72.4,
+      avgPpTps: 1500,
+      avgTgTps: 60.0,
+      completedRequests: 12,
+      totalPromptTokens: 2048,
+      totalDecodeTokens: 512,
+    },
+    throughputHistory: [
+      { timestampMs: 1_699_999_995_000, sessionId: "default", source: "chat", phase: "complete", ppTps: 1200, tgTps: 45 },
+      { timestampMs: 1_700_000_000_000, sessionId: "extra-1", source: "api", phase: "complete", ppTps: 1842, tgTps: 72.4 },
+    ],
+    sessions: [
+      {
+        id: "default",
+        name: "Default",
+        state: "running",
+        provider: "llama.cpp",
+        runtimeId: "vulkan",
+        model: "Synthetic-Main.gguf",
+        url: "http://127.0.0.1:8081/v1",
+        pid: 4100,
+        activeRequests: 1,
+        uptimeSeconds: 3665,
+        idleSeconds: 0,
+        rssBytes: 4 * GIB,
+        throughput: {
+          livePpTps: 1200,
+          liveTgTps: 45,
+          lastPpTps: 1200,
+          lastTgTps: 45,
+          avgPpTps: 1000,
+          avgTgTps: 40,
+          completedRequests: 8,
+          totalPromptTokens: 1024,
+          totalDecodeTokens: 256,
+        },
+        error: null,
+      },
+      {
+        id: "extra-1",
+        name: "Coder Worker",
+        state: "running",
+        provider: "vllm",
+        runtimeId: "cuda",
+        model: "Synthetic-Coder.gguf",
+        url: "http://127.0.0.1:8082/v1",
+        pid: 5200,
+        activeRequests: 0,
+        uptimeSeconds: 95,
+        idleSeconds: 12,
+        rssBytes: 2 * GIB,
+        throughput: {
+          livePpTps: 642,
+          liveTgTps: 27.4,
+          lastPpTps: 642,
+          lastTgTps: 27.4,
+          avgPpTps: 500,
+          avgTgTps: 20,
+          completedRequests: 4,
+          totalPromptTokens: 1024,
+          totalDecodeTokens: 256,
+        },
+        error: null,
+      },
+    ],
+    events: [
+      {
+        seq: 1,
+        timestampMs: 1_699_999_995_000,
+        level: "info",
+        category: "session",
+        sessionId: "default",
+        message: "Started Synthetic-Main.gguf",
+      },
+      {
+        seq: 2,
+        timestampMs: 1_700_000_000_000,
+        level: "info",
+        category: "api",
+        sessionId: "extra-1",
+        message: "API /v1/chat/completions · Synthetic-Coder.gguf",
+      },
+    ],
+  };
+}
+
+export const terminalLinesBySession: Record<string, TerminalLine[]> = {
+  default: [
+    { seq: 1, timestampMs: 1_699_999_995_000, stream: "stderr", text: "ggml_vulkan: initialized" },
+    { seq: 2, timestampMs: 1_699_999_996_000, stream: "stdout", text: "listening on 127.0.0.1:8081" },
+  ],
+  "extra-1": [
+    { seq: 1, timestampMs: 1_700_000_000_000, stream: "stdout", text: "coder worker ready on :8082" },
+  ],
+};
+
+/** A full-resync stream frame carrying the snapshot's state and the followed session's terminal. */
+export function frameFromSnapshot(
+  snapshot: DashboardSnapshot,
+  cursor: DashboardStreamCursor,
+): DashboardStreamFrame {
+  const { history, ...system } = snapshot.system;
+  const sessionId = cursor.terminalSessionId;
+  const lines = sessionId ? terminalLinesBySession[sessionId] ?? [] : [];
+  return {
+    timestampMs: snapshot.timestampMs,
+    api: snapshot.api,
+    system,
+    resourceHistory: { epoch: 1, lastSeq: history.length, reset: true, points: history },
+    throughput: snapshot.throughput,
+    throughputHistory: {
+      epoch: 1,
+      lastSeq: snapshot.throughputHistory.length,
+      reset: true,
+      points: snapshot.throughputHistory,
+    },
+    sessions: snapshot.sessions,
+    events: { epoch: 1, lastSeq: snapshot.events.length, reset: true, entries: snapshot.events },
+    terminal: sessionId
+      ? { sessionId, epoch: 1, lastSeq: lines.length, reset: true, lines, pending: [] }
+      : null,
+  };
+}

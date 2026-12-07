@@ -1,0 +1,307 @@
+/* --- Logs view: event log and process terminal at full window height --- */
+.logs-scroll {
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 10px var(--ui-canvas-padding) 12px;
+  container: workspace logs / inline-size;
+}
+
+/* Fills the window; below the floor the page scrolls instead of squeezing the
+   lists to a few lines. */
+.logs-page {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 360px;
+}
+
+.logs-console {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-panel);
+  box-shadow: var(--ui-elev-1);
+  overflow: hidden;
+}
+
+/* Both panes share the header and list rows, so a header that wraps its
+   controls keeps the neighboring header the same height. */
+.logs-panes {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.logs-pane {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  min-width: 0;
+  min-height: 0;
+}
+
+.logs-pane + .logs-pane {
+  border-left: 1px solid var(--ui-border);
+}
+
+/* The pane headers are the view's only header row; both share one height so
+   the row reads as a single toolbar split at the pane divider. */
+.logs-pane-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  min-height: 40px;
+  padding: 4px 8px 4px 12px;
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-surface-muted);
+  font-size: var(--ui-text-caption);
+  color: var(--ui-muted);
+}
+
+.logs-pane-heading {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.logs-pane-title {
+  font-size: var(--ui-text-support);
+  font-weight: 650;
+  color: var(--ui-ink);
+  white-space: nowrap;
+}
+
+.logs-pane-meta {
+  white-space: nowrap;
+}
+
+.logs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.logs-actions .app-button--sm {
+  min-height: 30px;
+}
+
+.logs-terminal-select {
+  min-width: 150px;
+}
+
+.logs-list {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px 12px;
+  font-size: var(--ui-text-caption);
+  line-height: 1.45;
+  --scrollbar-thumb: var(--ui-border-strong);
+  --scrollbar-track: transparent;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-width: thin;
+}
+
+.logs-terminal-list {
+  background: var(--ui-code-bg);
+  color: var(--ui-code-ink);
+  --scrollbar-thumb: var(--ui-code-muted);
+  --scrollbar-track: var(--ui-code-bg);
+}
+
+/* WebKit fallback for scrollbar-width/color per modern-web-guidance */
+@supports not (scrollbar-color: auto) {
+  .logs-list {
+    scrollbar-width: auto;
+  }
+
+  .logs-list::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  .logs-list::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 4px;
+  }
+
+  .logs-list::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}
+
+.logs-event-row,
+.logs-terminal-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 20px;
+}
+
+@supports not (content-visibility: auto) {
+  .logs-event-row,
+  .logs-terminal-row {
+    contain: layout style paint;
+  }
+}
+
+.logs-event-row {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  padding-block: 2px;
+}
+
+.logs-event-time {
+  color: var(--ui-faint);
+  white-space: nowrap;
+}
+
+.logs-event-tag {
+  padding: 0 6px;
+  border-radius: var(--ui-radius-sm);
+  font-size: var(--ui-text-caption);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.logs-event-tag.is-info {
+  background: var(--tone-info-bg);
+  color: var(--tone-info-ink);
+}
+
+.logs-event-tag.is-warn {
+  background: var(--tone-warning-bg);
+  color: var(--tone-warning-ink);
+}
+
+.logs-event-tag.is-error {
+  background: var(--tone-error-bg);
+  color: var(--tone-error-ink);
+}
+
+.logs-event-message {
+  color: var(--ui-ink);
+  overflow-wrap: anywhere;
+}
+
+.logs-terminal-row {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ui-code-ink);
+}
+
+.logs-terminal-row.is-stderr {
+  color: var(--ui-code-muted);
+}
+
+.logs-empty {
+  color: var(--ui-faint);
+  padding-block: 8px;
+}
+
+.logs-empty--terminal {
+  color: var(--ui-code-muted);
+}
+
+/* Narrow windows stack the panes; each keeps half of the height. */
+@container logs (max-width: 780px) {
+  .logs-panes {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+
+  .logs-pane + .logs-pane {
+    border-left: none;
+    border-top: 1px solid var(--ui-border);
+  }
+}
+
+/* --- Dashboard preview: newest lines only, one row each, no scrolling --- */
+.logs-preview {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-panel);
+  box-shadow: var(--ui-elev-1);
+  overflow: hidden;
+}
+
+.logs-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  padding: 3px 8px 3px 12px;
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-surface-muted);
+  flex-shrink: 0;
+}
+
+.logs-preview-title {
+  font-size: var(--ui-text-support);
+  font-weight: 650;
+  color: var(--ui-ink);
+  white-space: nowrap;
+}
+
+.logs-preview-head .app-button--sm {
+  min-height: 28px;
+}
+
+.logs-preview-panes {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.logs-preview-pane {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 4px 12px;
+  font-size: var(--ui-text-caption);
+  line-height: 1.45;
+}
+
+.logs-preview-pane + .logs-preview-pane {
+  border-left: 1px solid var(--ui-border);
+}
+
+/* Lines overflowing the top are clipped, so the newest stay in view. */
+.logs-preview-pane--terminal {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background: var(--ui-code-bg);
+}
+
+.logs-preview-row,
+.logs-preview-row .logs-event-message {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.logs-preview-row {
+  flex-shrink: 0;
+  padding-block: 0;
+}

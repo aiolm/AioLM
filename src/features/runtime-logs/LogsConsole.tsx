@@ -4,9 +4,9 @@ import type { DashboardCopy } from "../../shared/i18n/dashboardCopy";
 import { CustomSelect } from "../../shared/ui/CustomSelect";
 import { useModelNames } from "../../shared/ui/ModelName";
 import StableLabel from "../../shared/ui/StableLabel";
-import { formatClockTime } from "./dashboardFormat";
+import { formatClockTime } from "../dashboard/dashboardFormat";
 
-interface DashboardConsoleZoneProps {
+interface LogsConsoleProps {
   sessions: readonly SessionTelemetry[];
   events: readonly TelemetryEvent[];
   terminalLines: readonly TerminalLine[];
@@ -30,7 +30,8 @@ function levelToneClass(level: string): string {
   }
 }
 
-export default function DashboardConsoleZone({
+/** Event log and process terminal side by side, filling the Logs view. */
+export default function LogsConsole({
   sessions,
   events,
   terminalLines,
@@ -41,7 +42,7 @@ export default function DashboardConsoleZone({
   onTogglePaused,
   onClearEvents,
   onClearTerminal,
-}: DashboardConsoleZoneProps) {
+}: LogsConsoleProps) {
   const [copied, setCopied] = useState(false);
   const terminalScrollRef = useRef<HTMLDivElement | null>(null);
   const pinnedToBottomRef = useRef(true);
@@ -100,102 +101,98 @@ export default function DashboardConsoleZone({
   const hasCopyableContent = terminalLines.length > 0 || orderedEvents.length > 0;
 
   return (
-    <section
-      aria-label={copy.title}
-      className="dashboard-zone dashboard-console-zone"
-      data-testid="dashboard-console-zone"
-    >
-      <div className="dashboard-zone-header dashboard-console-toolbar">
-        <div className="dashboard-zone-header-left">
-          <h2 className="dashboard-zone-title">{copy.title}</h2>
-        </div>
-
-        <div className="dashboard-zone-actions">
-          <CustomSelect
-            size="sm"
-            className="dashboard-terminal-select"
-            ariaLabel={copy.targetSessionLabel}
-            value={terminalSessionId}
-            options={terminalOptions}
-            onChange={onSelectTerminalSession}
-          />
-
-          <button
-            type="button"
-            className={`app-button app-button--secondary app-button--sm${
-              consolePaused ? " is-paused" : ""
-            }`}
-            aria-pressed={consolePaused}
-            onClick={onTogglePaused}
-          >
-            <StableLabel
-              value={consolePaused ? copy.resume : copy.pause}
-              labels={[copy.pause, copy.resume]}
-            />
-          </button>
-
-          <button
-            type="button"
-            className="app-button app-button--secondary app-button--sm"
-            disabled={!hasCopyableContent}
-            onClick={handleClear}
-          >
-            {copy.clear}
-          </button>
-
-          <button
-            type="button"
-            className="app-button app-button--secondary app-button--sm"
-            disabled={!hasCopyableContent}
-            onClick={() => void handleCopy()}
-          >
-            <StableLabel
-              value={copied ? copy.copied : copy.copy}
-              labels={[copy.copy, copy.copied]}
-            />
-          </button>
-        </div>
-      </div>
-
-      <div className="dashboard-console-panes dashboard-console-panes--split">
-        <div className="dashboard-console-pane dashboard-console-pane--events">
-          <div className="dashboard-pane-subhead">
-            <span>{copy.eventsHeader}</span>
-            <span className="dashboard-pane-meta app-mono">
+    <section aria-label={copy.title} className="logs-console" data-testid="logs-console">
+      {/* One header row: each pane carries its own label, and the shared
+          controls sit on the terminal pane's side of the row. */}
+      <div className="logs-panes">
+        <div className="logs-pane">
+          <div className="logs-pane-head">
+            <span className="logs-pane-title" title={copy.eventsHeader}>
+              {copy.eventsLabel}
+            </span>
+            <span className="logs-pane-meta app-mono">
               {consolePaused ? `${copy.pausedBadge} · ` : ""}
               {copy.eventsCount.replace("{count}", String(orderedEvents.length))}
             </span>
           </div>
-          <div className="dashboard-console-list dashboard-log-list">
+          <div className="logs-list">
             {orderedEvents.length === 0 ? (
-              <p className="dashboard-console-empty">{copy.emptyEvents}</p>
+              <p className="logs-empty">{copy.emptyEvents}</p>
             ) : (
               orderedEvents.map((event) => (
-                <div key={event.seq} className="dashboard-log-row app-mono">
-                  <span className="dashboard-log-time">
-                    {formatClockTime(event.timestampMs)}
-                  </span>
-                  <span className={`dashboard-log-tag ${levelToneClass(event.level)}`}>
+                <div key={event.seq} className="logs-event-row app-mono">
+                  <span className="logs-event-time">{formatClockTime(event.timestampMs)}</span>
+                  <span className={`logs-event-tag ${levelToneClass(event.level)}`}>
                     {event.category}
                   </span>
-                  <span className="dashboard-log-message">{event.message}</span>
+                  <span className="logs-event-message">{event.message}</span>
                 </div>
               ))
             )}
           </div>
         </div>
 
-        <div className="dashboard-console-pane dashboard-console-pane--terminal">
-          <div className="dashboard-pane-subhead dashboard-pane-subhead--terminal">
-            <span>{copy.terminalHeader}</span>
-            <span className="dashboard-pane-meta app-mono">
-              {terminalSession?.pid ? `PID ${terminalSession.pid} · ` : ""}
-              {copy.terminalStreamHint}
-            </span>
+        <div className="logs-pane">
+          <div className="logs-pane-head">
+            <div className="logs-pane-heading">
+              <span className="logs-pane-title" title={copy.terminalHeader}>
+                {copy.terminalLabel}
+              </span>
+              {terminalSession?.pid ? (
+                <span className="logs-pane-meta app-mono" title={copy.terminalStreamHint}>
+                  PID {terminalSession.pid}
+                </span>
+              ) : null}
+            </div>
+            <div className="logs-actions">
+              <CustomSelect
+                size="sm"
+                className="logs-terminal-select"
+                ariaLabel={copy.targetSessionLabel}
+                value={terminalSessionId}
+                options={terminalOptions}
+                onChange={onSelectTerminalSession}
+              />
+
+              <button
+                type="button"
+                className={`app-button app-button--secondary app-button--sm${
+                  consolePaused ? " is-paused" : ""
+                }`}
+                aria-pressed={consolePaused}
+                onClick={onTogglePaused}
+              >
+                <StableLabel
+                  value={consolePaused ? copy.resume : copy.pause}
+                  labels={[copy.pause, copy.resume]}
+                />
+              </button>
+
+              <button
+                type="button"
+                className="app-button app-button--secondary app-button--sm"
+                disabled={!hasCopyableContent}
+                onClick={handleClear}
+              >
+                {copy.clear}
+              </button>
+
+              <button
+                type="button"
+                className="app-button app-button--secondary app-button--sm"
+                disabled={!hasCopyableContent}
+                onClick={() => void handleCopy()}
+              >
+                <StableLabel
+                  value={copied ? copy.copied : copy.copy}
+                  labels={[copy.copy, copy.copied]}
+                />
+              </button>
+            </div>
           </div>
           <div
             ref={terminalScrollRef}
-            className="dashboard-console-list dashboard-terminal-list"
+            className="logs-list logs-terminal-list"
             role="log"
             aria-live="off"
             aria-label={copy.terminalHeader}
@@ -205,18 +202,16 @@ export default function DashboardConsoleZone({
             }}
           >
             {terminalLines.length === 0 ? (
-              <p className="dashboard-console-empty dashboard-console-empty--terminal">
-                {copy.emptyTerminal}
-              </p>
+              <p className="logs-empty logs-empty--terminal">{copy.emptyTerminal}</p>
             ) : (
               terminalLines.map((line) => (
                 <div
                   key={`${line.stream}-${line.seq}`}
-                  className={`dashboard-terminal-row app-mono${
+                  className={`logs-terminal-row app-mono${
                     line.stream === "stderr" ? " is-stderr" : ""
                   }`}
                 >
-                  {line.text || "\u00a0"}
+                  {line.text || " "}
                 </div>
               ))
             )}

@@ -51,8 +51,8 @@
    subgrid, so a taller row in one card moves the same row in its neighbors.
    The zone takes a share of the page height and the chart row absorbs it. */
 .dashboard-hardware-grid {
-  flex: 1 1 0;
-  min-height: 230px;
+  flex: 0.9 1 0;
+  min-height: 220px;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   grid-auto-rows: auto auto auto minmax(0, 1fr);
@@ -242,7 +242,7 @@
 
 /* --- 2. Middle Grid (Loaded Models + Simultaneous Prefill/Decode Throughput) --- */
 .dashboard-middle {
-  flex: 1.2 1 0;
+  flex: 1.15 1 0;
   display: grid;
   grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr);
   gap: 10px;
@@ -714,182 +714,31 @@
   color: var(--ui-muted);
 }
 
-/* --- 3. Bottom Console Zone (Simultaneous Event Log + Process Terminal) --- */
-.dashboard-console-zone {
-  flex: 0.8 1 0;
-  min-height: 160px;
-  display: flex;
-  flex-direction: column;
-}
-
-.dashboard-terminal-select {
-  min-width: 170px;
-}
-
-.dashboard-console-panes {
-  flex: 1 1 0;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-}
-
-.dashboard-console-panes--split {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-}
-
-.dashboard-console-pane {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-
-.dashboard-console-panes--split .dashboard-console-pane + .dashboard-console-pane {
-  border-left: 1px solid var(--ui-border);
-}
-
-.dashboard-pane-subhead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 5px 12px;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-surface-muted);
-  font-size: var(--ui-text-caption);
-  font-weight: 550;
-  color: var(--ui-muted);
-  flex-shrink: 0;
-}
-
-.dashboard-pane-subhead--terminal {
-  background: var(--ui-code-bar);
-  border-bottom-color: var(--ui-code-border);
-  color: var(--ui-code-muted);
-}
-
-.dashboard-pane-meta {
-  font-weight: 400;
-  white-space: nowrap;
-}
-
-.dashboard-console-list {
-  flex: 1 1 0;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 6px 12px;
-  font-size: var(--ui-text-caption);
-  line-height: 1.45;
-  --scrollbar-thumb: var(--ui-border-strong);
-  --scrollbar-track: transparent;
-  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
-  scrollbar-width: thin;
-}
-
-.dashboard-terminal-list {
-  background: var(--ui-code-bg);
-  color: var(--ui-code-ink);
-  --scrollbar-thumb: var(--ui-code-muted);
-  --scrollbar-track: var(--ui-code-bg);
+/* --- 3. Recent-log preview: a small share; the full console is the Logs view --- */
+.dashboard-workspace > .logs-preview {
+  flex: 0.5 1 0;
+  min-height: 130px;
 }
 
 /* WebKit fallback for scrollbar-width/color per modern-web-guidance */
 @supports not (scrollbar-color: auto) {
-  .dashboard-sessions-list,
-  .dashboard-console-list {
+  .dashboard-sessions-list {
     scrollbar-width: auto;
   }
 
-  .dashboard-sessions-list::-webkit-scrollbar,
-  .dashboard-console-list::-webkit-scrollbar {
+  .dashboard-sessions-list::-webkit-scrollbar {
     width: 8px;
     height: 8px;
   }
 
-  .dashboard-sessions-list::-webkit-scrollbar-thumb,
-  .dashboard-console-list::-webkit-scrollbar-thumb {
+  .dashboard-sessions-list::-webkit-scrollbar-thumb {
     background: var(--scrollbar-thumb);
     border-radius: 4px;
   }
 
-  .dashboard-sessions-list::-webkit-scrollbar-track,
-  .dashboard-console-list::-webkit-scrollbar-track {
+  .dashboard-sessions-list::-webkit-scrollbar-track {
     background: var(--scrollbar-track);
   }
-}
-
-.dashboard-log-row,
-.dashboard-terminal-row {
-  content-visibility: auto;
-  contain-intrinsic-size: auto none auto 20px;
-}
-
-@supports not (content-visibility: auto) {
-  .dashboard-log-row,
-  .dashboard-terminal-row {
-    contain: layout style paint;
-  }
-}
-
-.dashboard-log-row {
-  display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr);
-  align-items: baseline;
-  gap: 8px;
-  padding-block: 2px;
-}
-
-.dashboard-log-time {
-  color: var(--ui-faint);
-  white-space: nowrap;
-}
-
-.dashboard-log-tag {
-  padding: 0 6px;
-  border-radius: var(--ui-radius-sm);
-  font-size: var(--ui-text-caption);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.dashboard-log-tag.is-info {
-  background: var(--tone-info-bg);
-  color: var(--tone-info-ink);
-}
-
-.dashboard-log-tag.is-warn {
-  background: var(--tone-warning-bg);
-  color: var(--tone-warning-ink);
-}
-
-.dashboard-log-tag.is-error {
-  background: var(--tone-error-bg);
-  color: var(--tone-error-ink);
-}
-
-.dashboard-log-message {
-  color: var(--ui-ink);
-  overflow-wrap: anywhere;
-}
-
-.dashboard-terminal-row {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  color: var(--ui-code-ink);
-}
-
-.dashboard-terminal-row.is-stderr {
-  color: var(--ui-code-muted);
-}
-
-.dashboard-console-empty {
-  color: var(--ui-faint);
-  padding-block: 8px;
-}
-
-.dashboard-console-empty--terminal {
-  color: var(--ui-code-muted);
 }
 
 /* --- Container-query & short-viewport responsiveness --- */
@@ -904,8 +753,14 @@
     flex: 0 0 auto;
   }
 
-  .dashboard-sessions-list,
-  .dashboard-console-list {
+
+  .dashboard-workspace > .logs-preview {
+    flex: 0 0 auto;
+    height: 170px;
+  }
+
+
+  .dashboard-sessions-list {
     min-height: 140px;
   }
 }
@@ -921,6 +776,13 @@
     flex: 0 0 auto;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+
+  .dashboard-workspace > .logs-preview {
+    flex: 0 0 auto;
+    height: 170px;
+  }
+
 
   .dashboard-hw-card:nth-child(2) {
     border-right: none;
@@ -943,27 +805,20 @@
     min-height: auto;
     max-height: 260px;
   }
-
-  .dashboard-console-list {
-    height: 180px;
-    flex: none;
-  }
-}
-
-@container dashboard (max-width: 780px) {
-  .dashboard-console-panes--split {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .dashboard-console-panes--split .dashboard-console-pane + .dashboard-console-pane {
-    border-left: none;
-    border-top: 1px solid var(--ui-border);
-  }
 }
 
 @container dashboard (max-width: 520px) {
   .dashboard-hardware-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dashboard-workspace .logs-preview-panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dashboard-workspace .logs-preview-pane + .logs-preview-pane {
+    border-left: none;
+    border-top: 1px solid var(--ui-border);
   }
 
   /* Rows are tall at phone width; the page scroll alone shows them. */

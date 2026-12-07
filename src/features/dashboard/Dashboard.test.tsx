@@ -2,192 +2,18 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as desktop from "../../shared/api/desktop";
 import * as api from "../../shared/api/index";
-import type {
-  DashboardSnapshot,
-  DashboardStreamCursor,
-  DashboardStreamFrame,
-  TerminalLine,
-} from "../../shared/api/telemetry";
+import type { DashboardSnapshot } from "../../shared/api/telemetry";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import ActivityCenter from "../../shared/ui/centers/ActivityCenter";
 import { PanelFeedbackOutlet, PanelFeedbackProvider } from "../../shared/ui/PanelFeedback";
 import { createTestStore } from "../../testing/appStore";
+import {
+  GIB,
+  buildHistoryPoints,
+  buildSyntheticSnapshot,
+  frameFromSnapshot,
+} from "../../testing/dashboardTelemetry";
 import Dashboard from "./Dashboard";
-
-const GIB = 1024 ** 3;
-
-function buildHistoryPoints(count: number, gpuNull = false) {
-  return Array.from({ length: count }, (_, idx) => ({
-    timestampMs: 1_699_999_990_000 + idx * 1000,
-    cpuPercent: 18 + idx * 2,
-    ramUsedBytes: (22 + idx) * GIB,
-    ramTotalBytes: 64 * GIB,
-    vramUsedBytes: gpuNull ? null : (10 + idx) * GIB,
-    vramTotalBytes: 24 * GIB,
-    gpuUtilizationPercent: gpuNull ? null : 45 + idx * 5,
-    gpuTemperatureC: gpuNull ? null : 58 + idx,
-    gpuPowerWatts: gpuNull ? null : 180 + idx * 10,
-  }));
-}
-
-function buildSyntheticSnapshot(): DashboardSnapshot {
-  return {
-    timestampMs: 1_700_000_000_000,
-    api: {
-      running: true,
-      url: "http://127.0.0.1:8080/v1",
-      port: 8080,
-    },
-    system: {
-      cpuPercent: 24,
-      cpuName: "Synthetic CPU",
-      logicalCores: 16,
-      physicalCores: 8,
-      ramUsedBytes: 24 * GIB,
-      ramTotalBytes: 64 * GIB,
-      ramPercent: 37.5,
-      gpus: [
-        {
-          index: 0,
-          name: "Synthetic GPU 24G",
-          vendor: "amd",
-          vramUsedBytes: 12 * GIB,
-          vramTotalBytes: 24 * GIB,
-          utilizationPercent: 64,
-          temperatureC: 62,
-          powerWatts: 210,
-          powerLimitWatts: 350,
-        },
-      ],
-      history: buildHistoryPoints(4, false),
-    },
-    throughput: {
-      livePpTps: 1842,
-      liveTgTps: 72.4,
-      lastPpTps: 1842,
-      lastTgTps: 72.4,
-      avgPpTps: 1500,
-      avgTgTps: 60.0,
-      completedRequests: 12,
-      totalPromptTokens: 2048,
-      totalDecodeTokens: 512,
-    },
-    throughputHistory: [
-      { timestampMs: 1_699_999_995_000, sessionId: "default", source: "chat", phase: "complete", ppTps: 1200, tgTps: 45 },
-      { timestampMs: 1_700_000_000_000, sessionId: "extra-1", source: "api", phase: "complete", ppTps: 1842, tgTps: 72.4 },
-    ],
-    sessions: [
-      {
-        id: "default",
-        name: "Default",
-        state: "running",
-        provider: "llama.cpp",
-        runtimeId: "vulkan",
-        model: "Synthetic-Main.gguf",
-        url: "http://127.0.0.1:8081/v1",
-        pid: 4100,
-        activeRequests: 1,
-        uptimeSeconds: 3665,
-        idleSeconds: 0,
-        rssBytes: 4 * GIB,
-        throughput: {
-          livePpTps: 1200,
-          liveTgTps: 45,
-          lastPpTps: 1200,
-          lastTgTps: 45,
-          avgPpTps: 1000,
-          avgTgTps: 40,
-          completedRequests: 8,
-          totalPromptTokens: 1024,
-          totalDecodeTokens: 256,
-        },
-        error: null,
-      },
-      {
-        id: "extra-1",
-        name: "Coder Worker",
-        state: "running",
-        provider: "vllm",
-        runtimeId: "cuda",
-        model: "Synthetic-Coder.gguf",
-        url: "http://127.0.0.1:8082/v1",
-        pid: 5200,
-        activeRequests: 0,
-        uptimeSeconds: 95,
-        idleSeconds: 12,
-        rssBytes: 2 * GIB,
-        throughput: {
-          livePpTps: 642,
-          liveTgTps: 27.4,
-          lastPpTps: 642,
-          lastTgTps: 27.4,
-          avgPpTps: 500,
-          avgTgTps: 20,
-          completedRequests: 4,
-          totalPromptTokens: 1024,
-          totalDecodeTokens: 256,
-        },
-        error: null,
-      },
-    ],
-    events: [
-      {
-        seq: 1,
-        timestampMs: 1_699_999_995_000,
-        level: "info",
-        category: "session",
-        sessionId: "default",
-        message: "Started Synthetic-Main.gguf",
-      },
-      {
-        seq: 2,
-        timestampMs: 1_700_000_000_000,
-        level: "info",
-        category: "api",
-        sessionId: "extra-1",
-        message: "API /v1/chat/completions · Synthetic-Coder.gguf",
-      },
-    ],
-  };
-}
-
-const terminalLinesBySession: Record<string, TerminalLine[]> = {
-  default: [
-    { seq: 1, timestampMs: 1_699_999_995_000, stream: "stderr", text: "ggml_vulkan: initialized" },
-    { seq: 2, timestampMs: 1_699_999_996_000, stream: "stdout", text: "listening on 127.0.0.1:8081" },
-  ],
-  "extra-1": [
-    { seq: 1, timestampMs: 1_700_000_000_000, stream: "stdout", text: "coder worker ready on :8082" },
-  ],
-};
-
-/** A full-resync stream frame carrying the snapshot's state and the followed session's terminal. */
-function frameFromSnapshot(
-  snapshot: DashboardSnapshot,
-  cursor: DashboardStreamCursor,
-): DashboardStreamFrame {
-  const { history, ...system } = snapshot.system;
-  const sessionId = cursor.terminalSessionId;
-  const lines = sessionId ? terminalLinesBySession[sessionId] ?? [] : [];
-  return {
-    timestampMs: snapshot.timestampMs,
-    api: snapshot.api,
-    system,
-    resourceHistory: { epoch: 1, lastSeq: history.length, reset: true, points: history },
-    throughput: snapshot.throughput,
-    throughputHistory: {
-      epoch: 1,
-      lastSeq: snapshot.throughputHistory.length,
-      reset: true,
-      points: snapshot.throughputHistory,
-    },
-    sessions: snapshot.sessions,
-    events: { epoch: 1, lastSeq: snapshot.events.length, reset: true, entries: snapshot.events },
-    terminal: sessionId
-      ? { sessionId, epoch: 1, lastSeq: lines.length, reset: true, lines, pending: [] }
-      : null,
-  };
-}
 
 function streamSnapshots(...snapshots: DashboardSnapshot[]) {
   let call = 0;
@@ -204,8 +30,6 @@ describe("Dashboard panel", () => {
     vi.spyOn(api, "dashboardStream").mockImplementation(async (cursor) =>
       frameFromSnapshot(buildSyntheticSnapshot(), cursor),
     );
-    vi.spyOn(api, "telemetryClearEvents").mockResolvedValue(undefined);
-    vi.spyOn(api, "telemetryClearTerminal").mockResolvedValue(undefined);
     vi.spyOn(api, "sessionStop").mockResolvedValue(undefined);
   });
 
@@ -269,8 +93,8 @@ describe("Dashboard panel", () => {
     return { ...utils, store, onOpenModels, onOpenDefaultSettings, onOpenSessionSettings, onNavigate };
   }
 
-  it("renders the CPU, RAM, GPU usage, and VRAM cards in order, both throughput charts, and both consoles simultaneously without tabs", async () => {
-    renderDashboard();
+  it("renders the CPU, RAM, GPU usage, and VRAM cards in order, both throughput charts, and a recent-log preview without tabs", async () => {
+    const { onNavigate } = renderDashboard();
 
     const hwGrid = await screen.findByTestId("dashboard-hardware-grid");
     await waitFor(() => expect(within(hwGrid).getByText("50.0%")).toBeVisible());
@@ -297,17 +121,26 @@ describe("Dashboard panel", () => {
     expect(within(tpZone).getByText("Selected 1,200")).toBeVisible();
     expect(within(tpZone).getByText("Selected 45.0")).toBeVisible();
 
-    // Event log and process terminal are both visible without switching tabs
-    expect(await screen.findByText("listening on 127.0.0.1:8081")).toBeVisible();
-    expect(screen.getByText(/API \/v1\/chat\/completions/)).toBeVisible();
+    // The newest events and terminal output preview here; the full console
+    // with its controls is the Logs view.
+    const preview = screen.getByTestId("logs-preview");
+    expect(await within(preview).findByText("listening on 127.0.0.1:8081")).toBeVisible();
+    expect(within(preview).getByText(/API \/v1\/chat\/completions/)).toBeVisible();
+    expect(screen.queryByTestId("logs-console")).not.toBeInTheDocument();
+    expect(within(preview).queryByRole("button", { name: "Pause" })).not.toBeInTheDocument();
+    fireEvent.click(within(preview).getByRole("button", { name: "Open logs" }));
+    expect(onNavigate).toHaveBeenCalledWith("logs");
 
-    // Selecting second session updates selected throughput pills, ops bar, and terminal output
+    // Selecting second session updates selected throughput pills, the ops bar,
+    // and the previewed terminal
     fireEvent.click(screen.getByRole("button", { name: /Synthetic-Coder\.gguf/ }));
-    await waitFor(() => expect(screen.getByText("coder worker ready on :8082")).toBeVisible());
-    expect(within(tpZone).getByText("Selected 642")).toBeVisible();
+    await waitFor(() => expect(within(tpZone).getByText("Selected 642")).toBeVisible());
     expect(within(tpZone).getByText("Selected 27.4")).toBeVisible();
     expect(screen.getByText("PID 5200")).toBeVisible();
     expect(screen.getByText("http://127.0.0.1:8082/v1")).toBeVisible();
+    await waitFor(() =>
+      expect(within(preview).getByText("coder worker ready on :8082")).toBeVisible(),
+    );
   });
 
   it("names loaded models by file name like the header, keeping the reported path in the tooltip", async () => {
@@ -325,8 +158,6 @@ describe("Dashboard panel", () => {
       "title",
       "C:/AioLM-test/models/library/Synthetic-Main.gguf",
     );
-    // The terminal's session picker uses the same name.
-    expect(screen.getByText("Synthetic-Main.gguf (default)")).toBeVisible();
     expect(screen.queryByText((text) => text.includes("C:/AioLM-test"))).not.toBeInTheDocument();
   });
 
@@ -368,22 +199,12 @@ describe("Dashboard panel", () => {
     }, { timeout: 2500 });
   });
 
-  it("supports console pause/resume, clear, unload/unload-all, and stops polling when inactive", async () => {
+  it("supports unload/unload-all and stops polling when inactive", async () => {
     const { rerender, store, onOpenModels, onNavigate } = renderDashboard(true);
-    await screen.findByText("listening on 127.0.0.1:8081");
+    await screen.findByText("Synthetic GPU 24G");
 
     const callsWhenActive = vi.mocked(api.dashboardStream).mock.calls.length;
     expect(callsWhenActive).toBeGreaterThanOrEqual(1);
-
-    const pauseBtn = screen.getByRole("button", { name: "Pause" });
-    fireEvent.click(pauseBtn);
-    expect(pauseBtn).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: "Resume" })).toBeVisible();
-
-    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
-    await waitFor(() => expect(api.telemetryClearEvents).toHaveBeenCalledOnce());
-    expect(api.telemetryClearTerminal).toHaveBeenCalledWith("default");
-    expect(screen.getByText("No events recorded yet.")).toBeVisible();
 
     const sessionsZone = screen.getByTestId("dashboard-sessions-zone");
     fireEvent.click(within(sessionsZone).getByRole("button", { name: "Unload" }));
@@ -487,7 +308,7 @@ describe("Dashboard panel", () => {
     });
 
     renderDashboard();
-    await screen.findByText("listening on 127.0.0.1:8081");
+    await screen.findByText("Synthetic GPU 24G");
     await waitFor(() => expect(reportMinimized).toBeDefined());
 
     vi.useFakeTimers();
@@ -510,7 +331,7 @@ describe("Dashboard panel", () => {
 
   it("requests only new data after the first frame by sending the received cursors", async () => {
     renderDashboard();
-    await screen.findByText("listening on 127.0.0.1:8081");
+    await screen.findByText("Synthetic GPU 24G");
 
     await waitFor(() => expect(vi.mocked(api.dashboardStream).mock.calls.length).toBeGreaterThanOrEqual(2), {
       timeout: 2500,
@@ -591,9 +412,9 @@ describe("Dashboard panel", () => {
     vi.mocked(api.sessionStop).mockRejectedValueOnce(new Error("Synthetic stop failure"));
     renderDashboardWithActivityCenter();
 
-    await screen.findByText("listening on 127.0.0.1:8081");
+    await screen.findByText("Synthetic GPU 24G");
     fireEvent.click(screen.getByRole("button", { name: /Synthetic-Coder\.gguf/ }));
-    await waitFor(() => expect(screen.getByText("coder worker ready on :8082")).toBeVisible());
+    await waitFor(() => expect(screen.getByText("Selected 642")).toBeVisible());
 
     const sessionsZone = screen.getByTestId("dashboard-sessions-zone");
     fireEvent.click(within(sessionsZone).getByRole("button", { name: "Unload" }));

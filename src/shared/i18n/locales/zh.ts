@@ -84,6 +84,7 @@ export default {
     "section.discover": "发现",
     "section.runtimes": "推理引擎",
     "section.benchmark": "基准测试",
+    "section.logs": "日志",
     "section.lora": "LoRA 适配器",
     "section.serverMemory": "服务器和内存",
     "section.sampling": "采样",

@@ -5,9 +5,9 @@ import type { ViewId } from "../../shared/types/navigation";
 import FeedbackBanner from "../../shared/ui/FeedbackBanner";
 import PanelFeedback from "../../shared/ui/PanelFeedback";
 import DashboardChartsZone from "./DashboardChartsZone";
-import DashboardConsoleZone from "./DashboardConsoleZone";
 import DashboardKpiStrip from "./DashboardKpiStrip";
 import DashboardSessionsZone from "./DashboardSessionsZone";
+import LogsPreview from "../runtime-logs/LogsPreview";
 import { useDashboardTelemetry } from "./useDashboardTelemetry";
 import "./Dashboard.css";
 
@@ -96,17 +96,11 @@ export default function Dashboard({
           />
         </div>
 
-        <DashboardConsoleZone
-          sessions={telemetry.sessions}
+        <LogsPreview
           events={telemetry.displayedEvents}
           terminalLines={telemetry.terminalLines}
-          terminalSessionId={telemetry.terminalSessionId}
-          consolePaused={telemetry.consolePaused}
           copy={copy.console}
-          onSelectTerminalSession={telemetry.selectTerminalSession}
-          onTogglePaused={telemetry.toggleConsolePaused}
-          onClearEvents={() => void telemetry.clearEvents()}
-          onClearTerminal={() => void telemetry.clearTerminal()}
+          onOpenLogs={() => onNavigate("logs")}
         />
       </div>
     </div>

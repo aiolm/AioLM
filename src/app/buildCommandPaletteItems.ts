@@ -17,13 +17,14 @@ import type { CommandPaletteDynamicData } from "./useCommandPaletteData";
 export const EMPTY_PALETTE_ITEMS: CommandPaletteItem[] = [];
 
 const VIEW_SEARCH_KEYWORDS: Partial<Record<ViewId, string>> = {
-  dashboard: "dashboard overview monitor telemetry cpu ram gpu vram throughput logs terminal 대시보드 모니터링 리소스 로그 터미널",
+  dashboard: "dashboard overview monitor telemetry cpu ram gpu vram throughput 대시보드 모니터링 리소스",
   chat: "chat conversation prompt message 채팅 대화 프롬프트",
   projects: "projects presets workspace instructions 프로젝트 프리셋 작업",
   models: "models library gguf safetensors mlx weights 모델 라이브러리",
   discover: "discover download huggingface search explore 허깅페이스 다운로드 탐색",
   runtimes: "runtimes engines backend llama vllm mlx cuda vulkan rocm metal 추론 엔진 백엔드",
   benchmark: "benchmark speed throughput tok/s latency performance 벤치마크 성능",
+  logs: "logs events terminal stdout stderr process output 로그 이벤트 터미널 출력",
   api: "api developer server openai localhost port key curl python 개발자 서버 포트",
   mcp: "mcp tools servers model context protocol 도구 서버",
   settings: "settings preferences theme font language updates backup 설정 환경설정 테마 언어 업데이트",

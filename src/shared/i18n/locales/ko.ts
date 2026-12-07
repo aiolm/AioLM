@@ -84,6 +84,7 @@ export default {
     "section.discover": "찾아보기",
     "section.runtimes": "추론 엔진 관리",
     "section.benchmark": "벤치마크",
+    "section.logs": "로그",
     "section.lora": "LoRA 어댑터",
     "section.serverMemory": "서버 및 메모리",
     "section.sampling": "샘플링",

@@ -47,6 +47,7 @@ import AppUpdateNotice from '../features/updates/AppUpdateNotice';
 import RuntimeFailureDetails from '../shared/ui/RuntimeFailureDetails';
 
 const DashboardPanel = lazy(() => import("../features/dashboard/Dashboard"));
+const LogsPanel = lazy(() => import("../features/runtime-logs/LogsPanel"));
 const ChatPanel = lazy(() => import("../features/chat/Chat"));
 const DiscoverPanel = lazy(() => import("../features/discover/Discover"));
 const DeveloperPanel = lazy(() => import("../features/developer/Developer"));
@@ -547,7 +548,7 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
         activityErrorText={errorText}
       >
         <PanelFeedback>
-          {store.bootState === "native-unavailable" && view !== "chat" && view !== "dashboard" && <FeedbackBanner tone="warning" title={t("native.unavailable")}>{t("native.message")}</FeedbackBanner>}
+          {store.bootState === "native-unavailable" && view !== "chat" && view !== "dashboard" && view !== "logs" && <FeedbackBanner tone="warning" title={t("native.unavailable")}>{t("native.message")}</FeedbackBanner>}
           {hasError && store.bootState !== "native-unavailable" && <FeedbackBanner tone="error" title={t("error.attention")} onDismiss={dismissErrors}
             action={overrideKey ? { label: t("ui.verificationOverride"), disabled: overrideBusy, onClick: acceptOverride } : undefined}><RuntimeFailureDetails error={errorText} log={failureLog} /></FeedbackBanner>}
           {overrideAccepted && !hasError && <FeedbackBanner tone="success" onDismiss={() => setOverrideAccepted(false)}>{t("ui.verificationOverrideDone")}</FeedbackBanner>}
@@ -565,6 +566,7 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
           {panel("discover", <DiscoverPanel store={store} active={view === "discover"} onSelectModel={selectModel} onOpenModels={openModels} />)}
           {panel("runtimes", <RuntimesPanel store={store} active={view === "runtimes"} engineRequest={runtimeEngineRequest} onOpenProfiles={openProfiles} onOpenLibrary={() => navigate('models')} />)}
           {panel("benchmark", <BenchPanel store={store} active={view === "benchmark"} />)}
+          {panel("logs", store.bootState === "native-unavailable" ? <div className="app-page-scroll app-runtime-empty"><h1 className="sr-only">{labelFor("logs")}</h1><EmptyState title={t("native.unavailable")} description={t("native.message")} /></div> : <LogsPanel store={store} active={view === "logs"} onOpenModels={openModels} onOpenDefaultSettings={() => modelSettings.open({ target: { kind: "default" }, section: "model" })} onOpenSessionSettings={openSessionSettings} />)}
           {panel("api", <DeveloperPanel store={store} onNavigate={navigate} />)}
           {panel("mcp", <McpPanel store={store} serverRequest={mcpServerRequest} />)}
           {panel("settings", <SettingsPanel preferences={preferences} update={updatePreferences} reset={resetAllPreferences} store={store} updateRequest={settingsUpdateRequest} navigationRequest={settingsNavigationRequest} />)}

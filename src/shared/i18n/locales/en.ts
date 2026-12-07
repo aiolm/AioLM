@@ -81,6 +81,7 @@ export default {
     "section.discover": "Discover",
     "section.runtimes": "Inference engines",
     "section.benchmark": "Benchmark",
+    "section.logs": "Logs",
     "section.lora": "LoRA adapters",
     "section.serverMemory": "Server & memory",
     "section.sampling": "Sampling",

@@ -84,6 +84,7 @@ export default {
     "section.discover": "検索",
     "section.runtimes": "推論エンジン",
     "section.benchmark": "ベンチマーク",
+    "section.logs": "ログ",
     "section.lora": "LoRAアダプター",
     "section.serverMemory": "サーバーとメモリ",
     "section.sampling": "サンプリング",
