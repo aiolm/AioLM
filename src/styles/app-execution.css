@@ -251,12 +251,12 @@
   overflow-wrap: anywhere;
 }
 
+/* The full path wraps instead of being cut with an ellipsis, so the row
+   always shows where the model file actually lives. */
 .models-model-path > code {
   min-width: 0;
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* Fixed share of the path row prevents update text from wrapping the row. */

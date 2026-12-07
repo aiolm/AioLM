@@ -151,9 +151,8 @@
   font-size: var(--ui-text-caption);
   font-weight: 400;
   line-height: 1.35;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* Subtitles can carry a session's model path; wrap it whole, no ellipsis. */
+  overflow-wrap: anywhere;
 }
 
 .aiolm-palette__item-meta {
