@@ -22,6 +22,8 @@ describe('model settings editor', { timeout: 45000 }, () => {
   it('previews a profile without changing editor values and applies it immediately without closing', async () => {
     const profile = captureProfile({ ...cfg, ctx_size: 12288 }, 'Synthetic profile', 'model', '');
     const { onApply, onProfileCommit, onClose, getSaved } = mount({ initialSection: 'profiles', initialConfig: { ...cfg, settings_profiles: { ...emptyProfileLibrary(), entries: [profile, defaultSettingsProfile()] } } });
+    openOptions();
+    fireEvent.click(screen.getByRole('button', { name: /^Choose profile/ }));
     fireEvent.click(screen.getByRole('button', { name: profile.name }));
     expect(screen.getByRole('region', { name: 'Preview' })).toHaveTextContent('12288');
     expect(numeric('ctx_size')).toHaveValue(cfg.ctx_size);

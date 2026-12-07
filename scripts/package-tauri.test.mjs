@@ -45,6 +45,25 @@ test("smoke fixtures stay enabled for normal tests and excluded from packaging",
   }
 });
 
+test("src-tauri/src/bin only contains real Cargo binary entry files", () => {
+  const manifest = fileURLToPath(new URL("../src-tauri/Cargo.toml", import.meta.url));
+  const parsed = spawnSync("cargo", [
+    "metadata", "--no-deps", "--format-version", "1", "--manifest-path", manifest,
+  ], { encoding: "utf8" });
+  assert.ifError(parsed.error);
+  assert.equal(parsed.status, 0, parsed.stderr);
+  const cargo = /** @type {{packages: {name: string, targets: {name: string, kind: string[]}[]}[]}} */ (JSON.parse(parsed.stdout)).packages.find((pkg) => pkg.name === "aiolm");
+  const bins = new Set(/** @type {NonNullable<typeof cargo>} */ (cargo).targets.filter((target) => target.kind.includes("bin")).map((target) => target.name));
+  // tauri-cli scans src-tauri/src/bin entries by stem during bundling, so
+  // helper modules under src/bin/ would synthesize a nonexistent BundleBinary.
+  const entries = readdirSync(new URL("../src-tauri/src/bin", import.meta.url), { withFileTypes: true });
+  assert.ok(entries.length > 0);
+  for (const entry of entries) {
+    assert.ok(entry.isFile() && entry.name.endsWith(".rs"), `Expected .rs binary entry file in src-tauri/src/bin, found ${entry.name}`);
+    assert.ok(bins.has(entry.name.slice(0, -3)), `Entry ${entry.name} in src-tauri/src/bin is not a Cargo [[bin]] target`);
+  }
+});
+
 /** @param {import("node:test").TestContext} t */
 function packagingFixture(t, platform = "win32") {
   const root = mkdtempSync(join(tmpdir(), "aiolm-desktop-package-"));

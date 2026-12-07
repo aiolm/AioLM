@@ -1,23 +1,23 @@
 //! `aiolm-cli`, the headless command-line interface. Cargo builds the binary
-//! from this file; its modules live in `aiolm_cli/`.
+//! from this file; its modules live in `../aiolm_cli/`.
 
-#[path = "aiolm_cli/args.rs"]
+#[path = "../aiolm_cli/args.rs"]
 mod args;
-#[path = "aiolm_cli/commands.rs"]
+#[path = "../aiolm_cli/commands.rs"]
 mod commands;
-#[path = "aiolm_cli/configure.rs"]
+#[path = "../aiolm_cli/configure.rs"]
 mod configure;
-#[path = "aiolm_cli/lifecycle.rs"]
+#[path = "../aiolm_cli/lifecycle.rs"]
 mod lifecycle;
-#[path = "aiolm_cli/logs.rs"]
+#[path = "../aiolm_cli/logs.rs"]
 mod logs;
-#[path = "aiolm_cli/output.rs"]
+#[path = "../aiolm_cli/output.rs"]
 mod output;
-#[path = "aiolm_cli/process.rs"]
+#[path = "../aiolm_cli/process.rs"]
 mod process;
-#[path = "aiolm_cli/redact.rs"]
+#[path = "../aiolm_cli/redact.rs"]
 mod redact;
-#[path = "aiolm_cli/state.rs"]
+#[path = "../aiolm_cli/state.rs"]
 mod state;
 
 use commands::run;
@@ -98,5 +98,5 @@ async fn run_cli(args: Vec<String>) {
 }
 
 #[cfg(test)]
-#[path = "aiolm_cli/tests.rs"]
+#[path = "../aiolm_cli/tests.rs"]
 mod tests;

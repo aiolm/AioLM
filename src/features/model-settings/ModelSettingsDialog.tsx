@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import * as api from '../../shared/api';
 import { executionSettings } from '../../shared/config/executionSettings';
 import { type ProfileApplication } from '../../shared/config/settingsProfiles';
@@ -52,6 +52,9 @@ export interface ModelSettingsDialogProps {
 export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
   const controller = useModelSettingsDialogController(props);
   const { open, targetLabel, mode, onClose, onManageRuntimes, liveState, executionNotice, onCancelStart, onStop, preflightState, t, locale, copy, flowCopy, profileCopy, id, baseline, settings, cfg, llama, external, runtimeSchema, setProviderReady, profileBannerTarget, setProfileBannerTarget, error, applying, starting, pending, setPending, pendingCancel, cancelPending, confirmIntent, setConfirmIntent, invalid, providerOptionsPending, profileDirty, setProfileDirty, resourceError, resourceRevision, setResourceRevision, overlay, setOverlay, runtime, catalog, selectedMetadata, disabled, closingStart, benchmark, profiles, runtimeSelection, dialog, heading, body, scroller, startButton, cancelFocus, flowHeading, profilePreview, setProfilePreview, canProfile, canModel, canOptions, step, navigateStep, continueStep, manageRuntimes, running, live, serverChanged, startText, executionCopy, stateText, liveMatches, profileItems, defaultProfileId, displayId, profileInUse, saveTarget, working, pathPending, change, guarded, closeEditor, resetProfile, commitProfile, revertProfile, selectProfile, apply, requestStart, runtimeKnown, runtimeMissing, runtimeSelected, chooseProvider, device, selected, compatibility, supportedInputs, compatibilityBlocked, incomplete, setupGaps, launchStage, onDialogKeyDown, onDialogFocus } = controller;
+  const [optionsVisited, setOptionsVisited] = useState(() => step === 'options');
+  if (step === 'options' && !optionsVisited) setOptionsVisited(true);
+  const mountEditors = !llama || step === 'options' || optionsVisited;
   return <ProfileRuntimeSchemaContext.Provider value={llama ? null : runtimeSchema}><dialog ref={dialog} className="app-dialog model-settings-dialog" aria-labelledby={`${id}-title`} aria-busy={disabled || undefined}
     onKeyDown={onDialogKeyDown}
     onCancel={event => {
@@ -99,7 +102,7 @@ export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
               <ModelSettingsModelPicker controller={controller} />
             </div>
             <div hidden={step !== 'options'}>
-              <ModelSettingsEditors controller={controller} />
+              {mountEditors && <ModelSettingsEditors controller={controller} />}
             </div>
             </SettingsProfileControl>
             </div>

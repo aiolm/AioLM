@@ -24,7 +24,10 @@ import type { ModelSettingsDialogController } from '../useModelSettingsDialogCon
 export default function ModelSettingsEditors({ controller }: { controller: ModelSettingsDialogController }) {
   const { t, locale, onManageRuntimes, copy, help, profileCopy, id, cfg, provider, llama, external, latest, initialFocusSection, setError, setProviderOptionsPending, editorRevision, resourceError, setResourceRevision, runtime, catalog, contextLimit, disabled, benchmark, profiles, manageRuntimes, setFieldInvalid, change, device, editorKey } = controller;
   const [optionQuery, setOptionQuery] = useState('');
+  const [moreSamplingOpen, setMoreSamplingOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(() => initialFocusSection === 'advanced');
+  const [advancedVisited, setAdvancedVisited] = useState(() => initialFocusSection === 'advanced');
+  if (advancedOpen && !advancedVisited) setAdvancedVisited(true);
   const normalizedQuery = optionQuery.trim();
   const hasQuery = Boolean(normalizedQuery);
   const choice = controlChoiceCopy[locale];
@@ -242,6 +245,8 @@ export default function ModelSettingsEditors({ controller }: { controller: Model
           draftModelSlot={draftModelSlot}
           extraSamplingMatch={promptMatch}
           extraAdaptersMatch={adaptersExtraMatch}
+          moreSamplingOpen={moreSamplingOpen}
+          onMoreSamplingOpenChange={setMoreSamplingOpen}
         />
 
         <details
@@ -250,14 +255,23 @@ export default function ModelSettingsEditors({ controller }: { controller: Model
           hidden={!advancedMatch || undefined}
           onToggle={event => setAdvancedOpen(event.currentTarget.open)}
         >
-          <summary>{copy.advancedSummary}</summary>
-          <div className="model-settings-advanced-body model-settings-fields">
-            <SettingsPasteBox cfg={cfg} options={runtime.options} disabled={disabled} benchmark={benchmark} onChange={change} />
-            <DraftAdvancedEditor key={editorKey} cfg={cfg} options={runtime.options} verified={runtime.verified} disabled={disabled} benchmark={benchmark} onChange={change} onInvalid={setFieldInvalid} />
-            {/* llama.cpp has its own typed settings; probing advanced options
-                must not gate saves before the advanced editor is opened. */}
-            {advancedOpen && <ProviderOptions benchmark={benchmark} editor="custom" key={`${provider}:${editorRevision}`} cfg={cfg} disabled={disabled} onChange={change} onInvalid={setFieldInvalid} onChecking={setProviderOptionsPending} />}
-          </div>
+          <summary
+            onClick={event => {
+              event.preventDefault();
+              setAdvancedOpen(current => !current);
+            }}
+          >
+            {copy.advancedSummary}
+          </summary>
+          {advancedVisited && (
+            <div className="model-settings-advanced-body model-settings-fields" hidden={!advancedOpen || undefined}>
+              <SettingsPasteBox cfg={cfg} options={runtime.options} disabled={disabled} benchmark={benchmark} onChange={change} />
+              <DraftAdvancedEditor key={editorKey} cfg={cfg} options={runtime.options} verified={runtime.verified} disabled={disabled} benchmark={benchmark} onChange={change} onInvalid={setFieldInvalid} />
+              {/* llama.cpp has its own typed settings; probing advanced options
+                  must not gate saves before the advanced editor is opened. */}
+              {advancedOpen && <ProviderOptions benchmark={benchmark} editor="custom" key={`${provider}:${editorRevision}`} cfg={cfg} disabled={disabled} onChange={change} onInvalid={setFieldInvalid} onChecking={setProviderOptionsPending} />}
+            </div>
+          )}
         </details>
 
         {hasQuery && !hasAnyMatch && <p className="app-section-hint" role="status">{copy.optionFilterEmpty}</p>}

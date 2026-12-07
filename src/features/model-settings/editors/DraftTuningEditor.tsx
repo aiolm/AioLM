@@ -30,6 +30,7 @@ export type DraftPatch = (patch: Partial<AppConfig>) => void;
 export default function DraftTuningEditor({
   cfg, section = 'all', disabled, benchmark = false, runtime, contextLimit, onChange, onInvalid,
   systemPromptSlot, adaptersSlot, draftModelSlot, sectionLabels, extraSamplingMatch = false, extraAdaptersMatch = false,
+  moreSamplingOpen, onMoreSamplingOpenChange,
 }: {
   cfg: AppConfig; section?: string; disabled: boolean; benchmark?: boolean;
   /** Context the selected model was trained for, when its header states one. */
@@ -42,6 +43,8 @@ export default function DraftTuningEditor({
   sectionLabels?: { tuning: string; sampling: string; reasoning: string; adapters: string };
   extraSamplingMatch?: boolean;
   extraAdaptersMatch?: boolean;
+  moreSamplingOpen?: boolean;
+  onMoreSamplingOpenChange?: (open: boolean) => void;
 }) {
   const { t, locale } = useI18n();
   const query = useContext(OptionFilterContext);
@@ -232,7 +235,10 @@ export default function DraftTuningEditor({
       chatOptionDrafts={chatNumbers} setChatOptionDrafts={setChatDrafts} chatOptionSelectModes={selectModes} setChatOptionSelectModes={setSelectModes}
       onChatOptionCommit={(field, value) => { const parsed = chatNumeric(field.key, value); if (parsed !== undefined) emitChange({ chat_options: { ...removeChatOverride(cfg.chat_options, field.key), [field.key]: parsed } }); }}
       samplerChain={Array.isArray(display.chat_options.samplers) ? display.chat_options.samplers.filter((value): value is string => typeof value === 'string') : []}
-      onSamplerChainChange={samplers => emitChange({ chat_options: { ...cfg.chat_options, samplers } })} draftMode />
+      onSamplerChainChange={samplers => emitChange({ chat_options: { ...cfg.chat_options, samplers } })}
+      advancedOpen={moreSamplingOpen}
+      onAdvancedOpenChange={onMoreSamplingOpenChange}
+      draftMode />
   );
   const reasoningNode = (
     <TuningReasoningSection t={t} cfg={display} disabled={disabled} {...numericProps}

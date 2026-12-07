@@ -537,7 +537,7 @@ test("shareable JSON carries no user paths, PIDs or URLs", () => {
 
 // --- Injected-fake live-path coverage ------------------------------------
 // The fake CLI below mirrors the real aiolm-cli JSON shapes from
-// src-tauri/src/bin/aiolm_cli/: `runtime register` returns a manifest with
+// src-tauri/src/aiolm_cli/: `runtime register` returns a manifest with
 // {id, probe}, `runtime probe` returns the manifest, `runtime list` returns
 // an array, `server start/stop` plus `server status` drive the lifecycle,
 // and `doctor` reports readiness. The fake engine streams SSE with

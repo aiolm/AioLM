@@ -30,6 +30,8 @@ interface Props {
   /** Quick view keeps the three common sampling controls visible only. */
   showAdvanced?: boolean;
   draftMode?: boolean;
+  advancedOpen?: boolean;
+  onAdvancedOpenChange?: (open: boolean) => void;
 }
 
 const FOCUSED_ZERO_PARENTS = new Set(["dry_multiplier", "dynatemp_range", "xtc_probability"]);
@@ -40,13 +42,20 @@ export default function TuningSamplingSection({
   showAdvanced = true,
   samplerChain, onSamplerChainChange,
   draftMode = false,
+  advancedOpen, onAdvancedOpenChange,
 }: Props) {
   const { locale } = useI18n();
   const runtime = useContext(TuningOptionsContext);
   const rawCfg = useContext(TuningDefaultsContext)?.cfg ?? cfg;
   const query = useContext(OptionFilterContext);
   const hasQuery = Boolean(query.trim());
-  const [manualOpen, setManualOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const manualOpen = advancedOpen ?? uncontrolledOpen;
+  const setManualOpen = (next: boolean | ((current: boolean) => boolean)) => {
+    const resolved = typeof next === "function" ? next(manualOpen) : next;
+    if (onAdvancedOpenChange) onAdvancedOpenChange(resolved);
+    else setUncontrolledOpen(resolved);
+  };
   const [focusedParent, setFocusedParent] = useState<string | null>(null);
   const frozenParentsRef = useRef<Record<string, number>>({});
   if (focusedParent && FOCUSED_ZERO_PARENTS.has(focusedParent)) {
@@ -88,6 +97,8 @@ export default function TuningSamplingSection({
     matchesOptionFilter(query, tuningFieldSearchText(t, field)),
   );
   const disclosureOpen = hasQuery ? hasAdvancedMatch : manualOpen;
+  const [advancedVisited, setAdvancedVisited] = useState(() => disclosureOpen);
+  if (disclosureOpen && !advancedVisited) setAdvancedVisited(true);
   return (
     <section className="tuning-section tuning-section--sampling">
       <p className="app-section-hint mb-3" hidden={hasQuery || undefined}>{t("ui.samplingHint")}</p>
@@ -123,30 +134,42 @@ export default function TuningSamplingSection({
             if (!hasQuery) setManualOpen(event.currentTarget.open);
           }}
         >
-          <summary className="text-sm font-medium text-ink">{t("extra.moreSampling")}</summary>
-          <p className="app-section-hint mb-3 mt-2" hidden={hasQuery || undefined}>{t("ui.advancedSamplingHint")}</p>
-          <div className="tuning-field-list" onFocusCapture={handleSamplingFocusCapture} onBlurCapture={handleSamplingBlurCapture}>
-            {ADVANCED_SAMPLING_FIELDS.map((field) => {
-              const relevance = relevanceFor(field.key);
-              return (
-                <TuningChatOptionField
-                  key={field.key}
-                  cfg={cfg}
-                  field={field}
-                  t={t}
-                  disabled={disabled}
-                  chatOptionDrafts={chatOptionDrafts}
-                  setChatOptionDrafts={setChatOptionDrafts}
-                  chatOptionSelectModes={chatOptionSelectModes}
-                  setChatOptionSelectModes={setChatOptionSelectModes}
-                  onCommit={onChatOptionCommit}
-                  inactiveReason={relevance.inactiveReason}
-                  hideWhenInactive={relevance.hideWhenInactive}
-                  keepVisible={relevance.keepVisible}
-                />
-              );
-            })}
-          </div>
+          <summary
+            className="text-sm font-medium text-ink"
+            onClick={(event) => {
+              event.preventDefault();
+              if (!hasQuery) setManualOpen((current) => !current);
+            }}
+          >
+            {t("extra.moreSampling")}
+          </summary>
+          {advancedVisited && (
+            <div hidden={!disclosureOpen || undefined}>
+              <p className="app-section-hint mb-3 mt-2" hidden={hasQuery || undefined}>{t("ui.advancedSamplingHint")}</p>
+              <div className="tuning-field-list" onFocusCapture={handleSamplingFocusCapture} onBlurCapture={handleSamplingBlurCapture}>
+                {ADVANCED_SAMPLING_FIELDS.map((field) => {
+                  const relevance = relevanceFor(field.key);
+                  return (
+                    <TuningChatOptionField
+                      key={field.key}
+                      cfg={cfg}
+                      field={field}
+                      t={t}
+                      disabled={disabled}
+                      chatOptionDrafts={chatOptionDrafts}
+                      setChatOptionDrafts={setChatOptionDrafts}
+                      chatOptionSelectModes={chatOptionSelectModes}
+                      setChatOptionSelectModes={setChatOptionSelectModes}
+                      onCommit={onChatOptionCommit}
+                      inactiveReason={relevance.inactiveReason}
+                      hideWhenInactive={relevance.hideWhenInactive}
+                      keepVisible={relevance.keepVisible}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </details>
       )}
       {!draftMode && <div className="mt-5 text-xs text-muted">{t("extra.savedNextMessage")}</div>}
