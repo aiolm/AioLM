@@ -956,8 +956,9 @@ fn retired_stop_existing_sessions_policy_is_ignored() {
     // Sessions always load alongside each other now. A config that saved
     // either value of the old policy still loads, and the key is not kept.
     for value in [true, false] {
-        let migrated = migrate_value(serde_json::json!({ "stop_existing_sessions_on_load": value }))
-            .expect("retired policy key migrates");
+        let migrated =
+            migrate_value(serde_json::json!({ "stop_existing_sessions_on_load": value }))
+                .expect("retired policy key migrates");
         let saved = serde_json::to_value(&migrated).unwrap();
         assert!(saved.get("stop_existing_sessions_on_load").is_none());
     }
