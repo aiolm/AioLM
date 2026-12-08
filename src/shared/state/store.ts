@@ -96,6 +96,7 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
   const pollInFlight = useRef(false);
   // The initial attempt exposes either data or its error; later polls refresh it.
   const initialStatusSettled = useRef(false);
+  const [initialStatusLoaded, setInitialStatusLoaded] = useState(false);
   const operationInFlight = useRef(false);
   const startOperation = useRef<{ config: api.AppConfig; promise: Promise<string>; generation: number; operationId: string } | null>(null);
   const autoStartConsumedRef = useRef(false);
@@ -140,8 +141,11 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
     try {
       const read = () => api.serverStatus("refresh");
       const next = await (initialStatusSettled.current ? read() : trackInitialRead(read));
-      if (generation === statusGeneration.current && !operationInFlight.current) setStatus((current) => sameServerStatus(current, next) ? current : next);
-      if (generation === statusGeneration.current && !operationInFlight.current) setStatusPollError(null);
+      if (generation === statusGeneration.current && !operationInFlight.current) {
+        setStatus((current) => sameServerStatus(current, next) ? current : next);
+        setStatusPollError(null);
+        setInitialStatusLoaded(true);
+      }
       pollFailures.current = 0;
     } catch (error) {
       pollFailures.current += 1;
@@ -364,11 +368,11 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
   }, [options.pollIntervalMs, refreshStatus]);
 
   useEffect(() => {
-    if (cfg?.onboarding_completed === false) return;
+    if (!initialStatusLoaded || cfg?.onboarding_completed === false) return;
     if (!shouldAutoStart(Boolean(options.autoStart), status.state, busy, autoStartConsumedRef.current, configRevisionRef.current)) return;
     autoStartConsumedRef.current = true;
     void start(cfg ?? undefined).catch(() => undefined);
-  }, [options.autoStart, cfg, status.state, busy, start]);
+  }, [options.autoStart, cfg, status.state, busy, start, initialStatusLoaded]);
 
   return useMemo(() => ({
     cfg, status, busy, bootError, bootState, actionError, statusPollError,

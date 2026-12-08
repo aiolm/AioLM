@@ -88,9 +88,8 @@ pub(crate) async fn open_benchmark_explorer(
             if let Some(id) = import_id(url) {
                 if let Some(main) = handle.get_webview_window("main") {
                     let _ = main.emit("benchmark-profile-import", id);
-                    let _ = main.show();
-                    let _ = main.set_focus();
                 }
+                crate::tray::restore_main_window(&handle);
                 return false;
             }
             if url.path().starts_with(IMPORT_PATH) {

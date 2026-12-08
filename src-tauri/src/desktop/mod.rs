@@ -6,5 +6,6 @@ pub(crate) mod native_confirm;
 #[cfg(windows)]
 pub(crate) mod startup;
 pub(crate) mod tray;
+pub(crate) mod webview_recovery;
 pub mod window_appearance;
 pub(crate) mod window_state;

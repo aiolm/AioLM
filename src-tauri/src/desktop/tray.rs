@@ -166,31 +166,10 @@ fn build_menu<R: Runtime>(
 
 /// Bring the window back from the tray, or when the application is opened
 /// again while it is already running. Restoring covers all three states a
-/// hidden window can be in: hidden, minimized, and merely behind other windows.
-pub(crate) fn restore_main_window<R: Runtime>(app: &AppHandle<R>) {
-    if let Some(window) = app.get_webview_window("main") {
-        #[cfg(target_os = "linux")]
-        {
-            // GTK handles showing, deiconifying and activating as one request.
-            // Separate queued requests can discard focus while the window's
-            // minimized state is still being updated by the window manager.
-            let restore = window.clone();
-            let _ = window.run_on_main_thread(move || {
-                use gtk::prelude::GtkWindowExt;
-                if let Ok(native) = restore.gtk_window() {
-                    native.present_with_time(gtk::current_event_time());
-                }
-                super::window_state::apply_pending_maximize(&restore);
-            });
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            let _ = window.show();
-            let _ = window.unminimize();
-            let _ = window.set_focus();
-            super::window_state::apply_pending_maximize(&window);
-        }
-    }
+/// hidden window can be in: hidden, minimized, and merely behind other windows,
+/// and recreates the window if its WebView process exited while hidden.
+pub(crate) fn restore_main_window(app: &AppHandle) {
+    super::webview_recovery::restore_main_window(app);
 }
 
 /// Carry out a choice from the tray menu. It is registered once on the
@@ -198,7 +177,7 @@ pub(crate) fn restore_main_window<R: Runtime>(app: &AppHandle<R>) {
 /// icon's menu handler in an application-wide list that removing the icon does
 /// not shorten, so each time the setting was turned back on another copy would
 /// run for every click.
-pub(crate) fn on_menu_event<R: Runtime>(app: &AppHandle<R>, event: MenuEvent) {
+pub(crate) fn on_menu_event(app: &AppHandle, event: MenuEvent) {
     match event.id.as_ref() {
         SHOW_ITEM => restore_main_window(app),
         STOP_ITEM => {
@@ -262,7 +241,7 @@ pub(crate) fn host_available() -> bool {
 /// Add or remove the tray icon so that it is present exactly while closing the
 /// window hides the application. Idempotent: applying the setting it already
 /// has leaves the existing icon (and its menu) alone rather than rebuilding it.
-pub(crate) fn apply<R: Runtime>(app: &AppHandle<R>, close_to_tray: bool) -> Result<(), String> {
+pub(crate) fn apply(app: &AppHandle, close_to_tray: bool) -> Result<(), String> {
     if !close_to_tray {
         // The icon belongs to the thread that created it - the main thread -
         // and the window behind it can only be destroyed there, so removing it

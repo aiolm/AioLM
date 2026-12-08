@@ -41,7 +41,9 @@ pub(crate) use desktop::desktop_notifications;
 #[cfg(windows)]
 use desktop::startup;
 pub use desktop::window_appearance;
-pub(crate) use desktop::{app_origin, attachment_drop, native_confirm, tray, window_state};
+pub(crate) use desktop::{
+    app_origin, attachment_drop, native_confirm, tray, webview_recovery, window_state,
+};
 pub(crate) use jobs::{cancellation, download_jobs, launch_jobs};
 pub use performance_bench::memory as performance_memory;
 #[cfg(target_os = "macos")]
@@ -242,8 +244,15 @@ pub fn run() {
     // a release build, even if a caller enables every Cargo feature.
     #[cfg(all(debug_assertions, target_os = "macos", feature = "macos-ui-smoke"))]
     let builder = builder.plugin(tauri_plugin_wdio_webdriver::init());
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_web_content_process_terminate(|webview| {
+        if webview.label() == "main" {
+            webview_recovery::on_web_content_terminated(webview.app_handle());
+        }
+    });
     let app = builder
         .manage(AppState::default())
+        .manage(webview_recovery::MainWindowHealth::default())
         .manage(window_state::WindowStateTracker::default())
         .on_window_event(|window, event| {
             attachment_drop::on_window_event(window, event);
@@ -459,19 +468,9 @@ pub fn run() {
         })
         .setup(move |app| {
             if let Some(window) = app.get_webview_window("main") {
-                #[cfg(any(windows, target_os = "linux"))]
-                if let Err(error) = window.set_decorations(false) {
-                    eprintln!("could not remove the native title bar: {error}");
-                }
-                // Restore the previous window size (or the 1280x800 default on
-                // first launch) before the first visible frame appears, and
-                // maximize only when the previous session ended maximized.
-                window_state::restore_main_window(&window, start_minimized);
-                // A sign-in launch of `--start-minimized` keeps the window as
-                // it was built: hidden. Only the tray icon, installed below,
-                // brings it back. The webview still loads, so the API server
-                // and auto-start model behave exactly as in a visible window.
-                if !start_minimized {
+                if !webview_recovery::configure_main_window(&window, start_minimized)
+                    && !start_minimized
+                {
                     let _ = window.show();
                     let _ = window.set_focus();
                 }
@@ -611,17 +610,24 @@ pub fn run() {
             ..
         } if label == "main" && closes_to_tray(app_handle) => {
             api.prevent_close();
-            if let Some(window) = app_handle.get_webview_window("main") {
-                let _ = window.hide();
-            }
+            webview_recovery::hide_main_window_to_tray(app_handle);
         }
         RunEvent::WindowEvent {
             ref label,
             event: WindowEvent::Destroyed,
             ..
         } if label == "main" => {
-            // A public explorer window must not keep an otherwise closed app alive.
-            app_handle.exit(0);
+            if !webview_recovery::on_main_window_destroyed(app_handle) {
+                // A public explorer window must not keep an otherwise closed app alive.
+                app_handle.exit(0);
+            }
+        }
+        RunEvent::ExitRequested {
+            code: None,
+            ref api,
+            ..
+        } if webview_recovery::should_prevent_exit(app_handle) => {
+            api.prevent_exit();
         }
         RunEvent::Exit => {
             window_state::flush(app_handle);

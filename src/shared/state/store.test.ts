@@ -819,3 +819,34 @@ it('cancels an active frontend turn before calling stopServer on manual unload',
     unregister();
   }
 });
+
+it('waits for the initial status poll before auto-starting so a running model is not reloaded', async () => {
+  const statusPending = deferred<api.ServerStatus>();
+  vi.mocked(api.serverStatus).mockReturnValueOnce(statusPending.promise);
+  vi.mocked(api.startServer).mockResolvedValue('http://127.0.0.1:8080/v1');
+
+  const first = renderHook(() => useAppStore({ autoStart: true, pollIntervalMs: 60_000 }));
+  await waitFor(() => expect(first.result.current.bootState).toBe('ready'));
+  expect(api.startServer).not.toHaveBeenCalled();
+
+  await act(async () => {
+    statusPending.resolve({ state: 'running', url: 'http://127.0.0.1:8080/v1', model: 'live.gguf' });
+    await statusPending.promise;
+  });
+  await waitFor(() => expect(first.result.current.status.state).toBe('running'));
+  expect(api.startServer).not.toHaveBeenCalled();
+  first.unmount();
+
+  const stoppedStatusPending = deferred<api.ServerStatus>();
+  vi.mocked(api.serverStatus).mockReturnValueOnce(stoppedStatusPending.promise);
+  const second = renderHook(() => useAppStore({ autoStart: true, pollIntervalMs: 60_000 }));
+  await waitFor(() => expect(second.result.current.bootState).toBe('ready'));
+  expect(api.startServer).not.toHaveBeenCalled();
+
+  await act(async () => {
+    stoppedStatusPending.resolve({ state: 'stopped' });
+    await stoppedStatusPending.promise;
+  });
+  await waitFor(() => expect(api.startServer).toHaveBeenCalledOnce());
+  second.unmount();
+});
