@@ -1,5 +1,13 @@
 import type { AppConfig, GpuPlacement, GpuDevice, SessionDefinition, SessionStatus } from "../api/types";
 import { executionSettings, sessionExecutionSettings } from "../config/executionSettings";
+import {
+  formatModelLabel,
+  isModelFilePath,
+  modelDisplayName,
+  normalizeDisplayPath,
+  normalizeDisplayText,
+  stripModelShardSuffix,
+} from "../lib/displayPaths";
 import { loadedModelPath } from './loadedModel';
 
 export const DEFAULT_SESSION_ID = "default";
@@ -129,4 +137,79 @@ export function sessionStatusLabel(state: SessionStatus["state"]): "running" | "
   if (state === "failed") return "failed";
   if (state === "stopping") return "stopping";
   return "stopped";
+}
+
+const MODEL_FILE_EXTENSION_RE = /\.(?:gguf|safetensors|onnx|bin|pt|pth|ckpt|npz|mlmodel|mlpackage|ggml)$/i;
+
+function stripModelFileExtension(value: string): string {
+  return value.replace(MODEL_FILE_EXTENSION_RE, "");
+}
+
+function modelLabelCandidates(model: string, displayedModelName = ""): Set<string> {
+  const candidates = new Set<string>();
+  const add = (value: string) => {
+    const cleaned = normalizeDisplayText(value).trim();
+    if (!cleaned) return;
+    candidates.add(cleaned);
+    candidates.add(stripModelShardSuffix(cleaned));
+  };
+  if (displayedModelName.trim()) {
+    add(displayedModelName);
+    add(normalizeDisplayPath(displayedModelName));
+  }
+  if (model.trim()) {
+    add(modelDisplayName(model));
+    add(formatModelLabel(model));
+    add(normalizeDisplayPath(model));
+  }
+  return candidates;
+}
+
+/**
+ * Whether `sessionName` is empty or was auto-filled from `model` (including
+ * resolved snapshot names, shard-grouped names, and repo IDs), rather than a
+ * user-chosen label. Kept exact on bare names so custom labels like `"Work"`
+ * for `work.gguf` are not overwritten when switching models.
+ */
+export function isAutoSessionName(sessionName: string, model: string, resolvedModelName = ""): boolean {
+  const cleaned = normalizeDisplayText(sessionName).trim();
+  if (!cleaned) return true;
+  if (!model.trim() && !resolvedModelName.trim()) return false;
+  const candidates = modelLabelCandidates(model, resolvedModelName);
+  const stripped = stripModelShardSuffix(cleaned);
+  return candidates.has(cleaned) || candidates.has(stripped) || candidates.has(normalizeDisplayPath(cleaned));
+}
+
+/**
+ * Whether showing `sessionName` beneath `model` repeats the model name (for
+ * example an auto-saved filename alongside a bare runtime model ID, a split
+ * shard alongside its grouped name, or a snapshot title/path).
+ */
+export function isRedundantSessionName(sessionName: string, model: string, displayedModelName = ""): boolean {
+  const cleaned = normalizeDisplayText(sessionName).trim();
+  if (!cleaned) return true;
+  if (!model.trim() && !displayedModelName.trim()) return false;
+  if (isAutoSessionName(cleaned, model, displayedModelName)) return true;
+  const candidates = modelLabelCandidates(model, displayedModelName);
+  const stripped = stripModelShardSuffix(cleaned);
+  const strippedLower = stripped.toLowerCase();
+  const normalizedLower = normalizeDisplayPath(cleaned).toLowerCase();
+  const fileDisplay = isModelFilePath(cleaned) ? modelDisplayName(cleaned) : "";
+  const fileDisplayLower = fileDisplay.toLowerCase();
+  const comparable = fileDisplay || stripped;
+  const comparableHasExtension = MODEL_FILE_EXTENSION_RE.test(comparable);
+  const comparableStem = stripModelFileExtension(comparable);
+  for (const candidate of candidates) {
+    const candidateLower = candidate.toLowerCase();
+    if (strippedLower === candidateLower || normalizedLower === candidateLower) return true;
+    if (fileDisplayLower && fileDisplayLower === candidateLower) return true;
+    const candidateHasExtension = MODEL_FILE_EXTENSION_RE.test(candidate);
+    if (comparableHasExtension !== candidateHasExtension) {
+      const candidateStem = stripModelFileExtension(candidate);
+      if (comparableHasExtension ? comparableStem.toLowerCase() === candidateStem.toLowerCase() : comparableStem === candidateStem) {
+        return true;
+      }
+    }
+  }
+  return false;
 }

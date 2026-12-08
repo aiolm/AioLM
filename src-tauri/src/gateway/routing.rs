@@ -244,12 +244,7 @@ pub(super) fn requested_model_id(name: &str) -> String {
 /// model on the same id it is listed under while unloaded, so it is listed
 /// once and a client's configured id keeps working after the model loads.
 fn loaded_model(state: &ServerState) -> String {
-    state
-        .execution
-        .as_ref()
-        .map(|execution| execution.active_model.trim())
-        .filter(|model| !model.is_empty())
-        .map_or_else(|| state.model.clone(), str::to_owned)
+    state.loaded_model().to_owned()
 }
 
 fn lock(target: &Mutex<ServerState>) -> MutexGuard<'_, ServerState> {

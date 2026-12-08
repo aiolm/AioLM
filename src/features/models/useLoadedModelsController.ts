@@ -6,6 +6,7 @@ import { shouldConfirmDestructive } from "../../shared/config/preferences";
 import { profileTargetKey } from "../../shared/config/settingsProfiles";
 import { useI18n } from "../../shared/i18n/i18n";
 import { modelDisplayName } from "../../shared/lib/displayPaths";
+import { needsModelNameInspection, resolveModelDisplayName } from "../../shared/lib/modelNames";
 import { loadedModelPath } from '../../shared/runtime/loadedModel';
 import {
   DEFAULT_SESSION_ID,
@@ -190,12 +191,15 @@ export function useLoadedModelsController({ store, poll, refresh }: LoadedModels
     setSavingId(editing.id);
     const trimmed = normalizedEditing.name.trim();
     try {
+      const resolvedFallback = !trimmed && needsModelNameInspection(normalizedEditing.models.primary_model)
+        ? await resolveModelDisplayName(normalizedEditing.models.primary_model)
+        : "";
       const saved = await store.updateConfig(current => {
         const latestDefinitions = current.sessions ?? [];
         const latestDefinition = latestDefinitions.find((definition) => definition.id === normalizedEditing.id);
         const nextDefinition = {
           ...(latestDefinition ?? normalizedEditing),
-          name: trimmed || modelLabel(normalizedEditing.models.primary_model, normalizedEditing.id),
+          name: trimmed || resolvedFallback || modelLabel(normalizedEditing.models.primary_model, normalizedEditing.id),
         };
         return { sessions: [...latestDefinitions.filter((definition) => definition.id !== nextDefinition.id), nextDefinition] };
       });

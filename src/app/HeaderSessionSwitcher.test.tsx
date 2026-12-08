@@ -132,4 +132,43 @@ describe("HeaderSessionSwitcher", () => {
     act(() => { window.dispatchEvent(new CustomEvent("aiolm:header-popover-open", { detail: "launch-status" })); });
     expect(screen.queryByRole("dialog", { name: "Model sessions" })).not.toBeInTheDocument();
   });
+
+  it("hides redundant session names across GGUF and non-GGUF formats while keeping Default and custom names", async () => {
+    const revision = "a".repeat(40);
+    const snapshotDir = `/lib/hf/org/Qwen3-4B-MLX/snapshots/${revision}`;
+    const view = mount([
+      // Auto-saved .gguf name vs bare runtime alias
+      summary("bare-alias", "running", { name: "Inkling-2-Mini-UD-Q4_K_XL.gguf", model: "Inkling-2-Mini-UD-Q4_K_XL" }),
+      // Auto-saved .gguf name vs full .gguf path
+      summary("gguf-path", "running", { name: "Qwen4.gguf", model: "models/Qwen4.gguf" }),
+      // Split .safetensors shard
+      summary("safetensors-shard", "running", { name: "model.safetensors", model: "/models/model-00001-of-00002.safetensors" }),
+      // HuggingFace snapshot directory
+      summary("hf-snapshot", "running", { name: "Qwen3-4B-MLX", model: snapshotDir }),
+      // org/model repo ID
+      summary("repo-id", "running", { name: "gemma-3-4b", model: "acme/gemma-3-4b" }),
+      // Custom-named session
+      summary("custom", "running", { name: "Saved coder", model: "models/coder.gguf" }),
+    ]);
+
+    const popover = await openSwitcher(/Choose model/);
+    const defaultRow = popover.querySelector('[data-session-id="default"]') as HTMLElement;
+    expect(defaultRow.querySelector(".aiolm-session-row__meta")).toHaveTextContent(/^Default\s*·/);
+
+    for (const [id, expectedLabel, hiddenMetaToken] of [
+      ["bare-alias", "Inkling-2-Mini-UD-Q4_K_XL", "Inkling-2-Mini-UD-Q4_K_XL"],
+      ["gguf-path", "Qwen4.gguf", "Qwen4.gguf"],
+      ["safetensors-shard", "model.safetensors", "model.safetensors"],
+      ["hf-snapshot", "Qwen3-4B-MLX", "Qwen3-4B-MLX"],
+      ["repo-id", "gemma-3-4b", "gemma-3-4b"],
+    ] as const) {
+      const row = popover.querySelector(`[data-session-id="${id}"]`) as HTMLElement;
+      expect(within(row).getAllByText(expectedLabel)).toHaveLength(1);
+      expect(row.querySelector(".aiolm-session-row__meta")).not.toHaveTextContent(hiddenMetaToken);
+    }
+
+    const customRow = popover.querySelector('[data-session-id="custom"]') as HTMLElement;
+    expect(customRow.querySelector(".aiolm-session-row__meta")).toHaveTextContent(/^Saved coder\s*·/);
+    view.unmount();
+  });
 });

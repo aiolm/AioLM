@@ -1,7 +1,15 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { AppConfig, GpuPlacement, SessionDefinition } from "../api/types";
-import { resolvedGpuPlacement, runtimeGpuDevices, sessionConfig, sessionDefinitionFromStatus, toggleGpuSelection } from "./sessionUtils";
+import {
+  isAutoSessionName,
+  isRedundantSessionName,
+  resolvedGpuPlacement,
+  runtimeGpuDevices,
+  sessionConfig,
+  sessionDefinitionFromStatus,
+  toggleGpuSelection,
+} from "./sessionUtils";
 import { defined } from "../../testing/assertDefined";
 
 const placement: GpuPlacement = {
@@ -75,5 +83,75 @@ describe("resolved GPU placement", () => {
 
   it("returns the same object when nothing needs resolving", () => {
     expect(resolvedGpuPlacement(placement)).toBe(placement);
+  });
+});
+
+describe("session name helpers across model formats", () => {
+  const revision = "a".repeat(40);
+  const hfAppSnapshot = `/lib/hf/org/Qwen3-4B-MLX/snapshots/${revision}`;
+  const hfCacheSnapshot = `C:\\cache\\models--org--Llama-3.2-3B\\snapshots\\${revision}`;
+  const opaqueSnapshot = `/lib/external/snapshots/${revision}`;
+
+  it("recognizes auto-generated names across GGUF, safetensors, snapshots, directories, and repo IDs", () => {
+    expect(isAutoSessionName("", "models/Inkling.gguf")).toBe(true);
+    expect(isAutoSessionName("  ", "")).toBe(true);
+    expect(isAutoSessionName("Anything", "")).toBe(false);
+
+    expect(isAutoSessionName("Inkling.gguf", String.raw`C:\models\Inkling.gguf`)).toBe(true);
+    expect(isAutoSessionName("Inkling.gguf", String.raw`\\?\C:\models\Inkling-00001-of-00004.gguf`)).toBe(true);
+    expect(isAutoSessionName("model.safetensors", "/models/model-0001-of-0004.safetensors")).toBe(true);
+    expect(isAutoSessionName("variants · 4bit/model.safetensors", "variants · 4bit/model-0001-of-0004.safetensors")).toBe(true);
+    expect(isAutoSessionName("Qwen3-4B-MLX", hfAppSnapshot)).toBe(true);
+    expect(isAutoSessionName("Llama-3.2-3B", hfCacheSnapshot)).toBe(true);
+    expect(isAutoSessionName(revision, opaqueSnapshot)).toBe(true);
+    expect(isAutoSessionName("Converted Model 4bit", opaqueSnapshot, "Converted Model 4bit")).toBe(true);
+    expect(isAutoSessionName("my-local-folder", "/models/my-local-folder")).toBe(true);
+    expect(isAutoSessionName("org/model", "org/model")).toBe(true);
+    expect(isAutoSessionName("model", "org/model")).toBe(true);
+    expect(isAutoSessionName("llama3.2:latest", "llama3.2:latest")).toBe(true);
+    expect(isAutoSessionName("encoder.onnx", "/models/encoder.onnx")).toBe(true);
+    expect(isAutoSessionName("weights.bin", "/models/weights.bin")).toBe(true);
+    expect(isAutoSessionName("Qwen3.5.gguf", "/models/Qwen3.5.gguf")).toBe(true);
+
+    // Custom names—including `"Work"` for `work.gguf`—must stay protected from auto-overwrites.
+    expect(isAutoSessionName("Work", "work.gguf")).toBe(false);
+    expect(isAutoSessionName("Inkling", "models/Inkling.gguf")).toBe(false);
+    expect(isAutoSessionName("Coder Worker", "models/coder.gguf")).toBe(false);
+    expect(isAutoSessionName("비전 작업 공간", hfAppSnapshot)).toBe(false);
+  });
+
+  it("detects redundant session names while preserving custom labels and version dots", () => {
+    expect(isRedundantSessionName("", "models/Inkling.gguf")).toBe(true);
+    expect(isRedundantSessionName("Custom", "")).toBe(false);
+
+    // GGUF & runtime bare aliases
+    expect(isRedundantSessionName("Inkling-2-Mini-UD-Q4_K_XL.gguf", "Inkling-2-Mini-UD-Q4_K_XL")).toBe(true);
+    expect(isRedundantSessionName("inkling-2-mini-ud-q4_k_xl.gguf", "Inkling-2-Mini-UD-Q4_K_XL")).toBe(true);
+    expect(isRedundantSessionName("Inkling-2-Mini-UD-Q4_K_XL", "models/Inkling-2-Mini-UD-Q4_K_XL.gguf")).toBe(true);
+    expect(isRedundantSessionName("Qwen3.5.gguf", "Qwen3.5")).toBe(true);
+    expect(isRedundantSessionName("Qwen3.5", "models/Qwen3.5.gguf")).toBe(true);
+    expect(isRedundantSessionName("Qwen3.5", "models/Qwen3.gguf")).toBe(false);
+
+    // Non-GGUF formats: safetensors, shards, snapshots, directories, repo IDs, Ollama, ONNX/bin
+    expect(isRedundantSessionName("model.safetensors", "model")).toBe(true);
+    expect(isRedundantSessionName("my-model", "/models/my-model.safetensors")).toBe(true);
+    expect(isRedundantSessionName("model-00001-of-00002.safetensors", "/models/model-00002-of-00002.safetensors")).toBe(true);
+    expect(isRedundantSessionName("variants · 4bit/model", "variants · 4bit/model-0001-of-0004.safetensors")).toBe(true);
+    expect(isRedundantSessionName("Qwen3-4B-MLX", hfAppSnapshot)).toBe(true);
+    expect(isRedundantSessionName("Llama-3.2-3B", hfCacheSnapshot)).toBe(true);
+    expect(isRedundantSessionName("Converted Model 4bit", opaqueSnapshot, "Converted Model 4bit")).toBe(true);
+    expect(isRedundantSessionName(revision, opaqueSnapshot, "Converted Model 4bit")).toBe(true);
+    expect(isRedundantSessionName("my-local-folder", String.raw`\\?\C:\models\my-local-folder`)).toBe(true);
+    expect(isRedundantSessionName("model", "org/model")).toBe(true);
+    expect(isRedundantSessionName("org/model", "org/model")).toBe(true);
+    expect(isRedundantSessionName("llama3.2:latest", "llama3.2:latest")).toBe(true);
+    expect(isRedundantSessionName("encoder.onnx", "encoder")).toBe(true);
+    expect(isRedundantSessionName("weights", "/models/weights.bin")).toBe(true);
+
+    // Custom names must never be hidden.
+    expect(isRedundantSessionName("Work", "work.gguf")).toBe(false);
+    expect(isRedundantSessionName("Coder Worker", "Synthetic-Coder.gguf")).toBe(false);
+    expect(isRedundantSessionName("Qwen3-4B (번역)", "models/Qwen3-4B.gguf")).toBe(false);
+    expect(isRedundantSessionName("비전 작업 공간", hfAppSnapshot)).toBe(false);
   });
 });

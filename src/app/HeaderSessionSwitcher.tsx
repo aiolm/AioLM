@@ -4,6 +4,7 @@ import { useI18n } from "../shared/i18n/i18n";
 import { modelActions } from "../shared/i18n/modelActions";
 import { modelStatusKey } from "../shared/lib/serverLifecycle";
 import { normalizeDisplayPath, normalizeDisplayText } from "../shared/lib/displayPaths";
+import { isRedundantSessionName } from "../shared/runtime/sessionUtils";
 import { headerPopoverStyle, useExclusiveHeaderPopover, useHeaderPopoverPosition } from "../shared/ui/centers/useHeaderPopoverPosition";
 import FeedbackBanner from "../shared/ui/FeedbackBanner";
 import ModelIcon from "../shared/ui/ModelIcon";
@@ -153,15 +154,21 @@ export default function HeaderSessionSwitcher({ controller, triggerModel, trigge
     );
   };
 
-  const rowMeta = (session: HeaderSession) => (
-    <span className="aiolm-session-row__meta">
-      <span>{session.isDefault ? copy.defaultTag : normalizeDisplayText(session.name)}</span>
-      <span aria-hidden="true">·</span>
-      <span className="aiolm-session-row__runtime"><RuntimeSelectionLabel config={session.runtimeConfig} separator=" · " /></span>
-      {session.port > 0 && isLiveSessionState(session.state) && <><span aria-hidden="true">·</span><span>{formatHeaderSessionText(copy.port, { port: session.port })}</span></>}
-      {session.activeRequests > 0 && <><span aria-hidden="true">·</span><span>{formatHeaderSessionText(copy.requests, { count: session.activeRequests })}</span></>}
-    </span>
-  );
+  const rowMeta = (session: HeaderSession) => {
+    const sessionTag = session.isDefault
+      ? copy.defaultTag
+      : isRedundantSessionName(session.name, session.model, nameOf(session))
+        ? ""
+        : normalizeDisplayText(session.name).trim();
+    return (
+      <span className="aiolm-session-row__meta">
+        {sessionTag && <><span>{sessionTag}</span><span aria-hidden="true">·</span></>}
+        <span className="aiolm-session-row__runtime"><RuntimeSelectionLabel config={session.runtimeConfig} separator=" · " /></span>
+        {session.port > 0 && isLiveSessionState(session.state) && <><span aria-hidden="true">·</span><span>{formatHeaderSessionText(copy.port, { port: session.port })}</span></>}
+        {session.activeRequests > 0 && <><span aria-hidden="true">·</span><span>{formatHeaderSessionText(copy.requests, { count: session.activeRequests })}</span></>}
+      </span>
+    );
+  };
 
   const renderRow = (session: HeaderSession) => {
     const live = isLiveSessionState(session.state);

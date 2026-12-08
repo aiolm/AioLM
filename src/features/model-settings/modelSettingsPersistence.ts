@@ -6,9 +6,10 @@ import { executionConfig, ExecutionConflictError, executionSettings, mergeExecut
 import { applyDefaultProfile, resolveProfileApplicationOrDefault, resolveProfileForExecution } from '../../shared/config/profileAssignments';
 import { defaultSettingsProfileEntry, ensureProfileLibrary, materializeProfileApplication, profileSettingsSnapshot, profileTargetKey, RUNTIME_SELECTION_KEYS, settingsEqual, type ProfileApplication } from '../../shared/config/settingsProfiles';
 import type { Locale } from '../../shared/i18n/i18n';
-import { modelDisplayName } from '../../shared/lib/displayPaths';
+import { modelDisplayName, modelPathIdentity } from '../../shared/lib/displayPaths';
+import { needsModelNameInspection, resolveModelDisplayName } from '../../shared/lib/modelNames';
 import { isLifecycleCancellation } from '../../shared/lib/serverLifecycle';
-import { notifySessionStatusChanged, sessionConfig } from '../../shared/runtime/sessionUtils';
+import { isAutoSessionName, notifySessionStatusChanged, sessionConfig } from '../../shared/runtime/sessionUtils';
 import { sessionHasActivity } from '../../shared/state/sessionActivity';
 import type { AppStore } from '../../shared/state/store';
 import { finishTask, getTaskSnapshot, registerTask, removeTask, updateTask } from '../../shared/state/taskRegistry';
@@ -265,6 +266,14 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
       if (intent === 'start' && (sessionHasActivity(id) || (status?.active_requests ?? 0) > 0)) throw new Error(copy.activity);
       if (status?.state === 'running' && !liveProfiles.current.has(id)) liveProfiles.current.set(id, { model: live.active_model, pid: status.pid,
         application: structuredClone(resolveProfileApplicationOrDefault(live, profileLibrary(live), appliedProfile(live, id), profileTargetKey(live.active_model, id, providerOf(live))).application) });
+      const resolvedNextModelName = target.kind === 'session' && definition
+        ? (needsModelNameInspection(next.active_model) ? await resolveModelDisplayName(next.active_model) : modelDisplayName(next.active_model))
+        : '';
+      const resolvedPreviousModelName = target.kind === 'session' && definition
+        && definition.models.primary_model.trim()
+        && modelPathIdentity(definition.models.primary_model) !== modelPathIdentity(next.active_model)
+        ? (needsModelNameInspection(definition.models.primary_model) ? await resolveModelDisplayName(definition.models.primary_model) : modelDisplayName(definition.models.primary_model))
+        : '';
       assertNotCancelled();
       stage('saving', modelSettingsLaunchCopy[locale].pending);
       application = { ...profile.application, model: next.active_model, settings: profileSettingsSnapshot(next) };
@@ -286,7 +295,29 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
           }
           // A session saved for the first time without a name is named after
           // the model it was saved with, as the library names its sessions.
-          if (!latestDefinition && !(metadataPatch.name ?? source.name).trim()) metadataPatch.name = modelDisplayName(resolved.active_model);
+          // If the saved name was still auto-generated from the previous model,
+          // keep it synced when switching models.
+          const nextName = modelPathIdentity(resolved.active_model) === modelPathIdentity(next.active_model)
+            ? resolvedNextModelName || modelDisplayName(resolved.active_model)
+            : modelDisplayName(resolved.active_model);
+          const currentName = (metadataPatch.name ?? source.name).trim();
+          if (!latestDefinition && !currentName) {
+            metadataPatch.name = nextName;
+          } else if (
+            latestDefinition
+            && metadataPatch.name === undefined
+            && resolved.active_model.trim()
+            && modelPathIdentity(source.models.primary_model) !== modelPathIdentity(resolved.active_model)
+            && isAutoSessionName(
+              source.name,
+              source.models.primary_model,
+              modelPathIdentity(source.models.primary_model) === modelPathIdentity(definition.models.primary_model)
+                ? resolvedPreviousModelName
+                : '',
+            )
+          ) {
+            metadataPatch.name = nextName;
+          }
           application = { ...application, model: resolved.active_model, settings: profileSettingsSnapshot(resolved) };
           return profileTargetConfigPatch(latestCfg, resolved, mergeProfileEditor(latestCfg, { ...edit, application }, id), { ...source, ...metadataPatch });
         });

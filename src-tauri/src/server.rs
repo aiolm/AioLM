@@ -594,6 +594,15 @@ impl ServerState {
         self.touch_activity();
     }
 
+    /// Launched model path from `execution`, falling back to the runtime-reported `model`.
+    pub fn loaded_model(&self) -> &str {
+        self.execution
+            .as_ref()
+            .map(|execution| execution.active_model.trim())
+            .filter(|model| !model.is_empty())
+            .unwrap_or_else(|| self.model.trim())
+    }
+
     pub(crate) fn uptime_seconds(&self) -> Option<u64> {
         (self.lifecycle == Lifecycle::Ready)
             .then_some(self.ready_since)

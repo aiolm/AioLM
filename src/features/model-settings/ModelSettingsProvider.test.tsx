@@ -920,6 +920,69 @@ describe('model launch preparation', () => {
     await waitFor(() => expect(screen.queryByTestId('settings-dialog')).not.toBeInTheDocument());
   });
 
+  it('syncs auto-generated session names across GGUF and non-GGUF model switches while preserving custom names', async () => {
+    const revision = 'a'.repeat(40);
+    const snapshotDir = `/lib/hf/org/Qwen3-4B-MLX/snapshots/${revision}`;
+    const autoGguf: SessionDefinition = {
+      id: 'auto-gguf', name: 'Qwen4-35B-A3B-Q8_0.gguf', enabled: true,
+      models: { primary_model: 'models/Qwen4-35B-A3B-Q8_0.gguf', mmproj: '', draft_model: '' },
+      gpu: { gpu_ids: [], main_gpu: null, split_mode: 'none', tensor_split: [], draft_gpu_id: null },
+    };
+    const autoSafetensors: SessionDefinition = {
+      id: 'auto-safe', name: 'model.safetensors', enabled: true,
+      models: { primary_model: '/models/model-00001-of-00002.safetensors', mmproj: '', draft_model: '' },
+      gpu: { gpu_ids: [], main_gpu: null, split_mode: 'none', tensor_split: [], draft_gpu_id: null },
+    };
+    const customSession: SessionDefinition = { ...namedSession(), id: 'custom', name: 'Vision workspace' };
+    const workSession = namedSession(); // name: 'Work', primary_model: 'work.gguf'
+    const store = createTestStore({ sessions: [autoGguf, autoSafetensors, customSession, workSession] });
+
+    // 1. GGUF auto-named session switches to another GGUF -> name follows.
+    let dialog = await open(store, { target: { kind: 'session', sessionId: 'auto-gguf' } });
+    await act(async () => { await apply(dialog, { ...dialog.initialConfig, active_model: 'models/Inkling-2-Mini-UD-Q4_K_XL.gguf' }, 'save'); });
+    expect(store.cfg!.sessions!.find(item => item.id === 'auto-gguf')?.name).toBe('Inkling-2-Mini-UD-Q4_K_XL.gguf');
+
+    // 2. Non-GGUF safetensors shard auto-named session switches to HF snapshot dir -> name follows.
+    dialog = await open(store, { target: { kind: 'session', sessionId: 'auto-safe' } });
+    await act(async () => { await apply(dialog, { ...dialog.initialConfig, active_model: snapshotDir }, 'save'); });
+    expect(store.cfg!.sessions!.find(item => item.id === 'auto-safe')?.name).toBe('Qwen3-4B-MLX');
+
+    // 3. Switching from HF snapshot dir to repo ID -> name follows.
+    dialog = await open(store, { target: { kind: 'session', sessionId: 'auto-safe' } });
+    await act(async () => { await apply(dialog, { ...dialog.initialConfig, active_model: 'acme/gemma-3-4b' }, 'save'); });
+    expect(store.cfg!.sessions!.find(item => item.id === 'auto-safe')?.name).toBe('gemma-3-4b');
+
+    // 4. First-time unnamed draft saved via onProfileCommit, then model changed in the same dialog -> final name wins.
+    const freshDraft: SessionDefinition = {
+      id: 'fresh-draft', name: '', enabled: true,
+      models: { primary_model: 'models/first.gguf', mmproj: '', draft_model: '' },
+      gpu: { gpu_ids: [], main_gpu: null, split_mode: 'none', tensor_split: [], draft_gpu_id: null },
+    };
+    dialog = await open(store, { target: { kind: 'session', sessionId: 'fresh-draft' }, definition: freshDraft });
+    const firstConfig = { ...dialog.initialConfig, active_model: 'models/first.gguf' };
+    let committed!: ProfileCommitResult;
+    await act(async () => { committed = await dialog.onProfileCommit(firstConfig, editorResult(dialog, firstConfig), true); });
+    expect(store.cfg!.sessions!.find(item => item.id === 'fresh-draft')?.name).toBe('first.gguf');
+    const secondConfig = { ...committed.config, active_model: snapshotDir };
+    await act(async () => {
+      await mocks.dialog!.onApply(secondConfig, 'save', {
+        baseRevision: committed.config.settings_profiles!.revision,
+        library: structuredClone(committed.config.settings_profiles!),
+        application: committed.application,
+      });
+    });
+    expect(store.cfg!.sessions!.find(item => item.id === 'fresh-draft')?.name).toBe('Qwen3-4B-MLX');
+
+    // 5. Custom-named sessions keep their names (including 'Work' on 'work.gguf').
+    dialog = await open(store, { target: { kind: 'session', sessionId: 'work' } });
+    await act(async () => { await apply(dialog, { ...dialog.initialConfig, active_model: 'models/other.gguf' }, 'save'); });
+    expect(store.cfg!.sessions!.find(item => item.id === 'work')?.name).toBe('Work');
+
+    dialog = await open(store, { target: { kind: 'session', sessionId: 'custom' } });
+    await act(async () => { await apply(dialog, { ...dialog.initialConfig, active_model: snapshotDir }, 'save'); });
+    expect(store.cfg!.sessions!.find(item => item.id === 'custom')?.name).toBe('Vision workspace');
+  });
+
   it('stops the default target from inside the dialog', async () => {
     const store = createTestStore();
     const dialog = await open(store, { target: { kind: 'default' } });

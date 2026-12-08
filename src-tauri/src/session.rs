@@ -532,13 +532,14 @@ pub fn build_summary(
     err: &Arc<ErrBuf>,
 ) -> (SessionSummary, Option<server::Teardown>) {
     let teardown = server::reap_if_exited(state, err);
+    let model = state.loaded_model();
     (
         SessionSummary {
             id: id.to_string(),
             name: name.to_string(),
             state: state.lifecycle.as_str().to_string(),
             url: (!state.url.is_empty()).then(|| state.url.clone()),
-            model: (!state.model.is_empty()).then(|| state.model.clone()),
+            model: (!model.is_empty()).then(|| model.to_owned()),
             mmproj: (!state.mmproj.is_empty()).then(|| state.mmproj.clone()),
             draft_model: (!state.draft_model.is_empty()).then(|| state.draft_model.clone()),
             pid: state.child.as_ref().map(|child| child.id()),
@@ -569,7 +570,7 @@ pub fn build_status(
             name: summary.name,
             state: summary.state,
             url: summary.url,
-            model: summary.model,
+            model: (!state.model.is_empty()).then(|| state.model.clone()),
             mmproj: summary.mmproj,
             draft_model: summary.draft_model,
             api_key: (state.lifecycle == Lifecycle::Ready && !state.api_key.is_empty())
@@ -884,5 +885,60 @@ mod tests {
             "crashed sessions must not expose the api key"
         );
         assert!(status.error.is_some());
+    }
+
+    #[test]
+    fn summary_reports_loaded_artifact_while_status_retains_served_model_id() {
+        let err = Arc::new(ErrBuf::default());
+        let revision = "a".repeat(40);
+        let snapshot_path = format!("/lib/hf/org/Inkling-2/snapshots/{revision}");
+        for artifact in [
+            r"C:\models\Inkling-2-Mini-UD-Q4_K_XL.gguf".to_string(),
+            snapshot_path,
+            r"C:\models\model-00001-of-00002.safetensors".to_string(),
+        ] {
+            let child = if cfg!(windows) {
+                Command::new("cmd")
+                    .args(["/C", "ping -n 30 127.0.0.1 >NUL"])
+                    .spawn()
+                    .unwrap()
+            } else {
+                Command::new("sh").args(["-c", "sleep 30"]).spawn().unwrap()
+            };
+            let mut state = ServerState::new();
+            state.begin_launch();
+            state.attach_starting(
+                child,
+                "http://127.0.0.1:1/v1".into(),
+                "synthetic-key".into(),
+                "served-alias".into(),
+                String::new(),
+                String::new(),
+            );
+            state.mark_ready();
+            state.execution = Some(crate::config::AppConfig {
+                active_model: artifact.clone(),
+                ..Default::default()
+            });
+
+            let (summary, teardown) = build_summary("s1", "Session One", &mut state, &err);
+            assert!(teardown.is_none());
+            assert_eq!(summary.model.as_deref(), Some(artifact.as_str()));
+
+            let (status, teardown) = build_status("s1", "Session One", &mut state, &err);
+            assert!(teardown.is_none());
+            assert_eq!(status.model.as_deref(), Some("served-alias"));
+            assert_eq!(
+                status
+                    .execution
+                    .as_ref()
+                    .and_then(|cfg| cfg.get("active_model"))
+                    .and_then(|value| value.as_str()),
+                Some(artifact.as_str())
+            );
+
+            state.lifecycle = Lifecycle::Stopped;
+            drop(state.take_child());
+        }
     }
 }

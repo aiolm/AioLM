@@ -81,7 +81,19 @@ export function useDashboardTelemetry({
   const pausedRef = useRef(consolePaused);
   pausedRef.current = consolePaused;
 
-  const sessions = useMemo(() => snapshot?.sessions ?? [], [snapshot]);
+  const savedSessions = store.cfg?.sessions;
+  const sessions = useMemo(() => {
+    const raw = snapshot?.sessions ?? [];
+    if (!savedSessions?.length || raw.length === 0) return raw;
+    const savedNames = new Map(
+      savedSessions.map((definition) => [definition.id, definition.name?.trim() ?? ""]),
+    );
+    return raw.map((session) => {
+      if (session.id === "default") return session;
+      const savedName = savedNames.get(session.id);
+      return savedName && savedName !== session.name ? { ...session, name: savedName } : session;
+    });
+  }, [savedSessions, snapshot]);
 
   const resolvedSelectedSessionId = useMemo(
     () => pickDefaultSessionId(sessions, selectedSessionId),

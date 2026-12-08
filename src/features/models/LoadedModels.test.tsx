@@ -785,4 +785,40 @@ describe("loaded model and saved session controls", () => {
       setSessionActivity("work", false);
     }
   });
+
+  it("renders one model line for auto-named sessions across GGUF and non-GGUF formats while keeping two lines for custom names", async () => {
+    const revision = "b".repeat(40);
+    const snapshotPath = `/lib/hf/org/Qwen3-4B-MLX/snapshots/${revision}`;
+    const autoGguf: api.SessionDefinition = {
+      ...definition,
+      id: "auto-gguf",
+      name: "Inkling-2-Mini-UD-Q4_K_XL.gguf",
+      models: { primary_model: "models/Inkling-2-Mini-UD-Q4_K_XL.gguf", mmproj: "", draft_model: "" },
+    };
+    const autoNonGguf: api.SessionDefinition = {
+      ...definition,
+      id: "auto-snapshot",
+      name: "Qwen3-4B-MLX",
+      models: { primary_model: snapshotPath, mmproj: "", draft_model: "" },
+    };
+    const customSession: api.SessionDefinition = {
+      ...definition,
+      id: "custom",
+      name: "Vision workspace",
+      models: { primary_model: "/models/model-0001-of-0002.safetensors", mmproj: "", draft_model: "" },
+    };
+
+    renderPanel({ ...cfg, sessions: [autoGguf, autoNonGguf, customSession] });
+    openSaved();
+
+    const ggufRow = savedRow("Inkling-2-Mini-UD-Q4_K_XL.gguf");
+    expect(ggufRow.getAllByText("Inkling-2-Mini-UD-Q4_K_XL.gguf")).toHaveLength(1);
+
+    const snapshotRow = savedRow("Qwen3-4B-MLX");
+    expect(snapshotRow.getAllByText("Qwen3-4B-MLX")).toHaveLength(1);
+
+    const customRow = savedRow("Vision workspace");
+    expect(customRow.getByText("Vision workspace")).toBeInTheDocument();
+    expect(customRow.getByText("model.safetensors")).toBeInTheDocument();
+  });
 });

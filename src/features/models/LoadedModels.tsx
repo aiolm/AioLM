@@ -3,6 +3,7 @@ import { useI18n } from "../../shared/i18n/i18n";
 import { normalizeDisplayText } from "../../shared/lib/displayPaths";
 import {
   DEFAULT_SESSION_ID,
+  isRedundantSessionName,
   sessionPort,
   sessionStatusLabel
 } from "../../shared/runtime/sessionUtils";
@@ -11,7 +12,7 @@ import EmptyState from "../../shared/ui/EmptyState";
 import FeedbackBanner from "../../shared/ui/FeedbackBanner";
 import ModelBadges from '../../shared/ui/ModelBadges';
 import ModelIcon from '../../shared/ui/ModelIcon';
-import ModelName from '../../shared/ui/ModelName';
+import { useModelNames } from '../../shared/ui/ModelName';
 import PanelFeedback from "../../shared/ui/PanelFeedback";
 import RuntimeSelectionLabel from '../../shared/ui/RuntimeSelectionLabel';
 import StableLabel from "../../shared/ui/StableLabel";
@@ -64,15 +65,35 @@ export default function LoadedModels(props: LoadedModelsProps) {
       : state === "running"
         ? <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="stop" onClick={() => void stop(definition.id)} disabled={controlsDisabled}><StableLabel value={t("ui.sessionStop")} labels={[t("ui.sessionStart"), t("status.working")]} /></button>
         : <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="play" onClick={() => void load(rowDefinition)} disabled={controlsDisabled || state === "stopping" || !rowDefinition.models.primary_model.trim() || missingModels.has(rowDefinition.models.primary_model)} title={!rowDefinition.models.primary_model.trim() ? t("ui.sessionNoModel") : missingModels.has(rowDefinition.models.primary_model) ? missingCopy.sessionModelMissing : undefined}><StableLabel value={state === "stopping" ? t("status.working") : t("ui.sessionStart")} labels={[t("ui.sessionStop"), t("ui.sessionStart"), t("status.working")]} /></button>;
-  const rowSummary = (name: string, model: string) =>
-    <span className="min-w-0"><span className="block app-text-wrap text-sm font-medium">{name}</span><span className="mt-0.5 block app-text-wrap text-xs ui-color-muted"><ModelIcon model={model} /><ModelName model={model} empty={t("ui.sessionNoModel")} />{missingModels.has(model) && <span className="ml-1 ui-color-danger" title={missingCopy.sessionModelMissing}>({missingCopy.sessionModelMissingBadge})</span>}</span></span>;
+  const rowSummary = (name: string, model: string, displayedModel: string, redundantName: boolean) =>
+    redundantName ? (
+      <span className="min-w-0">
+        <span className="block app-text-wrap text-sm font-medium">
+          <ModelIcon model={model} />
+          {displayedModel || name}
+          {missingModels.has(model) && <span className="ml-1 ui-color-danger" title={missingCopy.sessionModelMissing}>({missingCopy.sessionModelMissingBadge})</span>}
+        </span>
+      </span>
+    ) : (
+      <span className="min-w-0">
+        <span className="block app-text-wrap text-sm font-medium">{name}</span>
+        <span className="mt-0.5 block app-text-wrap text-xs ui-color-muted">
+          <ModelIcon model={model} />
+          {displayedModel || t("ui.sessionNoModel")}
+          {missingModels.has(model) && <span className="ml-1 ui-color-danger" title={missingCopy.sessionModelMissing}>({missingCopy.sessionModelMissingBadge})</span>}
+        </span>
+      </span>
+    );
   const rowName = (definition: api.SessionDefinition) => normalizeDisplayText(definition.name || (definitionsById.has(definition.id) ? definition.id : t("ui.newSession")));
 
   // Saved sessions, the one being edited, and a named session that is live
   // without being saved, so every loaded or failed named session keeps its
   // controls here.
-  const sessionDefinitions = allDefinitions.filter(definition => definition.id !== DEFAULT_SESSION_ID
-    && (definitionsById.has(definition.id) || editing?.id === definition.id || rowFor(definition).state !== "stopped"));
+  const sessionRows = allDefinitions
+    .filter(definition => definition.id !== DEFAULT_SESSION_ID
+      && (definitionsById.has(definition.id) || editing?.id === definition.id || rowFor(definition).state !== "stopped"))
+    .map(definition => ({ definition, ...rowFor(definition) }));
+  const sessionModelNames = useModelNames(sessionRows.map(item => item.model));
 
   return (
     <section className="loaded-models" aria-label={copy.saved} data-testid="loaded-models">
@@ -84,20 +105,22 @@ export default function LoadedModels(props: LoadedModelsProps) {
             <p className="text-xs ui-color-muted">{t("ui.sessionsIntro")}</p>
             <button type="button" className="app-button app-button--secondary app-button--sm" onClick={requestNewDefinition} disabled={!cfg || busyId !== null}>{t("ui.newSession")}</button>
           </div>
-          {sessionDefinitions.length === 0
+          {sessionRows.length === 0
             ? <EmptyState title={copy.savedEmpty} description={t("ui.sessionEmpty")} />
             : <div className="app-card app-card--tight sessions-list" role="group" aria-label={copy.saved}>
-              {sessionDefinitions.map((definition) => {
-                const { status, state, rowDefinition, model, runtimeConfig } = rowFor(definition);
+              {sessionRows.map(({ definition, status, state, rowDefinition, model, runtimeConfig }, index) => {
                 const expanded = detailsOpen && selectedId === definition.id;
                 const name = rowName(definition);
+                const displayedModel = sessionModelNames[index] ?? "";
+                const redundantName = Boolean(model.trim()) && isRedundantSessionName(name, model, displayedModel);
+                const primaryLabel = redundantName ? (displayedModel || name) : name;
                 const failed = state === "failed" || state === "crashed";
                 return (
-                  <article key={definition.id} className={`app-list-row session-entry${expanded ? " is-selected" : ""}`} aria-label={name}>
+                  <article key={definition.id} className={`app-list-row session-entry${expanded ? " is-selected" : ""}`} aria-label={primaryLabel}>
                     <div className="session-entry-main">
                       <button type="button" className="app-list-row__action session-entry-name" onClick={() => expanded ? closeDetails() : selectDefinition(definition)} aria-expanded={expanded} aria-controls={expanded ? `session-details-${definition.id}` : undefined} title={copy.sessionDetails}>
                         <svg aria-hidden="true" className="session-entry-chevron" viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" style={{ transform: expanded ? "rotate(0deg)" : "rotate(-90deg)" }}><path d="m6 8 4 4 4-4" /></svg>
-                        {rowSummary(name, model)}
+                        {rowSummary(name, model, displayedModel, redundantName)}
                       </button>
                       <StatusBadge tone={statusTone(state)} label={statusCopy(state, t)} labels={SESSION_STATES.map(item => statusCopy(item, t))} />
                       <span className="session-entry-runtime"><RuntimeSelectionLabel config={runtimeConfig} /></span>
