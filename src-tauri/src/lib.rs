@@ -50,7 +50,7 @@ pub use performance_bench::memory as performance_memory;
 use platform::launch_path;
 pub(crate) use platform::{http_policy, process_output, relative_path, verbatim_path};
 
-pub use commands::models::{deletable_model_path, delete_owned_snapshot};
+pub use commands::models::{deletable_model_path, delete_owned_model_file, delete_owned_snapshot};
 pub use commands::providers::inspect_catalog as scan_model_catalog;
 pub use config::AppConfig;
 pub use launch_validation::validate_launch_config;

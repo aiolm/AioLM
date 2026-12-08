@@ -1739,3 +1739,96 @@ fn load_installed_accepts_non_verbatim_paths_inside_canonical_library() {
     .expect("non-verbatim model path inside canonical library must load");
     assert_eq!(loaded.repository, REPOSITORY);
 }
+
+#[tokio::test]
+async fn apply_plan_writes_staging_metadata_before_transfer_and_cleans_on_cancellation() {
+    let old = vec![Blob::new("Q4/model.gguf", &gguf_bytes("old model"))];
+    let fixture = Fixture::gguf(&old, "Q4/model.gguf", false, false);
+    let before = fixture.state(&old);
+    let next = vec![Blob::new("Q4/model.gguf", &gguf_bytes("new model"))];
+    let cancel = AtomicBool::new(false);
+    let plan = plan_update(
+        fixture.installed(),
+        &remote(&next, 'b'),
+        &cancel,
+        PlanMode::Apply,
+    )
+    .await
+    .unwrap();
+    let server = Loopback::start(&next).await;
+    let saw_owner = std::cell::Cell::new(false);
+    let error = apply_plan(
+        plan,
+        &cancel,
+        |_, received, _| {
+            if received > 0 && !saw_owner.get() {
+                let stage_dirs: Vec<_> = fs::read_dir(fixture.root())
+                    .unwrap()
+                    .flatten()
+                    .filter(|entry| {
+                        entry
+                            .file_name()
+                            .to_str()
+                            .is_some_and(is_update_staging_dir_name)
+                    })
+                    .collect();
+                assert_eq!(stage_dirs.len(), 1);
+                let stage_dir = stage_dirs[0].path();
+                assert!(stage_dir.join("metadata.json").is_file());
+                assert_eq!(
+                    gguf_staging_owner_local_name(&stage_dir).as_deref(),
+                    Some("model.gguf")
+                );
+                saw_owner.set(true);
+                cancel.store(true, Ordering::Release);
+            }
+        },
+        &server.source,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error, AppError::cancelled(DOWNLOAD_CANCELLED));
+    assert!(saw_owner.get());
+    assert!(!fs::read_dir(fixture.root())
+        .unwrap()
+        .flatten()
+        .any(|entry| {
+            entry
+                .file_name()
+                .to_str()
+                .is_some_and(is_update_staging_dir_name)
+        }));
+    assert_unchanged(&before);
+}
+
+#[tokio::test]
+async fn deleting_gguf_removes_update_sidecar_so_redownload_records_newer_revision_cleanly() {
+    let old = vec![Blob::new("Q4/model.gguf", &gguf_bytes("old model"))];
+    let fixture = Fixture::gguf(&old, "Q4/model.gguf", false, false);
+    assert!(fixture.metadata.is_file());
+
+    crate::delete_owned_model_file(&fixture.model).unwrap();
+    assert!(!fixture.model.exists());
+    assert!(!fixture.metadata.exists());
+
+    let next = vec![Blob::new("Q4/model.gguf", &gguf_bytes("newer model"))];
+    fs::write(&fixture.model, &next[0].bytes).unwrap();
+    let files =
+        listed_gguf_files(REPOSITORY, &"b".repeat(40), &remote(&next, 'b').entries).unwrap();
+    let cancel = AtomicBool::new(false);
+    record_gguf_manifest(
+        &fixture.model,
+        REPOSITORY,
+        &"b".repeat(40),
+        &files,
+        None,
+        &cancel,
+    )
+    .await
+    .unwrap();
+
+    let manifest: GgufManifest =
+        serde_json::from_slice(&fs::read(&fixture.metadata).unwrap()).unwrap();
+    assert_eq!(manifest.revision, "b".repeat(40));
+    assert_eq!(manifest.files.len(), 1);
+}

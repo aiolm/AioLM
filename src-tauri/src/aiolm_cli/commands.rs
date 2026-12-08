@@ -10,7 +10,8 @@ use super::output::help_value;
 use super::process::{process_is_alive, state_process_is_managed};
 use super::state::{acquire_command_lock, log_path, read_state, state_path};
 use aiolm_lib::{
-    backends, config, deletable_model_path, delete_owned_snapshot, hardware, runtime, server,
+    backends, config, deletable_model_path, delete_owned_model_file, delete_owned_snapshot,
+    hardware, runtime, server,
 };
 use serde_json::{json, Value};
 use std::fs;
@@ -127,7 +128,7 @@ fn delete_model_value(path: &str) -> Result<Value, String> {
     }) {
         return Err("select another configuration before deleting an enabled LoRA adapter".into());
     }
-    fs::remove_file(&safe).map_err(|error| format!("cannot delete {}: {error}", safe.display()))?;
+    delete_owned_model_file(&safe)?;
     Ok(json!({"ok":true,"deleted":safe,"models_dir":root}))
 }
 

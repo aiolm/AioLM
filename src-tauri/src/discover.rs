@@ -29,8 +29,11 @@ use std::sync::{
 use std::time::Duration;
 use tauri::AppHandle;
 use tokio::io::AsyncWriteExt;
-pub(crate) use updates::gguf_update_uses_companions;
 pub use updates::{check_model_updates, update_model, ModelUpdateResult, ModelUpdateStatus};
+pub(crate) use updates::{
+    gguf_metadata, gguf_staging_owner_local_name, gguf_update_uses_companions,
+    is_update_staging_dir_name,
+};
 use uuid::Uuid;
 
 const HF_API: &str = "https://huggingface.co/api";

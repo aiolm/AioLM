@@ -548,6 +548,7 @@ fn deletion_target(
             ));
         }
     }
+    plan_gguf_update_cleanup(&candidates)?;
     Ok(DeletionTarget::Files(candidates))
 }
 
@@ -756,7 +757,7 @@ pub(crate) async fn delete_model(
     }
     let result = match target {
         DeletionTarget::Snapshot(directory) => delete_snapshot(&directory),
-        DeletionTarget::Files(files) => remove_files(&files),
+        DeletionTarget::Files(files) => delete_model_files(&files),
     };
     if let (Some(id), Err(error)) = (&journal, &result) {
         if error.code != Some(DELETION_INCOMPLETE) {
@@ -866,24 +867,272 @@ fn resolve_snapshot(cfg: &config::AppConfig, path: &Path) -> Result<PathBuf, App
     Ok(candidate)
 }
 
+const MAX_UPDATE_STAGING_DEPTH: usize = 32;
+const MAX_UPDATE_STAGING_ENTRIES: usize = 100_000;
+
+fn same_file_name(left: &str, right: &str) -> bool {
+    #[cfg(windows)]
+    {
+        left.eq_ignore_ascii_case(right)
+    }
+    #[cfg(not(windows))]
+    {
+        left == right
+    }
+}
+
+fn push_unique_name(names: &mut Vec<String>, candidate: String) {
+    if !names
+        .iter()
+        .any(|existing| same_file_name(existing, &candidate))
+    {
+        names.push(candidate);
+    }
+}
+
+fn sort_folders_deepest_first(folders: &mut Vec<PathBuf>) {
+    folders.sort_by(|left, right| {
+        right
+            .components()
+            .count()
+            .cmp(&left.components().count())
+            .then_with(|| left.cmp(right))
+    });
+    folders.dedup();
+}
+
+/// `.{name}.tmp-{32hex}` written by `atomic_write` for `name`.
+fn atomic_temp_name(file_name: &str) -> Option<&str> {
+    let rest = file_name.strip_prefix('.')?;
+    let (name, id) = rest.rsplit_once(".tmp-")?;
+    (id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(name)
+}
+
 /// `.{name}.{id}.part` (16-hex resumable or 32-hex legacy download staging)
 /// and `.{name}.tmp-{uuid}` (32-hex manifest replacement) are left only by an
 /// interrupted write of the listed `name`.
 fn staged_name(file_name: &str) -> Option<&str> {
-    let rest = file_name.strip_prefix('.')?;
-    let is_hex = |value: &str| value.bytes().all(|byte| byte.is_ascii_hexdigit());
-    if let Some(value) = rest.strip_suffix(".part") {
+    if let Some(value) = file_name
+        .strip_prefix('.')
+        .and_then(|rest| rest.strip_suffix(".part"))
+    {
         let (name, id) = value.rsplit_once('.')?;
-        return ((id.len() == 16 || id.len() == 32) && is_hex(id)).then_some(name);
+        return ((id.len() == 16 || id.len() == 32)
+            && id.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .then_some(name);
     }
-    let (name, id) = rest.rsplit_once(".tmp-")?;
-    (id.len() == 32 && is_hex(id)).then_some(name)
+    atomic_temp_name(file_name)
+}
+
+/// Collect regular files and subdirectories inside an app-owned `.aiolm-update-{32hex}`
+/// staging directory without following symlinks or reparse points.
+fn collect_update_staging_entries(
+    stage_dir: &Path,
+    files: &mut Vec<PathBuf>,
+    folders: &mut Vec<PathBuf>,
+) -> Result<(), AppError> {
+    let mut pending = vec![(stage_dir.to_path_buf(), 0usize)];
+    let mut entries_seen = 0usize;
+    while let Some((dir, depth)) = pending.pop() {
+        folders.push(dir.clone());
+        let entries = fs::read_dir(&dir)
+            .map_err(|error| AppError::io("cannot inspect update staging directory", &error))?;
+        for entry in entries {
+            entries_seen += 1;
+            if entries_seen > MAX_UPDATE_STAGING_ENTRIES {
+                return Err(AppError::validation(
+                    "update staging directory exceeds the entry limit",
+                ));
+            }
+            let entry = entry
+                .map_err(|error| AppError::io("cannot inspect update staging entry", &error))?;
+            let path = entry.path();
+            let meta = fs::symlink_metadata(&path)
+                .map_err(|error| AppError::io("cannot inspect update staging entry", &error))?;
+            if meta.file_type().is_symlink()
+                || !fs::canonicalize(&path).is_ok_and(|resolved| resolved == path)
+            {
+                return Err(AppError::validation(
+                    "update staging entry is a link or outside its folder",
+                ));
+            }
+            if meta.is_dir() {
+                if depth >= MAX_UPDATE_STAGING_DEPTH {
+                    return Err(AppError::validation(
+                        "update staging directory is too deeply nested",
+                    ));
+                }
+                pending.push((path, depth + 1));
+            } else if meta.is_file() {
+                files.push(path);
+            } else {
+                return Err(AppError::validation(
+                    "update staging entry is not a regular file or directory",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Everything deleting a GGUF/mmproj selection removes beyond the model files
+/// themselves: `.{name}.aiolm-update.json`, interrupted `.tmp-*` replacements
+/// for those sidecars, and leftover `.aiolm-update-{32hex}` staging directories
+/// whose `metadata.json` belongs to one of the deleted models.
+fn plan_gguf_update_cleanup(files: &[PathBuf]) -> Result<(Vec<PathBuf>, Vec<PathBuf>), AppError> {
+    let mut targets_by_parent: std::collections::BTreeMap<PathBuf, Vec<String>> =
+        Default::default();
+    for file in files {
+        let (Some(raw_parent), Some(name)) = (
+            file.parent(),
+            file.file_name().and_then(|value| value.to_str()),
+        ) else {
+            continue;
+        };
+        let parent = fs::canonicalize(raw_parent).unwrap_or_else(|_| raw_parent.to_path_buf());
+        let names = targets_by_parent.entry(parent.clone()).or_default();
+        push_unique_name(names, name.to_owned());
+        if let Some(parts) = crate::model_names::parse_gguf_shard(name) {
+            let first_name = parts.format_part(1);
+            if !same_file_name(&first_name, name)
+                && !names
+                    .iter()
+                    .any(|existing| same_file_name(existing, &first_name))
+            {
+                let first_path = parent.join(&first_name);
+                match fs::symlink_metadata(&first_path) {
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        push_unique_name(names, first_name);
+                    }
+                    Ok(_) => {}
+                    Err(error) => {
+                        return Err(AppError::io("cannot inspect model shard", &error));
+                    }
+                }
+            }
+        }
+    }
+
+    let mut update_files = Vec::new();
+    let mut update_folders = Vec::new();
+    for (parent, names) in targets_by_parent {
+        let mut expected_sidecars = Vec::with_capacity(names.len());
+        for name in &names {
+            let sidecar = crate::discover::gguf_metadata(&parent.join(name))?;
+            if let Some(sidecar_name) = sidecar.file_name().and_then(|value| value.to_str()) {
+                push_unique_name(&mut expected_sidecars, sidecar_name.to_owned());
+            }
+            match fs::symlink_metadata(&sidecar) {
+                Ok(meta) if meta.is_file() && !meta.file_type().is_symlink() => {
+                    if let Ok(resolved) = fs::canonicalize(&sidecar) {
+                        if resolved.parent() == Some(parent.as_path())
+                            && resolved
+                                .file_name()
+                                .and_then(|value| value.to_str())
+                                .zip(sidecar.file_name().and_then(|value| value.to_str()))
+                                .is_some_and(|(actual, expected)| same_file_name(actual, expected))
+                        {
+                            update_files.push(resolved);
+                        }
+                    }
+                }
+                Ok(_) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    return Err(AppError::io("cannot inspect model update metadata", &error));
+                }
+            }
+        }
+
+        let entries = match fs::read_dir(&parent) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                return Err(AppError::io("cannot inspect model update files", &error));
+            }
+        };
+        for entry in entries {
+            let Ok(entry) = entry else {
+                continue;
+            };
+            let entry_name = entry.file_name();
+            let Some(entry_name_str) = entry_name.to_str() else {
+                continue;
+            };
+            let path = entry.path();
+            if atomic_temp_name(entry_name_str).is_some_and(|base| {
+                expected_sidecars
+                    .iter()
+                    .any(|expected| same_file_name(base, expected))
+            }) && entry.file_type().is_ok_and(|kind| kind.is_file())
+            {
+                if fs::canonicalize(&path).is_ok_and(|resolved| resolved == path) {
+                    update_files.push(path);
+                }
+                continue;
+            }
+            if crate::discover::is_update_staging_dir_name(entry_name_str)
+                && entry.file_type().is_ok_and(|kind| kind.is_dir())
+            {
+                match fs::symlink_metadata(&path) {
+                    Ok(meta)
+                        if meta.is_dir()
+                            && !meta.file_type().is_symlink()
+                            && fs::canonicalize(&path).is_ok_and(|resolved| resolved == path) =>
+                    {
+                        if crate::discover::gguf_staging_owner_local_name(&path).is_some_and(
+                            |owner| names.iter().any(|name| same_file_name(&owner, name)),
+                        ) {
+                            collect_update_staging_entries(
+                                &path,
+                                &mut update_files,
+                                &mut update_folders,
+                            )?;
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                    Err(error) => {
+                        return Err(AppError::io(
+                            "cannot inspect update staging directory",
+                            &error,
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    sort_folders_deepest_first(&mut update_folders);
+    Ok((update_files, update_folders))
+}
+
+fn delete_model_files(files: &[PathBuf]) -> Result<(), AppError> {
+    let (update_files, update_folders) = plan_gguf_update_cleanup(files)?;
+    remove_files(files)?;
+    for file in &update_files {
+        match remove_verified_file(file, file) {
+            Ok(()) => {}
+            Err(error) if error.kind == crate::error::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(if files.is_empty() {
+                    error
+                } else {
+                    error.with_code(DELETION_INCOMPLETE)
+                });
+            }
+        }
+    }
+    for folder in &update_folders {
+        let _ = fs::remove_dir(folder);
+    }
+    Ok(())
 }
 
 /// Everything deleting an app-owned snapshot removes, validated before any
 /// removal: regular files its manifest lists, staging files this app left for
-/// them, then the manifest. Unlisted user files are never included. Folders
-/// are returned deepest first and are only ever removed when empty.
+/// them, leftover update staging directories, then the manifest. Unlisted user
+/// files are never included. Folders are returned deepest first and are only
+/// ever removed when empty.
 fn snapshot_deletion_plan(directory: &Path) -> Result<(Vec<PathBuf>, Vec<PathBuf>), AppError> {
     use crate::providers::artifacts::SNAPSHOT_MANIFEST;
     let manifest_path = directory.join(SNAPSHOT_MANIFEST);
@@ -946,6 +1195,38 @@ fn snapshot_deletion_plan(directory: &Path) -> Result<(Vec<PathBuf>, Vec<PathBuf
             }
         }
     }
+    let mut staging_folders = Vec::new();
+    for entry in fs::read_dir(directory)
+        .map_err(|error| AppError::io("cannot inspect snapshot directory", &error))?
+    {
+        let entry =
+            entry.map_err(|error| AppError::io("cannot inspect snapshot directory", &error))?;
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        if !crate::discover::is_update_staging_dir_name(name_str) {
+            continue;
+        }
+        let path = entry.path();
+        match fs::symlink_metadata(&path) {
+            Ok(meta)
+                if meta.is_dir()
+                    && !meta.file_type().is_symlink()
+                    && fs::canonicalize(&path).is_ok_and(|resolved| resolved == path) =>
+            {
+                collect_update_staging_entries(&path, &mut files, &mut staging_folders)?;
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(AppError::io(
+                    "cannot inspect update staging directory",
+                    &error,
+                ));
+            }
+        }
+    }
     files.push(manifest_path);
     let mut folders = listed
         .into_keys()
@@ -957,14 +1238,8 @@ fn snapshot_deletion_plan(directory: &Path) -> Result<(Vec<PathBuf>, Vec<PathBuf
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<_>>();
-    folders.sort_by(|left, right| {
-        right
-            .components()
-            .count()
-            .cmp(&left.components().count())
-            .then_with(|| left.cmp(right))
-    });
-    folders.dedup();
+    folders.extend(staging_folders);
+    sort_folders_deepest_first(&mut folders);
     Ok((files, folders))
 }
 
@@ -1104,6 +1379,12 @@ pub fn deletable_model_path(
     active_draft: &str,
 ) -> Result<PathBuf, AppError> {
     ensure_deletable_model_path(models_root, path, active_model, active_mmproj, active_draft)
+}
+
+/// Delete a canonical GGUF or mmproj file returned by [`deletable_model_path`]
+/// together with its app-owned update sidecars and staging directories.
+pub fn delete_owned_model_file(path: &Path) -> Result<(), AppError> {
+    delete_model_files(&[path.to_path_buf()])
 }
 
 #[cfg(test)]
@@ -2157,5 +2438,284 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(root);
+    }
+
+    fn write_gguf_update_manifest(stage_dir: &Path, entrypoint: &str, local: &str) {
+        fs::create_dir_all(stage_dir.join("data")).unwrap();
+        fs::create_dir_all(stage_dir.join("backup")).unwrap();
+        fs::write(stage_dir.join("data").join("0"), b"staged weights").unwrap();
+        fs::write(stage_dir.join("backup").join("0"), b"backup weights").unwrap();
+        let manifest = serde_json::json!({
+            "format": 1,
+            "repository": "example/model",
+            "revision": "a".repeat(40),
+            "entrypoint": entrypoint,
+            "companions": false,
+            "files": [{
+                "remote": entrypoint,
+                "local": local,
+                "size": 14,
+                "oid": null
+            }]
+        });
+        fs::write(
+            stage_dir.join("metadata.json"),
+            serde_json::to_vec_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn gguf_deletion_removes_owned_update_files_and_preserves_siblings() {
+        let root = std::env::temp_dir().join(format!("aiolm-gguf-upd-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+
+        let model = root.join("model.gguf");
+        let sidecar = root.join(".model.gguf.aiolm-update.json");
+        let temp_id = uuid::Uuid::new_v4().simple().to_string();
+        let sidecar_tmp = root.join(format!("..model.gguf.aiolm-update.json.tmp-{temp_id}"));
+        let stage_id = uuid::Uuid::new_v4().simple().to_string();
+        let stage_dir = root.join(format!(".aiolm-update-{stage_id}"));
+
+        let other = root.join("other.gguf");
+        let other_sidecar = root.join(".other.gguf.aiolm-update.json");
+        let other_stage_id = uuid::Uuid::new_v4().simple().to_string();
+        let other_stage_dir = root.join(format!(".aiolm-update-{other_stage_id}"));
+        let config = root.join("config.json");
+        let notes = root.join("notes.txt");
+        let user_dir = root.join(".aiolm-update-notes");
+
+        fs::write(&model, b"model weights").unwrap();
+        fs::write(&sidecar, b"{}").unwrap();
+        fs::write(&sidecar_tmp, b"partial").unwrap();
+        write_gguf_update_manifest(&stage_dir, "model.gguf", "model.gguf");
+
+        fs::write(&other, b"other weights").unwrap();
+        fs::write(&other_sidecar, b"{\"keep\":true}").unwrap();
+        write_gguf_update_manifest(&other_stage_dir, "other.gguf", "other.gguf");
+        fs::write(&config, b"{\"model_type\":\"llama\"}").unwrap();
+        fs::write(&notes, b"user notes").unwrap();
+        fs::create_dir_all(&user_dir).unwrap();
+        fs::write(user_dir.join("keep.txt"), b"keep").unwrap();
+
+        delete_owned_model_file(&model.canonicalize().unwrap()).unwrap();
+
+        assert!(!model.exists());
+        assert!(!sidecar.exists());
+        assert!(!sidecar_tmp.exists());
+        assert!(!stage_dir.exists());
+
+        assert_eq!(fs::read(&other).unwrap(), b"other weights");
+        assert_eq!(fs::read(&other_sidecar).unwrap(), b"{\"keep\":true}");
+        assert_eq!(
+            fs::read(other_stage_dir.join("data").join("0")).unwrap(),
+            b"staged weights"
+        );
+        assert_eq!(fs::read(&config).unwrap(), b"{\"model_type\":\"llama\"}");
+        assert_eq!(fs::read(&notes).unwrap(), b"user notes");
+        assert_eq!(fs::read(user_dir.join("keep.txt")).unwrap(), b"keep");
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn split_gguf_deletion_cleans_entrypoint_update_files_only_when_entrypoint_is_removed_or_missing(
+    ) {
+        let (root, first, second, _other) = split_model_fixture("split-update");
+        let first_name = first.file_name().unwrap().to_str().unwrap();
+        let second_name = second.file_name().unwrap().to_str().unwrap();
+        let first_sidecar = root.join(format!(".{first_name}.aiolm-update.json"));
+        let second_sidecar = root.join(format!(".{second_name}.aiolm-update.json"));
+        let stage_id = uuid::Uuid::new_v4().simple().to_string();
+        let stage_dir = root.join(format!(".aiolm-update-{stage_id}"));
+
+        // Case 1: deleting all shards removes shard 1's update sidecar and staging directory.
+        fs::write(&first_sidecar, b"{}").unwrap();
+        write_gguf_update_manifest(&stage_dir, first_name, first_name);
+        delete_model_files(&[first.clone(), second.clone()]).unwrap();
+        assert!(!first.exists());
+        assert!(!second.exists());
+        assert!(!first_sidecar.exists());
+        assert!(!stage_dir.exists());
+
+        // Case 2: deleting only shard 2 while shard 1 remains preserves shard 1's update files.
+        fs::write(&first, b"shard1").unwrap();
+        fs::write(&second, b"shard2").unwrap();
+        fs::write(&first_sidecar, b"{}").unwrap();
+        fs::write(&second_sidecar, b"{}").unwrap();
+        write_gguf_update_manifest(&stage_dir, first_name, first_name);
+        delete_model_files(std::slice::from_ref(&second)).unwrap();
+        assert!(!second.exists());
+        assert!(!second_sidecar.exists());
+        assert!(first.exists());
+        assert!(first_sidecar.exists());
+        assert!(stage_dir.exists());
+
+        // Case 3: deleting shard 2 after shard 1 is already missing removes orphaned shard 1 metadata.
+        fs::remove_file(&first).unwrap();
+        fs::write(&second, b"shard2").unwrap();
+        delete_model_files(std::slice::from_ref(&second)).unwrap();
+        assert!(!second.exists());
+        assert!(!first_sidecar.exists());
+        assert!(!stage_dir.exists());
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn snapshot_deletion_removes_update_staging_directories_and_preserves_user_dirs() {
+        let (root, snapshot) = snapshot_fixture("owned-update");
+        let stage_dir = snapshot.join(format!(".aiolm-update-{}", uuid::Uuid::new_v4().simple()));
+        for subdir in ["data", "backup", "view"] {
+            fs::create_dir_all(stage_dir.join(subdir)).unwrap();
+        }
+        fs::write(stage_dir.join("data").join("0"), b"new weights").unwrap();
+        fs::write(stage_dir.join("backup").join("0"), b"old weights").unwrap();
+        fs::write(stage_dir.join("view").join("config.json"), b"{}").unwrap();
+        fs::write(stage_dir.join("metadata.json"), b"{}").unwrap();
+
+        let user_dir = snapshot.join(".aiolm-update-custom");
+        fs::create_dir_all(&user_dir).unwrap();
+        fs::write(user_dir.join("keep.txt"), b"user file").unwrap();
+        fs::write(snapshot.join("notes.txt"), b"user file").unwrap();
+
+        delete_snapshot(&snapshot).unwrap();
+
+        assert!(!stage_dir.exists());
+        assert_eq!(fs::read(user_dir.join("keep.txt")).unwrap(), b"user file");
+        assert_eq!(fs::read(snapshot.join("notes.txt")).unwrap(), b"user file");
+        let _ = fs::remove_dir_all(root);
+
+        let (clean_root, clean) = snapshot_fixture("clean-update");
+        let clean_stage = clean.join(format!(".aiolm-update-{}", uuid::Uuid::new_v4().simple()));
+        for subdir in ["data", "backup", "view"] {
+            fs::create_dir_all(clean_stage.join(subdir)).unwrap();
+        }
+        fs::write(clean_stage.join("data").join("0"), b"new weights").unwrap();
+        fs::write(clean_stage.join("backup").join("0"), b"old weights").unwrap();
+        fs::write(clean_stage.join("view").join("config.json"), b"{}").unwrap();
+        fs::write(clean_stage.join("metadata.json"), b"{}").unwrap();
+
+        delete_snapshot(&clean).unwrap();
+        assert!(!clean.exists());
+        let _ = fs::remove_dir_all(clean_root);
+    }
+
+    #[test]
+    fn failed_gguf_deletion_preserves_update_metadata_without_marking_incomplete() {
+        let root = std::env::temp_dir().join(format!("aiolm-gguf-fail-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+
+        let missing = root.join("missing.gguf");
+        let sidecar = root.join(".missing.gguf.aiolm-update.json");
+        let temp_id = uuid::Uuid::new_v4().simple().to_string();
+        let sidecar_tmp = root.join(format!("..missing.gguf.aiolm-update.json.tmp-{temp_id}"));
+        let stage_dir = root.join(format!(".aiolm-update-{}", uuid::Uuid::new_v4().simple()));
+        fs::write(&sidecar, b"{\"revision\":\"keep\"}").unwrap();
+        fs::write(&sidecar_tmp, b"temp").unwrap();
+        write_gguf_update_manifest(&stage_dir, "missing.gguf", "missing.gguf");
+
+        let error = delete_model_files(std::slice::from_ref(&missing)).unwrap_err();
+        assert_eq!(error.code, None);
+        assert_eq!(fs::read(&sidecar).unwrap(), b"{\"revision\":\"keep\"}");
+        assert_eq!(fs::read(&sidecar_tmp).unwrap(), b"temp");
+        assert!(stage_dir.join("metadata.json").is_file());
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_in_or_replacing_update_files_are_never_followed() {
+        use std::os::unix::fs::symlink;
+
+        let root = std::env::temp_dir().join(format!("aiolm-upd-sym-{}", uuid::Uuid::new_v4()));
+        let library = root.join("library");
+        let outside = root.join("outside");
+        fs::create_dir_all(&library).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        let library = library.canonicalize().unwrap();
+        let outside = outside.canonicalize().unwrap();
+
+        let external = outside.join("keep.json");
+        fs::write(&external, b"external").unwrap();
+
+        // 1. A symlink at the GGUF update sidecar path is ignored; its target stays intact.
+        let model = library.join("model.gguf");
+        let sidecar = library.join(".model.gguf.aiolm-update.json");
+        fs::write(&model, b"model").unwrap();
+        symlink(&external, &sidecar).unwrap();
+        delete_owned_model_file(&model).unwrap();
+        assert!(!model.exists());
+        assert!(fs::symlink_metadata(&sidecar)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(fs::read(&external).unwrap(), b"external");
+
+        // 2. A symlink inside an owned `.aiolm-update-{32hex}` directory aborts GGUF deletion before deleting the model.
+        let guarded = library.join("guarded.gguf");
+        fs::write(&guarded, b"guarded").unwrap();
+        let stage_dir = library.join(format!(".aiolm-update-{}", uuid::Uuid::new_v4().simple()));
+        write_gguf_update_manifest(&stage_dir, "guarded.gguf", "guarded.gguf");
+        symlink(&external, stage_dir.join("data").join("link")).unwrap();
+        let err = delete_model_files(std::slice::from_ref(&guarded)).unwrap_err();
+        assert_eq!(err.kind, crate::error::ErrorKind::Validation);
+        assert_eq!(fs::read(&guarded).unwrap(), b"guarded");
+        assert_eq!(fs::read(&external).unwrap(), b"external");
+
+        // 3. A symlink inside a snapshot's `.aiolm-update-{32hex}` directory aborts snapshot deletion before deleting files.
+        let (snap_root, snapshot) = snapshot_fixture("symlink-staging");
+        let snap_stage = snapshot.join(format!(".aiolm-update-{}", uuid::Uuid::new_v4().simple()));
+        fs::create_dir_all(snap_stage.join("data")).unwrap();
+        symlink(&external, snap_stage.join("data").join("link")).unwrap();
+        let snap_err = delete_snapshot(&snapshot).unwrap_err();
+        assert_eq!(snap_err.kind, crate::error::ErrorKind::Validation);
+        assert!(snapshot.join("config.json").is_file());
+        assert!(snapshot
+            .join(crate::providers::artifacts::SNAPSHOT_MANIFEST)
+            .is_file());
+        assert_eq!(fs::read(&external).unwrap(), b"external");
+
+        let _ = fs::remove_dir_all(snap_root);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn update_staging_and_atomic_temp_name_validation() {
+        let hex32 = "0123456789abcdef0123456789ABCDEF";
+        assert!(crate::discover::is_update_staging_dir_name(&format!(
+            ".aiolm-update-{hex32}"
+        )));
+        for invalid in [
+            format!("aiolm-update-{hex32}"),
+            format!(".aiolm-update-{}", "a".repeat(31)),
+            format!(".aiolm-update-{}", "a".repeat(33)),
+            format!(".aiolm-update-{}", "a".repeat(16)),
+            format!(".aiolm-update-{}g", "a".repeat(31)),
+            ".aiolm-update-notes".to_owned(),
+            ".aiolm-update-".to_owned(),
+        ] {
+            assert!(
+                !crate::discover::is_update_staging_dir_name(&invalid),
+                "{invalid}"
+            );
+        }
+
+        assert_eq!(
+            atomic_temp_name(&format!("..model.gguf.aiolm-update.json.tmp-{hex32}")),
+            Some(".model.gguf.aiolm-update.json")
+        );
+        for invalid in [
+            format!("model.gguf.tmp-{hex32}"),
+            "..model.gguf.aiolm-update.json.tmp-0123456789abcdef".to_owned(),
+            format!("..model.gguf.aiolm-update.json.tmp-{}g", "a".repeat(31)),
+            format!("..model.gguf.aiolm-update.json-tmp-{hex32}"),
+            format!(".model.gguf.aiolm-update.json.{hex32}"),
+        ] {
+            assert_eq!(atomic_temp_name(&invalid), None, "{invalid}");
+        }
     }
 }

@@ -96,12 +96,52 @@ enum PlanMode {
 fn valid_revision(revision: &str) -> bool {
     revision.len() == 40 && revision.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
-fn gguf_metadata(path: &Path) -> Result<PathBuf, AppError> {
+pub(crate) fn gguf_metadata(path: &Path) -> Result<PathBuf, AppError> {
     let name = path
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or_else(|| AppError::validation("invalid GGUF filename"))?;
     Ok(path.with_file_name(format!(".{name}.aiolm-update.json")))
+}
+
+/// Whether `name` matches an app-created `.aiolm-update-{32hex}` staging directory.
+pub(crate) fn is_update_staging_dir_name(name: &str) -> bool {
+    name.strip_prefix(".aiolm-update-")
+        .is_some_and(|id| id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
+
+/// If `stage_dir` holds valid GGUF update metadata (`metadata.json`), return
+/// the local entrypoint filename of the GGUF model that owns this staging dir.
+pub(crate) fn gguf_staging_owner_local_name(stage_dir: &Path) -> Option<String> {
+    let metadata_path = stage_dir.join("metadata.json");
+    let metadata = fs::symlink_metadata(&metadata_path).ok()?;
+    if !metadata.is_file() || metadata.file_type().is_symlink() {
+        return None;
+    }
+    let canonical = fs::canonicalize(&metadata_path).ok()?;
+    if !same_path_identity(&canonical, &metadata_path) {
+        return None;
+    }
+    let bytes = bounded_metadata(&metadata_path).ok()??;
+    let manifest: GgufManifest = serde_json::from_slice(&bytes).ok()?;
+    if manifest.format != 1
+        || validate_repo_id(&manifest.repository).is_err()
+        || validate_repo_path(&manifest.entrypoint).is_err()
+        || !valid_revision(&manifest.revision)
+        || validate_files(&manifest.files).is_err()
+        || !manifest
+            .files
+            .iter()
+            .any(|file| file.remote == manifest.entrypoint)
+    {
+        return None;
+    }
+    manifest
+        .entrypoint
+        .rsplit('/')
+        .next()
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
 }
 
 /// Whether `path` is a GGUF update that owns shared companion files in its
@@ -1208,6 +1248,13 @@ async fn apply_plan<F: FnMut(&str, u64, u64)>(
     };
     fs::create_dir(stage.path.join("data")).map_err(|error| AppError::from_io(&error))?;
     fs::create_dir(stage.path.join("backup")).map_err(|error| AppError::from_io(&error))?;
+    let staged_metadata = stage.path.join("metadata.json");
+    fs::write(&staged_metadata, &plan.metadata).map_err(|error| AppError::from_io(&error))?;
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&staged_metadata)
+        .and_then(|file| file.sync_all())
+        .map_err(|error| AppError::from_io(&error))?;
     progress("starting", 0, plan.download_bytes);
     let mut completed = 0u64;
     for &index in &plan.changed {
@@ -1271,13 +1318,6 @@ async fn apply_plan<F: FnMut(&str, u64, u64)>(
             .ok_or_else(|| AppError::validation("update size overflow"))?;
     }
     validate_staged_model(&plan, &stage.path)?;
-    let staged_metadata = stage.path.join("metadata.json");
-    fs::write(&staged_metadata, &plan.metadata).map_err(|error| AppError::from_io(&error))?;
-    fs::OpenOptions::new()
-        .write(true)
-        .open(&staged_metadata)
-        .and_then(|file| file.sync_all())
-        .map_err(|error| AppError::from_io(&error))?;
     // Recheck ALL old digests and metadata after downloading, not just changed
     // files. An external editor must not be silently incorporated into ownership.
     verify_baseline(&plan, cancel).await?;
