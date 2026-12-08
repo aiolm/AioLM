@@ -262,6 +262,11 @@
   white-space: nowrap;
 }
 
+.logs-preview-actions {
+  display: flex;
+  gap: 6px;
+}
+
 .logs-preview-head .app-button--sm {
   min-height: 28px;
 }
@@ -271,10 +276,27 @@
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  /* Panes share the preview height and scroll inside it, whatever their length. */
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .logs-preview-pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.logs-preview-pane + .logs-preview-pane {
+  border-left: 1px solid var(--ui-border);
+}
+
+/* Not scrollable: rows flow from the top and the component shifts a list taller
+   than the pane so its newest row stays at the bottom edge. */
+.logs-preview-list {
+  flex: 1 1 0;
   min-height: 0;
   overflow: hidden;
   padding: 4px 12px;
@@ -282,16 +304,9 @@
   line-height: 1.45;
 }
 
-.logs-preview-pane + .logs-preview-pane {
-  border-left: 1px solid var(--ui-border);
-}
-
-/* Lines overflowing the top are clipped, so the newest stay in view. */
-.logs-preview-pane--terminal {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
+.logs-preview-pane--terminal .logs-preview-list {
   background: var(--ui-code-bg);
+  color: var(--ui-code-ink);
 }
 
 .logs-preview-row,

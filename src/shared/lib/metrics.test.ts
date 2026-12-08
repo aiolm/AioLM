@@ -13,6 +13,8 @@ describe("response metrics", () => {
       pp: { tokens: 1536, durationMs: 800, tokensPerSecond: 1919.5 },
       tg: { tokens: 256, durationMs: 4000, tokensPerSecond: 63.9 },
       cachedTokens: 63, preparationMs: 3000, firstTokenMs: 900, requestMs: 5000,
+      // llama.cpp's processed and cached parts make up the context.
+      contextTokens: 1599,
     });
   });
 
@@ -23,17 +25,17 @@ describe("response metrics", () => {
     )).toEqual({
       pp: { tokens: 400, durationMs: 200, tokensPerSecond: 2000 },
       tg: { tokens: 50, durationMs: 1000, tokensPerSecond: 50 },
-      cachedTokens: 600,
+      cachedTokens: 600, contextTokens: 1000,
     });
   });
 
   it("leaves PP unknown when only a total prompt count is supplied", () => {
     expect(buildResponseMetrics({ prompt_tokens: 1000, completion_tokens: 10 }, undefined, { firstTokenMs: 100, requestMs: 200 })).toEqual({
-      pp: {}, tg: { tokens: 10 }, firstTokenMs: 100, requestMs: 200,
+      pp: {}, tg: { tokens: 10 }, firstTokenMs: 100, requestMs: 200, contextTokens: 1000,
     });
-    expect(buildResponseMetrics({ prompt_tokens: 2, prompt_tokens_details: { cached_tokens: 4 } }, undefined)).toEqual({ pp: {}, tg: {}, cachedTokens: 4 });
+    expect(buildResponseMetrics({ prompt_tokens: 2, prompt_tokens_details: { cached_tokens: 4 } }, undefined)).toEqual({ pp: {}, tg: {}, cachedTokens: 4, contextTokens: 2 });
     expect(buildResponseMetrics({ prompt_tokens: 100, completion_tokens: 10, prompt_tokens_details: null }, undefined))
-      .toEqual({ pp: {}, tg: { tokens: 10 } });
+      .toEqual({ pp: {}, tg: { tokens: 10 }, contextTokens: 100 });
   });
 
   it("uses vLLM's decode interval without presenting overall throughput or TTFT as a phase measurement", () => {
@@ -44,7 +46,7 @@ describe("response metrics", () => {
       { generation_time_ms: 200, time_to_first_token_ms: 800, queue_time_ms: 40, tokens_per_second: 11, mean_itl_ms: 20 },
     )).toEqual({
       pp: { tokens: 80 }, tg: { tokens: 11, durationMs: 200, tokensPerSecond: 50 },
-      cachedTokens: 20, firstTokenMs: 850, requestMs: 1100,
+      cachedTokens: 20, firstTokenMs: 850, requestMs: 1100, contextTokens: 100,
     });
   });
 
@@ -77,7 +79,7 @@ describe("response metrics", () => {
       { preparationMs: 0, firstTokenMs: 0, requestMs: 0 },
     )).toEqual({
       pp: { tokens: 0, durationMs: 0 }, tg: { tokens: 0, durationMs: 0 },
-      cachedTokens: 10, preparationMs: 0, firstTokenMs: 0, requestMs: 0,
+      cachedTokens: 10, preparationMs: 0, firstTokenMs: 0, requestMs: 0, contextTokens: 10,
     });
     expect(buildResponseMetrics(undefined, { predicted_n: 0, predicted_ms: 100 }).tg.tokensPerSecond).toBe(0);
     expect(buildResponseMetrics(undefined, { predicted_n: 1, predicted_ms: 0, predicted_per_second: 0 }).tg.tokensPerSecond).toBe(0);
@@ -91,7 +93,7 @@ describe("response metrics", () => {
     expect(buildResponseMetrics(
       { prompt_tokens: 100, completion_tokens: 20, prompt_tokens_details: { cached_tokens: 0 } },
       timings, { firstTokenMs: -1, requestMs: Infinity },
-    )).toEqual({ pp: { tokens: 100 }, tg: { tokens: 20, durationMs: 1000, tokensPerSecond: 20 }, cachedTokens: 0 });
+    )).toEqual({ pp: { tokens: 100 }, tg: { tokens: 20, durationMs: 1000, tokensPerSecond: 20 }, cachedTokens: 0, contextTokens: 100 });
     expect(buildResponseMetrics(
       { completion_tokens: "20" } as unknown as StreamUsage,
       { predicted_n: Number.MAX_VALUE, predicted_ms: Number.MIN_VALUE },
@@ -105,10 +107,10 @@ describe("persisted response metrics", () => {
     const stored = {
       pp: { tokens: 0, durationMs: 2.5, tokensPerSecond: Infinity, extra: "discard" },
       tg: { tokens: 2.5, durationMs: -1, tokensPerSecond: 2.5 },
-      cachedTokens: 0, preparationMs: "10", firstTokenMs: 0, requestMs: NaN, extra: { unexpected: true },
+      cachedTokens: 0, contextTokens: 4096, preparationMs: "10", firstTokenMs: 0, requestMs: NaN, extra: { unexpected: true },
     };
     expect(sanitizeResponseMetrics(stored)).toEqual({
-      pp: { tokens: 0, durationMs: 2.5 }, tg: { tokensPerSecond: 2.5 }, cachedTokens: 0, firstTokenMs: 0,
+      pp: { tokens: 0, durationMs: 2.5 }, tg: { tokensPerSecond: 2.5 }, cachedTokens: 0, contextTokens: 4096, firstTokenMs: 0,
     });
     expect(stored.pp.extra).toBe("discard");
   });

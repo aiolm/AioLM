@@ -1,6 +1,8 @@
 //! Live telemetry hub aggregating host CPU/RAM/GPU metrics, per-session RSS
 //! & throughput rates, structured event logs, and raw process terminals.
 pub mod logs;
+pub(crate) mod macos_sensors;
+pub(crate) mod ram_info;
 pub mod system;
 pub mod throughput;
 pub(crate) mod unix_gpu;
@@ -16,7 +18,9 @@ use logs::{
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use system::{ResourcePoint, SystemSampler, SystemStatus, SystemTelemetry};
-use throughput::{InferenceReport, ThroughputPoint, ThroughputStats, ThroughputTracker};
+use throughput::{
+    InferenceReport, ModelThroughputStats, ThroughputPoint, ThroughputStats, ThroughputTracker,
+};
 
 /// Events included in a full snapshot or a stream resync by default.
 const DEFAULT_STREAM_EVENTS: usize = 100;
@@ -57,6 +61,7 @@ pub struct DashboardSnapshot {
     pub api: ApiListenerSnapshot,
     pub system: SystemTelemetry,
     pub throughput: ThroughputStats,
+    pub model_throughput: Vec<ModelThroughputStats>,
     pub throughput_history: Vec<ThroughputPoint>,
     pub sessions: Vec<SessionTelemetry>,
     pub events: Vec<TelemetryEvent>,
@@ -88,6 +93,7 @@ pub struct DashboardStreamFrame {
     pub system: SystemStatus,
     pub resource_history: HistoryDelta<ResourcePoint>,
     pub throughput: ThroughputStats,
+    pub model_throughput: Vec<ModelThroughputStats>,
     pub throughput_history: HistoryDelta<ThroughputPoint>,
     pub sessions: Vec<SessionTelemetry>,
     pub events: EventDelta,
@@ -135,6 +141,11 @@ impl TelemetryHub {
 
     pub fn record_inference(&self, report: InferenceReport) {
         self.throughput.record(report);
+    }
+
+    /// Attributes the session's later completed requests to `model`.
+    pub fn set_session_model(&self, session_id: &str, model: &str) {
+        self.throughput.set_session_model(session_id, model);
     }
 
     pub fn reset_session_throughput(&self, session_id: &str) {
@@ -207,8 +218,8 @@ fn capture_session_metadata(
                 }
             })
         });
-    let model = (!state.model.trim().is_empty())
-        .then(|| crate::model_names::resolve_display_name(&state.model));
+    let raw_model = state.loaded_model();
+    let model = (!raw_model.is_empty()).then(|| raw_model.to_owned());
     let snapshot = SessionMetadataSnapshot {
         id: id.to_owned(),
         name: name.to_owned(),
@@ -231,18 +242,14 @@ fn capture_session_metadata(
     (snapshot, teardown)
 }
 
-fn pending_model_display_name(launch: &crate::session::PendingLaunch) -> Option<String> {
-    let trimmed = launch.model.trim();
-    (!trimmed.is_empty()).then(|| crate::model_names::resolve_display_name(trimmed))
-}
-
 fn apply_pending_launch(
     meta: &mut SessionMetadataSnapshot,
     launch: &crate::session::PendingLaunch,
 ) {
+    let trimmed = launch.model.trim();
     meta.lifecycle = Lifecycle::Starting;
     meta.state = Lifecycle::Starting.as_str().to_owned();
-    meta.model = pending_model_display_name(launch);
+    meta.model = (!trimmed.is_empty()).then(|| trimmed.to_owned());
     meta.provider = None;
     meta.runtime_id = None;
     meta.url = None;
@@ -263,7 +270,8 @@ fn pending_session_snapshot(
     } else {
         launch.name.clone()
     };
-    let model = pending_model_display_name(&launch);
+    let trimmed = launch.model.trim();
+    let model = (!trimmed.is_empty()).then(|| trimmed.to_owned());
     SessionMetadataSnapshot {
         id,
         name,
@@ -379,6 +387,18 @@ fn collect_sessions(sources: &SnapshotSources) -> (Vec<SessionTelemetry>, Vec<St
                         session.process_tree.clone(),
                     )
                 });
+            let model = session
+                .model
+                .map(|raw| crate::model_names::resolve_display_name(&raw))
+                .filter(|name| !name.is_empty());
+            if let Some(ref display_name) = model {
+                if session.state == Lifecycle::Ready.as_str() {
+                    sources
+                        .telemetry
+                        .throughput
+                        .ensure_session_model(&session.id, display_name);
+                }
+            }
             let throughput = sources.telemetry.throughput.session_stats(&session.id);
             SessionTelemetry {
                 id: session.id,
@@ -386,7 +406,7 @@ fn collect_sessions(sources: &SnapshotSources) -> (Vec<SessionTelemetry>, Vec<St
                 state: session.state,
                 provider: session.provider,
                 runtime_id: session.runtime_id,
-                model: session.model,
+                model,
                 url: session.url,
                 pid: session.pid,
                 active_requests: session.active_requests,
@@ -405,7 +425,8 @@ fn collect_sessions(sources: &SnapshotSources) -> (Vec<SessionTelemetry>, Vec<St
 pub(crate) fn build_dashboard_snapshot_from(sources: &SnapshotSources) -> DashboardSnapshot {
     let (sessions, live_ids) = collect_sessions(sources);
     let system = sources.telemetry.system.sample();
-    let (throughput, throughput_history) = sources.telemetry.throughput.aggregate(&live_ids);
+    let (throughput, model_throughput, throughput_history) =
+        sources.telemetry.throughput.aggregate(&live_ids);
     let events = sources
         .telemetry
         .events
@@ -417,6 +438,7 @@ pub(crate) fn build_dashboard_snapshot_from(sources: &SnapshotSources) -> Dashbo
         api,
         system,
         throughput,
+        model_throughput,
         throughput_history,
         sessions,
         events,
@@ -430,7 +452,7 @@ pub(crate) fn build_dashboard_frame_from(
 ) -> DashboardStreamFrame {
     let (sessions, live_ids) = collect_sessions(sources);
     let (system, resource_history) = sources.telemetry.system.sample_since(cursor.resources);
-    let (throughput, throughput_history) = sources
+    let (throughput, model_throughput, throughput_history) = sources
         .telemetry
         .throughput
         .aggregate_since(&live_ids, cursor.throughput);
@@ -457,6 +479,7 @@ pub(crate) fn build_dashboard_frame_from(
         system,
         resource_history,
         throughput,
+        model_throughput,
         throughput_history,
         sessions,
         events,
@@ -653,5 +676,116 @@ mod tests {
             default.take_child()
         };
         drop(teardown);
+    }
+
+    #[test]
+    fn dashboard_snapshot_resolves_execution_artifact_over_runtime_alias() {
+        let state = AppState::default();
+        let revision = "c".repeat(40);
+        let snapshot_dir = format!("/lib/hf/org/NonGguf-Model/snapshots/{revision}");
+        let spawn_idle_child = || {
+            if cfg!(windows) {
+                std::process::Command::new("cmd")
+                    .args(["/C", "ping -n 30 127.0.0.1 >NUL"])
+                    .spawn()
+                    .unwrap()
+            } else {
+                std::process::Command::new("sh")
+                    .args(["-c", "sleep 30"])
+                    .spawn()
+                    .unwrap()
+            }
+        };
+        {
+            let mut default = state.server.lock().unwrap();
+            default.begin_launch();
+            default.attach_starting(
+                spawn_idle_child(),
+                "http://127.0.0.1:1/v1".into(),
+                "secret".into(),
+                "served-default-alias".into(),
+                String::new(),
+                String::new(),
+            );
+            default.mark_ready();
+            default.execution = Some(crate::config::AppConfig {
+                active_model: r"C:\models\Inkling-2-Mini-UD-Q4_K_XL.gguf".into(),
+                ..Default::default()
+            });
+        }
+        let safetensors = state
+            .sessions
+            .get_or_create("safetensors-session", "safetensors-session")
+            .unwrap();
+        {
+            let mut server = safetensors.state.lock().unwrap();
+            server.begin_launch();
+            server.attach_starting(
+                spawn_idle_child(),
+                "http://127.0.0.1:2/v1".into(),
+                "secret".into(),
+                "served-safetensors-alias".into(),
+                String::new(),
+                String::new(),
+            );
+            server.mark_ready();
+            server.execution = Some(crate::config::AppConfig {
+                active_model: r"C:\models\model-00001-of-00002.safetensors".into(),
+                ..Default::default()
+            });
+        }
+        let hf_snap = state
+            .sessions
+            .get_or_create("snapshot-session", "snapshot-session")
+            .unwrap();
+        {
+            let mut server = hf_snap.state.lock().unwrap();
+            server.begin_launch();
+            server.attach_starting(
+                spawn_idle_child(),
+                "http://127.0.0.1:3/v1".into(),
+                "secret".into(),
+                "served-snapshot-alias".into(),
+                String::new(),
+                String::new(),
+            );
+            server.mark_ready();
+            server.execution = Some(crate::config::AppConfig {
+                active_model: snapshot_dir,
+                ..Default::default()
+            });
+        }
+
+        let snapshot = build_dashboard_snapshot(&state);
+        let default_row = snapshot
+            .sessions
+            .iter()
+            .find(|s| s.id == DEFAULT_SESSION_ID)
+            .unwrap();
+        assert_eq!(
+            default_row.model.as_deref(),
+            Some("Inkling-2-Mini-UD-Q4_K_XL.gguf")
+        );
+        let safe_row = snapshot
+            .sessions
+            .iter()
+            .find(|s| s.id == "safetensors-session")
+            .unwrap();
+        assert_eq!(safe_row.model.as_deref(), Some("model.safetensors"));
+        let snap_row = snapshot
+            .sessions
+            .iter()
+            .find(|s| s.id == "snapshot-session")
+            .unwrap();
+        assert_eq!(snap_row.model.as_deref(), Some("NonGguf-Model"));
+
+        for target in [&state.server, &safetensors.state, &hf_snap.state] {
+            let teardown = {
+                let mut server = target.lock().unwrap();
+                server.lifecycle = Lifecycle::Stopped;
+                server.take_child()
+            };
+            drop(teardown);
+        }
     }
 }

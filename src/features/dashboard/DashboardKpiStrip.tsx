@@ -6,12 +6,12 @@ import DashboardLineChart from "./DashboardLineChart";
 import {
   CHART_WINDOW_MS,
   chartWindow,
+  formatCpuFrequency,
   formatGibPair,
-  formatGibWithUnit,
   formatPercent,
+  formatRamSpec,
   gpuHistorySeries,
   resolveGpuIndex,
-  sumSessionRss,
 } from "./dashboardFormat";
 
 interface DashboardKpiStripProps {
@@ -104,7 +104,6 @@ export default function DashboardKpiStrip({
 
   const vramPair = formatGibPair(primaryGpu?.vramUsedBytes, primaryGpu?.vramTotalBytes);
   const ramPair = formatGibPair(system?.ramUsedBytes, system?.ramTotalBytes);
-  const totalRss = snapshot ? sumSessionRss(snapshot.sessions) : null;
 
   const gpuUtilPct = primaryGpu?.utilizationPercent ?? null;
   const cpuPct = system?.cpuPercent ?? null;
@@ -142,12 +141,15 @@ export default function DashboardKpiStrip({
   const logicalCores = system?.logicalCores;
   const physicalCores = system?.physicalCores;
   const cpuCoresLabel = !logicalCores
-    ? copy.unavailable
+    ? null
     : physicalCores
       ? copy.coresThreadsCount
           .replace("{cores}", String(physicalCores))
           .replace("{threads}", String(logicalCores))
       : copy.threadsCount.replace("{count}", String(logicalCores));
+  const cpuFreqLabel = formatCpuFrequency(system?.cpuFrequencyMhz);
+  const cpuAmount = [cpuCoresLabel, cpuFreqLabel].filter(Boolean).join(" · ") || copy.unavailable;
+  const ramSpecLabel = formatRamSpec(system, copy.unifiedMemory);
 
   return (
     <section
@@ -159,7 +161,7 @@ export default function DashboardKpiStrip({
         tone="cpu"
         title={copy.cpuTitle}
         percentLabel={formatPercent(cpuPct, 0)}
-        amount={cpuCoresLabel}
+        amount={cpuAmount}
         sub={
           <span className="dashboard-hw-sub" title={system?.cpuName ?? undefined}>
             {system?.cpuName}
@@ -178,12 +180,8 @@ export default function DashboardKpiStrip({
         percentLabel={formatPercent(ramPct, 1)}
         amount={`${ramPair.used} / ${ramPair.total} GiB`}
         sub={
-          // Filled only while a loaded model process holds memory.
-          <span
-            className="dashboard-hw-sub app-mono"
-            title={totalRss !== null ? copy.modelRamHint : undefined}
-          >
-            {totalRss !== null ? `${copy.modelRamLabel} ${formatGibWithUnit(totalRss)}` : null}
+          <span className="dashboard-hw-sub" title={ramSpecLabel ?? undefined}>
+            {ramSpecLabel}
           </span>
         }
         meterPercent={ramPct}
@@ -197,7 +195,7 @@ export default function DashboardKpiStrip({
         tone="gpu-load"
         title={copy.gpuLoadTitle}
         percentLabel={formatPercent(gpuUtilPct, 0)}
-        amount={gpuSensorParts.length > 0 ? gpuSensorParts.join(" · ") : copy.engineUtilHint}
+        amount={gpuSensorParts.length > 0 ? gpuSensorParts.join(" · ") : copy.unavailable}
         sub={
           <span className="dashboard-hw-sub">
             {primaryGpu?.vendor

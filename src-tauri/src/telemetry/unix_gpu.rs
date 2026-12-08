@@ -33,11 +33,15 @@ fn claim_profile_gpu<'a>(
 // ---------------------------------------------------------------------------
 
 #[cfg(any(target_os = "linux", test))]
+pub(crate) type DrmEnergyCache = std::collections::HashMap<usize, (u64, std::time::Instant)>;
+
+#[cfg(any(target_os = "linux", test))]
 mod linux {
     use super::*;
     use crate::hardware::GpuVendor;
     use crate::telemetry::system::GpuTelemetry;
     use std::path::Path;
+    use std::time::Instant;
 
     fn read_trimmed(path: &Path) -> Option<String> {
         std::fs::read_to_string(path)
@@ -62,10 +66,12 @@ mod linux {
         temperature_c: Option<f64>,
         power_watts: Option<f64>,
         power_limit_watts: Option<f64>,
+        energy_uj: Option<u64>,
     }
 
     /// amdgpu exposes `power1_average` on older kernels and `power1_input` on
-    /// newer ones (both microwatts); `power1_cap` is the board power limit.
+    /// newer ones (both microwatts); `power1_cap` is the board power limit;
+    /// Intel `xe`/`i915` expose cumulative microjoules via `energy1_input`.
     fn read_hwmon(device: &Path) -> HwmonReadings {
         let mut readings = HwmonReadings::default();
         let Ok(entries) = std::fs::read_dir(device.join("hwmon")) else {
@@ -88,6 +94,9 @@ mod linux {
                     .filter(|micro| *micro > 0.0)
                     .map(|micro| micro / 1_000_000.0);
             }
+            if readings.energy_uj.is_none() {
+                readings.energy_uj = read_bytes(&dir.join("energy1_input"));
+            }
         }
         readings
     }
@@ -98,7 +107,18 @@ mod linux {
     /// skipped. Cards whose driver reports no live sensors (for example
     /// i915) are still listed so the Dashboard can offer them, with `None`
     /// readings.
+    #[cfg(test)]
     pub(crate) fn read_drm_cards(drm_root: &Path, profile: &[GpuDevice]) -> Vec<GpuTelemetry> {
+        let mut cache = DrmEnergyCache::new();
+        read_drm_cards_with_energy(drm_root, profile, &mut cache, Instant::now())
+    }
+
+    pub(crate) fn read_drm_cards_with_energy(
+        drm_root: &Path,
+        profile: &[GpuDevice],
+        energy_cache: &mut DrmEnergyCache,
+        now: Instant,
+    ) -> Vec<GpuTelemetry> {
         let Ok(entries) = std::fs::read_dir(drm_root) else {
             return Vec::new();
         };
@@ -145,6 +165,22 @@ mod linux {
                 });
 
             let hwmon = read_hwmon(&device);
+            let power_watts = if hwmon.power_watts.is_some() {
+                hwmon.power_watts
+            } else if let Some(uj) = hwmon.energy_uj {
+                if let Some((prev_uj, prev_at)) = energy_cache.insert(card_index, (uj, now)) {
+                    let elapsed = now.saturating_duration_since(prev_at).as_secs_f64();
+                    uj.checked_sub(prev_uj)
+                        .filter(|_| elapsed > 0.0)
+                        .map(|d_uj| (d_uj as f64) / 1_000_000.0 / elapsed)
+                        .filter(|&w| w.is_finite() && (0.0..=5_000.0).contains(&w))
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+
             let name = matched
                 .map(|gpu| gpu.name.clone())
                 .or_else(|| read_trimmed(&device.join("product_name")))
@@ -159,7 +195,7 @@ mod linux {
                 utilization_percent: read_number(&device.join("gpu_busy_percent"))
                     .map(|pct| pct.min(100.0)),
                 temperature_c: hwmon.temperature_c,
-                power_watts: hwmon.power_watts,
+                power_watts,
                 power_limit_watts: hwmon.power_limit_watts,
             });
         }
@@ -168,7 +204,7 @@ mod linux {
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) use linux::read_drm_cards;
+pub(crate) use linux::read_drm_cards_with_energy;
 
 // ---------------------------------------------------------------------------
 // macOS: `ioreg -r -d 1 -w 0 -c IOAccelerator`
@@ -654,6 +690,44 @@ mod tests {
         assert_eq!(gpus[1].vram_total_bytes, Some(4_294_967_296));
         assert_eq!(gpus[1].utilization_percent, Some(41.0));
         assert_eq!(gpus[1].temperature_c, Some(55.0));
+    }
+
+    #[test]
+    fn computes_intel_xe_power_from_hwmon_energy1_input_deltas() {
+        let root = TempDir::new();
+        let intel = root.0.join("card0").join("device");
+        write(&intel.join("vendor"), "0x8086\n");
+        write(&intel.join("device"), "0x56a0\n");
+        write(
+            &intel.join("hwmon").join("hwmon2").join("temp1_input"),
+            "58000\n",
+        );
+        write(
+            &intel.join("hwmon").join("hwmon2").join("energy1_input"),
+            "1000000000\n",
+        );
+
+        let profile = vec![profile_gpu(
+            GpuVendor::Intel,
+            "Synthetic Arc 16G",
+            "8086:56a0",
+            Some(16_384),
+            false,
+        )];
+        let mut cache = DrmEnergyCache::new();
+        let t0 = std::time::Instant::now();
+        let first = linux::read_drm_cards_with_energy(&root.0, &profile, &mut cache, t0);
+        assert_eq!(first[0].temperature_c, Some(58.0));
+        assert_eq!(first[0].power_watts, None);
+
+        // +120,000,000 uJ over 1s = 120.0 W.
+        write(
+            &intel.join("hwmon").join("hwmon2").join("energy1_input"),
+            "1120000000\n",
+        );
+        let t1 = t0 + std::time::Duration::from_secs(1);
+        let second = linux::read_drm_cards_with_energy(&root.0, &profile, &mut cache, t1);
+        assert!((second[0].power_watts.unwrap() - 120.0).abs() < 1e-6);
     }
 
     #[test]

@@ -1,21 +1,27 @@
 import { describe, expect, it } from "vitest";
 import type { DashboardSnapshot, GpuTelemetry, SessionTelemetry } from "../../shared/api/telemetry";
 import {
+  buildModelThroughputRows,
   chartWindow,
-  filterThroughputHistory,
   formatClockTime,
+  formatCpuFrequency,
   formatDeltaPercent,
+  formatDurationMs,
   formatGibPair,
   formatPercent,
+  formatRamSpec,
+  formatRamSpeed,
+  formatTokenCount,
   formatTps,
   formatTpsTick,
   formatUptime,
   gpuHistorySeries,
+  isOpaqueRuntimeId,
+  normalizeModelKey,
   pickActiveGpuIndex,
   pickDefaultSessionId,
   resolveGpuIndex,
-  selectScopedThroughput,
-  sumSessionRss,
+  sessionDisplayState,
 } from "./dashboardFormat";
 
 function session(overrides: Partial<SessionTelemetry> = {}): SessionTelemetry {
@@ -79,6 +85,47 @@ describe("dashboard formatting helpers", () => {
 
     expect(formatClockTime(0)).toBe("—");
     expect(formatClockTime(new Date(2026, 0, 1, 9, 5, 7, 450).getTime())).toBe("09:05:07.4");
+
+    expect(formatTokenCount(null)).toBe("—");
+    expect(formatTokenCount(0)).toBe("0");
+    expect(formatTokenCount(512)).toBe("512");
+    expect(formatTokenCount(1_240)).toBe("1.2k");
+    expect(formatTokenCount(16_000)).toBe("16k");
+    expect(formatTokenCount(1_250_000)).toBe("1.3M");
+
+    expect(formatDurationMs(null)).toBe("—");
+    expect(formatDurationMs(0)).toBe("—");
+    expect(formatDurationMs(320)).toBe("320ms");
+    expect(formatDurationMs(1250)).toBe("1.25s");
+    expect(formatDurationMs(12_400)).toBe("12.4s");
+
+    expect(normalizeModelKey(null)).toBeNull();
+    expect(normalizeModelKey("  C:/models/Qwen3-32B-Q4.gguf  ")).toBe("Qwen3-32B-Q4.gguf");
+
+    expect(formatCpuFrequency(null)).toBeNull();
+    expect(formatCpuFrequency(0)).toBeNull();
+    expect(formatCpuFrequency(800)).toBe("800 MHz");
+    expect(formatCpuFrequency(4650)).toBe("4.65 GHz");
+
+    expect(formatRamSpeed(null)).toBeNull();
+    expect(formatRamSpeed(0)).toBeNull();
+    expect(formatRamSpeed(5600)).toBe("5600 MT/s");
+
+    expect(
+      formatRamSpec({ ramType: "DDR5", ramSpeedMts: 5600, ramUnified: false }, "Unified memory"),
+    ).toBe("DDR5 · 5600 MT/s");
+    expect(
+      formatRamSpec({ ramType: null, ramSpeedMts: 4800 }, "Unified memory"),
+    ).toBe("4800 MT/s");
+    expect(
+      formatRamSpec({ ramType: "LPDDR5", ramSpeedMts: null, ramUnified: true }, "Unified memory"),
+    ).toBe("Unified memory · LPDDR5");
+    expect(
+      formatRamSpec({ ramType: null, ramSpeedMts: null, ramUnified: true }, "Unified memory"),
+    ).toBe("Unified memory");
+    expect(
+      formatRamSpec({ ramType: null, ramSpeedMts: null, ramUnified: false }, "Unified memory"),
+    ).toBeNull();
   });
 
   it("places samples by time on a fixed window and drops older ones", () => {
@@ -96,7 +143,24 @@ describe("dashboard formatting helpers", () => {
     expect(chartWindow([], null)).toEqual({ points: [], xFractions: [] });
   });
 
-  it("formats binary GiB pairs, sums RSS, and filters scoped telemetry", () => {
+  it("calls a ready session inferring only while it has requests in flight", () => {
+    expect(sessionDisplayState({ state: "running", activeRequests: 0 })).toBe("loaded");
+    expect(sessionDisplayState({ state: "running", activeRequests: 2 })).toBe("inferring");
+    expect(sessionDisplayState({ state: "starting", activeRequests: 1 })).toBe("starting");
+    expect(sessionDisplayState({ state: "stopped", activeRequests: 0 })).toBe("stopped");
+  });
+
+  it("treats digest runtime ids as opaque and keeps readable ones", () => {
+    expect(isOpaqueRuntimeId("a".repeat(64))).toBe(true);
+    expect(isOpaqueRuntimeId("0123456789ABCDEF0123456789abcdef")).toBe(true);
+    expect(isOpaqueRuntimeId("b10636-cuda")).toBe(false);
+    expect(isOpaqueRuntimeId("vulkan")).toBe(false);
+    expect(isOpaqueRuntimeId("deadbeef")).toBe(false);
+    expect(isOpaqueRuntimeId(null)).toBe(false);
+    expect(isOpaqueRuntimeId("")).toBe(false);
+  });
+
+  it("formats binary GiB pairs and aggregates per-model throughput rows and history", () => {
     const gib = 1024 ** 3;
     expect(formatGibPair(18.4 * gib, 24 * gib)).toEqual({
       used: "18.4",
@@ -105,25 +169,29 @@ describe("dashboard formatting helpers", () => {
     });
     expect(formatGibPair(null, 16 * gib)).toEqual({ used: "—", total: "16.0", percent: null });
 
-    const s1 = session({ id: "default", rssBytes: 2 * gib });
+    const s1 = session({
+      id: "default",
+      model: "C:/models/Synthetic-Model-7B.gguf",
+      activeRequests: 1,
+      rssBytes: 2 * gib,
+    });
     const s2 = session({
       id: "extra-1",
+      model: "Idle-Model.gguf",
       state: "stopped",
       rssBytes: null,
       throughput: {
         livePpTps: null,
         liveTgTps: null,
-        lastPpTps: 300,
-        lastTgTps: 25,
-        avgPpTps: 300,
-        avgTgTps: 25,
-        completedRequests: 1,
-        totalPromptTokens: 64,
-        totalDecodeTokens: 16,
+        lastPpTps: null,
+        lastTgTps: null,
+        avgPpTps: null,
+        avgTgTps: null,
+        completedRequests: 0,
+        totalPromptTokens: 0,
+        totalDecodeTokens: 0,
       },
     });
-    expect(sumSessionRss([s1, s2])).toBe(2 * gib);
-    expect(sumSessionRss([s2])).toBeNull();
 
     const snapshot: DashboardSnapshot = {
       timestampMs: 1000,
@@ -149,18 +217,90 @@ describe("dashboard formatting helpers", () => {
         totalPromptTokens: 464,
         totalDecodeTokens: 176,
       },
+      modelThroughput: [
+        {
+          model: "Historical-32B.gguf",
+          throughput: {
+            livePpTps: null,
+            liveTgTps: null,
+            lastPpTps: 300,
+            lastTgTps: 25,
+            avgPpTps: 300,
+            avgTgTps: 25,
+            lastTtftMs: 420,
+            avgTtftMs: 420,
+            completedRequests: 1,
+            totalPromptTokens: 64,
+            totalDecodeTokens: 16,
+          },
+          lastPpEstimated: true,
+          lastActivityMs: 200,
+        },
+        {
+          model: "Synthetic-Model-7B.gguf",
+          throughput: {
+            livePpTps: 1200,
+            liveTgTps: 60,
+            lastPpTps: 1100,
+            lastTgTps: 58,
+            avgPpTps: 1000,
+            avgTgTps: 50,
+            lastTtftMs: 120,
+            avgTtftMs: 120,
+            completedRequests: 4,
+            totalPromptTokens: 400,
+            totalDecodeTokens: 160,
+          },
+          lastPpEstimated: false,
+          lastActivityMs: 100,
+        },
+      ],
       throughputHistory: [
-        { timestampMs: 1, sessionId: "default", source: "chat", phase: "complete", ppTps: 1000, tgTps: 50 },
-        { timestampMs: 2, sessionId: "extra-1", source: "api", phase: "complete", ppTps: 300, tgTps: 25 },
+        {
+          seq: 1,
+          timestampMs: 100,
+          sessionId: "default",
+          model: "Synthetic-Model-7B.gguf",
+          source: "chat",
+          ppTps: 1000,
+          tgTps: 50,
+        },
+        {
+          seq: 2,
+          timestampMs: 200,
+          sessionId: "extra-1",
+          model: "Historical-32B.gguf",
+          source: "api",
+          ppTps: 300,
+          ppEstimated: true,
+          tgTps: 25,
+        },
       ],
       sessions: [s1, s2],
       events: [],
     };
 
-    expect(selectScopedThroughput(snapshot, "selected", s1)).toBe(s1.throughput);
-    expect(selectScopedThroughput(snapshot, "all", s1)).toBe(snapshot.throughput);
-    expect(filterThroughputHistory(snapshot.throughputHistory, "selected", "default")).toHaveLength(1);
-    expect(filterThroughputHistory(snapshot.throughputHistory, "all", "default")).toHaveLength(2);
+    const rows = buildModelThroughputRows(snapshot);
+    expect(rows.map((r) => r.model)).toEqual([
+      "Synthetic-Model-7B.gguf",
+      "Historical-32B.gguf",
+      "Idle-Model.gguf",
+    ]);
+    expect(rows[0]).toMatchObject({ loaded: true, inferring: true, activeRequests: 1 });
+    expect(rows[1]).toMatchObject({ loaded: false, lastPpEstimated: true });
+    expect(rows[2]).toMatchObject({ loaded: false, throughput: { completedRequests: 0 } });
+
+    // Legacy / partial snapshots without `modelThroughput` still derive per-model stats.
+    const { modelThroughput: _omitted, ...legacySnapshot } = snapshot;
+    const derivedRows = buildModelThroughputRows(legacySnapshot);
+    expect(derivedRows.map((r) => r.model)).toEqual([
+      "Synthetic-Model-7B.gguf",
+      "Historical-32B.gguf",
+      "Idle-Model.gguf",
+    ]);
+    expect(derivedRows[1]!.throughput.avgTgTps).toBe(25);
+    expect(derivedRows[1]!.lastPpEstimated).toBe(true);
+
     expect(pickDefaultSessionId([s2, s1], null)).toBe("default");
     expect(pickDefaultSessionId([s2, s1], "extra-1")).toBe("extra-1");
     expect(pickDefaultSessionId([s2], "missing")).toBe("extra-1");

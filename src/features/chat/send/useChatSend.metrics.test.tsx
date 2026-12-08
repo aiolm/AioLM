@@ -229,7 +229,7 @@ describe("request-scoped response metrics", () => {
     await stream.finish("Answer");
     expect(result.current.msgs.at(-1)?.metrics).toEqual({
       pp: { tokens: 80 }, tg: { tokens: 6, durationMs: 100, tokensPerSecond: 50 },
-      cachedTokens: 20, firstTokenMs: 300, preparationMs: 0, requestMs: 400,
+      cachedTokens: 20, contextTokens: 100, firstTokenMs: 300, preparationMs: 0, requestMs: 400,
     });
   });
 
@@ -398,6 +398,7 @@ describe("request-scoped response metrics", () => {
       promptTokens: 40,
       decodeTokens: 8,
       ttftMs: 150,
+      contextTokens: 40,
     });
 
     // Throttled within 300ms for live deltas
@@ -425,6 +426,7 @@ describe("request-scoped response metrics", () => {
       promptTokens: 40,
       decodeTokens: 20,
       ttftMs: 150,
+      contextTokens: 40,
     });
   });
 });

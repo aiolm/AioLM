@@ -13,6 +13,8 @@ export interface ResponseMetrics {
   firstTokenMs?: number;
   requestMs?: number;
   cachedTokens?: number;
+  /** The whole prompt in context, cached tokens included. */
+  contextTokens?: number;
 }
 
 interface ObservedMetrics {
@@ -55,6 +57,10 @@ export function buildResponseMetrics(
 ): ResponseMetrics {
   const cachedTokens = tokenCount(timings?.cache_n) ?? tokenCount(usage?.prompt_tokens_details?.cached_tokens);
   const promptTokens = tokenCount(usage?.prompt_tokens);
+  const nativePromptTokens = tokenCount(timings?.prompt_n);
+  // llama.cpp splits the prompt into processed and cached parts; usage totals include both.
+  const contextTokens = nativePromptTokens !== undefined
+    ? nativePromptTokens + (tokenCount(timings?.cache_n) ?? 0) : promptTokens;
   // A prompt total alone cannot distinguish newly processed tokens from cache reuse.
   const uncachedTokens = promptTokens !== undefined && cachedTokens !== undefined && cachedTokens <= promptTokens
     ? promptTokens - cachedTokens : undefined;
@@ -69,12 +75,13 @@ export function buildResponseMetrics(
   const generationIntervals = nativeGenerationMs === undefined && serverGenerationMs !== undefined && generationTokens !== undefined
     ? Math.max(0, generationTokens - 1) : generationTokens;
   return {
-    pp: phaseMetrics(tokenCount(timings?.prompt_n) ?? uncachedTokens, timings?.prompt_ms, timings?.prompt_per_second),
+    pp: phaseMetrics(nativePromptTokens ?? uncachedTokens, timings?.prompt_ms, timings?.prompt_per_second),
     tg: phaseMetrics(generationTokens, nativeGenerationMs ?? serverGenerationMs, timings?.predicted_per_second, generationIntervals),
     ...(preparationMs !== undefined ? { preparationMs } : {}),
     ...(firstTokenMs !== undefined ? { firstTokenMs } : {}),
     ...(requestMs !== undefined ? { requestMs } : {}),
     ...(cachedTokens !== undefined ? { cachedTokens } : {}),
+    ...(contextTokens !== undefined ? { contextTokens } : {}),
   };
 }
 
@@ -97,8 +104,10 @@ export function sanitizeResponseMetrics(value: unknown): ResponseMetrics | undef
     const duration = nonnegativeNumber(record[key]);
     if (duration !== undefined) result[key] = duration;
   }
-  const cachedTokens = tokenCount(record.cachedTokens);
-  if (cachedTokens !== undefined) result.cachedTokens = cachedTokens;
+  for (const key of ["cachedTokens", "contextTokens"] as const) {
+    const tokens = tokenCount(record[key]);
+    if (tokens !== undefined) result[key] = tokens;
+  }
   return Object.keys(result.pp).length || Object.keys(result.tg).length || Object.keys(result).length > 2
     ? result : undefined;
 }

@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import type { ApiListenerSnapshot, SessionTelemetry } from "../../shared/api/telemetry";
 import type { DashboardCopy } from "../../shared/i18n/dashboardCopy";
+import { normalizeDisplayText } from "../../shared/lib/displayPaths";
+import { isRedundantSessionName } from "../../shared/runtime/sessionUtils";
 import type { ViewId } from "../../shared/types/navigation";
 import StableLabel from "../../shared/ui/StableLabel";
 import StatusBadge from "../../shared/ui/StatusBadge";
 import type { BadgeTone } from "../../shared/ui/Badge";
 import { useModelNames } from "../../shared/ui/ModelName";
-import { formatGibWithUnit, formatTps, formatUptime } from "./dashboardFormat";
+import {
+  formatUptime,
+  isOpaqueRuntimeId,
+  sessionDisplayState,
+} from "./dashboardFormat";
 
 interface DashboardSessionsZoneProps {
   sessions: readonly SessionTelemetry[];
@@ -27,8 +33,10 @@ interface DashboardSessionsZoneProps {
 
 function sessionTone(state: string): BadgeTone {
   switch (state) {
-    case "running":
+    case "loaded":
       return "success";
+    case "inferring":
+      return "info";
     case "starting":
     case "stopping":
       return "warning";
@@ -42,8 +50,10 @@ function sessionTone(state: string): BadgeTone {
 
 function sessionStateLabel(state: string, copy: DashboardCopy["sessions"]): string {
   switch (state) {
-    case "running":
-      return copy.stateRunning;
+    case "loaded":
+      return copy.stateLoaded;
+    case "inferring":
+      return copy.stateInferring;
     case "starting":
       return copy.stateStarting;
     case "stopping":
@@ -100,6 +110,15 @@ export default function DashboardSessionsZone({
 
   // Rows name the model as the rest of the app does; the full path stays in the tooltip.
   const modelNames = useModelNames(sessions.map((session) => session.model ?? ""));
+  const stateLabels = [
+    copy.stateLoaded,
+    copy.stateInferring,
+    copy.stateStarting,
+    copy.stateStopping,
+    copy.stateStopped,
+    copy.stateFailed,
+    copy.stateCrashed,
+  ];
   const activeSessionsCount = sessions.filter(
     (session) => session.state === "running" || session.state === "starting",
   ).length;
@@ -175,16 +194,20 @@ export default function DashboardSessionsZone({
           <ul className="dashboard-session-items">
             {sessions.map((session, index) => {
               const isSelected = session.id === selectedSessionId;
-              const modelName = modelNames[index];
-              const pp = session.throughput.livePpTps ?? session.throughput.lastPpTps;
-              const tg = session.throughput.liveTgTps ?? session.throughput.lastTgTps;
+              const modelName = modelNames[index] ?? "";
               const portSuffix = extractPortSuffix(session.url);
+              const sessionLabel = session.id === "default"
+                ? copy.defaultBadge
+                : isRedundantSessionName(session.name, session.model ?? "", modelName)
+                  ? null
+                  : normalizeDisplayText(session.name).trim();
               const metaParts = [
-                session.id === "default" ? copy.defaultBadge : session.name,
+                sessionLabel,
                 session.provider,
-                session.runtimeId,
+                isOpaqueRuntimeId(session.runtimeId) ? null : session.runtimeId,
                 portSuffix,
               ].filter((part): part is string => Boolean(part && part.trim().length > 0));
+              const displayState = sessionDisplayState(session);
 
               return (
                 <li key={session.id}>
@@ -194,31 +217,30 @@ export default function DashboardSessionsZone({
                     aria-pressed={isSelected}
                     onClick={() => onSelectSession(session.id)}
                   >
-                    <div className="dashboard-session-top">
-                      <div className="dashboard-session-identity">
-                        <strong className="dashboard-session-model" title={session.model || undefined}>
-                          {modelName || copy.noModelSelected}
-                        </strong>
+                    <div className="dashboard-session-identity">
+                      <strong className="dashboard-session-model" title={session.model || undefined}>
+                        {modelName || copy.noModelSelected}
+                      </strong>
+                      {metaParts.length > 0 ? (
                         <span className="dashboard-session-meta">{metaParts.join(" · ")}</span>
-                      </div>
-                      <StatusBadge
-                        label={sessionStateLabel(session.state, copy)}
-                        tone={sessionTone(session.state)}
-                      />
+                      ) : null}
                     </div>
 
-                    <div className="dashboard-session-metrics app-mono">
-                      <span>
-                        {copy.prefillTag} {formatTps(pp)} / {formatTps(session.throughput.avgPpTps)}
-                      </span>
-                      <span>
-                        {copy.decodeTag} {formatTps(tg)} / {formatTps(session.throughput.avgTgTps)}
-                      </span>
-                      <span className="dashboard-session-rss">
-                        {formatGibWithUnit(session.rssBytes)} · {copy.requestsShort}{" "}
-                        {session.activeRequests}
-                      </span>
-                    </div>
+                    <span
+                      className={`dashboard-session-active-count app-mono${
+                        session.activeRequests > 0 ? " is-active" : ""
+                      }`}
+                      title={copy.activeRequestsHint}
+                    >
+                      {copy.activeRequests.replace("{count}", String(session.activeRequests))}
+                    </span>
+
+                    <StatusBadge
+                      className="dashboard-session-status"
+                      label={sessionStateLabel(displayState, copy)}
+                      labels={stateLabels}
+                      tone={sessionTone(displayState)}
+                    />
                   </button>
                 </li>
               );

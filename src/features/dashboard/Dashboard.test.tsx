@@ -93,7 +93,7 @@ describe("Dashboard panel", () => {
     return { ...utils, store, onOpenModels, onOpenDefaultSettings, onOpenSessionSettings, onNavigate };
   }
 
-  it("renders the CPU, RAM, GPU usage, and VRAM cards in order, both throughput charts, and a recent-log preview without tabs", async () => {
+  it("renders the CPU, RAM, GPU usage, and VRAM cards in order, the unified throughput view, and a recent-log preview without tabs or dropdowns", async () => {
     const { onNavigate } = renderDashboard();
 
     const hwGrid = await screen.findByTestId("dashboard-hardware-grid");
@@ -106,7 +106,9 @@ describe("Dashboard panel", () => {
     expect(within(hwGrid).getByText("64%")).toBeVisible();
     expect(within(hwGrid).getByText("37.5%")).toBeVisible();
     expect(within(hwGrid).getByText("24%")).toBeVisible();
-    expect(within(hwGrid).getByText("8 cores · 16 threads")).toBeVisible();
+    expect(within(hwGrid).getByText("8 cores · 16 threads · 4.65 GHz")).toBeVisible();
+    expect(within(hwGrid).getByText("DDR5 · 5600 MT/s")).toBeVisible();
+    expect(within(hwGrid).getByText("62°C · 210 W")).toBeVisible();
     // Every chart spans the same fixed window, whatever the sample spacing.
     expect(within(hwGrid).getAllByText("-120s")).toHaveLength(4);
     expect(within(hwGrid).getByText("Synthetic GPU 24G")).toBeVisible();
@@ -114,15 +116,33 @@ describe("Dashboard panel", () => {
     // No tablists exist anywhere in the single-glance dashboard
     expect(screen.queryAllByRole("tab")).toHaveLength(0);
 
-    // Both Prefill and Decode totals + selected breakdown render at once
+    // Throughput shows totals + overall combined Prefill/Decode cards + per-model comparison table
     const tpZone = screen.getByTestId("dashboard-throughput-zone");
+    expect(within(tpZone).queryByRole("combobox")).not.toBeInTheDocument();
+    expect(within(tpZone).getByText("12 reqs")).toBeVisible();
+    expect(within(tpZone).getByText("1 active")).toBeVisible();
+    expect(within(tpZone).getByText("Input 2k")).toBeVisible();
+    expect(within(tpZone).getByText("Output 512")).toBeVisible();
+
+    expect(within(tpZone).getAllByText("Overall")).toHaveLength(2);
     expect(within(tpZone).getByText("1,842")).toBeVisible();
     expect(within(tpZone).getByText("72.4")).toBeVisible();
-    expect(within(tpZone).getByText("Selected 1,200")).toBeVisible();
-    expect(within(tpZone).getByText("Selected 45.0")).toBeVisible();
+    expect(within(tpZone).getAllByText("Live")).toHaveLength(2);
+    expect(within(tpZone).getByText("Avg 1,500 tok/s")).toBeVisible();
+    expect(within(tpZone).getByText(/TTFT 280ms/)).toBeVisible();
+    expect(within(tpZone).getByText("Avg 60.0 tok/s")).toBeVisible();
 
-    // The newest events and terminal output preview here; the full console
-    // with its controls is the Logs view.
+    const tableRegion = within(tpZone).getByRole("region", { name: "Per-model average throughput" });
+    expect(within(tableRegion).getByText("Synthetic-Main.gguf")).toBeVisible();
+    expect(within(tableRegion).getByText("1,000 tok/s")).toBeVisible();
+    expect(within(tableRegion).getByText("40.0 tok/s")).toBeVisible();
+    expect(within(tableRegion).getByText("Synthetic-Coder.gguf")).toBeVisible();
+    expect(within(tableRegion).getByText("~500 tok/s")).toBeVisible();
+    expect(within(tableRegion).getByText("20.0 tok/s")).toBeVisible();
+    expect(within(tableRegion).queryByRole("button")).not.toBeInTheDocument();
+
+    // Events and terminal output preview here with one Clear for both; pausing,
+    // copying and the full console are the Logs view.
     const preview = screen.getByTestId("logs-preview");
     expect(await within(preview).findByText("listening on 127.0.0.1:8081")).toBeVisible();
     expect(within(preview).getByText(/API \/v1\/chat\/completions/)).toBeVisible();
@@ -131,16 +151,62 @@ describe("Dashboard panel", () => {
     fireEvent.click(within(preview).getByRole("button", { name: "Open logs" }));
     expect(onNavigate).toHaveBeenCalledWith("logs");
 
-    // Selecting second session updates selected throughput pills, the ops bar,
-    // and the previewed terminal
-    fireEvent.click(screen.getByRole("button", { name: /Synthetic-Coder\.gguf/ }));
-    await waitFor(() => expect(within(tpZone).getByText("Selected 642")).toBeVisible());
-    expect(within(tpZone).getByText("Selected 27.4")).toBeVisible();
-    expect(screen.getByText("PID 5200")).toBeVisible();
+    // Selecting second session updates the ops bar and previewed terminal without changing throughput
+    const sessionsZone = screen.getByTestId("dashboard-sessions-zone");
+    fireEvent.click(within(sessionsZone).getByRole("button", { name: /Synthetic-Coder\.gguf/ }));
+    await waitFor(() => expect(screen.getByText("PID 5200")).toBeVisible());
     expect(screen.getByText("http://127.0.0.1:8082/v1")).toBeVisible();
+    expect(within(tpZone).getByText("1,842")).toBeVisible();
     await waitFor(() =>
       expect(within(preview).getByText("coder worker ready on :8082")).toBeVisible(),
     );
+  });
+
+  it("shows delta vs average and overall TTFT fallback when idle, and renders empty state with no models", async () => {
+    const base = buildSyntheticSnapshot();
+    const idleSnapshot: DashboardSnapshot = {
+      ...base,
+      throughput: {
+        ...base.throughput,
+        livePpTps: null,
+        liveTgTps: null,
+        lastTtftMs: null,
+        avgTtftMs: 260,
+      },
+    };
+    const emptySnapshot: DashboardSnapshot = {
+      ...idleSnapshot,
+      sessions: [],
+      modelThroughput: [],
+      throughputHistory: [],
+      throughput: {
+        livePpTps: null,
+        liveTgTps: null,
+        lastPpTps: null,
+        lastTgTps: null,
+        avgPpTps: null,
+        avgTgTps: null,
+        lastTtftMs: null,
+        avgTtftMs: null,
+        completedRequests: 0,
+        totalPromptTokens: 0,
+        totalDecodeTokens: 0,
+      },
+    };
+    streamSnapshots(idleSnapshot, emptySnapshot);
+    renderDashboard();
+
+    const tpZone = await screen.findByTestId("dashboard-throughput-zone");
+    expect(within(tpZone).queryByText("Live")).not.toBeInTheDocument();
+    expect(within(tpZone).getByText("+22.8%")).toBeVisible();
+    expect(within(tpZone).getByText("+20.7%")).toBeVisible();
+    expect(within(tpZone).getByText(/TTFT 260ms/)).toBeVisible();
+
+    await waitFor(() => {
+      expect(
+        within(tpZone).getByText("Send a chat or API request to compare model speeds."),
+      ).toBeVisible();
+    }, { timeout: 2500 });
   });
 
   it("names loaded models by file name like the header, keeping the reported path in the tooltip", async () => {
@@ -152,7 +218,8 @@ describe("Dashboard panel", () => {
     streamSnapshots(snapshot);
     renderDashboard();
 
-    const row = await screen.findByRole("button", { name: /Synthetic-Main\.gguf/ });
+    const sessionsZone = await screen.findByTestId("dashboard-sessions-zone");
+    const row = await within(sessionsZone).findByRole("button", { name: /Synthetic-Main\.gguf/ });
     expect(row).not.toHaveTextContent("C:/AioLM-test");
     expect(within(row).getByText("Synthetic-Main.gguf")).toHaveAttribute(
       "title",
@@ -192,11 +259,50 @@ describe("Dashboard panel", () => {
     renderDashboard();
     const hwGrid = await screen.findByTestId("dashboard-hardware-grid");
     expect(within(hwGrid).getAllByText("Collecting resource samples…")).toHaveLength(2);
+    expect(within(hwGrid).queryByText("Active GPU engine max")).toBeNull();
+    const gpuCard = within(hwGrid).getByRole("heading", { name: "GPU usage" }).closest("article")!;
+    expect(gpuCard.querySelector(".dashboard-hw-amount")).toHaveTextContent("—");
 
     // Next refresh transitions settled null sensors into explicit unavailable state
     await waitFor(() => {
       expect(within(hwGrid).getAllByText("Live GPU sensors unavailable")).toHaveLength(2);
     }, { timeout: 2500 });
+  });
+
+  it("shows unified memory for Apple Silicon and omits RAM subline without fallbacks when unknown", async () => {
+    const base = buildSyntheticSnapshot();
+    const appleSnapshot: DashboardSnapshot = {
+      ...base,
+      system: {
+        ...base.system,
+        cpuFrequencyMhz: 3504,
+        ramType: "LPDDR5",
+        ramSpeedMts: null,
+        ramUnified: true,
+      },
+    };
+    const unknownRamSnapshot: DashboardSnapshot = {
+      ...base,
+      system: {
+        ...base.system,
+        cpuFrequencyMhz: null,
+        ramType: null,
+        ramSpeedMts: null,
+        ramUnified: false,
+      },
+    };
+    streamSnapshots(appleSnapshot, unknownRamSnapshot);
+
+    renderDashboard();
+    const hwGrid = await screen.findByTestId("dashboard-hardware-grid");
+    expect(within(hwGrid).getByText("8 cores · 16 threads · 3.50 GHz")).toBeVisible();
+    expect(within(hwGrid).getByText("Unified memory · LPDDR5")).toBeVisible();
+
+    await waitFor(() => {
+      expect(within(hwGrid).queryByText("Unified memory · LPDDR5")).not.toBeInTheDocument();
+    }, { timeout: 2500 });
+    expect(within(hwGrid).getByText("8 cores · 16 threads")).toBeVisible();
+    expect(within(hwGrid).queryByText(/MT\/s|Unified memory/)).toBeNull();
   });
 
   it("supports unload/unload-all and stops polling when inactive", async () => {
@@ -281,22 +387,90 @@ describe("Dashboard panel", () => {
     expect(within(hwGrid).getByText("GPU 0 · INTEL")).toBeVisible();
   });
 
-  it("labels model process memory as Model RAM and hides it while no model is loaded", async () => {
+  it("clears the preview event log and terminal together", async () => {
+    let eventsCleared = false;
+    let terminalCleared = false;
+    vi.spyOn(api, "telemetryClearEvents").mockImplementation(async () => {
+      eventsCleared = true;
+    });
+    vi.spyOn(api, "telemetryClearTerminal").mockImplementation(async () => {
+      terminalCleared = true;
+    });
+    const output = Array.from({ length: 3 }, (_, index) => ({
+      seq: index + 1,
+      timestampMs: 1_700_000_000_000 + index,
+      stream: "stdout" as const,
+      text: `synthetic output line ${index + 1}`,
+    }));
+    vi.mocked(api.dashboardStream).mockImplementation(async (cursor) => {
+      const base = buildSyntheticSnapshot();
+      const frame = frameFromSnapshot(eventsCleared ? { ...base, events: [] } : base, cursor);
+      if (!frame.terminal) return frame;
+      const lines = terminalCleared ? [] : output;
+      return { ...frame, terminal: { ...frame.terminal, lines, lastSeq: lines.length } };
+    });
+
+    renderDashboard();
+    const preview = await screen.findByTestId("logs-preview");
+    const terminal = within(preview).getByRole("log", { name: "Process terminal · stdout / stderr" });
+    expect(await within(terminal).findByText("synthetic output line 3")).toBeInTheDocument();
+    expect(within(preview).getByText(/API \/v1\/chat\/completions/)).toBeVisible();
+
+    fireEvent.click(within(preview).getByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(api.telemetryClearEvents).toHaveBeenCalledOnce());
+    expect(api.telemetryClearTerminal).toHaveBeenCalledWith("default");
+    expect(await within(preview).findByText("No events recorded yet.")).toBeVisible();
+    expect(
+      await within(preview).findByText("No process output captured for this session yet."),
+    ).toBeVisible();
+    expect(within(preview).getByRole("button", { name: "Clear" })).toBeDisabled();
+  });
+
+  it("labels loaded model rows by what each figure measures without duplicating throughput rates", async () => {
     const base = buildSyntheticSnapshot();
-    const idle: DashboardSnapshot = {
+    const digest = "f".repeat(64);
+    streamSnapshots({
       ...base,
-      sessions: base.sessions.map((session) => ({ ...session, state: "stopped", rssBytes: null })),
-    };
-    streamSnapshots(base, idle);
+      sessions: [base.sessions[0]!, { ...base.sessions[1]!, runtimeId: digest }],
+    });
 
     renderDashboard();
     const hwGrid = await screen.findByTestId("dashboard-hardware-grid");
-    const ramLabel = await within(hwGrid).findByText("Model RAM 6.00 GiB");
-    expect(ramLabel).toHaveAttribute("title", "Resident memory held by loaded model processes");
-    expect(within(hwGrid).queryByText(/Model RSS/)).toBeNull();
+    const zone = await screen.findByTestId("dashboard-sessions-zone");
+    const busyRow = await within(zone).findByRole("button", { name: /Synthetic-Main\.gguf/ });
+    const idleRow = within(zone).getByRole("button", { name: /Synthetic-Coder\.gguf/ });
 
-    await waitFor(() => expect(within(hwGrid).queryByText(/Model RAM/)).toBeNull(), { timeout: 2500 });
-    expect(within(hwGrid).queryByText("—")).toBeNull();
+    // Process memory is not a model's RAM share, so the host RAM card no longer sums it.
+    expect(within(hwGrid).queryByText(/Model RAM|Process memory/)).toBeNull();
+
+    // A loaded model is "Inferring" only while a request is in progress.
+    expect(within(busyRow).getByText("Inferring")).toBeVisible();
+    expect(within(idleRow).getByText("Loaded")).toBeVisible();
+    expect(within(zone).queryByText("Running")).toBeNull();
+
+    // Prefill/Decode rates and process memory stay out of Loaded models rows.
+    expect(within(zone).queryByText(/Prefill|Decode/)).toBeNull();
+    expect(within(zone).queryByText(/Process memory|GiB/)).toBeNull();
+
+    const busyActive = within(busyRow).getByText("1 in progress");
+    const idleActive = within(idleRow).getByText("0 in progress");
+    expect(busyActive).toBeVisible();
+    expect(idleActive).toBeVisible();
+    expect(busyActive.getAttribute("title")).toBe("Requests this model is processing now");
+    expect(idleActive.getAttribute("title")).toBe("Requests this model is processing now");
+
+    const expectedStates = ["Loaded", "Inferring", "Loading", "Unloading", "Stopped", "Failed", "Crashed"];
+    for (const row of [busyRow, idleRow]) {
+      const sizingLabels = [...row.querySelectorAll(".dashboard-session-status .stable-label-size")]
+        .map((node) => node.getAttribute("data-label"));
+      expect(sizingLabels).toEqual(expectedStates);
+    }
+
+    // A discovered runtime's digest key is hidden; a readable runtime id stays.
+    expect(busyRow.querySelector(".dashboard-session-meta")).toHaveTextContent("vulkan");
+    const idleMeta = idleRow.querySelector(".dashboard-session-meta");
+    expect(idleMeta).not.toHaveTextContent(digest);
+    expect(idleMeta).toHaveTextContent(/vllm\s*·\s*:8082/);
   });
 
   it("pauses the stream while the window is minimized and refreshes as soon as it is restored", async () => {
@@ -413,10 +587,10 @@ describe("Dashboard panel", () => {
     renderDashboardWithActivityCenter();
 
     await screen.findByText("Synthetic GPU 24G");
-    fireEvent.click(screen.getByRole("button", { name: /Synthetic-Coder\.gguf/ }));
-    await waitFor(() => expect(screen.getByText("Selected 642")).toBeVisible());
-
     const sessionsZone = screen.getByTestId("dashboard-sessions-zone");
+    fireEvent.click(within(sessionsZone).getByRole("button", { name: /Synthetic-Coder\.gguf/ }));
+    await waitFor(() => expect(screen.getByText("PID 5200")).toBeVisible());
+
     fireEvent.click(within(sessionsZone).getByRole("button", { name: "Unload" }));
 
     const popover = screen.getByTestId("activity-center-popover");
@@ -489,5 +663,74 @@ describe("Dashboard panel", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("hides redundant session names across GGUF and non-GGUF models while overlaying saved custom names", async () => {
+    const base = buildSyntheticSnapshot();
+    const snapshot: DashboardSnapshot = {
+      ...base,
+      sessions: [
+        base.sessions[0]!,
+        {
+          ...base.sessions[1]!,
+          id: "auto-gguf",
+          name: "Inkling-2-Mini-UD-Q4_K_XL.gguf",
+          model: "Inkling-2-Mini-UD-Q4_K_XL.gguf",
+        },
+        {
+          ...base.sessions[1]!,
+          id: "auto-safe",
+          name: "Qwen3-4B-MLX",
+          model: "Qwen3-4B-MLX",
+        },
+        {
+          ...base.sessions[1]!,
+          id: "custom-saved",
+          name: "runtime-model-alias",
+          model: "model.safetensors",
+        },
+      ],
+    };
+    streamSnapshots(snapshot);
+
+    const store = createTestStore({
+      active_model: "Synthetic-Main.gguf",
+      sessions: [
+        {
+          id: "custom-saved",
+          name: "Vision workspace",
+          enabled: true,
+          models: { primary_model: "/models/model-0001-of-0002.safetensors", mmproj: "", draft_model: "" },
+          gpu: { gpu_ids: [], main_gpu: null, split_mode: "none", tensor_split: [], draft_gpu_id: null },
+        },
+      ],
+    });
+    render(
+      <I18nProvider initialLocale="en">
+        <Dashboard
+          store={store}
+          active
+          onOpenModels={vi.fn()}
+          onOpenDefaultSettings={vi.fn()}
+          onOpenSessionSettings={vi.fn()}
+          onNavigate={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const sessionsZone = await screen.findByTestId("dashboard-sessions-zone");
+    const ggufRow = await within(sessionsZone).findByRole("button", {
+      name: /Inkling-2-Mini-UD-Q4_K_XL\.gguf/,
+    });
+    expect(ggufRow.querySelector(".dashboard-session-meta")).not.toHaveTextContent("Inkling-2-Mini-UD-Q4_K_XL");
+
+    const nonGgufRow = within(sessionsZone).getByRole("button", { name: /Qwen3-4B-MLX/ });
+    expect(nonGgufRow.querySelector(".dashboard-session-meta")).not.toHaveTextContent("Qwen3-4B-MLX");
+
+    const customRow = within(sessionsZone).getByRole("button", { name: /model\.safetensors/ });
+    expect(customRow.querySelector(".dashboard-session-meta")).toHaveTextContent(/^Vision workspace\s*·/);
+
+    const defaultRow = within(sessionsZone).getByRole("button", { name: /Synthetic-Main\.gguf/ });
+    expect(defaultRow.querySelector(".dashboard-session-meta")).toHaveTextContent(/^Default\s*·/);
   });
 });

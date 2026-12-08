@@ -7,13 +7,11 @@ export interface DashboardCopy {
     gpuLoadTitle: string;
     ramTitle: string;
     cpuTitle: string;
-    modelRamLabel: string;
-    modelRamHint: string;
     gpuSelectLabel: string;
     gpuOptionLabel: string;
     threadsCount: string;
     coresThreadsCount: string;
-    engineUtilHint: string;
+    unifiedMemory: string;
     gpuSensorUnavailable: string;
     hostSensorUnavailable: string;
     collectingSamples: string;
@@ -24,19 +22,23 @@ export interface DashboardCopy {
   };
   throughput: {
     sectionTitle: string;
+    modelTableLabel: string;
+    modelColumn: string;
+    requestsColumn: string;
+    prefillAvgColumn: string;
+    decodeAvgColumn: string;
     prefillTitle: string;
     decodeTitle: string;
-    allLabel: string;
-    selectedLabel: string;
+    overallTag: string;
     avgLabel: string;
+    liveBadge: string;
+    ttftLabel: string;
+    estimatedHint: string;
     requestsCount: string;
     activeRequests: string;
+    promptTokensTotal: string;
+    decodeTokensTotal: string;
     sendRequestEmpty: string;
-    liveLegend: string;
-    avgLegend: string;
-    nowLabel: string;
-    windowStartSeconds: string;
-    windowMidSeconds: string;
   };
   sessions: {
     title: string;
@@ -44,9 +46,8 @@ export interface DashboardCopy {
     loadModel: string;
     defaultBadge: string;
     noModelSelected: string;
-    prefillTag: string;
-    decodeTag: string;
-    requestsShort: string;
+    activeRequests: string;
+    activeRequestsHint: string;
     emptyTitle: string;
     emptyDescription: string;
     pidLabel: string;
@@ -60,7 +61,8 @@ export interface DashboardCopy {
     apiListenerLabel: string;
     apiRunning: string;
     apiStopped: string;
-    stateRunning: string;
+    stateLoaded: string;
+    stateInferring: string;
     stateStarting: string;
     stateStopping: string;
     stateStopped: string;
@@ -99,13 +101,11 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       gpuLoadTitle: "GPU usage",
       ramTitle: "RAM",
       cpuTitle: "CPU",
-      modelRamLabel: "Model RAM",
-      modelRamHint: "Resident memory held by loaded model processes",
       gpuSelectLabel: "GPU shown",
       gpuOptionLabel: "GPU {index} · {name}",
       threadsCount: "{count} threads",
       coresThreadsCount: "{cores} cores · {threads} threads",
-      engineUtilHint: "Active GPU engine max",
+      unifiedMemory: "Unified memory",
       gpuSensorUnavailable: "Live GPU sensors unavailable",
       hostSensorUnavailable: "Live host sensors unavailable",
       collectingSamples: "Collecting resource samples…",
@@ -115,20 +115,24 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       unavailable: "—",
     },
     throughput: {
-      sectionTitle: "Inference throughput · Prefill & Decode",
+      sectionTitle: "Inference throughput",
+      modelTableLabel: "Per-model average throughput",
+      modelColumn: "Model",
+      requestsColumn: "Reqs",
+      prefillAvgColumn: "Prefill avg",
+      decodeAvgColumn: "Decode avg",
       prefillTitle: "Prefill",
       decodeTitle: "Decode",
-      allLabel: "Total",
-      selectedLabel: "Selected",
+      overallTag: "Overall",
       avgLabel: "Avg",
+      liveBadge: "Live",
+      ttftLabel: "TTFT",
+      estimatedHint: "Estimated from uncached prompt tokens and time to first token",
       requestsCount: "{count} reqs",
       activeRequests: "{count} active",
-      sendRequestEmpty: "Send a chat or API request to plot throughput.",
-      liveLegend: "Measured",
-      avgLegend: "Avg",
-      nowLabel: "Now",
-      windowStartSeconds: "-{seconds}s",
-      windowMidSeconds: "-{seconds}s",
+      promptTokensTotal: "Input {value}",
+      decodeTokensTotal: "Output {value}",
+      sendRequestEmpty: "Send a chat or API request to compare model speeds.",
     },
     sessions: {
       title: "Loaded models",
@@ -136,9 +140,8 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       loadModel: "Load model",
       defaultBadge: "Default",
       noModelSelected: "No model configured",
-      prefillTag: "Prefill",
-      decodeTag: "Decode",
-      requestsShort: "reqs",
+      activeRequests: "{count} in progress",
+      activeRequestsHint: "Requests this model is processing now",
       emptyTitle: "No active model sessions",
       emptyDescription: "Configure or start a local model to inspect live throughput and process telemetry.",
       pidLabel: "PID",
@@ -152,7 +155,8 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       apiListenerLabel: "API :{port}",
       apiRunning: "Listening",
       apiStopped: "Stopped",
-      stateRunning: "Running",
+      stateLoaded: "Loaded",
+      stateInferring: "Inferring",
       stateStarting: "Loading",
       stateStopping: "Unloading",
       stateStopped: "Stopped",
@@ -189,13 +193,11 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       gpuLoadTitle: "GPU 사용률",
       ramTitle: "RAM",
       cpuTitle: "CPU",
-      modelRamLabel: "모델 RAM 점유",
-      modelRamHint: "로드된 모델 프로세스가 점유한 상주 메모리",
       gpuSelectLabel: "표시할 GPU",
       gpuOptionLabel: "GPU {index} · {name}",
       threadsCount: "{count} 스레드",
       coresThreadsCount: "{cores} 코어 · {threads} 스레드",
-      engineUtilHint: "활성 GPU 엔진 최대치",
+      unifiedMemory: "통합 메모리",
       gpuSensorUnavailable: "실시간 GPU 센서 미지원",
       hostSensorUnavailable: "실시간 시스템 센서 미지원",
       collectingSamples: "리소스 샘플 수집 중…",
@@ -205,20 +207,24 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       unavailable: "—",
     },
     throughput: {
-      sectionTitle: "추론 속도 · Prefill & Decode",
+      sectionTitle: "추론 속도",
+      modelTableLabel: "모델별 평균 추론 속도",
+      modelColumn: "모델",
+      requestsColumn: "요청",
+      prefillAvgColumn: "Prefill 평균",
+      decodeAvgColumn: "Decode 평균",
       prefillTitle: "Prefill",
       decodeTitle: "Decode",
-      allLabel: "전체",
-      selectedLabel: "선택",
+      overallTag: "통합",
       avgLabel: "평균",
+      liveBadge: "실시간",
+      ttftLabel: "TTFT",
+      estimatedHint: "미캐시 프롬프트 토큰과 첫 토큰 응답 시간(TTFT)으로 추정한 값입니다",
       requestsCount: "{count}회",
       activeRequests: "실행 {count}",
-      sendRequestEmpty: "채팅 또는 API 요청을 보내면 추론 속도 그래프가 표시됩니다.",
-      liveLegend: "측정값",
-      avgLegend: "평균",
-      nowLabel: "현재",
-      windowStartSeconds: "-{seconds}초",
-      windowMidSeconds: "-{seconds}초",
+      promptTokensTotal: "입력 {value}",
+      decodeTokensTotal: "출력 {value}",
+      sendRequestEmpty: "채팅 또는 API 요청을 보내면 모델별 추론 속도가 표시됩니다.",
     },
     sessions: {
       title: "로드된 모델",
@@ -226,9 +232,8 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       loadModel: "모델 로드",
       defaultBadge: "기본",
       noModelSelected: "선택된 모델 없음",
-      prefillTag: "Prefill",
-      decodeTag: "Decode",
-      requestsShort: "요청",
+      activeRequests: "진행 중 {count}",
+      activeRequestsHint: "이 모델이 지금 처리하고 있는 요청 수",
       emptyTitle: "실행 중인 모델 세션이 없습니다",
       emptyDescription: "로컬 모델을 선택하거나 시작하면 실시간 속도와 프로세스 점유율을 확인할 수 있습니다.",
       pidLabel: "PID",
@@ -242,7 +247,8 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       apiListenerLabel: "API :{port}",
       apiRunning: "수신 중",
       apiStopped: "중지됨",
-      stateRunning: "추론 중",
+      stateLoaded: "로드됨",
+      stateInferring: "추론 중",
       stateStarting: "로드 중",
       stateStopping: "언로드 중",
       stateStopped: "대기 중",
@@ -279,13 +285,11 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       gpuLoadTitle: "GPU 使用率",
       ramTitle: "RAM",
       cpuTitle: "CPU",
-      modelRamLabel: "モデル RAM 使用量",
-      modelRamHint: "読み込み済みモデルのプロセスが占有する常駐メモリ",
       gpuSelectLabel: "表示する GPU",
       gpuOptionLabel: "GPU {index} · {name}",
       threadsCount: "{count} スレッド",
       coresThreadsCount: "{cores} コア · {threads} スレッド",
-      engineUtilHint: "アクティブ GPU エンジン最大値",
+      unifiedMemory: "ユニファイドメモリ",
       gpuSensorUnavailable: "ライブ GPU センサー未対応",
       hostSensorUnavailable: "ライブシステムセンサー未取得",
       collectingSamples: "リソースサンプル収集中…",
@@ -295,20 +299,24 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       unavailable: "—",
     },
     throughput: {
-      sectionTitle: "推論スループット · Prefill & Decode",
+      sectionTitle: "推論スループット",
+      modelTableLabel: "モデル別平均スループット",
+      modelColumn: "モデル",
+      requestsColumn: "回数",
+      prefillAvgColumn: "Prefill 平均",
+      decodeAvgColumn: "Decode 平均",
       prefillTitle: "Prefill",
       decodeTitle: "Decode",
-      allLabel: "全体",
-      selectedLabel: "選択",
+      overallTag: "統合",
       avgLabel: "平均",
+      liveBadge: "リアルタイム",
+      ttftLabel: "TTFT",
+      estimatedHint: "未キャッシュのプロンプトトークン数と TTFT から推定した値です",
       requestsCount: "{count}件",
       activeRequests: "実行 {count}",
-      sendRequestEmpty: "チャットまたは API リクエスト送信後に速度推移が表示されます。",
-      liveLegend: "実測値",
-      avgLegend: "平均",
-      nowLabel: "現在",
-      windowStartSeconds: "-{seconds}秒",
-      windowMidSeconds: "-{seconds}秒",
+      promptTokensTotal: "入力 {value}",
+      decodeTokensTotal: "出力 {value}",
+      sendRequestEmpty: "チャットまたは API リクエストを送信するとモデル別速度が表示されます。",
     },
     sessions: {
       title: "読み込み済みモデル",
@@ -316,9 +324,8 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       loadModel: "モデルを読み込む",
       defaultBadge: "デフォルト",
       noModelSelected: "モデル未設定",
-      prefillTag: "Prefill",
-      decodeTag: "Decode",
-      requestsShort: "件",
+      activeRequests: "処理中 {count}",
+      activeRequestsHint: "このモデルが現在処理しているリクエスト数",
       emptyTitle: "アクティブなモデルセッションがありません",
       emptyDescription: "ローカルモデルを選択して起動すると、リアルタイムの速度とプロセス使用状況が表示されます。",
       pidLabel: "PID",
@@ -332,7 +339,8 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       apiListenerLabel: "API :{port}",
       apiRunning: "待機中",
       apiStopped: "停止",
-      stateRunning: "実行中",
+      stateLoaded: "読み込み済み",
+      stateInferring: "推論中",
       stateStarting: "読み込み中",
       stateStopping: "アンロード中",
       stateStopped: "停止",
@@ -369,13 +377,11 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       gpuLoadTitle: "GPU 使用率",
       ramTitle: "内存",
       cpuTitle: "CPU",
-      modelRamLabel: "模型 RAM 占用",
-      modelRamHint: "已加载模型进程占用的常驻内存",
       gpuSelectLabel: "显示的 GPU",
       gpuOptionLabel: "GPU {index} · {name}",
       threadsCount: "{count} 线程",
       coresThreadsCount: "{cores} 核 · {threads} 线程",
-      engineUtilHint: "活跃 GPU 引擎峰值",
+      unifiedMemory: "统一内存",
       gpuSensorUnavailable: "实时 GPU 传感器不可用",
       hostSensorUnavailable: "实时系统传感器不可用",
       collectingSamples: "正在采集资源样本…",
@@ -385,20 +391,24 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       unavailable: "—",
     },
     throughput: {
-      sectionTitle: "推理吞吐率 · Prefill & Decode",
+      sectionTitle: "推理吞吐率",
+      modelTableLabel: "各模型平均吞吐率",
+      modelColumn: "模型",
+      requestsColumn: "请求",
+      prefillAvgColumn: "Prefill 均值",
+      decodeAvgColumn: "Decode 均值",
       prefillTitle: "Prefill",
       decodeTitle: "Decode",
-      allLabel: "总计",
-      selectedLabel: "所选",
+      overallTag: "综合",
       avgLabel: "均值",
+      liveBadge: "实时",
+      ttftLabel: "TTFT",
+      estimatedHint: "根据未缓存提示词 Token 数与首 Token 延迟估算",
       requestsCount: "{count} 次",
       activeRequests: "运行 {count}",
-      sendRequestEmpty: "发送对话或 API 请求后将显示速率趋势图。",
-      liveLegend: "实时",
-      avgLegend: "均值",
-      nowLabel: "当前",
-      windowStartSeconds: "-{seconds}秒",
-      windowMidSeconds: "-{seconds}秒",
+      promptTokensTotal: "输入 {value}",
+      decodeTokensTotal: "输出 {value}",
+      sendRequestEmpty: "发送对话或 API 请求后将显示各模型速度。",
     },
     sessions: {
       title: "已加载模型",
@@ -406,9 +416,8 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       loadModel: "加载模型",
       defaultBadge: "默认",
       noModelSelected: "未配置模型",
-      prefillTag: "Prefill",
-      decodeTag: "Decode",
-      requestsShort: "请求",
+      activeRequests: "进行中 {count}",
+      activeRequestsHint: "此模型当前正在处理的请求数",
       emptyTitle: "暂无活跃模型会话",
       emptyDescription: "选择或启动本地模型后，即可查看实时预填充/解码速率和进程资源占用。",
       pidLabel: "PID",
@@ -422,7 +431,8 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       apiListenerLabel: "API :{port}",
       apiRunning: "监听中",
       apiStopped: "已停止",
-      stateRunning: "运行中",
+      stateLoaded: "已加载",
+      stateInferring: "推理中",
       stateStarting: "加载中",
       stateStopping: "卸载中",
       stateStopped: "已停止",

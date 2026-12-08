@@ -91,7 +91,6 @@ export default function Dashboard({
 
           <DashboardChartsZone
             snapshot={telemetry.snapshot}
-            selectedSession={telemetry.selectedSession}
             copy={copy.throughput}
           />
         </div>
@@ -101,6 +100,10 @@ export default function Dashboard({
           terminalLines={telemetry.terminalLines}
           copy={copy.console}
           onOpenLogs={() => onNavigate("logs")}
+          onClear={() => {
+            void telemetry.clearEvents();
+            void telemetry.clearTerminal();
+          }}
         />
       </div>
     </div>

@@ -3,13 +3,13 @@ import type {
   GpuTelemetry,
   ResourcePoint,
   SessionTelemetry,
+  SystemStatus,
   ThroughputPoint,
   ThroughputStats,
 } from "../../shared/api/telemetry";
+import { modelDisplayName } from "../../shared/lib/displayPaths";
 
 const GIB_BYTES = 1024 ** 3;
-
-export type ThroughputScope = "selected" | "all";
 
 export interface DeltaBadge {
   text: string;
@@ -29,6 +29,36 @@ export function formatTps(value: number | null | undefined): string {
   if (value >= 1000) return Math.round(value).toLocaleString("en-US");
   if (value >= 100) return Math.round(value).toString();
   return value.toFixed(1);
+}
+
+export function formatTokenCount(tokens: number | null | undefined): string {
+  if (tokens === null || tokens === undefined || !Number.isFinite(tokens) || tokens < 0) {
+    return "—";
+  }
+  if (tokens < 1000) return Math.round(tokens).toString();
+  if (tokens >= 1_000_000) {
+    return `${Number((tokens / 1_000_000).toFixed(1))}M`;
+  }
+  const thousands = tokens / 1000;
+  if (thousands >= 999.95) return "1M";
+  return `${Number(thousands.toFixed(1))}k`;
+}
+
+export function formatDurationMs(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms) || ms <= 0) {
+    return "—";
+  }
+  const roundedMs = Math.round(ms);
+  if (roundedMs < 1000) return `${roundedMs}ms`;
+  const seconds = ms / 1000;
+  return `${seconds.toFixed(seconds >= 10 ? 1 : 2)}s`;
+}
+
+export function normalizeModelKey(raw: string | null | undefined): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  const resolved = modelDisplayName(trimmed).trim();
+  return resolved.length > 0 ? resolved : null;
 }
 
 /** Every dashboard chart shows this fixed span ending at the snapshot time. */
@@ -147,11 +177,6 @@ export function formatGibNumber(bytes: number | null | undefined): string {
   return gib >= 10 ? gib.toFixed(1) : gib.toFixed(2);
 }
 
-export function formatGibWithUnit(bytes: number | null | undefined): string {
-  const num = formatGibNumber(bytes);
-  return num === "—" ? "—" : `${num} GiB`;
-}
-
 export function formatGibPair(
   usedBytes: number | null | undefined,
   totalBytes: number | null | undefined,
@@ -171,43 +196,347 @@ export function formatGibPair(
   return { used, total, percent };
 }
 
-export function sumSessionRss(sessions: readonly SessionTelemetry[]): number | null {
+export function formatCpuFrequency(mhz: number | null | undefined): string | null {
+  if (mhz === null || mhz === undefined || !Number.isFinite(mhz) || mhz <= 0) {
+    return null;
+  }
+  if (mhz >= 1000) {
+    return `${(mhz / 1000).toFixed(2)} GHz`;
+  }
+  return `${Math.round(mhz)} MHz`;
+}
+
+export function formatRamSpeed(speedMts: number | null | undefined): string | null {
+  if (speedMts === null || speedMts === undefined || !Number.isFinite(speedMts) || speedMts <= 0) {
+    return null;
+  }
+  return `${Math.round(speedMts)} MT/s`;
+}
+
+export function formatRamSpec(
+  system: Pick<SystemStatus, "ramType" | "ramSpeedMts" | "ramUnified"> | null | undefined,
+  unifiedLabel: string,
+): string | null {
+  if (!system) return null;
+  const ramType = system.ramType?.trim() || null;
+  if (system.ramUnified) {
+    return [unifiedLabel, ramType].filter(Boolean).join(" · ");
+  }
+  const speed = formatRamSpeed(system.ramSpeedMts);
+  const parts = [ramType, speed].filter((part): part is string => Boolean(part));
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+/**
+ * Discovered runtimes are identified by a SHA-256 digest of their entrypoint
+ * and command. That key tells a reader nothing, so session rows leave it out;
+ * readable ids such as `b10636-cuda` stay.
+ */
+export function isOpaqueRuntimeId(runtimeId: string | null | undefined): boolean {
+  return /^[0-9a-f]{32,}$/i.test(runtimeId?.trim() ?? "");
+}
+
+/** A ready session is "inferring" only while it has requests in flight. */
+export function sessionDisplayState(session: Pick<SessionTelemetry, "state" | "activeRequests">): string {
+  if (session.state !== "running") return session.state;
+  return session.activeRequests > 0 ? "inferring" : "loaded";
+}
+
+export interface ModelThroughputRow {
+  model: string;
+  loaded: boolean;
+  inferring: boolean;
+  activeRequests: number;
+  throughput: ThroughputStats;
+  lastPpEstimated: boolean;
+  lastActivityMs: number | null;
+}
+
+const EMPTY_STATS: ThroughputStats = {
+  livePpTps: null,
+  liveTgTps: null,
+  lastPpTps: null,
+  lastTgTps: null,
+  avgPpTps: null,
+  avgTgTps: null,
+  lastTtftMs: null,
+  avgTtftMs: null,
+  completedRequests: 0,
+  totalPromptTokens: 0,
+  totalDecodeTokens: 0,
+};
+
+function positiveRate(value: number | null | undefined): number | null {
+  return value !== null && value !== undefined && Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function sumPositive(a: number | null | undefined, b: number | null | undefined): number | null {
+  const va = positiveRate(a);
+  const vb = positiveRate(b);
+  if (va === null) return vb;
+  if (vb === null) return va;
+  return va + vb;
+}
+
+function avgValues(values: readonly (number | null | undefined)[]): number | null {
   let sum = 0;
   let count = 0;
-  for (const session of sessions) {
-    if (
-      session.rssBytes !== null &&
-      session.rssBytes !== undefined &&
-      Number.isFinite(session.rssBytes) &&
-      session.rssBytes > 0
-    ) {
-      sum += session.rssBytes;
+  for (const val of values) {
+    const valid = positiveRate(val);
+    if (valid !== null) {
+      sum += valid;
       count += 1;
     }
   }
-  return count > 0 ? sum : null;
+  return count > 0 ? sum / count : null;
 }
 
-export function selectScopedThroughput(
-  snapshot: DashboardSnapshot,
-  scope: ThroughputScope,
-  selectedSession: SessionTelemetry | undefined,
-): ThroughputStats {
-  if (scope === "selected" && selectedSession) {
-    return selectedSession.throughput;
+function deriveStatsFromPoints(
+  points: readonly ThroughputPoint[],
+  livePpTps: number | null,
+  liveTgTps: number | null,
+): { throughput: ThroughputStats; lastPpEstimated: boolean; lastActivityMs: number | null } {
+  let lastPpTps: number | null = null;
+  let lastPpEstimated = false;
+  let lastTgTps: number | null = null;
+  let lastTtftMs: number | null = null;
+  let lastActivityMs: number | null = null;
+  let totalPromptTokens = 0;
+  let totalDecodeTokens = 0;
+  const ppVals: number[] = [];
+  const tgVals: number[] = [];
+  const ttftVals: number[] = [];
+
+  for (const pt of points) {
+    if (Number.isFinite(pt.timestampMs) && pt.timestampMs > 0) {
+      lastActivityMs = lastActivityMs === null ? pt.timestampMs : Math.max(lastActivityMs, pt.timestampMs);
+    }
+    if (pt.promptTokens && Number.isFinite(pt.promptTokens)) {
+      totalPromptTokens += pt.promptTokens;
+    }
+    if (pt.decodeTokens && Number.isFinite(pt.decodeTokens)) {
+      totalDecodeTokens += pt.decodeTokens;
+    }
+    const pp = positiveRate(pt.ppTps);
+    if (pp !== null) {
+      lastPpTps = pp;
+      lastPpEstimated = Boolean(pt.ppEstimated);
+      ppVals.push(pp);
+    }
+    const tg = positiveRate(pt.tgTps);
+    if (tg !== null) {
+      lastTgTps = tg;
+      tgVals.push(tg);
+    }
+    const ttft = positiveRate(pt.ttftMs);
+    if (ttft !== null) {
+      lastTtftMs = ttft;
+      ttftVals.push(ttft);
+    }
   }
-  return snapshot.throughput;
+
+  return {
+    throughput: {
+      livePpTps,
+      liveTgTps,
+      lastPpTps,
+      lastTgTps,
+      avgPpTps: avgValues(ppVals),
+      avgTgTps: avgValues(tgVals),
+      lastTtftMs,
+      avgTtftMs: avgValues(ttftVals),
+      completedRequests: points.length,
+      totalPromptTokens,
+      totalDecodeTokens,
+    },
+    lastPpEstimated,
+    lastActivityMs,
+  };
 }
 
-export function filterThroughputHistory(
-  history: readonly ThroughputPoint[],
-  scope: ThroughputScope,
-  selectedSessionId: string | undefined,
-): ThroughputPoint[] {
-  if (scope === "selected" && selectedSessionId) {
-    return history.filter((point) => point.sessionId === selectedSessionId);
+function mergeSessionStats(sessions: readonly SessionTelemetry[]): ThroughputStats {
+  let livePpTps: number | null = null;
+  let liveTgTps: number | null = null;
+  let lastPpTps: number | null = null;
+  let lastTgTps: number | null = null;
+  let lastTtftMs: number | null = null;
+  let completedRequests = 0;
+  let totalPromptTokens = 0;
+  let totalDecodeTokens = 0;
+  const ppAvgs: (number | null | undefined)[] = [];
+  const tgAvgs: (number | null | undefined)[] = [];
+  const ttftAvgs: (number | null | undefined)[] = [];
+
+  for (const session of sessions) {
+    const tp = session.throughput;
+    livePpTps = sumPositive(livePpTps, tp.livePpTps);
+    liveTgTps = sumPositive(liveTgTps, tp.liveTgTps);
+    if (positiveRate(tp.lastPpTps) !== null) lastPpTps = positiveRate(tp.lastPpTps);
+    if (positiveRate(tp.lastTgTps) !== null) lastTgTps = positiveRate(tp.lastTgTps);
+    if (positiveRate(tp.lastTtftMs) !== null) lastTtftMs = positiveRate(tp.lastTtftMs);
+    completedRequests += tp.completedRequests;
+    totalPromptTokens += tp.totalPromptTokens;
+    totalDecodeTokens += tp.totalDecodeTokens;
+    ppAvgs.push(tp.avgPpTps);
+    tgAvgs.push(tp.avgTgTps);
+    ttftAvgs.push(tp.avgTtftMs);
   }
-  return [...history];
+
+  return {
+    livePpTps,
+    liveTgTps,
+    lastPpTps,
+    lastTgTps,
+    avgPpTps: avgValues(ppAvgs),
+    avgTgTps: avgValues(tgAvgs),
+    lastTtftMs,
+    avgTtftMs: avgValues(ttftAvgs),
+    completedRequests,
+    totalPromptTokens,
+    totalDecodeTokens,
+  };
+}
+
+export function buildModelThroughputRows(snapshot: DashboardSnapshot | null): ModelThroughputRow[] {
+  if (!snapshot) return [];
+
+  const sessionMeta = new Map<
+    string,
+    {
+      order: number;
+      loaded: boolean;
+      inferring: boolean;
+      activeRequests: number;
+      sessions: SessionTelemetry[];
+    }
+  >();
+  const sessionIdToModel = new Map<string, string>();
+  let orderCounter = 0;
+
+  for (const session of snapshot.sessions) {
+    const key = normalizeModelKey(session.model);
+    if (!key) continue;
+    sessionIdToModel.set(session.id, key);
+    const isLoaded = session.state === "running" || session.state === "starting";
+    const isInferring = session.activeRequests > 0;
+    const existing = sessionMeta.get(key);
+    if (existing) {
+      existing.loaded = existing.loaded || isLoaded;
+      existing.inferring = existing.inferring || isInferring;
+      existing.activeRequests += session.activeRequests;
+      existing.sessions.push(session);
+    } else {
+      sessionMeta.set(key, {
+        order: orderCounter,
+        loaded: isLoaded,
+        inferring: isInferring,
+        activeRequests: session.activeRequests,
+        sessions: [session],
+      });
+      orderCounter += 1;
+    }
+  }
+
+  const pointsByModel = new Map<string, ThroughputPoint[]>();
+  for (const point of snapshot.throughputHistory) {
+    const key = normalizeModelKey(point.model) ?? sessionIdToModel.get(point.sessionId);
+    if (!key) continue;
+    const list = pointsByModel.get(key);
+    if (list) list.push(point);
+    else pointsByModel.set(key, [point]);
+  }
+
+  const rowsByModel = new Map<string, ModelThroughputRow>();
+
+  if (snapshot.modelThroughput !== undefined) {
+    for (const entry of snapshot.modelThroughput) {
+      const key = normalizeModelKey(entry.model);
+      if (!key) continue;
+      const meta = sessionMeta.get(key);
+      rowsByModel.set(key, {
+        model: key,
+        loaded: meta?.loaded ?? false,
+        inferring: meta?.inferring ?? false,
+        activeRequests: meta?.activeRequests ?? 0,
+        throughput: entry.throughput,
+        lastPpEstimated: Boolean(entry.lastPpEstimated),
+        lastActivityMs: entry.lastActivityMs ?? null,
+      });
+    }
+
+    for (const [key, meta] of sessionMeta.entries()) {
+      if (rowsByModel.has(key)) continue;
+      const points = pointsByModel.get(key) ?? [];
+      const merged = mergeSessionStats(meta.sessions);
+      const fromPoints = points.length > 0 ? deriveStatsFromPoints(points, merged.livePpTps ?? null, merged.liveTgTps ?? null) : null;
+      const useMerged = merged.completedRequests > 0 || !fromPoints;
+      rowsByModel.set(key, {
+        model: key,
+        loaded: meta.loaded,
+        inferring: meta.inferring,
+        activeRequests: meta.activeRequests,
+        throughput: useMerged ? merged : fromPoints.throughput,
+        lastPpEstimated: fromPoints?.lastPpEstimated ?? false,
+        lastActivityMs: fromPoints?.lastActivityMs ?? null,
+      });
+    }
+  } else {
+    for (const [key, meta] of sessionMeta.entries()) {
+      const merged = mergeSessionStats(meta.sessions);
+      const points = pointsByModel.get(key) ?? [];
+      const fromPoints = points.length > 0 ? deriveStatsFromPoints(points, merged.livePpTps ?? null, merged.liveTgTps ?? null) : null;
+      const throughput: ThroughputStats =
+        merged.completedRequests > 0
+          ? {
+              ...merged,
+              lastTtftMs: merged.lastTtftMs ?? fromPoints?.throughput.lastTtftMs ?? null,
+              avgTtftMs: merged.avgTtftMs ?? fromPoints?.throughput.avgTtftMs ?? null,
+            }
+          : (fromPoints?.throughput ?? {
+              ...EMPTY_STATS,
+              livePpTps: merged.livePpTps ?? null,
+              liveTgTps: merged.liveTgTps ?? null,
+            });
+      rowsByModel.set(key, {
+        model: key,
+        loaded: meta.loaded,
+        inferring: meta.inferring,
+        activeRequests: meta.activeRequests,
+        throughput,
+        lastPpEstimated: fromPoints?.lastPpEstimated ?? false,
+        lastActivityMs: fromPoints?.lastActivityMs ?? null,
+      });
+    }
+
+    for (const [key, points] of pointsByModel.entries()) {
+      if (rowsByModel.has(key)) continue;
+      const derived = deriveStatsFromPoints(points, null, null);
+      rowsByModel.set(key, {
+        model: key,
+        loaded: false,
+        inferring: false,
+        activeRequests: 0,
+        throughput: derived.throughput,
+        lastPpEstimated: derived.lastPpEstimated,
+        lastActivityMs: derived.lastActivityMs,
+      });
+    }
+  }
+
+  return [...rowsByModel.values()].sort((a, b) => {
+    const aActive = a.loaded || a.inferring;
+    const bActive = b.loaded || b.inferring;
+    if (aActive !== bActive) return aActive ? -1 : 1;
+    if (aActive && bActive) {
+      const orderA = sessionMeta.get(a.model)?.order ?? Number.MAX_SAFE_INTEGER;
+      const orderB = sessionMeta.get(b.model)?.order ?? Number.MAX_SAFE_INTEGER;
+      if (orderA !== orderB) return orderA - orderB;
+    }
+    const timeA = a.lastActivityMs ?? -1;
+    const timeB = b.lastActivityMs ?? -1;
+    if (timeA !== timeB) return timeB - timeA;
+    return a.model < b.model ? -1 : a.model > b.model ? 1 : 0;
+  });
 }
 
 export function pickDefaultSessionId(

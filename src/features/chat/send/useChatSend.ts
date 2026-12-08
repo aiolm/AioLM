@@ -56,6 +56,7 @@ function reportChatTelemetry(
       ...(metrics.pp.tokens !== undefined ? { promptTokens: metrics.pp.tokens } : {}),
       ...(metrics.tg.tokens !== undefined ? { decodeTokens: metrics.tg.tokens } : {}),
       ...(metrics.firstTokenMs !== undefined ? { ttftMs: metrics.firstTokenMs } : {}),
+      ...(metrics.contextTokens !== undefined ? { contextTokens: metrics.contextTokens } : {}),
     }).catch(() => undefined);
   } catch {
     // Partial Vitest module mocks of shared/api throw on unmocked export lookups.

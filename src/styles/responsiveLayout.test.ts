@@ -70,6 +70,35 @@ describe("dashboard stacking", () => {
   });
 });
 
+describe("dashboard session row alignment", () => {
+  const dashboard = css("../features/dashboard/Dashboard.css");
+
+  it("aligns in-progress counts and status badges on non-wrapping subgrid columns", () => {
+    expect(rule(dashboard, null, ".dashboard-sessions-list")["scrollbar-gutter"]).toBe("stable");
+    expect(rule(dashboard, null, ".dashboard-session-items")).toMatchObject({
+      display: "grid",
+      "grid-template-columns": "minmax(0, 1fr) max-content max-content",
+    });
+    expect(rule(dashboard, null, ".dashboard-session-items > li")).toMatchObject({
+      "grid-column": "1 / -1",
+      "grid-template-columns": "subgrid",
+    });
+    expect(rule(dashboard, null, ".dashboard-session-row")).toMatchObject({
+      "grid-column": "1 / -1",
+      "grid-template-columns": "subgrid",
+    });
+    expect(rule(dashboard, null, ".dashboard-session-active-count")).toMatchObject({
+      "grid-column": "2",
+      "white-space": "nowrap",
+    });
+    expect(rule(dashboard, null, ".dashboard-session-status")).toMatchObject({
+      "grid-column": "3",
+      "white-space": "nowrap",
+      "overflow-wrap": "normal",
+    });
+  });
+});
+
 describe("long translations", () => {
   it("wraps the session switcher's footer actions as whole buttons", () => {
     const shell = css("./app-shell.css");

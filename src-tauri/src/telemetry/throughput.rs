@@ -8,8 +8,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const MAX_AVG_SAMPLES: usize = 64;
-const MAX_HISTORY_POINTS: usize = 120;
-const LIVE_THROTTLE_HISTORY: Duration = Duration::from_millis(500);
+const MAX_HISTORY_POINTS: usize = 50;
 const LIVE_STALE_AFTER: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -23,6 +22,8 @@ pub struct InferenceReport {
     pub prompt_tokens: Option<u64>,
     pub decode_tokens: Option<u64>,
     pub ttft_ms: Option<f64>,
+    #[serde(default)]
+    pub context_tokens: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -34,9 +35,20 @@ pub struct ThroughputStats {
     pub last_tg_tps: Option<f64>,
     pub avg_pp_tps: Option<f64>,
     pub avg_tg_tps: Option<f64>,
+    pub last_ttft_ms: Option<f64>,
+    pub avg_ttft_ms: Option<f64>,
     pub completed_requests: u64,
     pub total_prompt_tokens: u64,
     pub total_decode_tokens: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelThroughputStats {
+    pub model: String,
+    pub throughput: ThroughputStats,
+    pub last_pp_estimated: bool,
+    pub last_activity_ms: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -46,35 +58,60 @@ pub struct ThroughputPoint {
     pub seq: u64,
     pub timestamp_ms: u64,
     pub session_id: String,
+    pub model: Option<String>,
     pub source: String,
-    pub phase: String,
+    pub context_tokens: Option<u64>,
+    pub prompt_tokens: Option<u64>,
+    pub decode_tokens: Option<u64>,
     pub pp_tps: Option<f64>,
+    pub pp_estimated: bool,
     pub tg_tps: Option<f64>,
+    pub ttft_ms: Option<f64>,
 }
 
 #[derive(Default)]
 struct SessionThroughput {
+    model: Option<String>,
     live_pp_tps: Option<f64>,
     live_tg_tps: Option<f64>,
     live_updated_at: Option<Instant>,
     last_pp_tps: Option<f64>,
     last_tg_tps: Option<f64>,
+    last_ttft_ms: Option<f64>,
     pp_samples: VecDeque<f64>,
     tg_samples: VecDeque<f64>,
+    ttft_samples: VecDeque<f64>,
     completed_requests: u64,
     total_prompt_tokens: u64,
     total_decode_tokens: u64,
-    last_history_live_at: Option<Instant>,
+}
+
+#[derive(Default)]
+struct ModelThroughput {
+    last_pp_tps: Option<f64>,
+    last_pp_estimated: bool,
+    last_tg_tps: Option<f64>,
+    last_ttft_ms: Option<f64>,
+    pp_samples: VecDeque<f64>,
+    tg_samples: VecDeque<f64>,
+    ttft_samples: VecDeque<f64>,
+    completed_requests: u64,
+    total_prompt_tokens: u64,
+    total_decode_tokens: u64,
+    last_activity_ms: Option<u64>,
 }
 
 struct TrackerInner {
     history_epoch: u64,
     next_history_seq: u64,
     sessions: HashMap<String, SessionThroughput>,
+    models: HashMap<String, ModelThroughput>,
     global_pp_samples: VecDeque<f64>,
     global_tg_samples: VecDeque<f64>,
+    global_ttft_samples: VecDeque<f64>,
     global_last_pp_tps: Option<f64>,
     global_last_tg_tps: Option<f64>,
+    global_last_ttft_ms: Option<f64>,
     global_completed_requests: u64,
     global_total_prompt_tokens: u64,
     global_total_decode_tokens: u64,
@@ -87,10 +124,13 @@ impl Default for TrackerInner {
             history_epoch: next_stream_epoch(),
             next_history_seq: 0,
             sessions: HashMap::new(),
+            models: HashMap::new(),
             global_pp_samples: VecDeque::new(),
             global_tg_samples: VecDeque::new(),
+            global_ttft_samples: VecDeque::new(),
             global_last_pp_tps: None,
             global_last_tg_tps: None,
+            global_last_ttft_ms: None,
             global_completed_requests: 0,
             global_total_prompt_tokens: 0,
             global_total_decode_tokens: 0,
@@ -134,6 +174,33 @@ fn normalize_session_id(session_id: &str) -> String {
 }
 
 impl ThroughputTracker {
+    pub fn set_session_model(&self, session_id: &str, model: &str) {
+        let key = normalize_session_id(session_id);
+        let trimmed = model.trim();
+        let next_model = (!trimmed.is_empty()).then(|| trimmed.to_owned());
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let session = guard.sessions.entry(key).or_default();
+        if session.model != next_model {
+            *session = SessionThroughput {
+                model: next_model,
+                ..SessionThroughput::default()
+            };
+        }
+    }
+
+    pub fn ensure_session_model(&self, session_id: &str, model: &str) {
+        let trimmed = model.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let key = normalize_session_id(session_id);
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let session = guard.sessions.entry(key).or_default();
+        if session.model.is_none() {
+            session.model = Some(trimmed.to_owned());
+        }
+    }
+
     pub fn record(&self, report: InferenceReport) {
         let now = Instant::now();
         let timestamp_ms = now_epoch_ms();
@@ -144,94 +211,134 @@ impl ThroughputTracker {
             "chat"
         }
         .to_owned();
-        let phase = if report.phase == "complete" {
-            "complete"
-        } else {
-            "live"
-        }
-        .to_owned();
-        let pp_tps = valid_rate(report.prompt_tps);
+        let is_complete = report.phase == "complete";
+        let reported_pp_tps = valid_rate(report.prompt_tps);
         let tg_tps = valid_rate(report.decode_tps);
+        let ttft_ms = valid_rate(report.ttft_ms);
 
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        let mut push_history_point = false;
 
-        {
-            let session = guard.sessions.entry(session_id.clone()).or_default();
-            if phase == "complete" {
-                session.live_pp_tps = None;
-                session.live_tg_tps = None;
-                session.live_updated_at = None;
-                session.last_history_live_at = None;
-                session.completed_requests = session.completed_requests.saturating_add(1);
-                if let Some(tokens) = report.prompt_tokens {
-                    session.total_prompt_tokens =
-                        session.total_prompt_tokens.saturating_add(tokens);
-                }
-                if let Some(tokens) = report.decode_tokens {
-                    session.total_decode_tokens =
-                        session.total_decode_tokens.saturating_add(tokens);
-                }
-                if let Some(pp) = pp_tps {
-                    session.last_pp_tps = Some(pp);
-                    push_sample(&mut session.pp_samples, pp);
-                }
-                if let Some(tg) = tg_tps {
-                    session.last_tg_tps = Some(tg);
-                    push_sample(&mut session.tg_samples, tg);
-                }
-                if pp_tps.is_some() || tg_tps.is_some() {
-                    push_history_point = true;
-                }
-            } else if pp_tps.is_some() || tg_tps.is_some() {
-                if let Some(pp) = pp_tps {
+        if !is_complete {
+            if reported_pp_tps.is_some() || tg_tps.is_some() {
+                let session = guard.sessions.entry(session_id).or_default();
+                if let Some(pp) = reported_pp_tps {
                     session.live_pp_tps = Some(pp);
                 }
                 if let Some(tg) = tg_tps {
                     session.live_tg_tps = Some(tg);
                 }
                 session.live_updated_at = Some(now);
-                let due = session
-                    .last_history_live_at
-                    .is_none_or(|prev| now.duration_since(prev) >= LIVE_THROTTLE_HISTORY);
-                if due {
-                    session.last_history_live_at = Some(now);
-                    push_history_point = true;
-                }
             }
+            return;
         }
 
-        if phase == "complete" {
-            guard.global_completed_requests = guard.global_completed_requests.saturating_add(1);
+        let (pp_tps, pp_estimated) = if let Some(pp) = reported_pp_tps {
+            (Some(pp), false)
+        } else if let (Some(tokens), Some(ms)) = (report.prompt_tokens, ttft_ms) {
+            if tokens > 0 && ms >= 5.0 {
+                let est = (tokens as f64) / ms * 1000.0;
+                if est.is_finite() && est > 0.0 {
+                    (Some(est), true)
+                } else {
+                    (None, false)
+                }
+            } else {
+                (None, false)
+            }
+        } else {
+            (None, false)
+        };
+
+        let model = {
+            let session = guard.sessions.entry(session_id.clone()).or_default();
+            session.live_pp_tps = None;
+            session.live_tg_tps = None;
+            session.live_updated_at = None;
+            session.completed_requests = session.completed_requests.saturating_add(1);
             if let Some(tokens) = report.prompt_tokens {
-                guard.global_total_prompt_tokens =
-                    guard.global_total_prompt_tokens.saturating_add(tokens);
+                session.total_prompt_tokens = session.total_prompt_tokens.saturating_add(tokens);
             }
             if let Some(tokens) = report.decode_tokens {
-                guard.global_total_decode_tokens =
-                    guard.global_total_decode_tokens.saturating_add(tokens);
+                session.total_decode_tokens = session.total_decode_tokens.saturating_add(tokens);
             }
             if let Some(pp) = pp_tps {
-                guard.global_last_pp_tps = Some(pp);
-                push_sample(&mut guard.global_pp_samples, pp);
+                session.last_pp_tps = Some(pp);
+                push_sample(&mut session.pp_samples, pp);
             }
             if let Some(tg) = tg_tps {
-                guard.global_last_tg_tps = Some(tg);
-                push_sample(&mut guard.global_tg_samples, tg);
+                session.last_tg_tps = Some(tg);
+                push_sample(&mut session.tg_samples, tg);
             }
+            if let Some(ttft) = ttft_ms {
+                session.last_ttft_ms = Some(ttft);
+                push_sample(&mut session.ttft_samples, ttft);
+            }
+            session.model.clone()
+        };
+
+        if let Some(ref model_name) = model {
+            let entry = guard.models.entry(model_name.clone()).or_default();
+            entry.completed_requests = entry.completed_requests.saturating_add(1);
+            if let Some(tokens) = report.prompt_tokens {
+                entry.total_prompt_tokens = entry.total_prompt_tokens.saturating_add(tokens);
+            }
+            if let Some(tokens) = report.decode_tokens {
+                entry.total_decode_tokens = entry.total_decode_tokens.saturating_add(tokens);
+            }
+            if let Some(pp) = pp_tps {
+                entry.last_pp_tps = Some(pp);
+                entry.last_pp_estimated = pp_estimated;
+                push_sample(&mut entry.pp_samples, pp);
+            }
+            if let Some(tg) = tg_tps {
+                entry.last_tg_tps = Some(tg);
+                push_sample(&mut entry.tg_samples, tg);
+            }
+            if let Some(ttft) = ttft_ms {
+                entry.last_ttft_ms = Some(ttft);
+                push_sample(&mut entry.ttft_samples, ttft);
+            }
+            entry.last_activity_ms = Some(timestamp_ms);
         }
 
-        if push_history_point {
+        guard.global_completed_requests = guard.global_completed_requests.saturating_add(1);
+        if let Some(tokens) = report.prompt_tokens {
+            guard.global_total_prompt_tokens =
+                guard.global_total_prompt_tokens.saturating_add(tokens);
+        }
+        if let Some(tokens) = report.decode_tokens {
+            guard.global_total_decode_tokens =
+                guard.global_total_decode_tokens.saturating_add(tokens);
+        }
+        if let Some(pp) = pp_tps {
+            guard.global_last_pp_tps = Some(pp);
+            push_sample(&mut guard.global_pp_samples, pp);
+        }
+        if let Some(tg) = tg_tps {
+            guard.global_last_tg_tps = Some(tg);
+            push_sample(&mut guard.global_tg_samples, tg);
+        }
+        if let Some(ttft) = ttft_ms {
+            guard.global_last_ttft_ms = Some(ttft);
+            push_sample(&mut guard.global_ttft_samples, ttft);
+        }
+
+        if pp_tps.is_some() || tg_tps.is_some() || ttft_ms.is_some() {
             guard.next_history_seq = guard.next_history_seq.saturating_add(1);
             let seq = guard.next_history_seq;
             guard.history.push_back(ThroughputPoint {
                 seq,
                 timestamp_ms,
                 session_id,
+                model,
                 source,
-                phase,
+                context_tokens: report.context_tokens,
+                prompt_tokens: report.prompt_tokens,
+                decode_tokens: report.decode_tokens,
                 pp_tps,
+                pp_estimated,
                 tg_tps,
+                ttft_ms,
             });
             while guard.history.len() > MAX_HISTORY_POINTS {
                 guard.history.pop_front();
@@ -246,7 +353,6 @@ impl ThroughputTracker {
             session.live_pp_tps = None;
             session.live_tg_tps = None;
             session.live_updated_at = None;
-            session.last_history_live_at = None;
         }
     }
 
@@ -278,6 +384,8 @@ impl ThroughputTracker {
             last_tg_tps: session.last_tg_tps,
             avg_pp_tps: average_samples(&session.pp_samples),
             avg_tg_tps: average_samples(&session.tg_samples),
+            last_ttft_ms: session.last_ttft_ms,
+            avg_ttft_ms: average_samples(&session.ttft_samples),
             completed_requests: session.completed_requests,
             total_prompt_tokens: session.total_prompt_tokens,
             total_decode_tokens: session.total_decode_tokens,
@@ -287,11 +395,16 @@ impl ThroughputTracker {
     pub fn aggregate(
         &self,
         live_session_ids: &[String],
-    ) -> (ThroughputStats, Vec<ThroughputPoint>) {
+    ) -> (
+        ThroughputStats,
+        Vec<ModelThroughputStats>,
+        Vec<ThroughputPoint>,
+    ) {
         let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let stats = aggregate_stats(&guard, live_session_ids);
+        let models = aggregate_model_stats(&guard, live_session_ids);
         let history = guard.history.iter().cloned().collect();
-        (stats, history)
+        (stats, models, history)
     }
 
     /// Aggregate stats plus only the history points after `cursor`.
@@ -299,9 +412,14 @@ impl ThroughputTracker {
         &self,
         live_session_ids: &[String],
         cursor: Option<StreamCursor>,
-    ) -> (ThroughputStats, HistoryDelta<ThroughputPoint>) {
+    ) -> (
+        ThroughputStats,
+        Vec<ModelThroughputStats>,
+        HistoryDelta<ThroughputPoint>,
+    ) {
         let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let stats = aggregate_stats(&guard, live_session_ids);
+        let models = aggregate_model_stats(&guard, live_session_ids);
         let delta = history_delta(
             &guard.history,
             guard.history_epoch,
@@ -309,7 +427,7 @@ impl ThroughputTracker {
             cursor,
             |point| point.seq,
         );
-        (stats, delta)
+        (stats, models, delta)
     }
 }
 
@@ -346,10 +464,89 @@ fn aggregate_stats(guard: &TrackerInner, live_session_ids: &[String]) -> Through
         last_tg_tps: guard.global_last_tg_tps,
         avg_pp_tps: average_samples(&guard.global_pp_samples),
         avg_tg_tps: average_samples(&guard.global_tg_samples),
+        last_ttft_ms: guard.global_last_ttft_ms,
+        avg_ttft_ms: average_samples(&guard.global_ttft_samples),
         completed_requests: guard.global_completed_requests,
         total_prompt_tokens: guard.global_total_prompt_tokens,
         total_decode_tokens: guard.global_total_decode_tokens,
     }
+}
+
+fn aggregate_model_stats(
+    guard: &TrackerInner,
+    live_session_ids: &[String],
+) -> Vec<ModelThroughputStats> {
+    let now = Instant::now();
+    let mut live_by_model: HashMap<String, (Option<f64>, Option<f64>)> = HashMap::new();
+    for id in live_session_ids {
+        let Some(session) = guard.sessions.get(id) else {
+            continue;
+        };
+        let Some(ref model_name) = session.model else {
+            continue;
+        };
+        let fresh = session
+            .live_updated_at
+            .is_some_and(|updated| now.saturating_duration_since(updated) <= LIVE_STALE_AFTER);
+        if !fresh {
+            continue;
+        }
+        let entry = live_by_model
+            .entry(model_name.clone())
+            .or_insert((None, None));
+        if let Some(pp) = session.live_pp_tps {
+            entry.0 = Some(entry.0.unwrap_or(0.0) + pp);
+        }
+        if let Some(tg) = session.live_tg_tps {
+            entry.1 = Some(entry.1.unwrap_or(0.0) + tg);
+        }
+    }
+
+    let mut rows: Vec<ModelThroughputStats> = guard
+        .models
+        .iter()
+        .map(|(model, entry)| {
+            let (live_pp_tps, live_tg_tps) = live_by_model.remove(model).unwrap_or((None, None));
+            ModelThroughputStats {
+                model: model.clone(),
+                throughput: ThroughputStats {
+                    live_pp_tps,
+                    live_tg_tps,
+                    last_pp_tps: entry.last_pp_tps,
+                    last_tg_tps: entry.last_tg_tps,
+                    avg_pp_tps: average_samples(&entry.pp_samples),
+                    avg_tg_tps: average_samples(&entry.tg_samples),
+                    last_ttft_ms: entry.last_ttft_ms,
+                    avg_ttft_ms: average_samples(&entry.ttft_samples),
+                    completed_requests: entry.completed_requests,
+                    total_prompt_tokens: entry.total_prompt_tokens,
+                    total_decode_tokens: entry.total_decode_tokens,
+                },
+                last_pp_estimated: entry.last_pp_estimated,
+                last_activity_ms: entry.last_activity_ms,
+            }
+        })
+        .collect();
+
+    for (model, (live_pp_tps, live_tg_tps)) in live_by_model {
+        rows.push(ModelThroughputStats {
+            model,
+            throughput: ThroughputStats {
+                live_pp_tps,
+                live_tg_tps,
+                ..ThroughputStats::default()
+            },
+            last_pp_estimated: false,
+            last_activity_ms: None,
+        });
+    }
+
+    rows.sort_by(|a, b| {
+        b.last_activity_ms
+            .cmp(&a.last_activity_ms)
+            .then_with(|| a.model.cmp(&b.model))
+    });
+    rows
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -358,6 +555,7 @@ pub(crate) struct ExtractedTimings {
     pub decode_tps: Option<f64>,
     pub prompt_tokens: Option<u64>,
     pub decode_tokens: Option<u64>,
+    pub context_tokens: Option<u64>,
 }
 
 fn positive_f64(value: Option<&Value>) -> Option<f64> {
@@ -400,9 +598,11 @@ pub(crate) fn extract_timings_from_json(
         (total, _) => total,
     };
 
-    let prompt_tokens = timings
-        .and_then(|t| token_u64(t.get("prompt_n")))
-        .or(uncached_prompt_tokens);
+    let native_prompt_tokens = timings.and_then(|t| token_u64(t.get("prompt_n")));
+    let context_tokens = native_prompt_tokens
+        .map(|n| n.saturating_add(cached_tokens.unwrap_or(0)))
+        .or(prompt_tokens_total);
+    let prompt_tokens = native_prompt_tokens.or(uncached_prompt_tokens);
     let prompt_ms = timings.and_then(|t| positive_f64(t.get("prompt_ms")));
     let prompt_tps = timings
         .and_then(|t| positive_f64(t.get("prompt_per_second")))
@@ -445,6 +645,7 @@ pub(crate) fn extract_timings_from_json(
         decode_tps,
         prompt_tokens,
         decode_tokens,
+        context_tokens,
     }
 }
 
@@ -456,6 +657,8 @@ mod tests {
     #[test]
     fn tracker_computes_live_sums_and_rolling_averages() {
         let tracker = ThroughputTracker::default();
+        tracker.set_session_model("default", "Main-Model.gguf");
+        tracker.set_session_model("extra", "Coder-Model.gguf");
         tracker.record(InferenceReport {
             session_id: "default".into(),
             source: "chat".into(),
@@ -465,6 +668,7 @@ mod tests {
             prompt_tokens: Some(128),
             decode_tokens: Some(16),
             ttft_ms: Some(305.0),
+            context_tokens: Some(128),
         });
         tracker.record(InferenceReport {
             session_id: "extra".into(),
@@ -475,30 +679,17 @@ mod tests {
             prompt_tokens: Some(64),
             decode_tokens: Some(10),
             ttft_ms: Some(150.0),
+            context_tokens: Some(64),
         });
 
         let active = vec!["default".to_owned(), "extra".to_owned()];
-        let (stats, history) = tracker.aggregate(&active);
+        let (stats, models, history) = tracker.aggregate(&active);
         assert_eq!(stats.live_pp_tps, Some(620.0));
         assert_eq!(stats.live_tg_tps, Some(100.0));
         assert_eq!(stats.completed_requests, 0);
-        assert_eq!(history.len(), 2);
-        assert_eq!(history[0].seq, 1);
-        assert_eq!(history[1].seq, 2);
-
-        // The stream delta only carries points after the client's cursor.
-        let (_, full) = tracker.aggregate_since(&active, None);
-        assert!(full.reset);
-        assert_eq!(full.points.len(), 2);
-        let cursor = StreamCursor {
-            epoch: full.epoch,
-            seq: 1,
-        };
-        let (delta_stats, delta) = tracker.aggregate_since(&active, Some(cursor));
-        assert!(!delta.reset);
-        assert_eq!(delta_stats, stats);
-        assert_eq!(delta.points.len(), 1);
-        assert_eq!(delta.points[0].session_id, "extra");
+        // Live reports do not pollute the completed-request history ring.
+        assert!(history.is_empty());
+        assert_eq!(models.len(), 2);
 
         tracker.record(InferenceReport {
             session_id: "default".into(),
@@ -509,6 +700,7 @@ mod tests {
             prompt_tokens: Some(128),
             decode_tokens: Some(64),
             ttft_ms: Some(310.0),
+            context_tokens: Some(256),
         });
         tracker.record(InferenceReport {
             session_id: "extra".into(),
@@ -519,22 +711,142 @@ mod tests {
             prompt_tokens: Some(64),
             decode_tokens: Some(32),
             ttft_ms: Some(160.0),
+            context_tokens: Some(192),
         });
 
-        let (stats, _) = tracker.aggregate(&active);
+        let (stats, models, history) = tracker.aggregate(&active);
         assert_eq!(stats.live_pp_tps, None);
         assert_eq!(stats.live_tg_tps, None);
         assert_eq!(stats.avg_pp_tps, Some(300.0));
         assert_eq!(stats.avg_tg_tps, Some(50.0));
         assert_eq!(stats.last_pp_tps, Some(200.0));
         assert_eq!(stats.last_tg_tps, Some(40.0));
+        assert_eq!(stats.last_ttft_ms, Some(160.0));
+        assert_eq!(stats.avg_ttft_ms, Some(235.0));
         assert_eq!(stats.completed_requests, 2);
         assert_eq!(stats.total_prompt_tokens, 192);
         assert_eq!(stats.total_decode_tokens, 96);
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[0].seq, 1);
+        assert_eq!(history[0].model.as_deref(), Some("Main-Model.gguf"));
+        assert_eq!(history[0].context_tokens, Some(256));
+        assert!(!history[0].pp_estimated);
+        assert_eq!(history[1].seq, 2);
+        assert_eq!(history[1].model.as_deref(), Some("Coder-Model.gguf"));
+
+        // The stream delta only carries points after the client's cursor.
+        let (_, _, full) = tracker.aggregate_since(&active, None);
+        assert!(full.reset);
+        assert_eq!(full.points.len(), 2);
+        let cursor = StreamCursor {
+            epoch: full.epoch,
+            seq: 1,
+        };
+        let (delta_stats, delta_models, delta) = tracker.aggregate_since(&active, Some(cursor));
+        assert!(!delta.reset);
+        assert_eq!(delta_stats, stats);
+        assert_eq!(delta_models, models);
+        assert_eq!(delta.points.len(), 1);
+        assert_eq!(delta.points[0].session_id, "extra");
 
         let default_stats = tracker.session_stats("default");
         assert_eq!(default_stats.avg_tg_tps, Some(60.0));
+        assert_eq!(default_stats.avg_ttft_ms, Some(310.0));
         assert_eq!(default_stats.total_decode_tokens, 64);
+    }
+
+    #[test]
+    fn switching_session_model_resets_session_counters_but_preserves_model_history() {
+        let tracker = ThroughputTracker::default();
+        tracker.set_session_model("default", "Alpha-7B.gguf");
+        tracker.record(InferenceReport {
+            session_id: "default".into(),
+            source: "chat".into(),
+            phase: "complete".into(),
+            prompt_tps: Some(800.0),
+            decode_tps: Some(80.0),
+            prompt_tokens: Some(200),
+            decode_tokens: Some(40),
+            ttft_ms: Some(250.0),
+            context_tokens: Some(200),
+        });
+
+        // ensure_session_model does not clobber an explicit model binding.
+        tracker.ensure_session_model("default", "Should-Not-Override.gguf");
+        assert_eq!(tracker.session_stats("default").completed_requests, 1);
+
+        // Switching the session to a new model clears session-level counters while
+        // retaining Alpha-7B's aggregate stats.
+        tracker.set_session_model("default", "Beta-32B.gguf");
+        assert_eq!(tracker.session_stats("default").completed_requests, 0);
+
+        tracker.record(InferenceReport {
+            session_id: "default".into(),
+            source: "api".into(),
+            phase: "complete".into(),
+            prompt_tps: Some(300.0),
+            decode_tps: Some(25.0),
+            prompt_tokens: Some(150),
+            decode_tokens: Some(30),
+            ttft_ms: Some(500.0),
+            context_tokens: Some(300),
+        });
+
+        let (_, models, history) = tracker.aggregate(&["default".to_owned()]);
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[0].model.as_deref(), Some("Alpha-7B.gguf"));
+        assert_eq!(history[1].model.as_deref(), Some("Beta-32B.gguf"));
+
+        let alpha = models.iter().find(|m| m.model == "Alpha-7B.gguf").unwrap();
+        let beta = models.iter().find(|m| m.model == "Beta-32B.gguf").unwrap();
+        assert_eq!(alpha.throughput.completed_requests, 1);
+        assert_eq!(alpha.throughput.avg_tg_tps, Some(80.0));
+        assert_eq!(beta.throughput.completed_requests, 1);
+        assert_eq!(beta.throughput.avg_tg_tps, Some(25.0));
+    }
+
+    #[test]
+    fn complete_reports_estimate_pp_tps_from_ttft_when_prompt_tokens_positive() {
+        let tracker = ThroughputTracker::default();
+        tracker.set_session_model("default", "OpenAI-Proxy.gguf");
+        tracker.record(InferenceReport {
+            session_id: "default".into(),
+            source: "api".into(),
+            phase: "complete".into(),
+            prompt_tps: None,
+            decode_tps: Some(42.0),
+            prompt_tokens: Some(500),
+            decode_tokens: Some(50),
+            ttft_ms: Some(250.0),
+            context_tokens: Some(500),
+        });
+        tracker.record(InferenceReport {
+            session_id: "default".into(),
+            source: "api".into(),
+            phase: "complete".into(),
+            prompt_tps: None,
+            decode_tps: Some(44.0),
+            prompt_tokens: Some(0),
+            decode_tokens: Some(20),
+            ttft_ms: Some(120.0),
+            context_tokens: Some(550),
+        });
+
+        let (_, models, history) = tracker.aggregate(&["default".to_owned()]);
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[0].pp_tps, Some(2000.0));
+        assert!(history[0].pp_estimated);
+        assert_eq!(history[1].pp_tps, None);
+        assert!(!history[1].pp_estimated);
+        assert_eq!(history[1].ttft_ms, Some(120.0));
+
+        let model = models
+            .iter()
+            .find(|m| m.model == "OpenAI-Proxy.gguf")
+            .unwrap();
+        assert!(model.last_pp_estimated);
+        assert_eq!(model.throughput.avg_pp_tps, Some(2000.0));
+        assert_eq!(model.throughput.avg_ttft_ms, Some(185.0));
     }
 
     #[test]
@@ -542,6 +854,7 @@ mod tests {
         let llama = json!({
             "timings": {
                 "prompt_n": 100,
+                "cache_n": 40,
                 "prompt_ms": 200.0,
                 "prompt_per_second": 500.0,
                 "predicted_n": 50,
@@ -554,13 +867,20 @@ mod tests {
         assert_eq!(extracted.decode_tps, Some(50.0));
         assert_eq!(extracted.prompt_tokens, Some(100));
         assert_eq!(extracted.decode_tokens, Some(50));
+        assert_eq!(extracted.context_tokens, Some(140));
 
         let vllm = json!({
-            "usage": { "prompt_tokens": 200, "completion_tokens": 51 },
+            "usage": {
+                "prompt_tokens": 200,
+                "completion_tokens": 51,
+                "prompt_tokens_details": { "cached_tokens": 50 }
+            },
             "metrics": { "generation_time_ms": 1000.0 }
         });
         let extracted_vllm = extract_timings_from_json(&vllm, None, None);
+        assert_eq!(extracted_vllm.prompt_tokens, Some(150));
         assert_eq!(extracted_vllm.decode_tps, Some(50.0));
         assert_eq!(extracted_vllm.decode_tokens, Some(51));
+        assert_eq!(extracted_vllm.context_tokens, Some(200));
     }
 }

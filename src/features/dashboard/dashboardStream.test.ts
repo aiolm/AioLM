@@ -6,6 +6,7 @@ import {
   emptyStreamState,
   RESOURCE_HISTORY_LIMIT,
   STREAM_EVENT_LIMIT,
+  THROUGHPUT_HISTORY_LIMIT,
   visibleTerminalLines,
 } from "./dashboardStream";
 
@@ -154,5 +155,41 @@ describe("dashboard stream reducer", () => {
     );
     expect(switched.terminalSessionId).toBe("extra-1");
     expect(switched.terminalLines.map((entry) => entry.text)).toEqual(["b"]);
+  });
+
+  it("forwards modelThroughput and caps throughputHistory at THROUGHPUT_HISTORY_LIMIT", () => {
+    const points = Array.from({ length: THROUGHPUT_HISTORY_LIMIT + 10 }, (_, idx) => ({
+      seq: idx + 1,
+      timestampMs: 1_700_000_000_000 + idx * 1000,
+      sessionId: "default",
+      model: "Main.gguf",
+      source: "chat",
+      ppTps: 500 + idx,
+      tgTps: 40 + idx,
+    }));
+    const modelThroughput = [
+      {
+        model: "Main.gguf",
+        throughput: {
+          avgPpTps: 525,
+          avgTgTps: 65,
+          completedRequests: THROUGHPUT_HISTORY_LIMIT + 10,
+          totalPromptTokens: 1000,
+          totalDecodeTokens: 500,
+        },
+        lastPpEstimated: false,
+        lastActivityMs: 1_700_000_050_000,
+      },
+    ];
+    const state = applyStreamFrame(
+      emptyStreamState(),
+      frame({
+        modelThroughput,
+        throughputHistory: { epoch: 20, lastSeq: points.length, reset: true, points },
+      }),
+    );
+    expect(state.snapshot?.modelThroughput).toEqual(modelThroughput);
+    expect(state.snapshot?.throughputHistory).toHaveLength(THROUGHPUT_HISTORY_LIMIT);
+    expect(state.snapshot?.throughputHistory[0]?.seq).toBe(11);
   });
 });

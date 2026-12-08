@@ -59,6 +59,8 @@ pub struct ResourcePoint {
 #[serde(rename_all = "camelCase")]
 pub struct SystemStatus {
     pub cpu_percent: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu_frequency_mhz: Option<u32>,
     pub cpu_name: String,
     pub logical_cores: u32,
     /// Omitted when the platform does not report physical cores.
@@ -67,6 +69,12 @@ pub struct SystemStatus {
     pub ram_used_bytes: Option<u64>,
     pub ram_total_bytes: Option<u64>,
     pub ram_percent: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ram_speed_mts: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ram_type: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ram_unified: bool,
     pub gpus: Vec<GpuTelemetry>,
 }
 
@@ -81,6 +89,7 @@ pub struct SystemTelemetry {
 #[derive(Clone, Debug)]
 struct CachedSample {
     cpu_percent: Option<f64>,
+    cpu_frequency_mhz: Option<u32>,
     ram_used_bytes: Option<u64>,
     ram_total_bytes: Option<u64>,
     ram_percent: Option<f64>,
@@ -97,6 +106,7 @@ struct GpuProbeFlags {
 
 struct SamplerState {
     hardware: crate::hardware::DeviceProfile,
+    ram_info: super::ram_info::RamHardwareInfo,
     last_cpu_times: Option<(u64, u64, u64)>,
     probes: GpuProbeFlags,
     history_epoch: u64,
@@ -109,6 +119,7 @@ impl SamplerState {
     fn new() -> Self {
         Self {
             hardware: crate::hardware::detect(),
+            ram_info: super::ram_info::detect_ram_info(),
             last_cpu_times: None,
             probes: GpuProbeFlags::default(),
             history_epoch: next_stream_epoch(),
@@ -122,12 +133,16 @@ impl SamplerState {
         let cached = self.last_sample.as_ref();
         SystemStatus {
             cpu_percent: cached.and_then(|sample| sample.cpu_percent),
+            cpu_frequency_mhz: cached.and_then(|sample| sample.cpu_frequency_mhz),
             cpu_name: self.hardware.cpu.name.clone(),
             logical_cores: self.hardware.cpu.logical_cores,
             physical_cores: self.hardware.cpu.physical_cores,
             ram_used_bytes: cached.and_then(|sample| sample.ram_used_bytes),
             ram_total_bytes: cached.and_then(|sample| sample.ram_total_bytes),
             ram_percent: cached.and_then(|sample| sample.ram_percent),
+            ram_speed_mts: self.ram_info.speed_mts,
+            ram_type: self.ram_info.ram_type.clone(),
+            ram_unified: self.ram_info.unified,
             gpus: cached.map(|sample| sample.gpus.clone()).unwrap_or_default(),
         }
     }
@@ -137,6 +152,12 @@ pub struct SystemSampler {
     state: Mutex<SamplerState>,
     #[cfg(windows)]
     windows_gpu: Mutex<Option<Option<super::windows_gpu::WindowsGpuMonitor>>>,
+    #[cfg(windows)]
+    windows_cpu_clock: Mutex<Option<Option<super::windows_gpu::WindowsCpuClockMonitor>>>,
+    #[cfg(target_os = "linux")]
+    linux_drm_energy: Mutex<super::unix_gpu::DrmEnergyCache>,
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+    macos_silicon: Mutex<Option<Option<super::macos_sensors::MacosAppleSiliconMonitor>>>,
 }
 
 impl Default for SystemSampler {
@@ -151,6 +172,12 @@ impl SystemSampler {
             state: Mutex::new(SamplerState::new()),
             #[cfg(windows)]
             windows_gpu: Mutex::new(None),
+            #[cfg(windows)]
+            windows_cpu_clock: Mutex::new(None),
+            #[cfg(target_os = "linux")]
+            linux_drm_energy: Mutex::new(super::unix_gpu::DrmEnergyCache::new()),
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            macos_silicon: Mutex::new(None),
         }
     }
 
@@ -199,6 +226,21 @@ impl SystemSampler {
         };
 
         let (cpu_percent, next_cpu_times) = sample_cpu_percent(prev_cpu_times);
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        let apple_silicon_sample = {
+            let mut guard = self.macos_silicon.lock().unwrap_or_else(|e| e.into_inner());
+            let monitor =
+                guard.get_or_insert_with(super::macos_sensors::MacosAppleSiliconMonitor::new);
+            monitor
+                .as_mut()
+                .map(super::macos_sensors::MacosAppleSiliconMonitor::sample)
+        };
+        let cpu_frequency_mhz = sample_cpu_frequency_mhz(
+            #[cfg(windows)]
+            &self.windows_cpu_clock,
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            apple_silicon_sample,
+        );
         let (ram_used_bytes, ram_total_bytes) = sample_ram_usage();
         let ram_percent = match (ram_used_bytes, ram_total_bytes) {
             (Some(used), Some(total)) if total > 0 => Some((used as f64) / (total as f64) * 100.0),
@@ -209,6 +251,10 @@ impl SystemSampler {
             probes,
             #[cfg(windows)]
             &self.windows_gpu,
+            #[cfg(target_os = "linux")]
+            &self.linux_drm_energy,
+            #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+            apple_silicon_sample,
         );
 
         let mut point = build_resource_point(
@@ -233,6 +279,7 @@ impl SystemSampler {
         }
         guard.last_sample = Some(CachedSample {
             cpu_percent,
+            cpu_frequency_mhz,
             ram_used_bytes,
             ram_total_bytes,
             ram_percent,
@@ -390,9 +437,89 @@ fn sample_cpu_percent(prev: Option<(u64, u64, u64)>) -> (Option<f64>, Option<(u6
     (percent, Some(curr))
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
+fn sample_cpu_percent(prev: Option<(u64, u64, u64)>) -> (Option<f64>, Option<(u64, u64, u64)>) {
+    super::macos_sensors::sample_cpu_percent(prev)
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn sample_cpu_percent(_prev: Option<(u64, u64, u64)>) -> (Option<f64>, Option<(u64, u64, u64)>) {
     (None, None)
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn average_linux_cpufreq_khz(khz_values: &[u64]) -> Option<u32> {
+    let mut sum = 0.0_f64;
+    let mut count = 0_usize;
+    for &khz in khz_values {
+        if khz > 0 {
+            sum += khz as f64;
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return None;
+    }
+    let mhz = (sum / (count as f64) / 1000.0).round();
+    if !mhz.is_finite() || mhz <= 0.0 {
+        return None;
+    }
+    Some((mhz as u64).min(20_000) as u32)
+}
+
+#[cfg(windows)]
+fn sample_cpu_frequency_mhz(
+    windows_cpu_clock: &Mutex<Option<Option<super::windows_gpu::WindowsCpuClockMonitor>>>,
+) -> Option<u32> {
+    let mut guard = windows_cpu_clock.lock().unwrap_or_else(|e| e.into_inner());
+    let monitor = guard.get_or_insert_with(super::windows_gpu::WindowsCpuClockMonitor::new);
+    monitor
+        .as_mut()
+        .and_then(super::windows_gpu::WindowsCpuClockMonitor::sample_mhz)
+}
+
+#[cfg(target_os = "linux")]
+fn sample_cpu_frequency_mhz() -> Option<u32> {
+    let Ok(entries) = std::fs::read_dir("/sys/devices/system/cpu") else {
+        return None;
+    };
+    let mut values = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        let Some(suffix) = name_str.strip_prefix("cpu") else {
+            continue;
+        };
+        if suffix.is_empty() || !suffix.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(raw) = std::fs::read_to_string(entry.path().join("cpufreq/scaling_cur_freq")) else {
+            continue;
+        };
+        if let Ok(khz) = raw.trim().parse::<u64>() {
+            values.push(khz);
+        }
+    }
+    average_linux_cpufreq_khz(&values)
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+fn sample_cpu_frequency_mhz(
+    apple_silicon: Option<super::macos_sensors::AppleSiliconSample>,
+) -> Option<u32> {
+    apple_silicon.and_then(|sample| sample.cpu_frequency_mhz)
+}
+
+#[cfg(all(target_os = "macos", not(target_arch = "aarch64")))]
+fn sample_cpu_frequency_mhz() -> Option<u32> {
+    super::macos_sensors::sample_intel_cpu_freq_mhz()
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+fn sample_cpu_frequency_mhz() -> Option<u32> {
+    None
 }
 
 #[cfg(windows)]
@@ -437,7 +564,12 @@ fn sample_ram_usage() -> (Option<u64>, Option<u64>) {
     parse_linux_meminfo_usage(&meminfo)
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
+fn sample_ram_usage() -> (Option<u64>, Option<u64>) {
+    super::macos_sensors::sample_ram_usage()
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 fn sample_ram_usage() -> (Option<u64>, Option<u64>) {
     (None, crate::hardware_memory::system_memory_bytes())
 }
@@ -532,6 +664,10 @@ fn sample_gpus(
     hardware: &crate::hardware::DeviceProfile,
     mut probes: GpuProbeFlags,
     #[cfg(windows)] windows_gpu: &Mutex<Option<Option<super::windows_gpu::WindowsGpuMonitor>>>,
+    #[cfg(target_os = "linux")] linux_drm_energy: &Mutex<super::unix_gpu::DrmEnergyCache>,
+    #[cfg(all(target_os = "macos", target_arch = "aarch64"))] apple_silicon: Option<
+        super::macos_sensors::AppleSiliconSample,
+    >,
 ) -> (Vec<GpuTelemetry>, GpuProbeFlags) {
     let has_nvidia = hardware
         .gpus
@@ -549,6 +685,10 @@ fn sample_gpus(
         &mut probes,
         #[cfg(windows)]
         windows_gpu,
+        #[cfg(target_os = "linux")]
+        linux_drm_energy,
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        apple_silicon,
     );
     if live.is_empty() {
         (static_gpu_fallback(hardware), probes)
@@ -611,26 +751,53 @@ fn platform_gpus(
     hardware: &crate::hardware::DeviceProfile,
     nvidia: Vec<GpuTelemetry>,
     _probes: &mut GpuProbeFlags,
+    linux_drm_energy: &Mutex<super::unix_gpu::DrmEnergyCache>,
 ) -> Vec<GpuTelemetry> {
-    let drm =
-        super::unix_gpu::read_drm_cards(std::path::Path::new("/sys/class/drm"), &hardware.gpus);
+    let mut cache = linux_drm_energy.lock().unwrap_or_else(|e| e.into_inner());
+    let drm = super::unix_gpu::read_drm_cards_with_energy(
+        std::path::Path::new("/sys/class/drm"),
+        &hardware.gpus,
+        &mut cache,
+        Instant::now(),
+    );
     merge_gpu_telemetry(nvidia, drm)
 }
 
 /// macOS: IOAccelerator performance statistics (utilization, GPU-held memory,
-/// and on discrete AMD GPUs dedicated VRAM and temperature).
+/// Metal unified working-set budget, and Apple Silicon/AMD temperature + power).
 #[cfg(target_os = "macos")]
 fn platform_gpus(
     hardware: &crate::hardware::DeviceProfile,
     nvidia: Vec<GpuTelemetry>,
     probes: &mut GpuProbeFlags,
+    #[cfg(target_arch = "aarch64")] apple_silicon: Option<super::macos_sensors::AppleSiliconSample>,
 ) -> Vec<GpuTelemetry> {
-    if !nvidia.is_empty() || probes.ioreg_missing {
-        return nvidia;
+    let mut gpus = if !nvidia.is_empty() || probes.ioreg_missing {
+        nvidia
+    } else {
+        let (accelerators, missing) = super::unix_gpu::query_ioreg_accelerators(GPU_QUERY_TIMEOUT);
+        probes.ioreg_missing |= missing;
+        super::unix_gpu::accelerators_to_telemetry(accelerators, &hardware.gpus)
+    };
+
+    for gpu in &mut gpus {
+        if gpu.vendor == "apple" {
+            if gpu.vram_total_bytes.is_none() {
+                gpu.vram_total_bytes =
+                    super::macos_sensors::metal_recommended_max_working_set_bytes();
+            }
+            #[cfg(target_arch = "aarch64")]
+            if let Some(sample) = apple_silicon {
+                if gpu.temperature_c.is_none() {
+                    gpu.temperature_c = sample.gpu_temperature_c;
+                }
+                if gpu.power_watts.is_none() {
+                    gpu.power_watts = sample.gpu_power_watts;
+                }
+            }
+        }
     }
-    let (accelerators, missing) = super::unix_gpu::query_ioreg_accelerators(GPU_QUERY_TIMEOUT);
-    probes.ioreg_missing |= missing;
-    super::unix_gpu::accelerators_to_telemetry(accelerators, &hardware.gpus)
+    gpus
 }
 
 #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
@@ -752,5 +919,15 @@ mod tests {
         assert_eq!(multi.gpus[1].index, 1);
         assert_eq!(multi.gpus[1].vram_used_bytes, Some(8 << 30));
         assert_eq!(multi.gpus[1].utilization_percent, Some(10.0));
+    }
+
+    #[test]
+    fn averages_linux_cpufreq_khz_ignoring_zeros() {
+        assert_eq!(average_linux_cpufreq_khz(&[]), None);
+        assert_eq!(average_linux_cpufreq_khz(&[0, 0]), None);
+        assert_eq!(
+            average_linux_cpufreq_khz(&[0, 3_200_000, 4_800_000]),
+            Some(4000)
+        );
     }
 }

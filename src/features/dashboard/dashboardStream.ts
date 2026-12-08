@@ -10,7 +10,8 @@ import type {
 
 /** Chart windows match the backend's bounded rings (120 samples each). */
 export const RESOURCE_HISTORY_LIMIT = 120;
-export const THROUGHPUT_HISTORY_LIMIT = 120;
+/** Completed requests kept for the speed charts; matches the backend's history. */
+export const THROUGHPUT_HISTORY_LIMIT = 50;
 export const STREAM_EVENT_LIMIT = 100;
 export const STREAM_TERMINAL_LINES_LIMIT = 300;
 
@@ -123,6 +124,7 @@ export function applyStreamFrame(
       api: frame.api,
       system: { ...frame.system, history: resourceHistory },
       throughput: frame.throughput,
+      ...(frame.modelThroughput ? { modelThroughput: frame.modelThroughput } : {}),
       throughputHistory,
       sessions: frame.sessions,
       events,

@@ -54,6 +54,7 @@ export interface ResourcePoint {
 /** Current host CPU/RAM/GPU readings without chart history. */
 export interface SystemStatus {
   cpuPercent?: number | null;
+  cpuFrequencyMhz?: number | null;
   cpuName: string;
   logicalCores: number;
   /** Absent when the platform does not report physical cores. */
@@ -61,6 +62,9 @@ export interface SystemStatus {
   ramUsedBytes?: number | null;
   ramTotalBytes?: number | null;
   ramPercent?: number | null;
+  ramSpeedMts?: number | null;
+  ramType?: string | null;
+  ramUnified?: boolean;
   gpus: GpuTelemetry[];
 }
 
@@ -75,20 +79,38 @@ export interface ThroughputStats {
   lastTgTps?: number | null;
   avgPpTps?: number | null;
   avgTgTps?: number | null;
+  lastTtftMs?: number | null;
+  avgTtftMs?: number | null;
   completedRequests: number;
   totalPromptTokens: number;
   totalDecodeTokens: number;
 }
 
+export interface ModelThroughputStats {
+  model: string;
+  throughput: ThroughputStats;
+  lastPpEstimated?: boolean;
+  lastActivityMs?: number | null;
+}
+
+/** One completed request's speeds and the context they ran at. */
 export interface ThroughputPoint {
   /** Ascending tracker sequence number (stream cursor). */
   seq?: number;
   timestampMs: number;
   sessionId: string;
+  /** Display name of the model the session served when the request ran. */
+  model?: string | null;
   source: string;
-  phase: string;
+  contextTokens?: number | null;
+  /** Prompt tokens this request processed; cached ones are not counted. */
+  promptTokens?: number | null;
+  decodeTokens?: number | null;
   ppTps?: number | null;
+  /** `ppTps` comes from the time to the first token, not engine timings. */
+  ppEstimated?: boolean;
   tgTps?: number | null;
+  ttftMs?: number | null;
 }
 
 export interface InferenceReport {
@@ -100,6 +122,8 @@ export interface InferenceReport {
   promptTokens?: number | null;
   decodeTokens?: number | null;
   ttftMs?: number | null;
+  /** Prompt tokens in context when the request started, cached ones included. */
+  contextTokens?: number | null;
 }
 
 export interface ApiListenerSnapshot {
@@ -130,6 +154,7 @@ export interface DashboardSnapshot {
   api: ApiListenerSnapshot;
   system: SystemTelemetry;
   throughput: ThroughputStats;
+  modelThroughput?: ModelThroughputStats[];
   throughputHistory: ThroughputPoint[];
   sessions: SessionTelemetry[];
   events: TelemetryEvent[];
@@ -184,6 +209,7 @@ export interface DashboardStreamFrame {
   system: SystemStatus;
   resourceHistory: HistoryDelta<ResourcePoint>;
   throughput: ThroughputStats;
+  modelThroughput?: ModelThroughputStats[];
   throughputHistory: HistoryDelta<ThroughputPoint>;
   sessions: SessionTelemetry[];
   events: EventDelta;

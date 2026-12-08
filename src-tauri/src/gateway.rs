@@ -962,6 +962,7 @@ struct GatewayTelemetryTap {
     decode_tps: Option<f64>,
     prompt_tokens: Option<u64>,
     decode_tokens: Option<u64>,
+    context_tokens: Option<u64>,
     sse_pending: Vec<u8>,
     sse_cursor: usize,
     sse_scan_from: usize,
@@ -1003,6 +1004,7 @@ impl GatewayTelemetryTap {
             decode_tps: None,
             prompt_tokens: None,
             decode_tokens: None,
+            context_tokens: None,
             sse_pending: Vec::new(),
             sse_cursor: 0,
             sse_scan_from: 0,
@@ -1040,6 +1042,9 @@ impl GatewayTelemetryTap {
         if extracted.decode_tokens.is_some() {
             self.decode_tokens = extracted.decode_tokens;
         }
+        if extracted.context_tokens.is_some() {
+            self.context_tokens = extracted.context_tokens;
+        }
 
         let Some(telemetry) = self.telemetry.as_ref() else {
             return;
@@ -1062,6 +1067,7 @@ impl GatewayTelemetryTap {
                 prompt_tokens: self.prompt_tokens,
                 decode_tokens: self.decode_tokens,
                 ttft_ms: self.first_token_ms,
+                context_tokens: self.context_tokens,
             });
         }
     }
@@ -1197,6 +1203,7 @@ impl GatewayTelemetryTap {
             prompt_tokens: self.prompt_tokens,
             decode_tokens: self.decode_tokens,
             ttft_ms: self.first_token_ms,
+            context_tokens: self.context_tokens,
         });
         let elapsed_ms = self.started_at.elapsed().as_millis();
         let mut detail = format!("API {} · {} · {elapsed_ms}ms", self.endpoint, self.model_id);
@@ -1466,15 +1473,13 @@ mod telemetry_tap_tests {
         tap.flush_sse();
         tap.finish();
 
-        let (stats, history) = telemetry.throughput.aggregate(&["default".to_owned()]);
+        let (stats, _models, history) = telemetry.throughput.aggregate(&["default".to_owned()]);
         assert_eq!(stats.completed_requests, 1);
         assert_eq!(stats.total_prompt_tokens, 32);
         assert_eq!(stats.total_decode_tokens, 16);
         assert_eq!(stats.last_pp_tps, Some(320.0));
         assert_eq!(stats.last_tg_tps, Some(64.0));
-        assert!(history
-            .iter()
-            .any(|point| point.source == "api" && point.phase == "complete"));
+        assert!(history.iter().any(|point| point.source == "api"));
 
         let events = telemetry.events.list(None, None);
         assert_eq!(events.len(), 1);
@@ -1502,7 +1507,7 @@ mod telemetry_tap_tests {
         tap.flush_sse();
         tap.finish();
 
-        let (stats, _) = telemetry.throughput.aggregate(&["default".to_owned()]);
+        let (stats, _, _) = telemetry.throughput.aggregate(&["default".to_owned()]);
         assert_eq!(stats.completed_requests, 1);
         assert_eq!(stats.total_prompt_tokens, 12);
         assert_eq!(stats.total_decode_tokens, 4);
