@@ -61,6 +61,13 @@ pub(crate) fn telemetry_clear_events(state: State<'_, AppState>) -> Result<(), A
     Ok(())
 }
 
+/// Clears the overall and per-model inference speed averages, counters and history.
+#[tauri::command]
+pub(crate) fn telemetry_reset_throughput(state: State<'_, AppState>) -> Result<(), AppError> {
+    state.telemetry.reset_throughput_stats();
+    Ok(())
+}
+
 #[tauri::command]
 pub(crate) fn telemetry_terminal_lines(
     state: State<'_, AppState>,

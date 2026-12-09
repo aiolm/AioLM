@@ -15,8 +15,6 @@ interface DashboardProps {
   store: AppStore;
   active: boolean;
   onOpenModels: () => void;
-  onOpenDefaultSettings: () => void;
-  onOpenSessionSettings: (sessionId: string) => void;
   onNavigate: (view: ViewId) => void;
 }
 
@@ -24,20 +22,12 @@ export default function Dashboard({
   store,
   active,
   onOpenModels,
-  onOpenDefaultSettings,
-  onOpenSessionSettings,
   onNavigate,
 }: DashboardProps) {
   const { locale, t } = useI18n();
   const copy = dashboardCopy[locale];
 
-  const telemetry = useDashboardTelemetry({
-    active,
-    store,
-    onOpenModels,
-    onOpenDefaultSettings,
-    onOpenSessionSettings,
-  });
+  const telemetry = useDashboardTelemetry({ active, store });
 
   return (
     <div className="app-page-scroll dashboard-scroll">
@@ -81,17 +71,17 @@ export default function Dashboard({
             unloadingAll={telemetry.unloadingAll}
             copy={copy.sessions}
             onSelectSession={telemetry.selectSession}
-            onStartSession={(id) => void telemetry.startSession(id)}
             onStopSession={(id) => void telemetry.stopSession(id)}
             onUnloadAll={() => void telemetry.unloadAll()}
             onOpenModels={onOpenModels}
-            onOpenSessionSettings={telemetry.openSessionSettings}
             onNavigate={onNavigate}
           />
 
           <DashboardChartsZone
             snapshot={telemetry.snapshot}
             copy={copy.throughput}
+            resetting={telemetry.resettingThroughput}
+            onReset={() => void telemetry.resetThroughput()}
           />
         </div>
 

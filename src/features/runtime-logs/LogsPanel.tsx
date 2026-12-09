@@ -10,31 +10,16 @@ import "./logs.css";
 interface LogsPanelProps {
   store: AppStore;
   active: boolean;
-  onOpenModels: () => void;
-  onOpenDefaultSettings: () => void;
-  onOpenSessionSettings: (sessionId: string) => void;
 }
 
 /**
  * The event log and process terminal on a page of their own, so they can use
  * the full window height. The stream polls only while this view is shown.
  */
-export default function LogsPanel({
-  store,
-  active,
-  onOpenModels,
-  onOpenDefaultSettings,
-  onOpenSessionSettings,
-}: LogsPanelProps) {
+export default function LogsPanel({ store, active }: LogsPanelProps) {
   const { locale, t } = useI18n();
   const copy = dashboardCopy[locale];
-  const telemetry = useDashboardTelemetry({
-    active,
-    store,
-    onOpenModels,
-    onOpenDefaultSettings,
-    onOpenSessionSettings,
-  });
+  const telemetry = useDashboardTelemetry({ active, store });
 
   return (
     <div className="app-page-scroll logs-scroll">

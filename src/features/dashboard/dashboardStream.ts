@@ -6,6 +6,7 @@ import type {
   StreamCursor,
   TelemetryEvent,
   TerminalLine,
+  ThroughputStats,
 } from "../../shared/api/telemetry";
 
 /** Chart windows match the backend's bounded rings (120 samples each). */
@@ -139,6 +140,63 @@ export function applyStreamFrame(
       events: cursorOf(frame.events),
       terminal: terminalCursor,
     },
+  };
+}
+
+function clearedThroughput(stats: ThroughputStats): ThroughputStats {
+  return {
+    livePpTps: stats.livePpTps ?? null,
+    liveTgTps: stats.liveTgTps ?? null,
+    lastPpTps: null,
+    lastTgTps: null,
+    avgPpTps: null,
+    avgTgTps: null,
+    lastTtftMs: null,
+    avgTtftMs: null,
+    completedRequests: 0,
+    totalPromptTokens: 0,
+    totalDecodeTokens: 0,
+  };
+}
+
+function hasLiveRate(stats: ThroughputStats): boolean {
+  return (stats.livePpTps ?? 0) > 0 || (stats.liveTgTps ?? 0) > 0;
+}
+
+/**
+ * Mirror a backend throughput reset locally: completed-request speeds, counters
+ * and history go, live rates of requests still streaming stay. The throughput
+ * cursor is dropped so the next frame resyncs to the backend's new history epoch.
+ */
+export function clearThroughputState(state: DashboardStreamState): DashboardStreamState {
+  const cursors = { ...state.cursors };
+  delete cursors.throughput;
+  const snapshot = state.snapshot;
+  if (!snapshot) return { ...state, cursors };
+  return {
+    ...state,
+    snapshot: {
+      ...snapshot,
+      throughput: clearedThroughput(snapshot.throughput),
+      ...(snapshot.modelThroughput
+        ? {
+            modelThroughput: snapshot.modelThroughput
+              .filter((entry) => hasLiveRate(entry.throughput))
+              .map((entry) => ({
+                ...entry,
+                throughput: clearedThroughput(entry.throughput),
+                lastPpEstimated: false,
+                lastActivityMs: null,
+              })),
+          }
+        : {}),
+      throughputHistory: [],
+      sessions: snapshot.sessions.map((session) => ({
+        ...session,
+        throughput: clearedThroughput(session.throughput),
+      })),
+    },
+    cursors,
   };
 }
 

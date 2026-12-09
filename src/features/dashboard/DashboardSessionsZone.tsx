@@ -23,11 +23,9 @@ interface DashboardSessionsZoneProps {
   unloadingAll: boolean;
   copy: DashboardCopy["sessions"];
   onSelectSession: (sessionId: string) => void;
-  onStartSession: (sessionId: string) => void;
   onStopSession: (sessionId: string) => void;
   onUnloadAll: () => void;
   onOpenModels: () => void;
-  onOpenSessionSettings: (sessionId: string) => void;
   onNavigate: (view: ViewId) => void;
 }
 
@@ -87,11 +85,9 @@ export default function DashboardSessionsZone({
   unloadingAll,
   copy,
   onSelectSession,
-  onStartSession,
   onStopSession,
   onUnloadAll,
   onOpenModels,
-  onOpenSessionSettings,
   onNavigate,
 }: DashboardSessionsZoneProps) {
   const [urlCopied, setUrlCopied] = useState(false);
@@ -123,10 +119,6 @@ export default function DashboardSessionsZone({
     (session) => session.state === "running" || session.state === "starting",
   ).length;
 
-  const isSelectedBusy =
-    unloadingAll ||
-    (selectedSession !== undefined &&
-      (busySessionId === selectedSession.id || selectedSession.state === "stopping"));
   const isSelectedActive =
     selectedSession?.state === "running" || selectedSession?.state === "starting";
 
@@ -301,30 +293,15 @@ export default function DashboardSessionsZone({
             />
           </button>
 
-          {selectedSession ? (
-            <>
-              <button
-                type="button"
-                className="app-button app-button--secondary app-button--sm"
-                onClick={() => onOpenSessionSettings(selectedSession.id)}
-              >
-                {copy.settingsAction}
-              </button>
-              <button
-                type="button"
-                className={`app-button app-button--sm ${
-                  isSelectedActive ? "app-button--danger" : "app-button--primary"
-                }`}
-                disabled={isSelectedBusy}
-                onClick={() =>
-                  isSelectedActive
-                    ? onStopSession(selectedSession.id)
-                    : onStartSession(selectedSession.id)
-                }
-              >
-                {isSelectedActive ? copy.unloadAction : copy.startAction}
-              </button>
-            </>
+          {selectedSession && isSelectedActive ? (
+            <button
+              type="button"
+              className="app-button app-button--danger app-button--sm"
+              disabled={unloadingAll || busySessionId === selectedSession.id}
+              onClick={() => onStopSession(selectedSession.id)}
+            >
+              {copy.unloadAction}
+            </button>
           ) : null}
         </div>
       </div>

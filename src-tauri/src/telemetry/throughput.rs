@@ -346,6 +346,30 @@ impl ThroughputTracker {
         }
     }
 
+    /// Clears completed-request counters, averages and the speed history for
+    /// every scope (overall, per model, per session). Session model attribution
+    /// and in-flight live rates stay, so a request streaming during the reset
+    /// keeps its live reading and counts as the first sample afterwards. The
+    /// history ring gets a new epoch, so Dashboard cursors resync to empty.
+    pub fn reset_stats(&self) {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let inner = &mut *guard;
+        for session in inner.sessions.values_mut() {
+            *session = SessionThroughput {
+                model: session.model.take(),
+                live_pp_tps: session.live_pp_tps,
+                live_tg_tps: session.live_tg_tps,
+                live_updated_at: session.live_updated_at,
+                ..SessionThroughput::default()
+            };
+        }
+        let sessions = std::mem::take(&mut inner.sessions);
+        *inner = TrackerInner {
+            sessions,
+            ..TrackerInner::default()
+        };
+    }
+
     pub fn reset_session_live(&self, session_id: &str) {
         let key = normalize_session_id(session_id);
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -753,6 +777,71 @@ mod tests {
         assert_eq!(default_stats.avg_tg_tps, Some(60.0));
         assert_eq!(default_stats.avg_ttft_ms, Some(310.0));
         assert_eq!(default_stats.total_decode_tokens, 64);
+    }
+
+    #[test]
+    fn reset_stats_clears_completed_speeds_but_keeps_model_binding_and_live_rates() {
+        let tracker = ThroughputTracker::default();
+        tracker.set_session_model("default", "Alpha-7B.gguf");
+        let complete = |pp: f64, tg: f64| InferenceReport {
+            session_id: "default".into(),
+            source: "chat".into(),
+            phase: "complete".into(),
+            prompt_tps: Some(pp),
+            decode_tps: Some(tg),
+            prompt_tokens: Some(100),
+            decode_tokens: Some(20),
+            ttft_ms: Some(200.0),
+            context_tokens: Some(100),
+        };
+        tracker.record(complete(500.0, 50.0));
+        tracker.record(InferenceReport {
+            phase: "live".into(),
+            ..complete(450.0, 45.0)
+        });
+
+        let active = vec!["default".to_owned()];
+        let (_, _, before) = tracker.aggregate_since(&active, None);
+        let old_cursor = StreamCursor {
+            epoch: before.epoch,
+            seq: before.last_seq,
+        };
+
+        tracker.reset_stats();
+
+        let (stats, models, delta) = tracker.aggregate_since(&active, Some(old_cursor));
+        assert_eq!(stats.completed_requests, 0);
+        assert_eq!(stats.total_prompt_tokens, 0);
+        assert_eq!(stats.total_decode_tokens, 0);
+        assert_eq!(stats.avg_pp_tps, None);
+        assert_eq!(stats.last_tg_tps, None);
+        assert_eq!(stats.avg_ttft_ms, None);
+        // The in-flight request keeps its live reading.
+        assert_eq!(stats.live_pp_tps, Some(450.0));
+        assert_eq!(stats.live_tg_tps, Some(45.0));
+        // No completed-request row survives; only the live row for the session's model.
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].model, "Alpha-7B.gguf");
+        assert_eq!(models[0].throughput.completed_requests, 0);
+        assert_eq!(models[0].throughput.avg_tg_tps, None);
+        // A cursor from before the reset resyncs to the empty history.
+        assert!(delta.reset);
+        assert_ne!(delta.epoch, old_cursor.epoch);
+        assert!(delta.points.is_empty());
+
+        let session = tracker.session_stats("default");
+        assert_eq!(session.completed_requests, 0);
+        assert_eq!(session.avg_pp_tps, None);
+
+        // The next completed request is attributed to the same model and starts fresh averages.
+        tracker.record(complete(300.0, 30.0));
+        let (stats, models, history) = tracker.aggregate(&active);
+        assert_eq!(stats.completed_requests, 1);
+        assert_eq!(stats.avg_tg_tps, Some(30.0));
+        assert_eq!(models[0].model, "Alpha-7B.gguf");
+        assert_eq!(models[0].throughput.avg_pp_tps, Some(300.0));
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].seq, 1);
     }
 
     #[test]

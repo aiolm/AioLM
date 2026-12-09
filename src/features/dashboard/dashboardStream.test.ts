@@ -3,6 +3,7 @@ import type { DashboardStreamFrame, TerminalLine } from "../../shared/api/teleme
 import {
   applyStreamFrame,
   buildStreamCursor,
+  clearThroughputState,
   emptyStreamState,
   RESOURCE_HISTORY_LIMIT,
   STREAM_EVENT_LIMIT,
@@ -191,5 +192,75 @@ describe("dashboard stream reducer", () => {
     expect(state.snapshot?.modelThroughput).toEqual(modelThroughput);
     expect(state.snapshot?.throughputHistory).toHaveLength(THROUGHPUT_HISTORY_LIMIT);
     expect(state.snapshot?.throughputHistory[0]?.seq).toBe(11);
+  });
+
+  it("clears completed speeds on a throughput reset but keeps live rates and other cursors", () => {
+    const stats = {
+      livePpTps: 900,
+      liveTgTps: 30,
+      lastPpTps: 800,
+      lastTgTps: 25,
+      avgPpTps: 700,
+      avgTgTps: 20,
+      lastTtftMs: 300,
+      avgTtftMs: 280,
+      completedRequests: 5,
+      totalPromptTokens: 4096,
+      totalDecodeTokens: 512,
+    };
+    const idle = { ...stats, livePpTps: null, liveTgTps: null };
+    const state = applyStreamFrame(
+      emptyStreamState(),
+      frame({
+        throughput: stats,
+        modelThroughput: [
+          { model: "Live-Model.gguf", throughput: stats, lastPpEstimated: true, lastActivityMs: 5 },
+          { model: "Idle-Model.gguf", throughput: idle, lastActivityMs: 4 },
+        ],
+        throughputHistory: {
+          epoch: 20,
+          lastSeq: 1,
+          reset: true,
+          points: [{ seq: 1, timestampMs: 1, sessionId: "default", source: "chat", tgTps: 25 }],
+        },
+        sessions: [
+          {
+            id: "default",
+            name: "Default",
+            state: "running",
+            activeRequests: 1,
+            idleSeconds: 0,
+            throughput: stats,
+          },
+        ],
+      }),
+    );
+
+    const cleared = clearThroughputState(state);
+    expect(cleared.snapshot?.throughput).toMatchObject({
+      livePpTps: 900,
+      liveTgTps: 30,
+      avgPpTps: null,
+      lastTgTps: null,
+      completedRequests: 0,
+      totalPromptTokens: 0,
+    });
+    expect(cleared.snapshot?.modelThroughput?.map((row) => row.model)).toEqual(["Live-Model.gguf"]);
+    expect(cleared.snapshot?.modelThroughput?.[0]).toMatchObject({
+      lastPpEstimated: false,
+      lastActivityMs: null,
+      throughput: { liveTgTps: 30, avgTgTps: null, completedRequests: 0 },
+    });
+    expect(cleared.snapshot?.throughputHistory).toEqual([]);
+    expect(cleared.snapshot?.sessions[0]?.throughput).toMatchObject({
+      liveTgTps: 30,
+      avgTgTps: null,
+      completedRequests: 0,
+    });
+    // The next request resyncs throughput only.
+    const cursor = buildStreamCursor(cleared, "default");
+    expect(cursor.throughput).toBeUndefined();
+    expect(cursor.resources).toEqual(state.cursors.resources);
+    expect(cursor.events).toEqual(state.cursors.events);
   });
 });

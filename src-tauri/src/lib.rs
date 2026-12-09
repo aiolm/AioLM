@@ -405,6 +405,7 @@ pub fn run() {
             commands::telemetry::dashboard_stream,
             commands::telemetry::telemetry_events,
             commands::telemetry::telemetry_clear_events,
+            commands::telemetry::telemetry_reset_throughput,
             commands::telemetry::telemetry_terminal_lines,
             commands::telemetry::telemetry_clear_terminal,
             commands::telemetry::telemetry_record_inference,

@@ -148,6 +148,11 @@ impl TelemetryHub {
         self.throughput.set_session_model(session_id, model);
     }
 
+    /// Starts the Dashboard's inference speed figures over from zero.
+    pub fn reset_throughput_stats(&self) {
+        self.throughput.reset_stats();
+    }
+
     pub fn reset_session_throughput(&self, session_id: &str) {
         self.throughput.reset_session_live(session_id);
     }

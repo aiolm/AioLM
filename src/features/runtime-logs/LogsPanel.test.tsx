@@ -27,9 +27,6 @@ describe("Logs view", () => {
         <LogsPanel
           store={store}
           active={isActive}
-          onOpenModels={vi.fn()}
-          onOpenDefaultSettings={vi.fn()}
-          onOpenSessionSettings={vi.fn()}
         />
       </I18nProvider>
     );

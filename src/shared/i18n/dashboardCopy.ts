@@ -39,6 +39,8 @@ export interface DashboardCopy {
     promptTokensTotal: string;
     decodeTokensTotal: string;
     sendRequestEmpty: string;
+    reset: string;
+    resetHint: string;
   };
   sessions: {
     title: string;
@@ -55,8 +57,6 @@ export interface DashboardCopy {
     idleLabel: string;
     copyUrl: string;
     copiedUrl: string;
-    settingsAction: string;
-    startAction: string;
     unloadAction: string;
     apiListenerLabel: string;
     apiRunning: string;
@@ -130,6 +130,8 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       promptTokensTotal: "Input {value}",
       decodeTokensTotal: "Output {value}",
       sendRequestEmpty: "Send a chat or API request to compare model speeds.",
+      reset: "Reset",
+      resetHint: "Clear the overall and per-model speed averages, request counts and token totals.",
     },
     sessions: {
       title: "Loaded models",
@@ -146,10 +148,8 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       idleLabel: "Idle",
       copyUrl: "Copy",
       copiedUrl: "Copied",
-      settingsAction: "Settings",
-      startAction: "Start",
-      unloadAction: "Unload",
-      apiListenerLabel: "API :{port}",
+      unloadAction: "Unload model",
+      apiListenerLabel: "API server :{port}",
       apiRunning: "Listening",
       apiStopped: "Stopped",
       stateLoaded: "Loaded",
@@ -219,6 +219,8 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       promptTokensTotal: "입력 {value}",
       decodeTokensTotal: "출력 {value}",
       sendRequestEmpty: "채팅 또는 API 요청을 보내면 모델별 추론 속도가 표시됩니다.",
+      reset: "초기화",
+      resetHint: "전체 및 모델별 평균 속도, 요청 수, 토큰 합계를 지웁니다.",
     },
     sessions: {
       title: "로드된 모델",
@@ -235,10 +237,8 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       idleLabel: "유휴",
       copyUrl: "복사",
       copiedUrl: "복사됨",
-      settingsAction: "설정",
-      startAction: "시작",
-      unloadAction: "언로드",
-      apiListenerLabel: "API :{port}",
+      unloadAction: "모델 언로드",
+      apiListenerLabel: "API 서버 :{port}",
       apiRunning: "수신 중",
       apiStopped: "중지됨",
       stateLoaded: "로드됨",
@@ -308,6 +308,8 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       promptTokensTotal: "入力 {value}",
       decodeTokensTotal: "出力 {value}",
       sendRequestEmpty: "チャットまたは API リクエストを送信するとモデル別速度が表示されます。",
+      reset: "リセット",
+      resetHint: "全体およびモデル別の平均速度、リクエスト数、トークン合計を消去します。",
     },
     sessions: {
       title: "読み込み済みモデル",
@@ -324,10 +326,8 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       idleLabel: "待機",
       copyUrl: "コピー",
       copiedUrl: "コピー済み",
-      settingsAction: "設定",
-      startAction: "開始",
-      unloadAction: "アンロード",
-      apiListenerLabel: "API :{port}",
+      unloadAction: "モデルをアンロード",
+      apiListenerLabel: "API サーバー :{port}",
       apiRunning: "待機中",
       apiStopped: "停止",
       stateLoaded: "読み込み済み",
@@ -397,6 +397,8 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       promptTokensTotal: "输入 {value}",
       decodeTokensTotal: "输出 {value}",
       sendRequestEmpty: "发送对话或 API 请求后将显示各模型速度。",
+      reset: "重置",
+      resetHint: "清除整体及各模型的平均速度、请求数和令牌总数。",
     },
     sessions: {
       title: "已加载模型",
@@ -413,10 +415,8 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       idleLabel: "空闲",
       copyUrl: "复制",
       copiedUrl: "已复制",
-      settingsAction: "设置",
-      startAction: "启动",
-      unloadAction: "卸载",
-      apiListenerLabel: "API :{port}",
+      unloadAction: "卸载模型",
+      apiListenerLabel: "API 服务器 :{port}",
       apiRunning: "监听中",
       apiStopped: "已停止",
       stateLoaded: "已加载",

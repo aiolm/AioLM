@@ -239,6 +239,10 @@ export const telemetryEvents = (options?: { sinceSeq?: number; limit?: number })
 export const telemetryClearEvents = (): Promise<void> =>
   invoke<void>("telemetry_clear_events", undefined, "refresh");
 
+/** Resets the Dashboard's overall and per-model inference speed averages, counters and history. */
+export const telemetryResetThroughput = (): Promise<void> =>
+  invoke<void>("telemetry_reset_throughput", undefined, "refresh");
+
 /** Fetches buffered raw stdout/stderr terminal lines for a runtime session. */
 export const telemetryTerminalLines = (
   sessionId: string,

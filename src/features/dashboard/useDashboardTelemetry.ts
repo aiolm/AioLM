@@ -7,6 +7,7 @@ import { pickDefaultSessionId } from "./dashboardFormat";
 import {
   applyStreamFrame,
   buildStreamCursor,
+  clearThroughputState,
   emptyStreamState,
   visibleTerminalLines,
   type DashboardStreamState,
@@ -17,9 +18,6 @@ const POLL_INTERVAL_MS = 1000;
 export interface UseDashboardTelemetryOptions {
   active: boolean;
   store: AppStore;
-  onOpenModels: () => void;
-  onOpenDefaultSettings: () => void;
-  onOpenSessionSettings: (sessionId: string) => void;
 }
 
 /** Tracks whether the native window is minimized; stays `false` outside the desktop app. */
@@ -46,13 +44,7 @@ function useWindowMinimized(enabled: boolean): boolean {
   return enabled && minimized;
 }
 
-export function useDashboardTelemetry({
-  active,
-  store,
-  onOpenModels,
-  onOpenDefaultSettings,
-  onOpenSessionSettings,
-}: UseDashboardTelemetryOptions) {
+export function useDashboardTelemetry({ active, store }: UseDashboardTelemetryOptions) {
   const [snapshot, setSnapshot] = useState<api.DashboardSnapshot | null>(null);
   const [displayedEvents, setDisplayedEvents] = useState<api.TelemetryEvent[]>([]);
   const [terminalLines, setTerminalLines] = useState<api.TerminalLine[]>([]);
@@ -65,6 +57,7 @@ export function useDashboardTelemetry({
   const [terminalSessionOverride, setTerminalSessionOverride] = useState<string | null>(null);
   const [busySessionId, setBusySessionId] = useState<string | null>(null);
   const [unloadingAll, setUnloadingAll] = useState(false);
+  const [resettingThroughput, setResettingThroughput] = useState(false);
 
   // The stream only runs while the Dashboard tab is shown and the window is
   // neither minimized nor hidden, so no sensors are sampled in the background.
@@ -244,43 +237,6 @@ export function useDashboardTelemetry({
 
   const clearActionError = useCallback(() => setActionError(null), []);
 
-  const openSessionSettings = useCallback(
-    (sessionId: string) => {
-      if (sessionId === "default") {
-        onOpenDefaultSettings();
-      } else {
-        onOpenSessionSettings(sessionId);
-      }
-    },
-    [onOpenDefaultSettings, onOpenSessionSettings],
-  );
-
-  const startSession = useCallback(
-    async (sessionId: string) => {
-      setActionError(null);
-      if (sessionId !== "default") {
-        onOpenSessionSettings(sessionId);
-        return;
-      }
-      const cfg = store.getConfig();
-      if (!cfg?.active_model?.trim()) {
-        onOpenModels();
-        return;
-      }
-      setBusySessionId(sessionId);
-      try {
-        await store.start();
-      } catch {
-        // The store publishes default-session launch errors to the header activity center.
-      } finally {
-        await store.refreshStatus().catch(() => undefined);
-        await fetchCycle();
-        if (mountedRef.current) setBusySessionId(null);
-      }
-    },
-    [store, onOpenModels, onOpenSessionSettings, fetchCycle],
-  );
-
   const stopSession = useCallback(
     async (sessionId: string) => {
       setActionError(null);
@@ -348,6 +304,25 @@ export function useDashboardTelemetry({
     }
   }, []);
 
+  const resetThroughput = useCallback(async () => {
+    setActionError(null);
+    setResettingThroughput(true);
+    try {
+      await api.telemetryResetThroughput();
+      if (!mountedRef.current) return;
+      const next = clearThroughputState(streamRef.current);
+      streamRef.current = next;
+      setSnapshot(next.snapshot);
+      // A frame already in flight may predate the reset; the follow-up frame
+      // this queues resyncs to the backend's new throughput history.
+      await fetchCycle();
+    } catch (cause) {
+      if (mountedRef.current) setActionError(errorMessage(cause));
+    } finally {
+      if (mountedRef.current) setResettingThroughput(false);
+    }
+  }, [fetchCycle]);
+
   const clearTerminal = useCallback(async () => {
     const targetId = terminalSessionIdRef.current || "default";
     setActionError(null);
@@ -380,12 +355,12 @@ export function useDashboardTelemetry({
     unloadingAll,
     selectSession,
     selectTerminalSession,
-    openSessionSettings,
-    startSession,
     stopSession,
     unloadAll,
     clearEvents,
     clearTerminal,
+    resettingThroughput,
+    resetThroughput,
     refreshNow,
   };
 }

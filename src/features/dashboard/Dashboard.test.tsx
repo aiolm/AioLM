@@ -40,8 +40,6 @@ describe("Dashboard panel", () => {
   function renderDashboard(active = true) {
     const store = createTestStore({ active_model: "Synthetic-Main.gguf" });
     const onOpenModels = vi.fn();
-    const onOpenDefaultSettings = vi.fn();
-    const onOpenSessionSettings = vi.fn();
     const onNavigate = vi.fn();
 
     const utils = render(
@@ -50,21 +48,17 @@ describe("Dashboard panel", () => {
           store={store}
           active={active}
           onOpenModels={onOpenModels}
-          onOpenDefaultSettings={onOpenDefaultSettings}
-          onOpenSessionSettings={onOpenSessionSettings}
           onNavigate={onNavigate}
         />
       </I18nProvider>,
     );
 
-    return { ...utils, store, onOpenModels, onOpenDefaultSettings, onOpenSessionSettings, onNavigate };
+    return { ...utils, store, onOpenModels, onNavigate };
   }
 
   function renderDashboardWithActivityCenter(active = true) {
     const store = createTestStore({ active_model: "Synthetic-Main.gguf" });
     const onOpenModels = vi.fn();
-    const onOpenDefaultSettings = vi.fn();
-    const onOpenSessionSettings = vi.fn();
     const onNavigate = vi.fn();
 
     const utils = render(
@@ -82,15 +76,13 @@ describe("Dashboard panel", () => {
             store={store}
             active={active}
             onOpenModels={onOpenModels}
-            onOpenDefaultSettings={onOpenDefaultSettings}
-            onOpenSessionSettings={onOpenSessionSettings}
             onNavigate={onNavigate}
           />
         </PanelFeedbackProvider>
       </I18nProvider>,
     );
 
-    return { ...utils, store, onOpenModels, onOpenDefaultSettings, onOpenSessionSettings, onNavigate };
+    return { ...utils, store, onOpenModels, onNavigate };
   }
 
   it("renders the CPU, RAM, GPU usage, and VRAM cards in order, the unified throughput view, and a recent-log preview without tabs or dropdowns", async () => {
@@ -313,7 +305,7 @@ describe("Dashboard panel", () => {
     expect(callsWhenActive).toBeGreaterThanOrEqual(1);
 
     const sessionsZone = screen.getByTestId("dashboard-sessions-zone");
-    fireEvent.click(within(sessionsZone).getByRole("button", { name: "Unload" }));
+    fireEvent.click(within(sessionsZone).getByRole("button", { name: "Unload model" }));
     await waitFor(() => expect(store.stop).toHaveBeenCalledOnce());
 
     fireEvent.click(within(sessionsZone).getByRole("button", { name: "Unload all" }));
@@ -321,7 +313,7 @@ describe("Dashboard panel", () => {
 
     fireEvent.click(within(sessionsZone).getByRole("button", { name: "Load model" }));
     expect(onOpenModels).toHaveBeenCalledOnce();
-    fireEvent.click(within(sessionsZone).getByRole("button", { name: /API :8080/ }));
+    fireEvent.click(within(sessionsZone).getByRole("button", { name: /API server :8080/ }));
     expect(onNavigate).toHaveBeenCalledWith("api");
 
     vi.useFakeTimers();
@@ -332,8 +324,6 @@ describe("Dashboard panel", () => {
             store={store}
             active={false}
             onOpenModels={onOpenModels}
-            onOpenDefaultSettings={vi.fn()}
-            onOpenSessionSettings={vi.fn()}
             onNavigate={onNavigate}
           />
         </I18nProvider>,
@@ -424,6 +414,61 @@ describe("Dashboard panel", () => {
       await within(preview).findByText("No process output captured for this session yet."),
     ).toBeVisible();
     expect(within(preview).getByRole("button", { name: "Clear" })).toBeDisabled();
+  });
+
+  it("resets the overall and per-model inference speeds from the throughput header", async () => {
+    let reset = false;
+    vi.spyOn(api, "telemetryResetThroughput").mockImplementation(async () => {
+      reset = true;
+    });
+    const zeroed = {
+      livePpTps: null,
+      liveTgTps: null,
+      lastPpTps: null,
+      lastTgTps: null,
+      avgPpTps: null,
+      avgTgTps: null,
+      lastTtftMs: null,
+      avgTtftMs: null,
+      completedRequests: 0,
+      totalPromptTokens: 0,
+      totalDecodeTokens: 0,
+    };
+    vi.mocked(api.dashboardStream).mockImplementation(async (cursor) => {
+      const base = buildSyntheticSnapshot();
+      const snapshot: DashboardSnapshot = reset
+        ? {
+            ...base,
+            throughput: zeroed,
+            modelThroughput: [],
+            throughputHistory: [],
+            sessions: base.sessions.map((session) => ({
+              ...session,
+              activeRequests: 0,
+              throughput: zeroed,
+            })),
+          }
+        : base;
+      return frameFromSnapshot(snapshot, cursor);
+    });
+
+    renderDashboard();
+    const tpZone = await screen.findByTestId("dashboard-throughput-zone");
+    expect(await within(tpZone).findByText("12 reqs")).toBeVisible();
+    const resetButton = within(tpZone).getByRole("button", { name: "Reset" });
+    expect(resetButton).toBeEnabled();
+
+    fireEvent.click(resetButton);
+    await waitFor(() => expect(api.telemetryResetThroughput).toHaveBeenCalledOnce());
+    expect(await within(tpZone).findByText("0 reqs")).toBeVisible();
+    expect(within(tpZone).getByText("Input 0")).toBeVisible();
+    expect(within(tpZone).queryByText("Avg 1,500 tok/s")).not.toBeInTheDocument();
+    const tableRegion = within(tpZone).getByRole("region", { name: "Per-model average throughput" });
+    expect(within(tableRegion).queryByText("1,000 tok/s")).not.toBeInTheDocument();
+    expect(within(tableRegion).queryByText("~500 tok/s")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(tpZone).getByRole("button", { name: "Reset" })).toBeDisabled(),
+    );
   });
 
   it("labels loaded model rows by what each figure measures without duplicating throughput rates", async () => {
@@ -547,14 +592,14 @@ describe("Dashboard panel", () => {
     expect(within(workspace).queryByText("Synthetic CUDA out of memory")).not.toBeInTheDocument();
   });
 
-  it("lets store.start handle default session start failures without rendering inline or duplicating notices in ActivityCenter", async () => {
+  it.each(["stopped", "failed", "crashed"] as const)("opens model selection for a %s session even when a startup model is saved", async (state) => {
     const base = buildSyntheticSnapshot();
     const failedSnapshot: DashboardSnapshot = {
       ...base,
       sessions: [
         {
           ...base.sessions[0]!,
-          state: "failed",
+          state,
           url: null,
           pid: null,
           uptimeSeconds: null,
@@ -564,24 +609,16 @@ describe("Dashboard panel", () => {
       ],
     };
     streamSnapshots(failedSnapshot);
-    const { store } = renderDashboardWithActivityCenter();
-    vi.mocked(store.start).mockRejectedValueOnce(new Error("Synthetic default start failed"));
+    const { store, onOpenModels, onNavigate } = renderDashboard();
+    const zone = within(await screen.findByTestId("dashboard-sessions-zone"));
+    await zone.findByRole("button", { name: /Default.*(Stopped|Failed|Crashed)/ });
+    expect(zone.queryByRole("button", { name: /^(Settings|Start|Unload model)$/ })).not.toBeInTheDocument();
 
-    const sessionsZone = await screen.findByTestId("dashboard-sessions-zone");
-    const callsBefore = vi.mocked(api.dashboardStream).mock.calls.length;
-    fireEvent.click(within(sessionsZone).getByRole("button", { name: "Start" }));
-
-    await waitFor(() => expect(store.start).toHaveBeenCalledOnce());
-    await waitFor(() => expect(store.refreshStatus).toHaveBeenCalledOnce());
-    await waitFor(() => expect(vi.mocked(api.dashboardStream).mock.calls.length).toBeGreaterThan(callsBefore));
-
-    const workspace = screen.getByTestId("dashboard-workspace");
-    expect(within(workspace).queryByRole("alert")).not.toBeInTheDocument();
-    expect(within(workspace).queryByText("Synthetic default start failed")).not.toBeInTheDocument();
-
-    const popover = screen.getByTestId("activity-center-popover");
-    expect(popover).toHaveAttribute("hidden");
-    expect(within(popover).queryByRole("alert")).not.toBeInTheDocument();
+    fireEvent.click(zone.getByRole("button", { name: "Load model" }));
+    expect(onOpenModels).toHaveBeenCalledOnce();
+    fireEvent.click(zone.getByRole("button", { name: /API server :8080/ }));
+    expect(onNavigate).toHaveBeenCalledWith("api");
+    expect(store.start).not.toHaveBeenCalled();
   });
 
   it("routes named-session unload errors to ActivityCenter and allows dismissing them", async () => {
@@ -593,7 +630,7 @@ describe("Dashboard panel", () => {
     fireEvent.click(within(sessionsZone).getByRole("button", { name: /Synthetic-Coder\.gguf/ }));
     await waitFor(() => expect(screen.getByText("PID 5200")).toBeVisible());
 
-    fireEvent.click(within(sessionsZone).getByRole("button", { name: "Unload" }));
+    fireEvent.click(within(sessionsZone).getByRole("button", { name: "Unload model" }));
 
     const popover = screen.getByTestId("activity-center-popover");
     await waitFor(() => expect(popover).not.toHaveAttribute("hidden"));
@@ -713,8 +750,6 @@ describe("Dashboard panel", () => {
           store={store}
           active
           onOpenModels={vi.fn()}
-          onOpenDefaultSettings={vi.fn()}
-          onOpenSessionSettings={vi.fn()}
           onNavigate={vi.fn()}
         />
       </I18nProvider>,

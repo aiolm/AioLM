@@ -7,6 +7,7 @@ import {
   telemetryClearTerminal,
   telemetryEvents,
   telemetryRecordInference,
+  telemetryResetThroughput,
   telemetryTerminalLines,
 } from "./telemetry.ts";
 
@@ -59,6 +60,9 @@ describe("telemetry IPC api", () => {
 
     await telemetryClearTerminal("default");
     expect(invoke).toHaveBeenLastCalledWith("telemetry_clear_terminal", { sessionId: "default" }, "refresh");
+
+    await telemetryResetThroughput();
+    expect(invoke).toHaveBeenLastCalledWith("telemetry_reset_throughput", undefined, "refresh");
 
     const report = {
       sessionId: "default",

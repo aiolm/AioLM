@@ -12,6 +12,8 @@ import {
 interface DashboardChartsZoneProps {
   snapshot: DashboardSnapshot | null;
   copy: DashboardCopy["throughput"];
+  resetting?: boolean;
+  onReset?: () => void;
 }
 
 const EMPTY_THROUGHPUT: ThroughputStats = {
@@ -35,11 +37,17 @@ function positiveRate(value: number | null | undefined): number | null {
 export default function DashboardChartsZone({
   snapshot,
   copy,
+  resetting = false,
+  onReset,
 }: DashboardChartsZoneProps) {
   const overall = snapshot?.throughput ?? EMPTY_THROUGHPUT;
   const sessions = snapshot?.sessions ?? [];
   const totalActiveRequests = sessions.reduce((acc, session) => acc + session.activeRequests, 0);
   const modelRows = buildModelThroughputRows(snapshot);
+  const hasRecordedSpeeds =
+    overall.completedRequests > 0 ||
+    modelRows.some((row) => row.throughput.completedRequests > 0) ||
+    (snapshot?.throughputHistory.length ?? 0) > 0;
 
   const livePp = positiveRate(overall.livePpTps);
   const liveTg = positiveRate(overall.liveTgTps);
@@ -67,13 +75,26 @@ export default function DashboardChartsZone({
         <div className="dashboard-zone-header-left">
           <h2 className="dashboard-zone-title">{copy.sectionTitle}</h2>
         </div>
-        <div className="dashboard-tp-totals app-mono">
-          <span>{copy.requestsCount.replace("{count}", String(overall.completedRequests))}</span>
-          <span className={totalActiveRequests > 0 ? "is-active" : undefined}>
-            {copy.activeRequests.replace("{count}", String(totalActiveRequests))}
-          </span>
-          <span>{copy.promptTokensTotal.replace("{value}", formatTokenCount(overall.totalPromptTokens))}</span>
-          <span>{copy.decodeTokensTotal.replace("{value}", formatTokenCount(overall.totalDecodeTokens))}</span>
+        <div className="dashboard-zone-actions">
+          <div className="dashboard-tp-totals app-mono">
+            <span>{copy.requestsCount.replace("{count}", String(overall.completedRequests))}</span>
+            <span className={totalActiveRequests > 0 ? "is-active" : undefined}>
+              {copy.activeRequests.replace("{count}", String(totalActiveRequests))}
+            </span>
+            <span>{copy.promptTokensTotal.replace("{value}", formatTokenCount(overall.totalPromptTokens))}</span>
+            <span>{copy.decodeTokensTotal.replace("{value}", formatTokenCount(overall.totalDecodeTokens))}</span>
+          </div>
+          {onReset ? (
+            <button
+              type="button"
+              className="app-button app-button--secondary app-button--sm"
+              title={copy.resetHint}
+              disabled={!hasRecordedSpeeds || resetting}
+              onClick={onReset}
+            >
+              {copy.reset}
+            </button>
+          ) : null}
         </div>
       </div>
 

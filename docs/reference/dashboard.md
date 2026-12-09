@@ -41,7 +41,7 @@ When `nvidia-smi` reports a GPU, its row is used for that card, and the platform
 
 The list shows the default session first, then every named session the app is tracking, whatever its state; the count beside the title is running sessions out of all listed. Models are named as elsewhere in the app; hover over a name for the model's full path. Each row shows the session name, engine, runtime and port, its state, the latest prefill and decode rates (**Prefill**, **Decode**) with their averages, its process memory and the number of requests it is answering.
 
-Select a row to show that session's figures in the throughput charts and its process output in the terminal. The bar below the list shows the selected session's address, process ID, uptime and idle time, the API server's state, and **Copy** (address), **Settings** and **Unload** (or **Start**) for that session. **Unload all** stops every running or starting session; **Load model** opens model selection.
+Select a row to show that session's figures in the throughput charts and its process output in the terminal. The bar below the list shows the selected session's address, process ID, uptime and idle time. **Copy** copies the displayed address. **Unload model** unloads the selected model, and **Unload all** stops every running or starting session. **Load model** opens the last launch at its options when no model is loaded, and otherwise the runtime selection step for another model. A model loaded into the default slot this way uses the selected runtime and profile for that run. Set up automatic loading under **Settings → Server → Startup model setup**. Select the **API server** status to open the page where you configure, start or stop the API server.
 
 ## Inference throughput
 
@@ -51,6 +51,7 @@ Two charts plot prefill (prompt processing) and decode (token generation) rates 
 - **Selected** shows the selected session's rate when more than one session is loaded.
 - **Avg** is the mean over the last 64 completed requests.
 - The header counts completed requests and requests in progress.
+- **Reset** in the header clears the overall and per-model averages, request counts, token totals and recent speed history, so the figures start again from the next completed request. A request still streaming keeps its live rate and counts as the first new sample. These figures are kept in memory only, so they also start over when AioLM quits.
 
 Rates come from two places:
 
