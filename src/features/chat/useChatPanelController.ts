@@ -310,6 +310,7 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
   // free for the next message while this one is still being prepared.
   const sendMessage = () => {
     if (!canSend) return;
+    scroll.followLatest();
     setUiError(null);
     retitleLiveThread(input);
     rememberThreadSession(msgsThreadId, selectedSessionId);
@@ -339,6 +340,7 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
     // queue was paused, which hands the next turn back to the user.
     if (canSend && (!hasQueued || queuePaused)) { sendMessage(); return; }
     if (!canQueue) return;
+    scroll.followLatest();
     setUiError(null);
     const item = takeComposer();
     if (mode === 'steer') steerWith(item);

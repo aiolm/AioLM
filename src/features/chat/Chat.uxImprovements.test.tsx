@@ -117,16 +117,22 @@ describe('Chat UX improvements', () => {
       scrollTo: { configurable: true, value: scrollToSpy },
     });
     result.current.scrollRef.current = scroller;
+    const scrollFromBottomToTop = () => {
+      scroller.scrollTop = 900;
+      act(() => result.current.onScrollAtBottomChange(true));
+      scroller.scrollTop = 0;
+      act(() => result.current.onScrollAtBottomChange(false));
+    };
 
-    atBottomRef.current = false;
-    act(() => result.current.onScrollAtBottomChange(false));
+    scrollFromBottomToTop();
+    expect(atBottomRef.current).toBe(false);
     expect(result.current.showScrollToBottom).toBe(true);
 
     rerender({ activeThreadId: 't2' });
     expect(atBottomRef.current).toBe(true);
     expect(result.current.showScrollToBottom).toBe(false);
 
-    act(() => result.current.onScrollAtBottomChange(false));
+    scrollFromBottomToTop();
     expect(result.current.showScrollToBottom).toBe(true);
     act(() => result.current.scrollToBottom());
     expect(scrollToSpy).toHaveBeenCalledWith({ top: 1200, behavior: 'smooth' });
@@ -141,9 +147,12 @@ describe('Chat UX improvements', () => {
     Object.defineProperties(log, {
       scrollHeight: { configurable: true, value: 1500 },
       clientHeight: { configurable: true, value: 250 },
-      scrollTop: { configurable: true, writable: true, value: 10 },
+      scrollTop: { configurable: true, writable: true, value: 1250 },
       scrollTo: { configurable: true, value: vi.fn() },
     });
+    fireEvent.scroll(log);
+    expect(screen.queryByRole('button', { name: 'Jump to latest' })).not.toBeInTheDocument();
+    log.scrollTop = 10;
     fireEvent.scroll(log);
     const jumpButton = await screen.findByRole('button', { name: 'Jump to latest' });
     expect(log).not.toContainElement(jumpButton);

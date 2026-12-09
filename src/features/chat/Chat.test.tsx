@@ -1626,6 +1626,81 @@ describe("ChatPanel conversation log sizing", () => {
       expect(log.scrollTop).toBe(640);
     } finally { vi.unstubAllGlobals(); }
   });
+
+  it("keeps following when a jump lands short of content that grows later, and stops on a small move up", async () => {
+    // Completed messages use content-visibility, so a jump to the bottom can
+    // land before the messages it brings into view reach their real height.
+    const resized: Array<{ target: Element; callback: ResizeObserverCallback }> = [];
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(target: Element) { resized.push({ target, callback: this.callback }); }
+      unobserve() {}
+      disconnect() {}
+    });
+    try {
+      renderPanel();
+      const log = screen.getByRole("log", { name: "Conversation" });
+      const content = log.firstElementChild!;
+      let height = 900;
+      Object.defineProperty(log, "scrollHeight", { configurable: true, get: () => height });
+      Object.defineProperty(log, "clientHeight", { configurable: true, value: 300 });
+      log.scrollTo = ((options: ScrollToOptions) => { log.scrollTop = Math.min(options.top ?? log.scrollTop, height - 300); }) as typeof log.scrollTo;
+      const resize = (target: Element) => act(() => { for (const entry of resized.filter(item => item.target === target)) entry.callback([], {} as ResizeObserver); });
+      const contentResized = () => resize(content);
+      resize(log);
+      respondWithText("Synthetic reply");
+      await sendMessage("Hello");
+      await screen.findByText("Synthetic reply", { exact: true });
+      await waitFor(() => expect(log.scrollTop).toBe(600));
+
+      log.scrollTop = 0;
+      fireEvent.scroll(log);
+      fireEvent.click(await screen.findByRole("button", { name: "Jump to latest" }));
+      expect(log.scrollTop).toBe(600);
+      height = 1500;
+      fireEvent.scroll(log);
+      expect(screen.queryByRole("button", { name: "Jump to latest" })).not.toBeInTheDocument();
+      contentResized();
+      expect(log.scrollTop).toBe(1200);
+
+      log.scrollTop = 1150;
+      fireEvent.scroll(log);
+      expect(await screen.findByRole("button", { name: "Jump to latest" })).toBeVisible();
+      height = 1800;
+      contentResized();
+      expect(log.scrollTop).toBe(1150);
+
+      // A wheel step up wins over a pin that lands before its scroll event.
+      fireEvent.click(screen.getByRole("button", { name: "Jump to latest" }));
+      expect(log.scrollTop).toBe(1500);
+      fireEvent.wheel(log, { deltaY: -40 });
+      height = 2000;
+      contentResized();
+      expect(log.scrollTop).toBe(1500);
+      expect(await screen.findByRole("button", { name: "Jump to latest" })).toBeVisible();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it("returns a reader who scrolled into history to the latest message when they send a prompt", async () => {
+    renderPanel();
+    const log = screen.getByRole("log", { name: "Conversation" });
+    Object.defineProperty(log, "scrollHeight", { configurable: true, value: 900 });
+    Object.defineProperty(log, "clientHeight", { configurable: true, value: 300 });
+    log.scrollTo = ((options: ScrollToOptions) => { log.scrollTop = options.top ?? log.scrollTop; }) as typeof log.scrollTo;
+    respondWithText("First synthetic reply");
+    await sendMessage("Hello");
+    await screen.findByText("First synthetic reply", { exact: true });
+
+    log.scrollTop = 0;
+    fireEvent.scroll(log);
+    expect(log.scrollTop).toBe(0);
+
+    respondWithText("Second synthetic reply");
+    await sendMessage("Next question");
+    expect(log.scrollTop).toBe(900);
+    await screen.findByText("Second synthetic reply", { exact: true });
+    expect(log.scrollTop).toBe(900);
+  });
 });
 
 describe('ChatPanel message times', () => {
