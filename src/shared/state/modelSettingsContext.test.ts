@@ -27,5 +27,18 @@ describe('modelChoiceRequest', () => {
     const request = modelChoiceRequest(testConfig, 'running', undefined, 'runtime');
     expect(request.section).toBe('runtime');
     expect(request.definition?.models.primary_model).toBe(testConfig.active_model);
+    expect(request.freshSelection).toBeUndefined();
+  });
+
+  it('propagates freshSelection across stopped and running model-load requests', () => {
+    expect(modelChoiceRequest(testConfig, 'stopped', undefined, 'runtime', true)).toEqual({
+      target: { kind: 'default' },
+      section: 'runtime',
+      freshSelection: true,
+    });
+    const runningFresh = modelChoiceRequest(testConfig, 'running', undefined, 'runtime', true);
+    expect(runningFresh.target.kind).toBe('session');
+    expect(runningFresh.section).toBe('runtime');
+    expect(runningFresh.freshSelection).toBe(true);
   });
 });

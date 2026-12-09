@@ -117,7 +117,7 @@ export function ensureProfileLibrary(library: SettingsProfileLibrary, selectedPr
     ?? llamaProfiles.find(entry => entry.scope === 'global') ?? llamaProfiles[0]!; // A default was inserted above if empty.
   const normalized = setDefaultSettingsProfile(populated, selected.id);
   normalized.provider_defaults ??= {};
-  normalized.provider_recent ??= {};
+  normalized.provider_recent = {};
   normalized.provider_defaults['llama.cpp'] ??= normalized.default_profile_id;
   for (const provider of new Set<ProviderId>([...PROVIDERS, ...normalized.entries.map(entry => entry.provider ?? 'llama.cpp'), ...(selectedProvider ? [selectedProvider] : [])])) {
     if (provider === 'llama.cpp') continue;
@@ -128,7 +128,6 @@ export function ensureProfileLibrary(library: SettingsProfileLibrary, selectedPr
       settings: { provider_options: { [provider]: {} } }, system_prompt: '' });
     normalized.provider_defaults[provider] = id;
   }
-  normalized.provider_recent = Object.fromEntries(Object.entries(normalized.provider_recent).filter(([provider, id]) => normalized.entries.some(entry => entry.id === id && (entry.provider ?? 'llama.cpp') === provider)));
   return JSON.stringify(source) === JSON.stringify(normalized) ? source : normalized;
 }
 
@@ -187,8 +186,7 @@ export function deleteSettingsProfile(source: SettingsProfileLibrary, id: string
     const cfg = applySettingsProfile(profileApplicationConfig(application), fallback);
     return [key, materializeProfileApplication(cfg, fallback.system_prompt ?? application.system_prompt, fallback)];
   }));
-  const provider_recent = Object.fromEntries(Object.entries(library.provider_recent ?? {}).filter(([, recent]) => recent !== undefined && !removed.has(recent)));
-  return { ...library, entries, applied, provider_recent };
+  return { ...library, entries, applied, provider_recent: {} };
 }
 
 /** Expand saved execution fields with product defaults without reading another target's configuration. */

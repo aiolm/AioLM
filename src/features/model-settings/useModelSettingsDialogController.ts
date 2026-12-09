@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import * as api from '../../shared/api';
 import { executionConfig, executionSettings, serverSettingsChanged, type ExecutionSettings } from '../../shared/config/executionSettings';
-import { ensureProfileLibrary, RUNTIME_SELECTION_KEYS, settingsEqual } from '../../shared/config/settingsProfiles';
+import { applyDefaultProfile } from '../../shared/config/profileAssignments';
+import { emptyProfileLibrary, ensureProfileLibrary, RUNTIME_SELECTION_KEYS, settingsEqual } from '../../shared/config/settingsProfiles';
 import { withManualOverrides } from '../../shared/config/tuningDefaults';
 import { executionText } from '../../shared/i18n/executionI18n';
 import { useI18n } from '../../shared/i18n/i18n';
 import { profileDisplayName } from '../../shared/i18n/profileNames';
-import { normalizeDisplayPath, restoreDisplayPath } from '../../shared/lib/displayPaths';
+import { modelPathIdentity, normalizeDisplayPath, restoreDisplayPath } from '../../shared/lib/displayPaths';
 import { isLifecycleCancellation } from '../../shared/lib/serverLifecycle';
 import { runSetupGaps } from '../../shared/runtime/runReadiness';
 import { runtimeGpuDevices } from '../../shared/runtime/sessionUtils';
@@ -29,7 +30,7 @@ import { useProfileEditor } from './profiles/useProfileEditor';
 import { useProfileRuntimeSchema } from './profiles/useProfileRuntimeSchema';
 import { useSelectedModelMetadata } from './useSelectedModelMetadata';
 const normalizeSection = (section = 'model') => ({ setup: 'runtime', gpu: 'runtime', lora: 'adapters', server: 'tuning', options: 'advanced', escape: 'advanced' }[section] ?? section);
-export function useModelSettingsDialogController({ open, initialConfig, baselineConfig, targetLabel, mode, initialSection, onApply, onProfileCommit, onReloadProfile, onClose, onManageRuntimes,
+export function useModelSettingsDialogController({ open, initialConfig, baselineConfig, targetLabel, mode, initialSection, freshSelection = false, onApply, onProfileCommit, onReloadProfile, onClose, onManageRuntimes,
   busy = false, startPending = false, liveState, liveConfig, initialApplication, liveApplication, sessionId = 'default', onStartNew, onCancelStart, onStop, requireModelSelection = false, preflightState }: ModelSettingsDialogProps) {
   const { t, locale } = useI18n();
   const copy = modelSettingsCopy[locale];
@@ -37,12 +38,24 @@ export function useModelSettingsDialogController({ open, initialConfig, baseline
   const help = modelSettingsHelp[locale];
   const profileCopy = profileStatusCopy[locale];
   const id = useId();
+  const [initialResolved] = useState<{ config: api.AppConfig; application?: ReturnType<typeof appliedProfile> }>(() => {
+    if (freshSelection && !initialApplication) {
+      const library = ensureProfileLibrary(initialConfig.settings_profiles ?? emptyProfileLibrary(), api.providerOf(initialConfig));
+      const fallback = applyDefaultProfile(initialConfig, library);
+      return {
+        config: { ...executionConfig(initialConfig, fallback.application.settings), settings_profiles: fallback.library },
+        application: fallback.application,
+      };
+    }
+    return { config: initialConfig, application: initialApplication };
+  });
+  const startingConfig = initialResolved.config;
   const saved = useRef<api.AppConfig | null>(null);
-  if (saved.current === null) saved.current = structuredClone(baselineConfig ?? initialConfig);
-  const initial = useRef({ ...structuredClone(initialConfig), ...(requireModelSelection ? { active_model: '' } : {}) });
-  const [baseline, setBaseline] = useState(() => executionSettings(baselineConfig ? (saved.current ?? initialConfig) : initial.current));
+  if (saved.current === null) saved.current = structuredClone(baselineConfig ?? startingConfig);
+  const initial = useRef({ ...structuredClone(startingConfig), ...(requireModelSelection ? { active_model: '' } : {}) });
+  const [baseline, setBaseline] = useState(() => executionSettings(baselineConfig ? (saved.current ?? startingConfig) : initial.current));
   const [settings, setSettings] = useState<ExecutionSettings>(() => executionSettings(initial.current));
-  const cfg = useMemo(() => executionConfig(initialConfig, settings), [initialConfig, settings]);
+  const cfg = useMemo(() => executionConfig(startingConfig, settings), [startingConfig, settings]);
   const provider = api.providerOf(cfg);
   const llama = provider === 'llama.cpp';
   const external = api.isExternalProvider(provider);
@@ -80,13 +93,18 @@ export function useModelSettingsDialogController({ open, initialConfig, baseline
   const [overlay, setOverlay] = useState<HTMLDivElement | null>(null);
   const runtime = useServerOptions(llama ? cfg.active_backend : '', llama ? cfg.active_build : '', open && llama && !!cfg.active_backend && !!cfg.active_build);
   const catalog = useModelCatalog(initialConfig.models_dir, open, cfg);
-  const selectedMetadata = useSelectedModelMetadata(llama ? cfg.active_model : '', open && llama);
+  const activeModelIdentity = modelPathIdentity(cfg.active_model);
+  const selected = catalog.models.find(model => model.path === cfg.active_model)
+    ?? (activeModelIdentity ? catalog.models.find(model => modelPathIdentity(model.path) === activeModelIdentity) : undefined);
+  const selectedReadsGgufMetadata = Boolean(cfg.active_model.trim())
+    && (llama || (selected ? (!selected.artifact || selected.artifact.format === 'gguf') : cfg.active_model.trim().toLowerCase().endsWith('.gguf')));
+  const selectedMetadata = useSelectedModelMetadata(selectedReadsGgufMetadata ? cfg.active_model : '', open && selectedReadsGgufMetadata);
   const contextLimit = selectedMetadata?.context_length;
   const disabled = busy || applying;
   const closingStart = (starting || startPending) && (preflightState === 'checking' || preflightState === 'loading' || liveState === 'starting');
   const benchmark = mode === 'benchmark';
-  const savedApplication = useMemo(() => initialApplication ?? appliedProfile(initialConfig, sessionId), [initialApplication, initialConfig, sessionId]);
-  const profiles = useProfileEditor(initialConfig, cfg, savedApplication, benchmark, entry => profileDisplayName(entry, locale), baselineConfig ? saved.current : undefined);
+  const savedApplication = useMemo(() => initialResolved.application ?? appliedProfile(startingConfig, sessionId), [initialResolved.application, startingConfig, sessionId]);
+  const profiles = useProfileEditor(startingConfig, cfg, savedApplication, benchmark, entry => profileDisplayName(entry, locale), baselineConfig ? saved.current : undefined);
   const initialPrompt = useRef(profiles.systemPrompt);
   const runtimeSelection = llama ? cfg.active_backend && cfg.active_build ? `${cfg.active_backend}:${cfg.active_build}` : '' : cfg.active_runtime ?? '';
   const runtimeKey = JSON.stringify([provider, runtimeSelection]);
@@ -104,7 +122,9 @@ export function useModelSettingsDialogController({ open, initialConfig, baseline
   const startText = running ? (liveConfig ?? initial.current).active_model === cfg.active_model ? copy.restart : copy.switchStart : copy.start;
   const executionCopy = executionText[locale];
   const stateText = liveState && ['stopped', 'starting', 'stopping', 'running', 'failed', 'crashed'].includes(liveState) ? executionText[locale][liveState as 'running'] : liveState;
-  const valuesDirty = cfg.active_model !== initial.current.active_model || !settingsEqual(settings, executionSettings(initial.current));
+  const valuesDirty = freshSelection
+    ? profiles.working
+    : cfg.active_model !== initial.current.active_model || !settingsEqual(settings, executionSettings(initial.current));
   const enteredPath = restoreDisplayPath(cfg.active_model, pathDraft.trim());
   const pathImeHandlers = useImeEnterGuard<HTMLInputElement>(pathDraft, event => {
     if (event.key !== 'Enter') return;
@@ -263,11 +283,34 @@ export function useModelSettingsDialogController({ open, initialConfig, baseline
     finally { applyLock.current = false; setApplying(false); }
   };
   const selectProfile = (id: string) => new Promise<void>((resolve, reject) => {
-    const select = () => { void commitProfile(() => {
-      const profile = profiles.available.find(item => item.id === id);
-      if (!profile) throw new Error('This profile is no longer available.');
-      return profiles.prepareApply(profile);
-    }).then(resolve, reject); };
+    const select = () => {
+      try {
+        const profile = profiles.available.find(item => item.id === id);
+        if (!profile) throw new Error('This profile is no longer available.');
+        const next = profiles.selectLocal(profile);
+        initial.current = structuredClone({
+          ...next.config,
+          active_model: initial.current.active_model,
+          ...Object.fromEntries(RUNTIME_SELECTION_KEYS.map(key => [key, initial.current[key]])),
+        });
+        saved.current = structuredClone(initial.current);
+        initialPrompt.current = next.application.system_prompt;
+        setSettings(executionSettings(next.config));
+        setBaseline(executionSettings(next.config));
+        setPathDraft(normalizeDisplayPath(next.config.active_model));
+        setInvalid(new Set());
+        setProfileDirty(false);
+        setEditorRevision(value => value + 1);
+        setError('');
+        setFlow(previous => (previous.step === 'model' || previous.step === 'options')
+          ? { ...previous, profile: next.application.profile_id ?? profile.id }
+          : previous);
+        resolve();
+      } catch (cause) {
+        setError(String(cause));
+        reject(cause instanceof Error ? cause : new Error(String(cause)));
+      }
+    };
     if (profiles.working || invalid.size > 0 || pathPending) { pendingCancel.current = resolve; setPending(() => select); }
     else select();
   });
@@ -315,9 +358,10 @@ export function useModelSettingsDialogController({ open, initialConfig, baseline
     const remembered = providerDrafts.current[nextProvider];
     const currentModel = catalog.models.find(model => model.path === cfg.active_model);
     const next = remembered ? { ...executionConfig(cfg, remembered.settings), active_provider: nextProvider, active_runtime: remembered.settings.active_runtime ?? '' } : { ...cfg, active_provider: nextProvider, active_runtime: '',
+      ...(nextProvider === 'llama.cpp' && freshSelection ? { active_backend: '', active_build: '' } : {}),
       active_model: currentModel && api.modelLoadable(currentModel, nextProvider) ? cfg.active_model : '',
       ...(nextProvider === 'llama.cpp' ? {} : { mmproj: '', spec_draft_model: '' }) };
-    const resolved = profiles.resetModel(next, sessionId);
+    const resolved = profiles.resetModel(next, sessionId, freshSelection);
     if (remembered) profiles.setSystemPrompt(remembered.prompt);
     const nextSettings = executionSettings(remembered ? next : resolved);
     setSettings(nextSettings); setBaseline(executionSettings(resolved));
@@ -344,7 +388,6 @@ export function useModelSettingsDialogController({ open, initialConfig, baseline
     changeRef.current({ gpu: { ...gpu, gpu_ids: available.map(item => item.stable_id!), main_gpu: null, tensor_split: [], draft_gpu_id: null } });
   }, [deviceKey]);
   const models = catalog.models.filter(model => api.modelSelectable(model, provider) && `${model.name} ${normalizeDisplayPath(model.path)}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
-  const selected = catalog.models.find(model => model.path === cfg.active_model);
   const compatibility = selected?.compatibility?.find(item => item.provider === provider);
   const supportedInputs = compatibility && ['supported', 'partial'].includes(compatibility.status)
     ? Object.entries(compatibility.modalities).filter(([, supported]) => supported).map(([name]) => name).join(', ') || '—' : '—';
@@ -364,6 +407,6 @@ export function useModelSettingsDialogController({ open, initialConfig, baseline
   }).filter((gap): gap is 'modelShards' | 'runtimeMissing' => gap === 'modelShards' || gap === 'runtimeMissing');
   const editorKey = `${cfg.active_model}:${editorRevision}`;
   const launchStage = preflightState === 'checking' ? copy.preflightChecking : preflightState === 'saving' ? copy.pending : preflightState === 'loading' ? copy.loadingModel : preflightState === 'cancelling' ? copy.launchCancelling : copy.preparing;
-  return { open, targetLabel, mode, onApply, onClose, onManageRuntimes, busy, liveState, onCancelStart, onStop, preflightState, t, locale, copy, flowCopy, help, profileCopy, id, saved, baseline, settings, cfg, provider, llama, external, runtimeSchema, setProviderReady, profileBannerTarget, setProfileBannerTarget, latest, initialFocusSection, query, setQuery, pathDraft, setPathDraft, error, setError, applying, starting, pending, setPending, pendingCancel, cancelPending, confirmIntent, setConfirmIntent, invalid, providerOptionsPending, setProviderOptionsPending, profileDirty, setProfileDirty, editorRevision, resourceError, resourceRevision, setResourceRevision, overlay, setOverlay, runtime, catalog, selectedMetadata, contextLimit, disabled, closingStart, benchmark, savedApplication, profiles, runtimeSelection, dialog, heading, body, scroller, startButton, cancelFocus, flowHeading, profilePreview, setProfilePreview, canProfile, canModel, canOptions, step, navigateStep, continueStep, manageRuntimes, running, live, serverChanged, startText, executionCopy, stateText, enteredPath, pathImeHandlers, liveMatches, profileItems, defaultProfileId, displayId, profileInUse, saveTarget, working, pathPending, setFieldInvalid, change, guarded, closeEditor, chooseModel, resetProfile, commitProfile, revertProfile, selectProfile, apply, requestStart, requestStartNew, runtimeKnown, runtimeMissing, runtimeSelected, chooseProvider, devices, device, models, selected, compatibility, supportedInputs, compatibilityBlocked, incomplete, setupGaps, editorKey, launchStage, onDialogKeyDown, onDialogFocus };
+  return { open, targetLabel, mode, onApply, onClose, onManageRuntimes, busy, liveState, onCancelStart, onStop, preflightState, t, locale, copy, flowCopy, help, profileCopy, id, saved, baseline, settings, cfg, provider, llama, external, runtimeSchema, setProviderReady, profileBannerTarget, setProfileBannerTarget, latest, initialFocusSection, query, setQuery, pathDraft, setPathDraft, error, setError, applying, starting, pending, setPending, pendingCancel, cancelPending, confirmIntent, setConfirmIntent, invalid, providerOptionsPending, setProviderOptionsPending, profileDirty, setProfileDirty, editorRevision, resourceError, resourceRevision, setResourceRevision, overlay, setOverlay, runtime, catalog, selectedMetadata, contextLimit, disabled, closingStart, benchmark, savedApplication, profiles, runtimeSelection, dialog, heading, body, scroller, startButton, cancelFocus, flowHeading, profilePreview, setProfilePreview, canProfile, canModel, canOptions, step, navigateStep, continueStep, manageRuntimes, running, live, serverChanged, startText, executionCopy, stateText, enteredPath, pathImeHandlers, liveMatches, profileItems, defaultProfileId, displayId, profileInUse, saveTarget, working, pathPending, setFieldInvalid, change, guarded, closeEditor, chooseModel, resetProfile, commitProfile, revertProfile, selectProfile, apply, requestStart, requestStartNew, runtimeKnown, runtimeMissing, runtimeSelected, chooseProvider, devices, device, models, selected, compatibility, supportedInputs, compatibilityBlocked, incomplete, setupGaps, editorKey, launchStage, freshSelection, onDialogKeyDown, onDialogFocus };
 }
 export type ModelSettingsDialogController = ReturnType<typeof useModelSettingsDialogController>;

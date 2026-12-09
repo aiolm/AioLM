@@ -28,22 +28,28 @@ describe('model settings editor', { timeout: 45000 }, () => {
   it('guides ordinary entry through runtime and profile before exposing option editors', async () => {
     const { onApply, onProfileCommit } = mount({ initialSection: undefined });
     expect(screen.getByRole('heading', { name: 'Choose runtime' })).toBeVisible();
+    expect(document.querySelector('.model-settings-target')).not.toBeInTheDocument();
+    expect(document.querySelector('.model-settings-header')).not.toHaveTextContent('a.gguf');
     expect(screen.queryByRole('combobox', { name: 'Settings profiles' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Continue to profile' }));
     expect(screen.getByRole('heading', { name: 'Choose profile' })).toBeVisible();
+    expect(document.querySelector('.model-settings-target')).not.toBeInTheDocument();
+    expect(document.querySelector('.model-settings-header')).not.toHaveTextContent('a.gguf');
     expect(screen.queryByRole('combobox', { name: 'Settings profiles' })).not.toBeInTheDocument();
     expect(document.querySelector('.settings-profile-chips')).toBeVisible();
     expect(screen.queryByRole('combobox', { name: 'Runtime' })).not.toBeInTheDocument();
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Continue to model' }));
     expect(screen.getByRole('heading', { name: 'Choose model' })).toBeVisible();
+    expect(document.querySelector('.model-settings-target')).toHaveTextContent('a.gguf');
     expect(screen.getByRole('textbox', { name: 'Model path' })).toBeVisible();
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Runtime' })).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Settings profiles' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Continue to options' }));
     expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
+    expect(document.querySelector('.model-settings-target')).toHaveTextContent('a.gguf');
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Runtime' })).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Settings profiles' })).not.toBeInTheDocument();
@@ -107,8 +113,8 @@ describe('model settings editor', { timeout: 45000 }, () => {
     fireEvent.click(screen.getByRole('button', { name: 'Alternate settings' }));
     fireEvent.click(screen.getByRole('button', { name: 'Select this profile' }));
     fireEvent.click(screen.getByRole('button', { name: 'Discard changes' }));
-    await waitFor(() => expect(onProfileCommit).toHaveBeenCalledOnce());
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Preview' })).not.toBeInTheDocument());
+    expect(onProfileCommit).not.toHaveBeenCalled();
     openOptions();
     expect(numeric('ctx_size')).toHaveValue(12288);
     expect(screen.queryByRole('combobox', { name: 'Settings profiles' })).not.toBeInTheDocument();
@@ -316,6 +322,8 @@ describe('model settings editor', { timeout: 45000 }, () => {
     const row = await screen.findByRole('button', { name: /Unverified family model/ });
     expect(api.modelLoadable(candidate, provider)).toBe(false);
     fireEvent.click(row);
+    expect(screen.queryByRole('button', { name: 'Save profile & start' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to options' }));
     const start = screen.getByRole('button', { name: 'Save profile & start' });
     await waitFor(() => expect(start).toBeEnabled());
     fireEvent.click(start);
@@ -373,7 +381,7 @@ describe('model settings editor', { timeout: 45000 }, () => {
     expect(onProfileCommit).not.toHaveBeenCalled(); expect(onApply).not.toHaveBeenCalled();
     await act(async () => { finish([]); });
   });
-  it('previews and applies a common profile from the single list before selecting a primary model', async () => {
+  it('previews and selects a common profile locally from the single list before selecting a primary model', async () => {
     const initialConfig = { ...cfg, active_model: '', settings_profiles: undefined };
     const first = { ...captureProfile(initialConfig, 'Initial setup', 'global', ''), id: 'initial-setup' };
     const selected = { ...captureProfile({ ...initialConfig, temperature: 0.3 }, 'Selected setup', 'global', ''), id: 'selected-setup' };
@@ -383,9 +391,46 @@ describe('model settings editor', { timeout: 45000 }, () => {
     fireEvent.click(screen.getByRole('button', { name: 'Selected setup' }));
     expect(onProfileCommit).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Select this profile' }));
-    await waitFor(() => expect(onProfileCommit).toHaveBeenCalled());
-    expect(onProfileCommit).toHaveBeenCalledWith(expect.objectContaining({ active_model: '', temperature: 0.3 }), expect.anything(), true);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Selected setup · Selected' })).toBeVisible());
+    expect(onProfileCommit).not.toHaveBeenCalled();
+    openOptions();
+    expect(numeric('temperature')).toHaveValue(0.3);
+  });
+
+  it('starts freshSelection on Choose runtime with no runtime selected and closes without a discard prompt when options were not edited', async () => {
+    const custom = captureProfile({ ...cfg, temperature: 0.25 }, 'Custom', 'global', 'Custom prompt');
+    const def = defaultSettingsProfile();
+    const { onApply, onProfileCommit, onClose } = mount({
+      freshSelection: true,
+      initialSection: 'runtime',
+      initialConfig: {
+        ...cfg,
+        active_backend: '',
+        active_build: '',
+        active_runtime: '',
+        settings_profiles: { ...emptyProfileLibrary(), entries: [def, custom], default_profile_id: def.id },
+      },
+    });
+    expect(screen.getByRole('heading', { name: 'Choose runtime' })).toBeVisible();
+    const radio = await screen.findByRole('radio', { name: /^b123/ });
+    expect(radio).not.toBeChecked();
+    expect(screen.queryByRole('button', { name: 'Clear selection' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Continue to profile' })).toBeDisabled();
+
+    fireEvent.click(radio);
+    expect(radio).toBeChecked();
+    expect(screen.queryByRole('button', { name: 'Clear selection' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Continue to profile' })).toBeEnabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to profile' }));
+    expect(screen.getByRole('heading', { name: 'Choose profile' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Default · Selected · Default profile' })).toBeVisible();
+    expect(onProfileCommit).not.toHaveBeenCalled();
+    expect(onApply).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).not.toBeInTheDocument();
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it('offers GGUF language models as llama draft companions and excludes snapshot directories', async () => {
@@ -483,6 +528,7 @@ describe('model settings editor', { timeout: 45000 }, () => {
         mounted = mount({ initialConfig: { ...cfg, active_provider: 'vllm', active_runtime: 'wide', active_model: 'models/snapshot' } });
       });
       await act(async () => { await vi.advanceTimersByTimeAsync(150); });
+      fireEvent.click(screen.getByRole('button', { name: 'Continue to options' }));
       expect(screen.getByRole('button', { name: 'Save profile & start' })).toBeEnabled();
       fireEvent.click(screen.getByRole('button', { name: /^Choose runtime/ }));
       await act(async () => {
@@ -492,7 +538,7 @@ describe('model settings editor', { timeout: 45000 }, () => {
       openModel();
       await act(async () => { await vi.advanceTimersByTimeAsync(150); });
       expect(screen.getByText(/Selected runtime cannot load this snapshot/)).toBeVisible();
-      expect(screen.getByRole('button', { name: 'Save profile & start' })).toBeDisabled();
+      expect(screen.queryByRole('button', { name: 'Save profile & start' })).not.toBeInTheDocument();
       expect(screen.getByRole('textbox', { name: 'Model path' })).toHaveValue('models/snapshot');
       fireEvent.click(screen.getByRole('button', { name: 'Continue to options' }));
       expect(screen.getByRole('button', { name: 'Save profile & start' })).toBeDisabled();
@@ -639,6 +685,8 @@ describe('model settings editor', { timeout: 45000 }, () => {
     fireEvent.click(await screen.findByRole('button', { name: /^b\.gguf/ }));
     expect(screen.getByRole('heading', { name: 'Choose model' })).toBeVisible();
     expect(screen.queryByRole('heading', { name: 'Chosen profile · Editing' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save profile & start' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to options' }));
     const start = screen.getByRole('button', { name: 'Save profile & start' });
     await waitFor(() => expect(start).toBeEnabled());
     fireEvent.click(start);
@@ -736,14 +784,131 @@ describe('model settings editor', { timeout: 45000 }, () => {
     expect(start).toBeDisabled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Back to model' }));
+    expect(screen.queryByRole('button', { name: 'Save profile & start' })).not.toBeInTheDocument();
     const nextModel = await screen.findByRole('button', { name: /^b\.gguf/ });
     fireEvent.click(nextModel);
 
     await waitFor(() => expect(nextModel).toHaveAttribute('aria-pressed', 'true'));
     expect(save).toBeEnabled();
-    expect(start).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Save profile & start' })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Adjust options' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to options' }));
+    expect(screen.getByRole('button', { name: 'Save profile & start' })).toBeEnabled();
     expect(numeric('ctx_size')).toHaveValue(8192);
+  });
+
+  it('keeps the publisher badge visible when selecting a model on llama.cpp or another provider', async () => {
+    vi.spyOn(api, 'providerCatalog').mockResolvedValue([
+      { id: 'llama.cpp', engine: 'llama.cpp', server: 'llama-server', availability: { supported: true, detail: '' }, options: [] },
+      { id: 'vllm', engine: 'vLLM', server: 'openai-v1', availability: { supported: true, detail: '' }, options: [] },
+    ]);
+    vi.spyOn(api, 'providerRuntimes').mockResolvedValue([
+      { id: 'vllm-rt', provider: 'vllm', engine: 'vLLM', server: 'openai-v1', accelerator: 'cuda', installation: 'external', location: 'runtime', available: true, problems: [] },
+    ]);
+    vi.spyOn(api, 'providerOptionSchema').mockResolvedValue(effectiveSchema([]));
+    vi.spyOn(api, 'providerRuntimeOptions').mockResolvedValue([]);
+    vi.spyOn(api, 'providerOptionIssues').mockResolvedValue([]);
+    vi.mocked(api.listModels).mockResolvedValue({
+      models: [
+        {
+          name: 'a.gguf',
+          path: 'C:\\models\\a.gguf',
+          size_mb: 3000,
+          is_vision: false,
+          artifact: {
+            name: 'a.gguf', path: 'C:\\models\\a.gguf', format: 'gguf', role: 'model', size_bytes: 3000,
+            file_count: 1, modalities: { text: true, image: false, audio: false, video: false },
+            incomplete: false, missing: [], architectures: [], ownership: 'app', notes: [],
+            repository: 'community-a/model-a',
+          },
+          compatibility: [{ provider: 'vllm', status: 'supported', tasks: ['generate'], modalities: { text: true, image: false, audio: false, video: false }, limitations: [], readiness: [], evidence: 'runtime-probe', reasons: [] }],
+        },
+        {
+          name: 'b.gguf',
+          path: 'C:\\models\\b.gguf',
+          size_mb: 1500,
+          is_vision: false,
+          artifact: {
+            name: 'b.gguf', path: 'C:\\models\\b.gguf', format: 'gguf', role: 'model', size_bytes: 1500,
+            file_count: 1, modalities: { text: true, image: false, audio: false, video: false },
+            incomplete: false, missing: [], architectures: [], ownership: 'app', notes: [],
+            repository: 'community-b/model-b',
+          },
+          compatibility: [{ provider: 'vllm', status: 'supported', tasks: ['generate'], modalities: { text: true, image: false, audio: false, video: false }, limitations: [], readiness: [], evidence: 'runtime-probe', reasons: [] }],
+        },
+      ],
+      truncated: false,
+    });
+    vi.mocked(api.modelMetadata).mockImplementation(async (path: string) => (
+      path.toLowerCase().includes('b.gguf')
+        ? { download_repository: 'MetadataB/model-b', architecture: 'qwen3' }
+        : { download_repository: 'MetadataA/model-a', architecture: 'llama' }
+    ));
+
+    mount({
+      initialSection: 'model',
+      initialConfig: { ...cfg, active_provider: 'vllm', active_runtime: 'vllm-rt', active_model: 'C:/models/a.gguf' },
+    }, 'ko');
+
+    const pickerList = document.querySelector<HTMLElement>('.model-settings-models')!;
+    const rowA = await within(pickerList).findByRole('button', { name: /a\.gguf/ });
+    const rowB = within(pickerList).getByRole('button', { name: /b\.gguf/ });
+    expect(within(rowA).getByText('배포자')).toBeVisible();
+    await waitFor(() => expect(within(rowA).getByText('community-a')).toBeVisible());
+    expect(within(rowB).getByText('배포자')).toBeVisible();
+    expect(within(rowB).getByText('community-b')).toBeVisible();
+
+    fireEvent.click(rowB);
+    await waitFor(() => expect(rowB).toHaveAttribute('aria-pressed', 'true'));
+    expect(within(rowB).getByText('배포자')).toBeVisible();
+    expect(within(rowB).getByText('community-b')).toBeVisible();
+    expect(within(rowA).getByText('배포자')).toBeVisible();
+    expect(within(rowA).getByText('community-a')).toBeVisible();
+    const headerPublishers = document.querySelector<HTMLElement>('.model-settings-header .model-publishers')!;
+    expect(within(headerPublishers).getByText('배포자')).toBeVisible();
+    expect(within(headerPublishers).getByText('community-b')).toBeVisible();
+  });
+
+  it('keeps metadata-derived publisher badge visible across selection on non-llama.cpp providers without artifact repository', async () => {
+    vi.spyOn(api, 'providerCatalog').mockResolvedValue([
+      { id: 'vllm', engine: 'vLLM', server: 'openai-v1', availability: { supported: true, detail: '' }, options: [] },
+    ]);
+    vi.spyOn(api, 'providerRuntimes').mockResolvedValue([
+      { id: 'vllm-rt', provider: 'vllm', engine: 'vLLM', server: 'openai-v1', accelerator: 'cuda', installation: 'external', location: 'runtime', available: true, problems: [] },
+    ]);
+    vi.spyOn(api, 'providerOptionSchema').mockResolvedValue(effectiveSchema([]));
+    vi.spyOn(api, 'providerRuntimeOptions').mockResolvedValue([]);
+    vi.spyOn(api, 'providerOptionIssues').mockResolvedValue([]);
+    vi.mocked(api.listModels).mockResolvedValue({
+      models: [
+        {
+          name: 'a.gguf', path: 'models/a.gguf', size_mb: 3000, is_vision: false,
+          compatibility: [{ provider: 'vllm', status: 'supported', tasks: ['generate'], modalities: { text: true, image: false, audio: false, video: false }, limitations: [], readiness: [], evidence: 'runtime-probe', reasons: [] }],
+        },
+        {
+          name: 'b.gguf', path: 'models/b.gguf', size_mb: 1500, is_vision: false,
+          compatibility: [{ provider: 'vllm', status: 'supported', tasks: ['generate'], modalities: { text: true, image: false, audio: false, video: false }, limitations: [], readiness: [], evidence: 'runtime-probe', reasons: [] }],
+        },
+      ],
+      truncated: false,
+    });
+    vi.mocked(api.modelMetadata).mockImplementation(async (path: string) => (
+      path.includes('b.gguf') ? { download_repository: 'PublisherB/model-b', architecture: 'qwen3' } : { download_repository: 'PublisherA/model-a', architecture: 'llama' }
+    ));
+
+    mount({
+      initialSection: 'model',
+      initialConfig: { ...cfg, active_provider: 'vllm', active_runtime: 'vllm-rt', active_model: 'models/a.gguf' },
+    }, 'ko');
+
+    const pickerList = document.querySelector<HTMLElement>('.model-settings-models')!;
+    const rowB = await within(pickerList).findByRole('button', { name: /b\.gguf/ });
+    fireEvent.click(rowB);
+    await waitFor(() => expect(rowB).toHaveAttribute('aria-pressed', 'true'));
+    await waitFor(() => expect(within(rowB).getByText('PublisherB')).toBeVisible());
+    expect(within(rowB).getByText('배포자')).toBeVisible();
+    const headerPublishers = document.querySelector<HTMLElement>('.model-settings-header .model-publishers')!;
+    expect(within(headerPublishers).getByText('배포자')).toBeVisible();
+    expect(within(headerPublishers).getByText('PublisherB')).toBeVisible();
   });
 });

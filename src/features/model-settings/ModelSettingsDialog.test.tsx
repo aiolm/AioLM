@@ -244,6 +244,8 @@ describe('launch failure display', { timeout: 45000 }, () => {
     const onApply = vi.fn(async () => { throw new SettingsDeliveryError(tensorLog, cfg, appliedProfile(cfg)!); });
     mount({ onApply }, 'ko');
     fireEvent.click(await screen.findByRole('button', { name: /a\.gguf/ }));
+    expect(screen.queryByRole('button', { name: '프로필 저장 후 실행' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '실행 옵션 조정' }));
     const start = screen.getByRole('button', { name: '프로필 저장 후 실행' });
     await waitFor(() => expect(start).toBeEnabled());
     await act(async () => { fireEvent.click(start); });

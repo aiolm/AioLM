@@ -1,12 +1,21 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { I18nProvider } from "../../shared/i18n/i18n";
+import { modelSettingsContext, type ModelSettingsContext } from "../../shared/state/modelSettingsContext";
+import { captureProfile, defaultSettingsProfile, emptyProfileLibrary, materializeProfileApplication, profileTargetKey } from "../../shared/config/settingsProfiles";
 import { defaultPreferences } from "../../shared/config/preferences";
 import SettingsPanel from "./Settings";
 import { createTestStore } from "../../testing/appStore";
 import * as api from "../../shared/api/index";
 
-vi.mock("../../shared/api/index", () => ({ isNativeRuntimeAvailable: () => true, getLaunchAtLogin: vi.fn(async () => false), setLaunchAtLogin: vi.fn() }));
+vi.mock("../../shared/api/index", () => ({
+  isNativeRuntimeAvailable: () => true,
+  getLaunchAtLogin: vi.fn(async () => false),
+  setLaunchAtLogin: vi.fn(),
+  rtList: vi.fn(async () => []),
+  providerCatalog: vi.fn(async () => []),
+  providerRuntimes: vi.fn(async () => []),
+}));
 
 describe("desktop settings", () => {
   it("keeps API port configuration on the API server page", () => {
@@ -143,5 +152,71 @@ describe("desktop settings", () => {
     await waitFor(() => expect(toggle).toHaveFocus());
     expect(screen.getByRole("searchbox", { name: "Search settings" })).toHaveValue("");
     expect(toggle.closest("[data-setting]")).toHaveClass("settings-row--highlighted");
+  });
+
+  it("displays, configures, and clears the startup model setup alongside the auto-start toggle", async () => {
+    const custom = captureProfile(createTestStore({ temperature: 0.3 }).cfg!, "Fast setup", "global", "");
+    const store = createTestStore({
+      active_provider: "llama.cpp",
+      active_backend: "vulkan",
+      active_build: "b456",
+      active_model: "C:/models/qwen-3.gguf",
+    });
+    store.cfg!.settings_profiles = {
+      ...emptyProfileLibrary(),
+      entries: [defaultSettingsProfile(), custom],
+      applied: {
+        [profileTargetKey("C:/models/qwen-3.gguf", "default", "llama.cpp")]: materializeProfileApplication(store.cfg!, "", custom),
+      },
+    };
+    const open = vi.fn();
+    const ctx: ModelSettingsContext = {
+      open,
+      suspended: false,
+      resume: vi.fn(),
+      getRequestConfig: vi.fn(),
+      getRequestProfile: vi.fn(),
+    };
+    const prefs = { ...defaultPreferences(), server: { autoStart: true } };
+    const view = render(
+      <I18nProvider initialLocale="en">
+        <modelSettingsContext.Provider value={ctx}>
+          <SettingsPanel preferences={prefs} update={vi.fn()} reset={vi.fn()} store={store} />
+        </modelSettingsContext.Provider>
+      </I18nProvider>,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "Server" }));
+
+    expect(screen.getByRole("switch", { name: "Load model on app launch" })).toHaveAccessibleDescription(
+      "Automatically load the default startup setup (runtime, profile, and model) shown below when the desktop app opens.",
+    );
+    const startupGroup = screen.getByRole("group", { name: "Startup model setup" });
+    const row = startupGroup.closest("[data-setting]") as HTMLElement;
+    expect(row).toHaveTextContent("Model: qwen-3.gguf");
+    expect(row).toHaveTextContent("Runtime: llama.cpp · vulkan · b456");
+    expect(row).toHaveTextContent("Profile: Fast setup");
+
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    expect(open).toHaveBeenCalledWith({ target: { kind: "default" }, section: "runtime" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(store.updateConfig).toHaveBeenCalledWith({
+      active_provider: "llama.cpp",
+      active_model: "",
+      active_runtime: "",
+      active_backend: "",
+      active_build: "",
+    }));
+
+    view.rerender(
+      <I18nProvider initialLocale="en">
+        <modelSettingsContext.Provider value={ctx}>
+          <SettingsPanel preferences={prefs} update={vi.fn()} reset={vi.fn()} store={store} />
+        </modelSettingsContext.Provider>
+      </I18nProvider>,
+    );
+    expect(await screen.findByText("Select both a runtime and a model before enabling auto-load on launch.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Configure" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Clear" })).not.toBeInTheDocument();
   });
 });

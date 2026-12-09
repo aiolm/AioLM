@@ -33,7 +33,8 @@ import { useModelSettingsDialogController } from './useModelSettingsDialogContro
 import { ProfileRuntimeSchemaContext } from './profiles/useProfileRuntimeSchema';
 export interface ModelSettingsDialogProps {
   open: boolean; initialConfig: api.AppConfig; baselineConfig?: api.AppConfig; targetLabel: string;
-  mode: 'default' | 'session' | 'benchmark' | 'project'; initialSection?: string;
+  mode: 'default' | 'session' | 'benchmark'; initialSection?: string;
+  freshSelection?: boolean;
   /** The owner closes this editor after durable save and launch acceptance. */
   onApply: (cfg: api.AppConfig, intent: 'save' | 'start' | 'apply', profiles: ProfileEditorResult) => Promise<void>;
   /** Starts the draft as a new saved session while this target keeps running. */
@@ -53,7 +54,7 @@ export interface ModelSettingsDialogProps {
 /** A target-scoped editor. No configuration or model-profile writes happen on preview. */
 export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
   const controller = useModelSettingsDialogController(props);
-  const { open, targetLabel, mode, onClose, onManageRuntimes, liveState, onCancelStart, onStop, preflightState, t, locale, copy, flowCopy, profileCopy, id, baseline, settings, cfg, llama, external, runtimeSchema, setProviderReady, profileBannerTarget, setProfileBannerTarget, error, applying, starting, pending, setPending, pendingCancel, cancelPending, confirmIntent, setConfirmIntent, invalid, providerOptionsPending, profileDirty, setProfileDirty, resourceError, resourceRevision, setResourceRevision, overlay, setOverlay, runtime, catalog, selectedMetadata, disabled, closingStart, benchmark, profiles, runtimeSelection, dialog, heading, body, scroller, startButton, cancelFocus, flowHeading, profilePreview, setProfilePreview, canProfile, canModel, canOptions, step, navigateStep, continueStep, manageRuntimes, running, live, serverChanged, startText, executionCopy, stateText, liveMatches, profileItems, defaultProfileId, displayId, profileInUse, saveTarget, working, pathPending, change, guarded, closeEditor, resetProfile, commitProfile, revertProfile, selectProfile, apply, requestStart, requestStartNew, runtimeKnown, runtimeMissing, runtimeSelected, chooseProvider, device, selected, compatibility, supportedInputs, compatibilityBlocked, incomplete, setupGaps, launchStage, onDialogKeyDown, onDialogFocus } = controller;
+  const { open, targetLabel, onClose, onManageRuntimes, liveState, onCancelStart, onStop, preflightState, t, locale, copy, flowCopy, profileCopy, id, baseline, settings, cfg, llama, external, runtimeSchema, setProviderReady, profileBannerTarget, setProfileBannerTarget, error, applying, starting, pending, setPending, pendingCancel, cancelPending, confirmIntent, setConfirmIntent, invalid, providerOptionsPending, profileDirty, setProfileDirty, resourceError, resourceRevision, setResourceRevision, overlay, setOverlay, runtime, catalog, selectedMetadata, disabled, closingStart, benchmark, profiles, runtimeSelection, dialog, heading, body, scroller, startButton, cancelFocus, flowHeading, profilePreview, setProfilePreview, canProfile, canModel, canOptions, step, navigateStep, continueStep, manageRuntimes, running, live, serverChanged, startText, executionCopy, stateText, liveMatches, profileItems, defaultProfileId, displayId, profileInUse, saveTarget, working, pathPending, change, guarded, closeEditor, resetProfile, commitProfile, revertProfile, selectProfile, apply, requestStart, requestStartNew, runtimeKnown, runtimeMissing, runtimeSelected, chooseProvider, device, selected, compatibility, supportedInputs, compatibilityBlocked, incomplete, setupGaps, launchStage, freshSelection, onDialogKeyDown, onDialogFocus } = controller;
   const startBlocked = disabled || providerOptionsPending || invalid.size > 0 || profileDirty || pathPending || !cfg.active_model.trim() || !runtimeSelected || incomplete || compatibilityBlocked || (!llama && catalog.loading) || !runtimeKnown || runtimeMissing;
   const [optionsVisited, setOptionsVisited] = useState(() => step === 'options');
   if (step === 'options' && !optionsVisited) setOptionsVisited(true);
@@ -68,7 +69,7 @@ export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
     <OverlayContainerContext.Provider value={overlay}>
       <div className="model-settings-shell">
       <div className="model-settings-main" ref={scroller} onFocus={onDialogFocus}>
-        <header className="model-settings-header"><div className="model-settings-heading"><span className="app-eyebrow">{targetLabel}{stateText ? ` · ${stateText}` : ''}</span><h2 id={`${id}-title`} ref={heading} tabIndex={-1}>{copy.title}</h2>{(step === 'model' || step === 'options' || !!cfg.active_model) && <p className="model-settings-target" title={normalizeDisplayPath(cfg.active_model)}><ModelIcon model={cfg.active_model} /><span><ModelName model={cfg.active_model} empty={copy.model} /></span></p>}{(step === 'model' || step === 'options') && <ModelBadges mode="detail" model={cfg.active_model} metadata={selectedMetadata} artifact={selected?.artifact} />}</div>
+        <header className="model-settings-header"><div className="model-settings-heading"><span className="app-eyebrow">{targetLabel}{stateText ? ` · ${stateText}` : ''}</span><h2 id={`${id}-title`} ref={heading} tabIndex={-1}>{copy.title}</h2>{(step === 'model' || step === 'options') && <p className="model-settings-target" title={cfg.active_model ? normalizeDisplayPath(cfg.active_model) : undefined}><ModelIcon model={cfg.active_model} /><span><ModelName model={cfg.active_model} empty={copy.model} /></span></p>}{(step === 'model' || step === 'options') && <ModelBadges mode="detail" model={cfg.active_model} localPath={selected?.artifact && selected.artifact.format !== 'gguf' ? undefined : (cfg.active_model || undefined)} metadata={selectedMetadata} artifact={selected?.artifact} />}</div>
           <button type="button" className="app-icon-button" aria-label={copy.close} disabled={disabled && !closingStart} onClick={closeEditor}><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 3 9 9M9 3 3 9" /></svg></button>
         </header>
         <div inert={!!pending || !!confirmIntent || disabled}><SettingsFlowNav step={step} runtime={runtimeSelection ? <RuntimeSelectionLabel config={cfg} /> : flowCopy.choose} profile={profileDisplayName(profiles.selected, locale)} model={cfg.active_model ? modelDisplayName(cfg.active_model) : ''} canProfile={canProfile} canModel={canModel} canOptions={canOptions} disabled={disabled || profileDirty} onSelect={navigateStep} /></div>
@@ -82,7 +83,7 @@ export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
             <h3 id={`${id}-step-title`} ref={flowHeading} tabIndex={-1}>{flowCopy[step]}</h3>
             <p className="app-section-hint">{flowCopy[`${step}Hint`]}</p>
               <div className="model-settings-runtime-selection" hidden={step !== 'runtime'}>
-              <ProviderRuntimeControl cfg={cfg} disabled={disabled} onProvider={chooseProvider} onChange={change} onReady={setProviderReady} revision={resourceRevision} />
+              <ProviderRuntimeControl cfg={cfg} disabled={disabled} autoSelect={!freshSelection} allowClear={false} onProvider={chooseProvider} onChange={change} onReady={setProviderReady} revision={resourceRevision} />
               {onManageRuntimes && <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="settings" disabled={disabled} onClick={manageRuntimes}>{copy.manageRuntime}</button>}
               {runtimeSelected && runtimeKnown && runtimeMissing && <FeedbackBanner tone="warning">{copy.missingRuntime}</FeedbackBanner>}
               {(resourceError || llama && runtime.error) && <FeedbackBanner tone="warning" action={{ label: copy.refresh, onClick: () => { setResourceRevision(value => value + 1); if (llama) runtime.refresh(); } }}>{normalizeDisplayText(resourceError || runtime.error || '')}</FeedbackBanner>}
@@ -130,7 +131,7 @@ export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
               return key.startsWith('-') ? key : profileFieldLabel(key, locale);
             }).join(', ')})</FeedbackBanner>}{incomplete && <FeedbackBanner tone="error">{selected?.shards ? t('ui.modelShardsMissing', { count: selected.shards.missing.length, total: selected.shards.total }) : providerCopy[locale].files}</FeedbackBanner>}
               {compatibilityBlocked && <FeedbackBanner tone="error">{providerCopy[locale].compatibility}: {[...(compatibility?.reasons.map(reason => reason.detail) ?? []), ...(compatibility?.readiness ?? [])].join('; ') || (compatibility?.status === 'unknown' ? copy.unverifiedModel : copy.unavailable)}</FeedbackBanner>}
-              {(step === 'model' || step === 'options') && !benchmark && mode !== 'project' && !live && setupGaps.length > 0 && <FeedbackBanner tone="warning" title={executionCopy.blockedTitle}><ul className="model-settings-blocked" aria-label={executionCopy.blockedTitle}>
+              {(step === 'model' || step === 'options') && !benchmark && !live && setupGaps.length > 0 && <FeedbackBanner tone="warning" title={executionCopy.blockedTitle}><ul className="model-settings-blocked" aria-label={executionCopy.blockedTitle}>
                 {setupGaps.map(gap => <li key={gap}><span>{runSetupGapMessage(gap, locale)}</span>
                   {gap === 'runtimeMissing' && onManageRuntimes && <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="settings" onClick={manageRuntimes}>{executionCopy.manageRuntime}</button>}
                 </li>)}
@@ -141,14 +142,14 @@ export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
           </div>
           <div className="model-settings-actions">
             {step !== 'runtime' && <button type="button" className="app-button app-button--secondary" disabled={disabled || profileDirty} onClick={() => navigateStep(step === 'profile' ? 'runtime' : step === 'model' ? 'profile' : 'model')}>{step === 'profile' ? flowCopy.backRuntime : step === 'model' ? flowCopy.backProfile : flowCopy.backModel}</button>}
-            {step !== 'options' && <button type="button" className={step === 'model' ? 'app-button app-button--secondary' : 'app-button app-button--primary'} disabled={disabled || profileDirty || !runtimeSelection || step === 'profile' && !!profilePreview && profilePreview !== displayId} onClick={continueStep}>{step === 'runtime' ? flowCopy.nextProfile : step === 'profile' ? flowCopy.nextModel : flowCopy.nextOptions}</button>}
-            {(step === 'model' || step === 'options') && !benchmark && mode !== 'project' && (live
+            {step !== 'options' && <button type="button" className="app-button app-button--primary" disabled={disabled || profileDirty || !runtimeSelection || step === 'profile' && !!profilePreview && profilePreview !== displayId} onClick={continueStep}>{step === 'runtime' ? flowCopy.nextProfile : step === 'profile' ? flowCopy.nextModel : flowCopy.nextOptions}</button>}
+            {step === 'options' && !benchmark && (live
               ? <>
                 <button type="button" className="app-button app-button--danger" disabled={disabled || liveState === 'stopping' || !onStop} onClick={() => onStop?.()}><StableLabel value={liveState === 'stopping' ? t('status.working') : t('action.stop')} labels={[t('action.stop'), t('status.working')]} /></button>
                 {requestStartNew && <button type="button" className="app-button app-button--primary" disabled={startBlocked} onClick={requestStartNew}>{copy.startNew}</button>}
               </>
               : <button type="button" ref={startButton} className="app-button app-button--primary" disabled={startBlocked} onClick={requestStart}>{startText}</button>)}
-            {(step === 'model' || step === 'options') && benchmark && (
+            {step === 'options' && benchmark && (
               <button type="button" className="app-button app-button--primary" disabled={disabled || providerOptionsPending || invalid.size > 0 || profileDirty || pathPending || !cfg.active_model.trim() || !runtimeSelected || incomplete || compatibilityBlocked} onClick={() => void apply('apply')}>{copy.applyBenchmark}</button>
             )}
             {disabled && onCancelStart && <button type="button" className="app-button app-button--secondary" data-icon="close" disabled={preflightState === 'cancelling'} onClick={event => { cancelFocus.current = document.activeElement === event.currentTarget; onCancelStart(); }}>{copy.cancel}</button>}

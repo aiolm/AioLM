@@ -180,9 +180,8 @@ export function rebaseStaleProfileEdit(base: SettingsProfileLibrary | undefined,
     return merged;
   };
   const provider_defaults = mergeSelections(base.provider_defaults, latest.provider_defaults, edited.provider_defaults);
-  const provider_recent = mergeSelections(base.provider_recent, latest.provider_recent, edited.provider_recent);
-  if (!provider_defaults || !provider_recent) return null;
-  return { ...structuredClone(latest), entries: mergedEntries, applied, default_profile_id, provider_defaults, provider_recent, legacy_imported: edited.legacy_imported || latest.legacy_imported };
+  if (!provider_defaults) return null;
+  return { ...structuredClone(latest), entries: mergedEntries, applied, default_profile_id, provider_defaults, provider_recent: {}, legacy_imported: edited.legacy_imported || latest.legacy_imported };
 }
 
 /** Persist replacement settings with the library when a profile is deleted. */

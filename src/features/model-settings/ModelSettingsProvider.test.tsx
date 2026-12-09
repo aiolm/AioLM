@@ -11,7 +11,7 @@ import { sessionConfig, notifySessionStatusChanged, SESSION_STATUS_CHANGED_EVENT
 import { registerSessionActivityCancel, setSessionActivity } from '../../shared/state/sessionActivity';
 import type { ModelSettingsDialogProps } from './ModelSettingsDialog';
 import { ModelSettingsProvider, useModelSettings, type ModelSettingsContext, type ModelSettingsRequest } from './ModelSettingsProvider';
-import { applySettingsProfile, captureProfile, deleteSettingsProfile, emptyProfileLibrary, ensureProfileLibrary, materializeProfileApplication, profileSettingsSnapshot, profileTargetKey, setDefaultSettingsProfile } from '../../shared/config/settingsProfiles';
+import { applySettingsProfile, captureProfile, defaultSettingsProfile, deleteSettingsProfile, emptyProfileLibrary, ensureProfileLibrary, materializeProfileApplication, profileSettingsSnapshot, profileTargetKey, setDefaultSettingsProfile } from '../../shared/config/settingsProfiles';
 import { profileLibraryConfigPatch, requestProfileFromApplication, SettingsDeliveryError, type ProfileCommitResult, type ProfileEditorResult } from './profiles/profileEditor';
 import { createConfigSaveQueue } from '../../shared/state/configSaveQueue';
 import { getTaskSnapshot, removeTask } from '../../shared/state/taskRegistry';
@@ -204,11 +204,11 @@ describe('model settings target application', () => {
     expect(store.start).not.toHaveBeenCalled();
   });
 
-  it.each(['benchmark', 'project'] as const)('saves the selected profile before delivering %s settings without changing other targets', async kind => {
+  it('saves the selected profile before delivering benchmark settings without changing other targets', async () => {
     const store = createTestStore();
     const previous = structuredClone(store.cfg!.settings_profiles!.applied);
     const onApply = vi.fn();
-    const dialog = await open(store, { target: { kind, id: 'target' }, onApply });
+    const dialog = await open(store, { target: { kind: 'benchmark', id: 'target' }, onApply });
     await act(async () => { await apply(dialog, { ...dialog.initialConfig, active_model: 'chosen.gguf', ctx_size: 8192, ngl: 7 }, 'save'); });
     expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ active_model: 'chosen.gguf', ctx_size: 8192, ngl: 7 }), expect.objectContaining({ model: 'chosen.gguf', profile_id: 'profile-old', system_prompt: 'Old prompt' }));
     expect(store.cfg?.active_model).toBe('model.gguf');
@@ -279,29 +279,12 @@ describe('model settings target application', () => {
     expect(store.start).not.toHaveBeenCalled();
   });
 
-  it('saves profile edits before delivering project values while preserving other targets', async () => {
-    const store = createTestStore();
-    const onApply = vi.fn();
-    const dialog = await open(store, { target: { kind: 'project', id: 'project' }, onApply });
-    const draft = { ...dialog.initialConfig, active_model: 'project.gguf', temperature: 0.4 };
-    const edit = editorResult(dialog, draft);
-    defined(edit.library.entries[0]).name = 'Renamed';
-    edit.application.system_prompt = 'Project prompt';
-    await act(async () => { await dialog.onApply(draft, 'save', edit); });
-    expect(store.updateConfig).toHaveBeenCalledOnce();
-    expect(store.cfg).toMatchObject({ active_model: 'model.gguf', temperature: 0.8 });
-    expect(defined(store.cfg?.settings_profiles?.entries.filter(profile => (profile.provider ?? 'llama.cpp') === 'llama.cpp')[0]).name).toBe('Renamed');
-    expect(defined(store.cfg?.settings_profiles?.applied[profileTargetKey('model.gguf')]).system_prompt).toBe('Old prompt');
-    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ active_model: 'project.gguf', temperature: 0.4 }), expect.objectContaining({ system_prompt: 'Project prompt' }));
-    expect(store.start).not.toHaveBeenCalled();
-  });
-
-  it.each(['project', 'benchmark'] as const)('does not deliver %s options when the profile save fails', async kind => {
+  it('does not deliver benchmark options when the profile save fails', async () => {
     const store = createTestStore();
     const previous = structuredClone(store.cfg);
     vi.mocked(store.updateConfig).mockRejectedValueOnce(new Error('profile save failed'));
     const onApply = vi.fn();
-    const dialog = await open(store, { target: { kind, id: 'target' }, onApply });
+    const dialog = await open(store, { target: { kind: 'benchmark', id: 'target' }, onApply });
     await act(async () => {
       await expect(apply(dialog, { ...dialog.initialConfig, ngl: 7 }, 'save')).rejects.toThrow('profile save failed');
     });
@@ -344,7 +327,7 @@ describe('model settings target application', () => {
 });
 
 describe('profile actions within an open editor', () => {
-  it.each((['default', 'session', 'project', 'benchmark'] as const).flatMap(kind =>
+  it.each((['default', 'session', 'benchmark'] as const).flatMap(kind =>
     (['llama.cpp', 'vllm'] as const).map(provider => ({ kind, provider }))))(
     'keeps the selected $provider runtime through metadata and restore actions for $kind', async ({ kind, provider }) => {
       const store = createTestStore({ sessions: [namedSession()] });
@@ -428,24 +411,24 @@ describe('profile actions within an open editor', () => {
     expect(mocks.dialog?.initialApplication?.profile_id).toBe('profile-new');
   });
 
-  it('opens a project with a deleted profile using default values and prompt', async () => {
+  it('opens a benchmark target with a deleted profile using default values and prompt', async () => {
     const store = createTestStore();
     const removed = { ...materializeProfileApplication({ ...store.cfg!, temperature: 1.2 }, 'Deleted prompt', defined(store.cfg!.settings_profiles!.entries[1])), profile_id: 'removed' };
-    const dialog = await open(store, { target: { kind: 'project', id: 'project' }, config: { ...store.cfg!, temperature: 1.2 }, application: removed });
+    const dialog = await open(store, { target: { kind: 'benchmark', id: 'benchmark' }, config: { ...store.cfg!, temperature: 1.2 }, application: removed });
     expect(dialog.initialConfig.temperature).toBe(0.8);
     expect(dialog.initialApplication).toMatchObject({ profile_id: 'profile-old', system_prompt: 'Old prompt' });
     expect(dialog.initialConfig.settings_profiles?.entries.filter(profile => (profile.provider ?? 'llama.cpp') === 'llama.cpp')).toHaveLength(2);
     expect(store.updateConfig).not.toHaveBeenCalled();
   });
 
-  it.each(['project', 'benchmark'] as const)('delivers default replacement to a %s editor when its profile is deleted', async kind => {
+  it('delivers default replacement to a benchmark editor when its profile is deleted', async () => {
     const store = createTestStore();
     store.cfg!.settings_profiles!.default_profile_id = 'profile-new';
     defined(store.cfg!.settings_profiles!.entries[1]).settings.temperature = 0.25;
     const target = { ...store.cfg!, active_model: 'target.gguf', temperature: 1.2 };
     const application = materializeProfileApplication(target, 'Old prompt', defined(store.cfg!.settings_profiles!.entries[0]));
     const onApply = vi.fn();
-    const dialog = await open(store, { target: { kind, id: 'target' }, config: target, application, onApply });
+    const dialog = await open(store, { target: { kind: 'benchmark', id: 'target' }, config: target, application, onApply });
     const edit = editorResult(dialog, dialog.initialConfig);
     edit.library = deleteSettingsProfile(edit.library, 'profile-old');
     await act(async () => { await dialog.onProfileCommit(dialog.initialConfig, edit, false); });
@@ -537,27 +520,6 @@ describe('profile actions within an open editor', () => {
     expect(store.cfg?.settings_profiles?.applied[profileTargetKey('other.gguf')]).toMatchObject({ profile_id: 'profile-old', system_prompt: 'Old prompt' });
   });
 
-  it('keeps immediate project delivery inside its target', async () => {
-    const store = createTestStore();
-    const onApply = vi.fn();
-    const dialog = await open(store, { target: { kind: 'project', id: 'target' }, onApply });
-    const draft = { ...dialog.initialConfig, active_model: 'target.gguf', ngl: 7 };
-    const edit = editorResult(dialog, draft, 'profile-new');
-    edit.saveMode = 'all';
-    defined(edit.library.entries[1]).name = 'Changed';
-    await act(async () => { await dialog.onProfileCommit(draft, edit, true); });
-    expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ active_model: 'target.gguf', ngl: 7 }), expect.objectContaining({ profile_id: 'profile-new', system_prompt: 'New prompt' }));
-    expect(store.cfg).toMatchObject({ active_model: 'model.gguf', ctx_size: 4096 });
-    expect(defined(store.cfg?.settings_profiles?.applied[profileTargetKey('model.gguf')]).profile_id).toBe('profile-old');
-    expect(defined(store.cfg?.settings_profiles?.entries.filter(profile => (profile.provider ?? 'llama.cpp') === 'llama.cpp')[1]).name).toBe('Changed');
-    expect(screen.getByTestId('settings-dialog')).toBeInTheDocument();
-    let reloaded!: Awaited<ReturnType<ModelSettingsDialogProps['onReloadProfile']>>;
-    await act(async () => { reloaded = await mocks.dialog!.onReloadProfile(draft); });
-    expect(reloaded.config).toMatchObject({ active_model: 'target.gguf', ngl: 7 });
-    expect(reloaded.application.system_prompt).toBe('New prompt');
-    expect(mocks.applyRequestSettings).not.toHaveBeenCalled();
-  });
-
   it('defers benchmark target delivery during profile saves and deletions when no benchmark target is chosen yet', async () => {
     const store = createTestStore();
     const onApply = vi.fn();
@@ -622,25 +584,6 @@ describe('profile actions within an open editor', () => {
     expect(store.cfg?.settings_profiles?.revision).toBe(3);
     expect(store.cfg?.settings_profiles?.entries.filter(profile => (profile.provider ?? 'llama.cpp') === 'llama.cpp')).toHaveLength(2);
     expect(context.getRequestProfile('default', store.cfg!)?.system_prompt).toBe('New prompt');
-    expect(screen.getByTestId('settings-dialog')).toBeInTheDocument();
-  });
-
-  it('preserves a project target when its library save succeeds but target delivery fails', async () => {
-    const store = createTestStore();
-    const onApply = vi.fn().mockRejectedValueOnce(new Error('project save failed'));
-    const dialog = await open(store, { target: { kind: 'project', id: 'project' }, onApply });
-    const draft = { ...dialog.initialConfig, temperature: 0.2 };
-    const edit = editorResult(dialog, draft, 'profile-new');
-    defined(edit.library.entries[1]).name = 'Renamed';
-    let failure: unknown;
-    await act(async () => { try { await dialog.onProfileCommit(draft, edit, true); } catch (cause) { failure = cause; } });
-    expect(failure).toBeInstanceOf(SettingsDeliveryError);
-    expect(store.cfg?.settings_profiles?.revision).toBe(2);
-    expect(defined(store.cfg?.settings_profiles?.entries.filter(profile => (profile.provider ?? 'llama.cpp') === 'llama.cpp')[1]).name).toBe('Renamed');
-    const restored = await mocks.dialog!.onReloadProfile(dialog.initialConfig);
-    expect(restored.config.temperature).toBe(0.8);
-    expect(restored.config.settings_profiles?.revision).toBe(2);
-    expect(restored.application.system_prompt).toBe('Old prompt');
     expect(screen.getByTestId('settings-dialog')).toBeInTheDocument();
   });
 });
@@ -1453,7 +1396,7 @@ describe('post-save profile removal snapshots', () => {
     return store;
   }
 
-  function expectedTarget(saved: AppConfig, initial: AppConfig, kind: 'default' | 'session' | 'project' | 'benchmark', retainedId: string) {
+  function expectedTarget(saved: AppConfig, initial: AppConfig, kind: 'default' | 'session' | 'benchmark', retainedId: string) {
     const target = kind === 'session' ? sessionConfig(saved, saved.sessions!.find(item => item.id === 'work')!)
       : kind === 'default' ? saved : executionConfig(saved, executionSettings(initial));
     const profile = saved.settings_profiles!.entries.find(entry => entry.id === retainedId)!;
@@ -1464,7 +1407,7 @@ describe('post-save profile removal snapshots', () => {
   it.each([
     { kind: 'default', removedId: '\u00e9', retainedId: 'e\u0301' },
     { kind: 'session', removedId: 'Exact', retainedId: 'exact' },
-    { kind: 'project', removedId: '__proto__', retainedId: 'constructor' },
+    { kind: 'benchmark', removedId: '__proto__', retainedId: 'constructor' },
     { kind: 'benchmark', removedId: 'constructor', retainedId: '__proto__' },
   ] as const)('uses the returned queued-save snapshot for $kind and literal id $removedId', async ({ kind, removedId, retainedId }) => {
     const store = removalStore(removedId, retainedId);
@@ -1535,7 +1478,7 @@ describe('post-save profile removal snapshots', () => {
     expect(result.application.settings).not.toBe(edit.application.settings);
     expect(result.application.settings.chat_options).not.toBe(store.cfg!.settings_profiles!.entries.find(entry => entry.id === retainedId)!.settings.chat_options);
     if (kind === 'default' || kind === 'session') expect(result.application.settings).not.toBe(defined(store.cfg!.settings_profiles!.applied[profileTargetKey(result.config.active_model, kind === 'session' ? 'work' : 'default')]).settings);
-    if (kind === 'project' || kind === 'benchmark') expect(onApply.mock.calls).toEqual([[expected.config, expected.application]]);
+    if (kind === 'benchmark') expect(onApply.mock.calls).toEqual([[expected.config, expected.application]]);
     else expect(onApply).not.toHaveBeenCalled();
 
     const activeKey = profileTargetKey(expectedSaved.active_model);
@@ -1561,7 +1504,7 @@ describe('post-save profile removal snapshots', () => {
     const freshSaved = { ...expectedSaved, settings_profiles: freshLibrary };
     expect(store.cfg).toEqual(freshSaved);
     expect(fresh).toEqual(expectedTarget(freshSaved, expected.config, kind, retainedId));
-    expect(onApply).toHaveBeenCalledTimes(kind === 'project' || kind === 'benchmark' ? 1 : 0);
+    expect(onApply).toHaveBeenCalledTimes(kind === 'benchmark' ? 1 : 0);
     expect(store.start).not.toHaveBeenCalled(); expect(store.stop).not.toHaveBeenCalled();
     expect(mocks.sessionStart).not.toHaveBeenCalled(); expect(mocks.applyRequestSettings).not.toHaveBeenCalled();
     expect(mocks.preflightLaunch).not.toHaveBeenCalled();
@@ -1571,7 +1514,7 @@ describe('post-save profile removal snapshots', () => {
     defined(result.config.settings_profiles!.entries[0]).name = 'Output only';
     expect(store.cfg).toEqual(freshSaved);
     expect(edit).toEqual(editBefore);
-    if (kind === 'project' || kind === 'benchmark') expect(onApply.mock.calls).toEqual([[expected.config, expected.application]]);
+    if (kind === 'benchmark') expect(onApply.mock.calls).toEqual([[expected.config, expected.application]]);
 
     // Invalidate the deletion fallback. The live cache must also have dropped
     // the deleted ID, so request-profile resolution now uses the saved identity.
@@ -1582,11 +1525,11 @@ describe('post-save profile removal snapshots', () => {
     }));
   });
 
-  it.each(['project', 'benchmark'] as const)('retains the successful metadata save when %s deletion delivery rejects, then retries without redelivery', async kind => {
+  it('retains the successful metadata save when benchmark deletion delivery rejects, then retries without redelivery', async () => {
     const store = removalStore();
     const onApply = vi.fn().mockRejectedValueOnce(new Error('replacement delivery failed'));
     const target = { ...store.cfg!, active_model: 'target.gguf' };
-    const dialog = await open(store, { target: { kind, id: 'target' }, config: target,
+    const dialog = await open(store, { target: { kind: 'benchmark', id: 'target' }, config: target,
       application: materializeProfileApplication(target, 'Old prompt', defined(store.cfg!.settings_profiles!.entries[0])), onApply });
     const before = structuredClone(store.cfg!);
     const edit = editorResult(dialog, dialog.initialConfig);
@@ -1606,7 +1549,7 @@ describe('post-save profile removal snapshots', () => {
     const expectedWork = settingsForSession(definition, executionConfig(sessionConfig(before, definition), replacement.settings));
     delete expectedWork.model_profile_id;
     expectedSaved.sessions = [expectedWork];
-    const expected = expectedTarget(expectedSaved, dialog.initialConfig, kind, 'profile-new');
+    const expected = expectedTarget(expectedSaved, dialog.initialConfig, 'benchmark', 'profile-new');
     expect(store.cfg).toEqual(expectedSaved);
     expect(failure).toBeInstanceOf(SettingsDeliveryError);
     expect((failure as SettingsDeliveryError).saved).toEqual(expected.config);
@@ -1619,7 +1562,7 @@ describe('post-save profile removal snapshots', () => {
     await act(async () => { retried = await mocks.dialog!.onProfileCommit(expected.config, retry, false); });
     const retriedSaved = { ...expectedSaved, settings_profiles: { ...expectedSaved.settings_profiles, revision: expectedSaved.settings_profiles.revision + 1 } };
     expect(store.cfg).toEqual(retriedSaved);
-    expect(retried).toEqual(expectedTarget(retriedSaved, expected.config, kind, 'profile-new'));
+    expect(retried).toEqual(expectedTarget(retriedSaved, expected.config, 'benchmark', 'profile-new'));
     expect(onApply).toHaveBeenCalledOnce();
     expect(store.start).not.toHaveBeenCalled(); expect(mocks.applyRequestSettings).not.toHaveBeenCalled();
     expect(screen.getByTestId('settings-dialog')).toBeInTheDocument();
@@ -1730,5 +1673,58 @@ describe('post-save profile removal snapshots', () => {
       setSessionActivity('work', false);
       window.removeEventListener(SESSION_STATUS_CHANGED_EVENT, listener);
     }
+  });
+
+  it('starts freshSelection with cleared runtime and Default profile without mutating store.cfg until launch', async () => {
+    const customProfile = captureProfile({ ...createTestStore().cfg!, temperature: 0.2 }, 'Custom', 'global', 'Custom prompt');
+    const def = defaultSettingsProfile();
+    const store = createTestStore({
+      active_provider: 'vllm',
+      active_runtime: 'vllm-rt',
+      active_backend: 'cpu',
+      active_build: 'b123',
+      active_model: 'model.gguf',
+      temperature: 0.2,
+    });
+    store.cfg!.settings_profiles = {
+      ...emptyProfileLibrary(),
+      revision: 1,
+      legacy_imported: true,
+      entries: [def, customProfile],
+      default_profile_id: def.id,
+      applied: { [profileTargetKey('model.gguf', 'default', 'vllm')]: materializeProfileApplication({ ...store.cfg!, active_provider: 'vllm' }, 'Custom prompt', customProfile) },
+    };
+    const before = structuredClone(store.cfg);
+
+    const dialog = await open(store, { target: { kind: 'default' }, section: 'runtime', freshSelection: true });
+    expect(dialog.freshSelection).toBe(true);
+    expect(dialog.initialSection).toBe('runtime');
+    expect(dialog.initialConfig).toMatchObject({
+      active_provider: 'llama.cpp',
+      active_runtime: '',
+      active_backend: '',
+      active_build: '',
+      active_model: 'model.gguf',
+    });
+    expect(dialog.initialApplication?.profile_id).toBe(def.id);
+    expect(store.cfg).toEqual(before);
+    expect(store.updateConfig).not.toHaveBeenCalled();
+
+    const launched = {
+      ...dialog.initialConfig,
+      active_provider: 'llama.cpp' as const,
+      active_backend: 'vulkan',
+      active_build: 'b456',
+      active_model: 'models/new.gguf',
+    };
+    await act(async () => {
+      await apply(dialog, launched, 'start', def.id);
+    });
+    expect(store.cfg).toMatchObject({
+      active_provider: 'llama.cpp',
+      active_backend: 'vulkan',
+      active_build: 'b456',
+      active_model: 'models/new.gguf',
+    });
   });
 });

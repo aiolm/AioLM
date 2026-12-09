@@ -350,6 +350,31 @@ describe('profile editor persistence', () => {
     expect(hook.result.current.selected.id).toBe(fallback.id);
     expect(hook.result.current.systemPrompt).toBe('Fallback prompt');
   });
+
+  it('applies selectLocal in memory without writing provider_recent and resets to Default when preferDefault is set', () => {
+    const chosen = captureProfile({ ...testConfig, temperature: 0.25 }, 'Chosen', 'global', 'Local prompt');
+    const fallback = { ...defaultSettingsProfile(), settings: { temperature: 0.6 }, system_prompt: 'Default prompt' };
+    const hook = editor([chosen, fallback], false, structuredClone(testConfig), fallback);
+    const beforeApplied = structuredClone(hook.result.current.library.applied);
+    let localResult!: ReturnType<typeof hook.result.current.selectLocal>;
+    act(() => { localResult = hook.result.current.selectLocal(chosen); });
+    hook.rerender({ draft: localResult.config });
+    expect(localResult.config.temperature).toBe(0.25);
+    expect(hook.result.current.selected.id).toBe(chosen.id);
+    expect(hook.result.current.systemPrompt).toBe('Local prompt');
+    expect(hook.result.current.library.provider_recent).toEqual({});
+    expect(hook.result.current.library.applied).toEqual(beforeApplied);
+
+    const prepared = hook.result.current.prepareSaveAs('Saved clone', 'global');
+    expect(prepared.edit.library.provider_recent).toEqual({});
+
+    let reset!: AppConfig;
+    act(() => { reset = hook.result.current.resetModel(testConfig, 'default', true); });
+    hook.rerender({ draft: reset });
+    expect(hook.result.current.selected.id).toBe(fallback.id);
+    expect(hook.result.current.systemPrompt).toBe('Default prompt');
+    expect(reset.temperature).toBe(0.6);
+  });
 });
 
 describe('profile editor scope', () => {

@@ -18,6 +18,7 @@ export function ProviderRuntimeControl({
   onReady,
   revision = 0,
   autoSelect = true,
+  allowClear = !autoSelect,
 }: {
   cfg: api.AppConfig;
   disabled: boolean;
@@ -26,6 +27,7 @@ export function ProviderRuntimeControl({
   onReady: (ready: boolean | null) => void;
   revision?: number;
   autoSelect?: boolean;
+  allowClear?: boolean;
 }) {
   const { locale } = useI18n();
   const copy = providerCopy[locale];
@@ -152,7 +154,7 @@ export function ProviderRuntimeControl({
         {selected && !entries.some((item) => item.id === selected) && (
           <p className="app-section-hint">{selected}</p>
         )}
-        {!autoSelect && selected && (
+        {allowClear && selected && (
           <button
             type="button"
             className="app-button app-button--ghost app-button--sm"

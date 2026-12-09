@@ -32,10 +32,10 @@ function sessionRefreshKey(list: api.SessionStatus[]): string {
   return JSON.stringify(list.map(({ id, state, pid, model, execution }) => ({ id, state, pid, model, execution })));
 }
 const messages = {
-  en: { default: 'Default execution', session: 'Session', benchmark: 'Benchmark target', project: 'Project settings', busy: 'Wait for the current model operation to finish.', activity: 'Stop the current response before changing its model.', conflict: 'These settings changed elsewhere. Close and reopen settings to review the latest values: ', loading: 'Loading model settings…', live: 'Saving server settings keeps the current model running. Reload to use the new settings.', resume: 'Return to model settings', missing: 'The selected session was removed. Reopen settings to choose a session.' },
-  ko: { default: '기본 실행', session: '세션', benchmark: '벤치마크 대상', project: '프로젝트 설정', busy: '진행 중인 모델 작업이 끝날 때까지 기다려 주세요.', activity: '모델을 변경하기 전에 현재 응답을 중지해 주세요.', conflict: '다른 곳에서 설정이 변경되었습니다. 창을 다시 열어 최신 값을 확인해 주세요: ', loading: '모델 설정 불러오는 중…', live: '서버 설정을 저장해도 현재 모델은 계속 실행됩니다. 새 설정은 다시 실행할 때 적용됩니다.', resume: '모델 설정으로 돌아가기', missing: '선택한 세션이 삭제되었습니다. 설정을 다시 열어 세션을 선택해 주세요.' },
-  ja: { default: '既定の実行', session: 'セッション', benchmark: 'ベンチマーク対象', project: 'プロジェクト設定', busy: '現在のモデル操作が完了するまでお待ちください。', activity: 'モデルを変更する前に現在の応答を停止してください。', conflict: '設定が別の場所で変更されました。設定を開き直してください: ', loading: 'モデル設定を読み込み中…', live: '設定の保存後も現在のモデルは動作します。再起動すると新しい設定が適用されます。', resume: 'モデル設定に戻る', missing: '選択したセッションは削除されました。設定を開き直してください。' },
-  zh: { default: '默认运行', session: '会话', benchmark: '基准测试模型', project: '项目设置', busy: '请等待当前模型操作完成。', activity: '更改模型前请停止当前回复。', conflict: '设置已在其他位置更改。请重新打开设置：', loading: '正在加载模型设置…', live: '保存设置不会停止当前模型。重新启动后应用新设置。', resume: '返回模型设置', missing: '所选会话已删除。请重新打开设置。' },
+  en: { default: 'Default execution', session: 'Session', benchmark: 'Benchmark target', busy: 'Wait for the current model operation to finish.', activity: 'Stop the current response before changing its model.', conflict: 'These settings changed elsewhere. Close and reopen settings to review the latest values: ', loading: 'Loading model settings…', live: 'Saving server settings keeps the current model running. Reload to use the new settings.', resume: 'Return to model settings', missing: 'The selected session was removed. Reopen settings to choose a session.' },
+  ko: { default: '기본 실행', session: '세션', benchmark: '벤치마크 대상', busy: '진행 중인 모델 작업이 끝날 때까지 기다려 주세요.', activity: '모델을 변경하기 전에 현재 응답을 중지해 주세요.', conflict: '다른 곳에서 설정이 변경되었습니다. 창을 다시 열어 최신 값을 확인해 주세요: ', loading: '모델 설정 불러오는 중…', live: '서버 설정을 저장해도 현재 모델은 계속 실행됩니다. 새 설정은 다시 실행할 때 적용됩니다.', resume: '모델 설정으로 돌아가기', missing: '선택한 세션이 삭제되었습니다. 설정을 다시 열어 세션을 선택해 주세요.' },
+  ja: { default: '既定の実行', session: 'セッション', benchmark: 'ベンチマーク対象', busy: '現在のモデル操作が完了するまでお待ちください。', activity: 'モデルを変更する前に現在の応答を停止してください。', conflict: '設定が別の場所で変更されました。設定を開き直してください: ', loading: 'モデル設定を読み込み中…', live: '設定の保存後も現在のモデルは動作します。再起動すると新しい設定が適用されます。', resume: 'モデル設定に戻る', missing: '選択したセッションは削除されました。設定を開き直してください。' },
+  zh: { default: '默认运行', session: '会话', benchmark: '基准测试模型', busy: '请等待当前模型操作完成。', activity: '更改模型前请停止当前回复。', conflict: '设置已在其他位置更改。请重新打开设置：', loading: '正在加载模型设置…', live: '保存设置不会停止当前模型。重新启动后应用新设置。', resume: '返回模型设置', missing: '所选会话已删除。请重新打开设置。' },
 };
 
 export function ModelSettingsProvider({ store, children }: { store: AppStore; children: ReactNode }) {
@@ -90,9 +90,15 @@ export function ModelSettingsProvider({ store, children }: { store: AppStore; ch
       ? { ...executionConfig(cfg, status.execution ?? {}), active_model: loadedModel }
       : base);
     const id = target.kind === 'session' ? target.sessionId : 'default';
-    const external = target.kind === 'project' || target.kind === 'benchmark';
+    const external = target.kind === 'benchmark';
     let reference = request.application;
-    if (!reference) {
+    if (request.freshSelection) {
+      const freshBase: api.AppConfig = { ...initial, active_provider: 'llama.cpp', active_runtime: '', active_backend: '', active_build: '' };
+      const library = cfg.settings_profiles ? ensureProfileLibrary(cfg.settings_profiles, 'llama.cpp') : profileLibrary(cfg);
+      const fallback = applyDefaultProfile(freshBase, library);
+      initial = { ...executionConfig(freshBase, fallback.application.settings), settings_profiles: fallback.library };
+      reference = fallback.application;
+    } else if (!reference) {
       if (external && request.config) reference = { model: initial.active_model, settings: profileSettingsSnapshot(initial), system_prompt: request.systemPrompt ?? '' };
       else if (target.kind === 'default' && providerOf(initial) !== providerOf(cfg)) {
         // Look up the saved target before repairing assignments from the draft:
@@ -221,12 +227,12 @@ export function ModelSettingsProvider({ store, children }: { store: AppStore; ch
     {error && <div className="fixed inset-x-4 bottom-4 z-[60] mx-auto max-w-xl"><FeedbackBanner tone="error" onDismiss={() => setError('')}>{normalizeDisplayText(error)}</FeedbackBanner></div>}
     {editor && <Suspense fallback={<div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--ui-overlay)]" role="status"><div className="app-card">{copy.loading}</div></div>}><ModelSettingsDialog key={editor.key} open={!suspended} initialConfig={editor.initial} baselineConfig={editor.request.target.kind === 'benchmark' && editor.request.temporary ? editor.base : undefined} targetLabel={targetLabel} mode={editor.request.target.kind}
       requireModelSelection={editor.request.target.kind === 'default' && !editor.request.config && !editor.initial.active_model.trim() && !['running', 'starting', 'stopping'].includes(store.status.state)}
-      initialSection={editor.request.section} busy={busy} startPending={busy && startInFlight.current} liveState={liveState} liveConfig={store.cfg && liveStatus?.execution ? executionConfig(store.cfg, liveStatus.execution) : undefined} onApply={apply} onClose={() => {
+      initialSection={editor.request.section} freshSelection={editor.request.freshSelection} busy={busy} startPending={busy && startInFlight.current} liveState={liveState} liveConfig={store.cfg && liveStatus?.execution ? executionConfig(store.cfg, liveStatus.execution) : undefined} onApply={apply} onClose={() => {
         if (lock.current) return;
         setEditor(current => current?.key === editor.key ? null : current);
       }}
       onProfileCommit={commitProfile} onReloadProfile={reloadProfile}
-      sessionId={id} initialApplication={editor.request.application ?? (editor.request.target.kind === 'project' || editor.request.target.kind === 'benchmark'
+      sessionId={id} initialApplication={editor.request.application ?? (editor.request.target.kind === 'benchmark'
         ? assignedTarget(editor.initial, { model: editor.initial.active_model, settings: profileSettingsSnapshot(editor.initial), system_prompt: editor.request.systemPrompt ?? '' }).application : appliedProfile(editor.initial, id))}
       liveApplication={liveApplication}
       onStartNew={canStartNew ? startNewSession : undefined}

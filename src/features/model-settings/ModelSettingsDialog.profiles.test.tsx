@@ -19,9 +19,11 @@ describe('model settings editor', { timeout: 45000 }, () => {
   beforeEach(() => { localStorage.clear(); vi.restoreAllMocks(); });
 
 
-  it('previews a profile without changing editor values and applies it immediately without closing', async () => {
+  it('previews a profile without changing editor values and selects it locally without persisting', async () => {
     const profile = captureProfile({ ...cfg, ctx_size: 12288 }, 'Synthetic profile', 'model', '');
-    const { onApply, onProfileCommit, onClose, getSaved } = mount({ initialSection: 'profiles', initialConfig: { ...cfg, settings_profiles: { ...emptyProfileLibrary(), entries: [profile, defaultSettingsProfile()] } } });
+    const initial = { ...cfg, settings_profiles: { ...emptyProfileLibrary(), entries: [profile, defaultSettingsProfile()] } };
+    const before = structuredClone(initial);
+    const { onApply, onProfileCommit, onClose, getSaved } = mount({ initialSection: 'profiles', initialConfig: initial });
     openOptions();
     fireEvent.click(screen.getByRole('button', { name: /^Choose profile/ }));
     fireEvent.click(screen.getByRole('button', { name: profile.name }));
@@ -29,10 +31,12 @@ describe('model settings editor', { timeout: 45000 }, () => {
     expect(numeric('ctx_size')).toHaveValue(cfg.ctx_size);
     expect(onProfileCommit).not.toHaveBeenCalled();
     fireEvent.click(within(screen.getByRole('region', { name: 'Preview' })).getByRole('button', { name: 'Select this profile' }));
-    await waitFor(() => expect(onProfileCommit).toHaveBeenCalledOnce());
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Preview' })).not.toBeInTheDocument());
-    expect(getSaved().ctx_size).toBe(12288);
+    expect(onProfileCommit).not.toHaveBeenCalled();
+    expect(getSaved()).toEqual(before);
     expect(screen.getByRole('button', { name: 'Synthetic profile · Selected' })).toBeVisible();
+    openOptions();
+    expect(numeric('ctx_size')).toHaveValue(12288);
     expect(onApply).not.toHaveBeenCalled(); expect(onClose).not.toHaveBeenCalled();
   });
 
@@ -84,13 +88,27 @@ describe('model settings editor', { timeout: 45000 }, () => {
   });
 
   it('applies the Default launch profile to a benchmark without retaining old workload overrides', async () => {
-    const { onProfileCommit, getSaved } = mount({ mode: 'benchmark', initialSection: 'profiles' });
+    const { onApply, onProfileCommit, getSaved } = mount({ mode: 'benchmark', initialSection: 'profiles' });
+    const before = structuredClone(getSaved());
     fireEvent.click(screen.getByRole('button', { name: 'Default · Default profile' }));
     fireEvent.click(within(screen.getByRole('region', { name: 'Preview' })).getByRole('button', { name: 'Select this profile' }));
-    await waitFor(() => expect(onProfileCommit).toHaveBeenCalledOnce());
-    expect(getSaved()).toMatchObject({ ctx_size: tuningResetValues().ctx_size, temperature: tuningResetValues().temperature,
-      parallel: tuningResetValues().parallel, ngl: tuningResetValues().ngl });
-    expect(getSaved().runtime_defaults).toContain('ngl');
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Preview' })).not.toBeInTheDocument());
+    expect(onProfileCommit).not.toHaveBeenCalled();
+    expect(getSaved()).toEqual(before);
+
+    openOptions();
+    fireEvent.click(screen.getByRole('button', { name: 'Apply to benchmark' }));
+    await waitFor(() => expect(onApply).toHaveBeenCalledWith(
+      match.objectContaining({
+        ctx_size: tuningResetValues().ctx_size,
+        temperature: tuningResetValues().temperature,
+        parallel: tuningResetValues().parallel,
+        ngl: tuningResetValues().ngl,
+        runtime_defaults: match.arrayContaining(['ngl']),
+      }),
+      'apply',
+      match.objectContaining({}),
+    ));
   });
 
   it('keeps failed profile saves editable without inventing a completed profile', async () => {

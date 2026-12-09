@@ -49,8 +49,8 @@ function deferred<T>() {
 function OpenTargets() {
   const settings = useModelSettings();
   return <>
-    <button onClick={() => settings!.open({ target: { kind: 'default' }, section: 'model' })}>Open default target A</button>
-    <button onClick={() => settings!.open({ target: { kind: 'session', sessionId: 'work' }, section: 'model' })}>Open session target B</button>
+    <button onClick={() => settings!.open({ target: { kind: 'default' }, section: 'tuning' })}>Open default target A</button>
+    <button onClick={() => settings!.open({ target: { kind: 'session', sessionId: 'work' }, section: 'tuning' })}>Open session target B</button>
     <TaskStrip launchesOnly />
   </>;
 }

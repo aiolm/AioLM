@@ -24,18 +24,16 @@ function fixture() {
 beforeEach(() => localStorage.clear());
 
 describe('profile editor persistence', () => {
-  it('rebases independent runtime default and recent selections and rejects competing selections for one runtime', () => {
+  it('rebases independent runtime default selections, rejects competing defaults, and clears provider_recent', () => {
     const base = fixture().current.settings_profiles;
     base.provider_defaults = { 'llama.cpp': 'profile-default', vllm: 'vllm-old' };
     base.provider_recent = { vllm: 'vllm-old', 'mlx-vlm': 'mlx-old' };
     const latest = structuredClone(base);
     latest.provider_defaults!.vllm = 'vllm-new';
-    latest.provider_recent!.vllm = 'vllm-new';
     const edited = structuredClone(base);
-    edited.provider_recent!['mlx-vlm'] = 'mlx-new';
     const merged = rebaseStaleProfileEdit(base, latest, edited);
     expect(merged?.provider_defaults?.vllm).toBe('vllm-new');
-    expect(merged?.provider_recent).toEqual({ vllm: 'vllm-new', 'mlx-vlm': 'mlx-new' });
+    expect(merged?.provider_recent).toEqual({});
     edited.provider_defaults!.vllm = 'vllm-competing';
     expect(rebaseStaleProfileEdit(base, latest, edited)).toBeNull();
     expect(base.provider_recent).toEqual({ vllm: 'vllm-old', 'mlx-vlm': 'mlx-old' });
@@ -512,7 +510,7 @@ describe('profile library read normalization', () => {
 
     const providers = profileLibrary(cases.providers);
     expect(providers.provider_defaults).toMatchObject({ 'llama.cpp': 'shared', vllm: 'profile-default-vllm-2', 'custom.synthetic': 'profile-default-custom.synthetic' });
-    expect(providers.provider_recent).toEqual({ vllm: 'vllm-old' });
+    expect(providers.provider_recent).toEqual({});
     expect(providers.applied[profileTargetKey(testConfig.active_model, 'default', 'custom.synthetic')]).toMatchObject({ provider: 'custom.synthetic' });
 
     const paths = profileLibrary(cases.paths);

@@ -56,7 +56,6 @@ const ModelWorkspace = lazy(() => import("../features/models/ModelWorkspace"));
 
 const BenchPanel = lazy(() => import("../features/bench/Bench"));
 const RuntimesPanel = lazy(() => import("../features/runtimes/Runtimes"));
-const ProjectsPanel = lazy(() => import("../features/projects/Projects"));
 const SettingsPanel = lazy(() => import("../features/settings/Settings"));
 // The palette, its search index and data readers load on first open.
 const AppCommandPalette = lazy(() => import("./AppCommandPalette"));
@@ -155,7 +154,6 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   const [view, setView] = useState<ViewId>("dashboard");
   const [runtimeEngineRequest, setRuntimeEngineRequest] = useState<{ provider?: api.ProviderId; revision: number }>();
   const [chatThreadRequest, setChatThreadRequest] = useState<{ id: string; revision: number } | null>(null);
-  const [projectRequest, setProjectRequest] = useState<{ id: string; revision: number } | null>(null);
   const [mcpServerRequest, setMcpServerRequest] = useState<{ id: string; revision: number } | null>(null);
   const [settingsNavigationRequest, setSettingsNavigationRequest] = useState<SettingsNavigationRequest | null>(null);
   const [visited, setVisited] = useState<Set<ViewId>>(() => new Set(["dashboard"]));
@@ -350,9 +348,12 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   // Choosing a model while the default slot is loaded starts a new session beside it.
   const openModels = () => {
     const cfg = store.getConfig();
-    modelSettings.open(cfg ? modelChoiceRequest(cfg, store.status.state, undefined, 'model') : { target: { kind: 'default' }, section: 'model' });
+    modelSettings.open(
+      cfg
+        ? modelChoiceRequest(cfg, store.status.state, undefined, 'runtime', true)
+        : { target: { kind: 'default' }, section: 'runtime', freshSelection: true },
+    );
   };
-  const openTuning = () => { navigate("tuning"); };
   const openProfiles = () => { navigate("profiles"); };
   const openModelSettingsSection = (section: "runtime" | "tuning" | "sampling" | "reasoning" | "adapters" | "advanced" | "profiles") => {
     modelSettings.open({ target: { kind: "default" }, section });
@@ -376,10 +377,6 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   };
   const openInstalledModel = (path: string, projector: boolean) => {
     configureDownloadedModel({ path, projector });
-  };
-  const openProject = (id: string) => {
-    const apply = () => setProjectRequest((previous) => ({ id, revision: (previous?.revision ?? 0) + 1 }));
-    if (navigate("projects", apply)) apply();
   };
   const openMcpServer = (id: string) => {
     const apply = () => setMcpServerRequest((previous) => ({ id, revision: (previous?.revision ?? 0) + 1 }));
@@ -492,7 +489,6 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
     openChatThread,
     openRuntimeEngine,
     openInstalledModel,
-    openProject,
     openMcpServer,
     startDefaultSession,
     stopDefaultSession,
@@ -560,8 +556,7 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
         <AppUpdateNotice onOpenSettings={() => { const requestUpdate = () => setSettingsUpdateRequest(current => current + 1); if (navigate("settings", requestUpdate)) requestUpdate(); }} />
         <main id="main-content" className="app-main" tabIndex={-1}>
           {panel("dashboard", store.bootState === "native-unavailable" ? <div className="app-page-scroll app-runtime-empty"><h1 className="sr-only">{labelFor("dashboard")}</h1><EmptyState title={t("native.unavailable")} description={t("native.message")} /></div> : <DashboardPanel store={store} active={view === "dashboard"} onOpenModels={openModels} onOpenDefaultSettings={() => modelSettings.open({ target: { kind: "default" }, section: "model" })} onOpenSessionSettings={openSessionSettings} onNavigate={navigate} />)}
-          {panel("chat", store.bootState === "native-unavailable" ? <div className="app-page-scroll app-runtime-empty"><h1 className="sr-only">{labelFor("chat")}</h1><EmptyState title={t("native.unavailable")} description={t("native.message")} /></div> : <ChatPanel store={store} preferences={preferences} active={view === "chat"} threadRequest={chatThreadRequest} onOpenModels={openModels} onDiscoverModels={() => { navigate('discover'); }} />)}
-          {panel("projects", store.cfg ? <ProjectsPanel store={store} projectRequest={projectRequest} onOpenTuning={openTuning} /> : store.bootState === "native-unavailable" ? <div className="app-page-scroll app-runtime-empty"><h1 className="sr-only">{labelFor("projects")}</h1><EmptyState title={t("native.unavailable")} description={t("native.message")} /></div> : <PanelLoading title={labelFor("projects")} />)}
+          {panel("chat", store.bootState === "native-unavailable" ? <div className="app-page-scroll app-runtime-empty"><h1 className="sr-only">{labelFor("chat")}</h1><EmptyState title={t("native.unavailable")} description={t("native.message")} /></div> : <ChatPanel store={store} preferences={preferences} active={view === "chat"} preferredSessionId={focusedLive ? focusedSession.id : undefined} threadRequest={chatThreadRequest} onOpenModels={openModels} onDiscoverModels={() => { navigate('discover'); }} />)}
           {panel("models", <ModelWorkspace store={store} active={view === 'models'} section={executionSection} onNavigate={navigate} onSelectModel={selectModel} />)}
           {panel("discover", <DiscoverPanel store={store} active={view === "discover"} onSelectModel={selectModel} onOpenModels={openModels} />)}
           {panel("runtimes", <RuntimesPanel store={store} active={view === "runtimes"} engineRequest={runtimeEngineRequest} onOpenProfiles={openProfiles} onOpenLibrary={() => navigate('models')} />)}

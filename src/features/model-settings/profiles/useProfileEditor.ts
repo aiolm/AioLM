@@ -16,6 +16,7 @@ export function useProfileEditor(initial: AppConfig, cfg: AppConfig, initialAppl
   const original = useRef(resolved.application);
   const savedSettings = useRef(savedBaseline ?? cfg);
   const [systemPrompt, setPrompt] = useState(resolved.application.system_prompt);
+  const [, setSelectionVersion] = useState(0);
   // Profiles own option values; selecting another runtime does not edit them.
   const working = !settingsEqual(profileSettingsSnapshot(cfg), profileSettingsSnapshot(savedSettings.current)) || systemPrompt !== original.current.system_prompt;
   const selected = library.entries.find(entry => entry.id === original.current.profile_id && (entry.provider ?? 'llama.cpp') === providerOf(cfg)) ?? defaultSettingsProfileEntry(library, providerOf(cfg));
@@ -28,16 +29,27 @@ export function useProfileEditor(initial: AppConfig, cfg: AppConfig, initialAppl
   const prepareApply = (choice: ProfileChoice) => {
     const nextLibrary = structuredClone(library);
     const profile = profileForChoice(nextLibrary, choice);
-    nextLibrary.provider_recent = { ...nextLibrary.provider_recent, [providerOf(cfg)]: profile.id };
     const next = applyProfile(cfg, profile);
     return prepared(nextLibrary, next, profile, benchmark ? systemPrompt : profile.system_prompt ?? systemPrompt);
+  };
+  const selectLocal = (choice: ProfileChoice) => {
+    const nextLibrary = structuredClone(library);
+    const profile = profileForChoice(nextLibrary, choice);
+    const next = applyProfile(cfg, profile);
+    const nextPrompt = benchmark ? systemPrompt : profile.system_prompt ?? systemPrompt;
+    const application = materializeProfileApplication(next, nextPrompt, profile);
+    original.current = application;
+    savedSettings.current = executionConfig(next, application.settings);
+    setLibrary(nextLibrary);
+    setPrompt(nextPrompt);
+    setSelectionVersion(v => v + 1);
+    return { config: next, application };
   };
   const prepareSaveAs = (name: string, _scope: SettingsProfile['scope'] = 'global') => {
     if (available.some(entry => entry.name === name.trim() || displayName(entry) === name.trim())) throw new Error('A profile with this name already exists.');
     const entry = newProfile(cfg, name, 'global', systemPrompt, benchmark);
     const nextLibrary = structuredClone(library);
     nextLibrary.entries.push(entry);
-    nextLibrary.provider_recent = { ...nextLibrary.provider_recent, [providerOf(cfg)]: entry.id };
     return prepared(nextLibrary, cfg, entry, systemPrompt, true, benchmark ? 'benchmark' : 'all');
   };
   const prepareUpdate = (id: string) => {
@@ -70,17 +82,17 @@ export function useProfileEditor(initial: AppConfig, cfg: AppConfig, initialAppl
     return prepared(nextLibrary, cfg, selected, systemPrompt, false);
   };
   const prepareSetDefault = (id: string) => prepared(setDefaultSettingsProfile(library, id), cfg, selected, systemPrompt, false);
-  const resetModel = (next: AppConfig, sessionId = 'default') => {
+  const resetModel = (next: AppConfig, sessionId = 'default', preferDefault = false) => {
     const key = profileTargetKey(next.active_model, sessionId, providerOf(next));
-    const previous = library.applied[key];
-    const recent = library.entries.find(entry => entry.id === library.provider_recent?.[providerOf(next)] && (entry.provider ?? 'llama.cpp') === providerOf(next));
-    const application = previous && (previous.provider ?? 'llama.cpp') === providerOf(next) && profileTargetKey(previous.model) === profileTargetKey(next.active_model) ? previous
-      : recent ? materializeProfileApplication(applyProfile(next, recent), recent.system_prompt ?? '', recent) : applyDefaultProfile(next, library).application;
-    const assignment = resolveProfileForExecution(next, library,
-      application, key);
+    const previous = preferDefault ? undefined : library.applied[key];
+    const application = previous && (previous.provider ?? 'llama.cpp') === providerOf(next) && profileTargetKey(previous.model) === profileTargetKey(next.active_model)
+      ? previous
+      : applyDefaultProfile(next, library).application;
+    const assignment = resolveProfileForExecution(next, library, application, key);
     original.current = assignment.application;
     savedSettings.current = executionConfig(next, assignment.application.settings);
     setLibrary(assignment.library); setPrompt(assignment.application.system_prompt);
+    setSelectionVersion(v => v + 1);
     return executionConfig(next, assignment.application.settings);
   };
   const result = (): ProfileEditorResult => {
@@ -94,12 +106,14 @@ export function useProfileEditor(initial: AppConfig, cfg: AppConfig, initialAppl
     const assignment = resolveProfileApplication(saved, profileLibrary(saved), application);
     setLibrary(assignment.library); original.current = assignment.application;
     setPrompt(assignment.application.system_prompt);
+    setSelectionVersion(v => v + 1);
   };
   const acceptMetadata = (saved: AppConfig, application: ProfileApplication) => {
     savedSettings.current = saved;
     const assignment = resolveProfileApplication(saved, profileLibrary(saved), application);
     setLibrary(assignment.library); original.current = assignment.application;
+    setSelectionVersion(v => v + 1);
   };
   return { library, selected, available, systemPrompt, setSystemPrompt, working, savedApplication: original.current,
-    prepareApply, prepareSaveAs, prepareUpdate, prepareRename, prepareDelete, prepareSetDefault, resetModel, result, acceptSaved, acceptMetadata };
+    selectLocal, prepareApply, prepareSaveAs, prepareUpdate, prepareRename, prepareDelete, prepareSetDefault, resetModel, result, acceptSaved, acceptMetadata };
 }

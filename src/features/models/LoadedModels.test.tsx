@@ -521,7 +521,6 @@ describe("loaded model and saved session controls", () => {
     const key = profileTargetKey(definition.models.primary_model, definition.id);
     const application = structuredClone(defined(library.applied[key]));
     library.revision = 21;
-    library.provider_recent = { ...library.provider_recent, 'llama.cpp': application.profile_id };
     library.applied[profileTargetKey('models/remembered.gguf')] = { ...application, model: 'models/remembered.gguf' };
     library.applied['session:legacy-target'] = structuredClone(application);
     if (!assigned) delete library.applied[key];

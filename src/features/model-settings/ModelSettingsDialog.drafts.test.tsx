@@ -47,7 +47,7 @@ describe('model settings editor', { timeout: 45000 }, () => {
     expect(numeric('ctx_size')).toHaveFocus();
   });
 
-  it.each(['default', 'session', 'benchmark', 'project'] as const)('saves edited options into the named selected profile from the %s target', async mode => {
+  it.each(['default', 'session', 'benchmark'] as const)('saves edited options into the named selected profile from the %s target', async mode => {
     const source = captureProfile(cfg, 'Selected profile', 'global', 'Saved prompt');
     const application = materializeProfileApplication(cfg, 'Saved prompt', source);
     const { onApply, onProfileCommit, onClose, getSaved } = mount({ mode, initialSection: 'tuning', initialConfig: { ...cfg,
@@ -264,7 +264,7 @@ describe('model settings editor', { timeout: 45000 }, () => {
     // Launching again would race the process that is already up, so the footer
     // drops the start action entirely rather than leaving a dead button on it.
     const onStop = vi.fn();
-    mount({ liveState: 'running', liveConfig: cfg, onStop });
+    mount({ initialSection: 'tuning', liveState: 'running', liveConfig: cfg, onStop });
     expect(screen.queryByRole('button', { name: 'Save profile & restart' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save profile & start' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Unload' }));
@@ -272,12 +272,12 @@ describe('model settings editor', { timeout: 45000 }, () => {
   });
 
   it('keeps the stop action visible but inert while the target is already shutting down', () => {
-    mount({ liveState: 'stopping', onStop: vi.fn() });
+    mount({ initialSection: 'tuning', liveState: 'stopping', onStop: vi.fn() });
     expect(screen.getByRole('button', { name: 'Working' })).toBeDisabled();
   });
 
   it('restores the launch action once nothing is running', async () => {
-    mount({ liveState: 'stopped', onStop: vi.fn(), initialConfig: { ...cfg, active_backend: 'cpu', active_build: 'b123' } });
+    mount({ initialSection: 'tuning', liveState: 'stopped', onStop: vi.fn(), initialConfig: { ...cfg, active_backend: 'cpu', active_build: 'b123' } });
     expect(screen.queryByRole('button', { name: 'Unload' })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save profile & start' })).toBeEnabled());
   });
@@ -342,9 +342,11 @@ describe('model settings editor', { timeout: 45000 }, () => {
     const second = await screen.findByRole('button', { name: /b.gguf/ });
     expect(first).toHaveAttribute('aria-pressed', 'false');
     expect(second).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.getByRole('button', { name: 'Save profile & start' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Save profile & start' })).not.toBeInTheDocument();
     fireEvent.click(first);
     expect(first).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('button', { name: 'Save profile & start' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to options' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save profile & start' }));
     await waitFor(() => expect(onApply).toHaveBeenCalledWith(expect.objectContaining({ active_model: saved.active_model, ctx_size: 12288, mmproj: saved.mmproj }), 'start', expect.any(Object)));
     expect(saved.active_model).toBe('models/a.gguf');
@@ -369,8 +371,11 @@ describe('model settings editor', { timeout: 45000 }, () => {
     expect(onProfileCommit).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Continue to model' }));
     expect(screen.getByRole('heading', { name: 'Choose model' })).toBeVisible();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Save profile & start' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: 'Continue to options' }));
+    expect(screen.queryByRole('button', { name: 'Save profile & start' })).not.toBeInTheDocument();
+    const nextOptions = screen.getByRole('button', { name: 'Continue to options' });
+    expect(nextOptions).toBeEnabled();
+    expect(nextOptions).toHaveClass('app-button--primary');
+    fireEvent.click(nextOptions);
     expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save profile & start' })).toBeEnabled());
     expect(onApply).not.toHaveBeenCalled();
@@ -383,6 +388,8 @@ describe('model settings editor', { timeout: 45000 }, () => {
     vi.mocked(api.rtList).mockResolvedValueOnce([]);
     mount();
     expect(await screen.findByText('This runtime is not ready to use. Check it in runtime management, install it if needed, or select another runtime.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Save profile & start' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to options' }));
     expect(screen.getByRole('button', { name: 'Save profile & start' })).toBeDisabled();
   });
 
@@ -653,5 +660,28 @@ describe('model settings editor', { timeout: 45000 }, () => {
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
     expect(screen.queryByText('Temperature')).not.toBeInTheDocument();
     expect(screen.queryByText('Reasoning effort')).not.toBeInTheDocument();
+  });
+
+  it('omits launch, stop, and benchmark-apply actions at the model selection step and promotes Continue to options', async () => {
+    mount({ initialSection: 'model' }, 'ko');
+    const koNext = screen.getByRole('button', { name: '실행 옵션 조정' });
+    expect(koNext).toHaveClass('app-button--primary');
+    expect(screen.queryByRole('button', { name: '프로필 저장 후 실행' })).not.toBeInTheDocument();
+    fireEvent.click(koNext);
+    expect(screen.getByRole('heading', { name: '실행 옵션' })).toBeVisible();
+    await waitFor(() => expect(screen.getByRole('button', { name: '프로필 저장 후 실행' })).toBeVisible());
+    cleanup();
+
+    mount({ initialSection: 'model', liveState: 'running', liveConfig: cfg, onStop: vi.fn(), onStartNew: vi.fn() });
+    expect(screen.queryByRole('button', { name: 'Unload' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Run as new session' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Continue to options' })).toHaveClass('app-button--primary');
+    cleanup();
+
+    mount({ initialSection: 'model', mode: 'benchmark' });
+    expect(screen.queryByRole('button', { name: 'Apply to benchmark' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Continue to options' })).toHaveClass('app-button--primary');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to options' }));
+    expect(screen.getByRole('button', { name: 'Apply to benchmark' })).toBeVisible();
   });
 });

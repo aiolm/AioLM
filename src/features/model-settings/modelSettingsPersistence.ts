@@ -63,7 +63,7 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
     const modelPath = draft.active_model;
     const provider = providerOf(draft);
     const selection = Object.fromEntries(RUNTIME_SELECTION_KEYS.map(key => [key, draft[key]]));
-    const external = target.kind === 'project' || target.kind === 'benchmark';
+    const external = target.kind === 'benchmark';
     const id = target.kind === 'session' ? target.sessionId : 'default';
     const definition = target.kind === 'session' ? current.sessions?.find(item => item.id === id) ?? (!editor.existingSession ? editor.request.definition : undefined) : undefined;
     if (target.kind === 'session' && !definition) throw new Error(copy.missing);
@@ -87,8 +87,7 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
         : materializeProfileApplication(applyProfile(config, preferred), preferred.system_prompt ?? '', preferred);
       return assignedTarget(config, selected, id);
     }
-    const recent = library.entries.find(entry => entry.id === library.provider_recent?.[provider] && (entry.provider ?? 'llama.cpp') === provider);
-    const fallback = recent ? materializeProfileApplication(applyProfile(config, recent), recent.system_prompt ?? '', recent) : applyDefaultProfile(config, library).application;
+    const fallback = applyDefaultProfile(config, library).application;
     return assignedTarget(config, application ?? fallback, id);
   };
   const rebase = (result: ProfileCommitResult, editorKey = editor?.key) => {
@@ -109,7 +108,7 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
     if (!current) throw new Error(copy.loading);
     const result = savedTarget(current, draft, undefined, profileId);
     const target = editor.request.target;
-    rebase(target.kind === 'project' || target.kind === 'benchmark' ? savedTarget(current, editor.base, undefined, profileId) : result);
+    rebase(target.kind === 'benchmark' ? savedTarget(current, editor.base, undefined, profileId) : result);
     return structuredClone(result);
   };
   const persist = async (draft: api.AppConfig, intent: 'save' | 'start' | 'apply', profile: ProfileEditorResult, close: boolean, applyTarget = true, profileId?: string): Promise<ProfileCommitResult> => {
@@ -171,7 +170,7 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
       if (!current) throw new Error(copy.loading);
       if (!applyTarget) {
         const previousLibrary = current.settings_profiles;
-        const externalApplication = target.kind === 'project' || target.kind === 'benchmark'
+        const externalApplication = target.kind === 'benchmark'
           ? savedTarget(current, capturedEditor.base).application : undefined;
         const saved = await latest.current.updateConfig(latestCfg => profileLibraryConfigPatch(latestCfg, { ...profile, saveMode: undefined }));
         const removed = new Set((previousLibrary?.entries ?? []).map(entry => entry.id));
@@ -194,7 +193,7 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
           externalResult
           && externalApplication?.profile_id
           && removed.has(externalApplication.profile_id)
-          && (target.kind === 'project' || (target.kind === 'benchmark' && hasConfiguredTarget(capturedEditor.initial)))
+          && target.kind === 'benchmark' && hasConfiguredTarget(capturedEditor.initial)
         ) {
           await capturedEditor.request.onApply?.(externalResult.config, externalResult.application);
         }
@@ -221,7 +220,7 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
         application = materializeProfileApplication(draft, selected.system_prompt ?? profile.application.system_prompt, selected);
         profile = { ...profile, application };
       }
-      if (target.kind === 'benchmark' || target.kind === 'project') {
+      if (target.kind === 'benchmark') {
         const libraryChanged = JSON.stringify(current.settings_profiles?.entries) !== JSON.stringify(profile.library.entries)
           || current.settings_profiles?.default_profile_id !== profile.library.default_profile_id || !current.settings_profiles?.legacy_imported || !!profile.saveMode;
         const saved = libraryChanged ? await latest.current.updateConfig(latestCfg => profileLibraryConfigPatch(latestCfg, {
@@ -236,7 +235,7 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
           persisted = result.config;
           setEditor(previous => previous ? { ...previous, base: { ...previous.base, settings_profiles: saved.settings_profiles } } : null);
         }
-        if (target.kind === 'project' || close) {
+        if (close) {
           await editor.request.onApply?.(result.config, application);
         }
         rebase(result);

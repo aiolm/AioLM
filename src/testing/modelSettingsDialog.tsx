@@ -5,6 +5,8 @@ import { I18nProvider, type Locale } from '../shared/i18n/i18n';
 import { modelSettingsCopy } from '../shared/i18n/modelSettingsCopy';
 import { testConfig } from './appStore';
 import { ModelSettingsDialog, type ModelSettingsDialogProps } from '../features/model-settings/ModelSettingsDialog';
+import { providerOf, type AppConfig } from '../shared/api';
+import { applySettingsProfile, materializeProfileApplication } from '../shared/config/settingsProfiles';
 import { appliedProfile, mergeProfileEditor, profileLibraryConfigPatch } from '../features/model-settings/profiles/profileEditor';
 import { effectiveSchema } from './effectiveSchema';
 
@@ -29,16 +31,37 @@ vi.mock('../shared/api', async importOriginal => ({
     disk_bytes: 3 * 1024 ** 3, disk_complete: true, model_bytes: 3 * 1024 ** 3, auxiliary_bytes: 0, kv_bytes: null, accuracy: 'standard', notes: ['approximate'] })),
 }));
 
-const cfg = { ...testConfig, active_model: 'models/a.gguf', runtime_defaults: [] };
+const cfg: AppConfig = { ...testConfig, active_model: 'models/a.gguf', runtime_defaults: [] };
+function resolveTargetProfile(saved: AppConfig, draft: AppConfig, profileId?: string) {
+  const provider = providerOf(draft);
+  const current = appliedProfile({ ...saved, active_model: draft.active_model });
+  const entry = profileId
+    ? saved.settings_profiles?.entries.find(item => item.id === profileId && (item.provider ?? 'llama.cpp') === provider)
+    : undefined;
+  if (entry) {
+    if (current?.profile_id === entry.id) {
+      const config = { ...draft, ...current.settings, active_provider: provider };
+      return { config, application: current };
+    }
+    const config = applySettingsProfile(draft, entry);
+    return { config, application: materializeProfileApplication(config, entry.system_prompt ?? '', entry) };
+  }
+  return { config: draft, application: current ?? appliedProfile(saved)! };
+}
 function mount(props: Partial<ModelSettingsDialogProps> = {}, locale: Locale = 'en') {
   const onApply = props.onApply ?? vi.fn(async () => {});
   const onClose = props.onClose ?? vi.fn();
   let persisted = structuredClone(props.initialConfig ?? cfg);
-  const onProfileCommit = props.onProfileCommit ?? vi.fn<NonNullable<ModelSettingsDialogProps['onProfileCommit']>>(async (draft, edit, applyTarget) => {
+  const onProfileCommit = props.onProfileCommit ?? vi.fn<NonNullable<ModelSettingsDialogProps['onProfileCommit']>>(async (draft, edit, applyTarget, profileId) => {
     persisted = applyTarget ? { ...draft, settings_profiles: mergeProfileEditor(persisted, edit, 'default') } : { ...persisted, ...profileLibraryConfigPatch(persisted, edit) };
-    return { config: persisted, application: appliedProfile(persisted)! };
+    if (applyTarget) return { config: persisted, application: appliedProfile(persisted)! };
+    const resolved = resolveTargetProfile({ ...persisted, settings_profiles: persisted.settings_profiles }, draft, profileId);
+    return { config: { ...resolved.config, settings_profiles: persisted.settings_profiles }, application: resolved.application };
   });
-  const onReloadProfile = props.onReloadProfile ?? vi.fn(async () => ({ config: persisted, application: appliedProfile(persisted)! }));
+  const onReloadProfile = props.onReloadProfile ?? vi.fn(async (draft: AppConfig, profileId?: string) => {
+    const resolved = resolveTargetProfile(persisted, draft, profileId);
+    return { config: { ...resolved.config, settings_profiles: persisted.settings_profiles }, application: resolved.application };
+  });
   function Harness() {
     const [open, setOpen] = useState(true);
     return <ModelSettingsDialog open={open} initialConfig={structuredClone(cfg)} mode="default" targetLabel="Default execution" initialSection="model"

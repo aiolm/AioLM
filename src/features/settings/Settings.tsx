@@ -8,14 +8,21 @@ import FeedbackBanner from "../../shared/ui/FeedbackBanner";
 import TabNav, { type TabNavItem } from "../../shared/ui/TabNav";
 import { CustomSelect } from "../../shared/ui/CustomSelect";
 import { getLaunchAtLogin, isNativeRuntimeAvailable, setLaunchAtLogin } from "../../shared/api/index";
+import { providerOf } from "../../shared/api/providers";
+import { defaultSettingsProfileEntry } from "../../shared/config/settingsProfiles";
 import { localeOptions, useI18n } from "../../shared/i18n/i18n";
+import { profileDisplayName } from "../../shared/i18n/profileNames";
 import { clearChatWorkspace } from "../chat/history/chatHistory";
 import { clearDocumentIndex } from "../chat/context/documentIndex";
 import { defaultPreferences, exportPreferences, importPreferences, type AppFontFamily, type AppPreferences, type ChatBusySubmit, type ChatLineSpacing, type CodeFontFamily, type NotificationPreferences } from "../../shared/config/preferences";
 import { appFontFamilyValue, chatLineHeights, codeFontFamilyValue } from "../../shared/config/typography";
 import { preferenceText } from "../../shared/i18n/preferenceText";
 import { getNotificationPermission, requestNotificationPermission, sendTestNotification, type NotificationPermission } from "../../shared/lib/notifications";
+import { useModelSettings } from "../../shared/state/modelSettingsContext";
 import type { AppStore } from "../../shared/state/store";
+import { useModelName } from "../../shared/ui/ModelName";
+import RuntimeSelectionLabel from "../../shared/ui/RuntimeSelectionLabel";
+import { appliedProfile } from "../model-settings/profiles/profileEditor";
 import AppUpdateSettings from "../updates/AppUpdateSettings";
 import HfTokenSettings from "./HfTokenSettings";
 import PersonalizationSettings, { usePersonalizationEditor } from "./PersonalizationSettings";
@@ -23,7 +30,7 @@ import { personalizationText } from "../../shared/i18n/personalizationText";
 import { useFlashMessage } from "../../shared/hooks/useFlashMessage";
 import { controlChoiceCopy } from '../../shared/i18n/controlChoiceCopy';
 import { useInitialSurfaceReady } from "../../shared/ui/InitialSurface";
-import { closeToTrayText, launchAtLoginText, startApiOnLaunchText } from "./settingsCopy";
+import { autoStartTargetText, closeToTrayText, launchAtLoginText, startApiOnLaunchText } from "./settingsCopy";
 
 export type SettingsSection = "general" | "appearance" | "chat" | "personalization" | "notifications" | "server" | "advanced";
 export type SettingsNavigationRequest = { section: SettingsSection; focusId?: string; revision: number };
@@ -114,6 +121,91 @@ function ActionRow({ id, label, description, danger = false, children }: { id: s
     <div className="settings-copy"><strong id={`${id}-label`}>{label}</strong><p id={`${id}-description`}>{description}</p></div>
     <div className="settings-control settings-actions" role="group" aria-labelledby={`${id}-label`} aria-describedby={`${id}-description`}>{children}</div>
   </div>;
+}
+
+/** Shows the saved default configuration used by "Load model on app launch" and lets users configure or clear it. */
+function AutoStartTargetRow({ store, enabled, onSaved }: { store: AppStore; enabled: boolean; onSaved: () => void }) {
+  const { locale, t } = useI18n();
+  const query = useContext(SearchContext);
+  const modelSettings = useModelSettings();
+  const copy = autoStartTargetText[locale];
+  const cfg = store.cfg!;
+  const hasModel = Boolean(cfg.active_model.trim());
+  const provider = providerOf(cfg);
+  const hasRuntime = provider === "llama.cpp"
+    ? Boolean(cfg.active_backend?.trim() && cfg.active_build?.trim())
+    : Boolean(cfg.active_runtime?.trim());
+  const modelName = useModelName(hasModel ? cfg.active_model : "");
+  const applied = hasModel ? appliedProfile(cfg, "default") : undefined;
+  const profileEntry = (applied?.profile_id && cfg.settings_profiles?.entries.find((entry) => entry.id === applied.profile_id))
+    || (cfg.settings_profiles ? defaultSettingsProfileEntry(cfg.settings_profiles, provider) : undefined);
+  const profileLabel = profileEntry ? profileDisplayName(profileEntry, locale) : applied?.profile_name || "";
+  const [clearing, setClearing] = useState(false);
+  const [clearError, setClearError] = useState<string | null>(null);
+
+  if (!matches(query, copy.label, copy.empty, t("settings.autoStart"), t("settings.autoStartDesc"), modelName, profileLabel)) {
+    return null;
+  }
+
+  const clearStartupTarget = async () => {
+    setClearing(true);
+    setClearError(null);
+    try {
+      await store.updateConfig({
+        active_provider: "llama.cpp",
+        active_model: "",
+        active_runtime: "",
+        active_backend: "",
+        active_build: "",
+      });
+      onSaved();
+    } catch (error) {
+      setClearError(error instanceof Error ? error.message : copy.clearFailed);
+    } finally {
+      setClearing(false);
+    }
+  };
+
+  return (
+    <div className="settings-row" data-setting="">
+      <div className="settings-copy">
+        <strong id="settings-auto-start-target-label">{copy.label}</strong>
+        {hasModel || hasRuntime ? (
+          <p id="settings-auto-start-target-description">
+            <span>{copy.modelLabel}: {hasModel ? normalizeDisplayText(modelName) : copy.notSet}</span>
+            {" · "}
+            <span>{copy.runtimeLabel}: {hasRuntime ? <RuntimeSelectionLabel config={cfg} separator=" · " /> : copy.notSet}</span>
+            {profileLabel ? <>{" · "}<span>{copy.profileLabel}: {normalizeDisplayText(profileLabel)}</span></> : null}
+          </p>
+        ) : (
+          <p id="settings-auto-start-target-description">{copy.empty}</p>
+        )}
+        {enabled && (!hasModel || !hasRuntime) && <FeedbackBanner tone="warning">{copy.missingWarning}</FeedbackBanner>}
+        {clearError && <FeedbackBanner tone="error">{normalizeDisplayText(clearError)}</FeedbackBanner>}
+      </div>
+      <div className="settings-control settings-actions" role="group" aria-labelledby="settings-auto-start-target-label" aria-describedby="settings-auto-start-target-description">
+        {modelSettings && (
+          <button
+            type="button"
+            className="app-button app-button--secondary"
+            onClick={() => modelSettings.open({ target: { kind: "default" }, section: "runtime" })}
+          >
+            {hasModel ? copy.change : copy.configure}
+          </button>
+        )}
+        {(hasModel || hasRuntime) && (
+          <button
+            type="button"
+            className="app-button app-button--ghost"
+            disabled={clearing || store.busy || ["starting", "stopping"].includes(store.status.state)}
+            onClick={() => { void clearStartupTarget(); }}
+          >
+            {copy.clear}
+          </button>
+        )}
+      </div>
+    </div>
+  );
 }
 
 type NotificationFeedback = { tone: "success" | "warning" | "error"; message: string };
@@ -399,6 +491,7 @@ export default function SettingsPanel({ preferences, update, reset, store, updat
         {(normalizedQuery || section === "server") && <Group id="server" title={t("settings.server")}>
           {isNativeRuntimeAvailable() && <LaunchAtLoginRow onSaved={() => showSaved("saved")} />}
           <Row id="settings-auto-start" label={t("settings.autoStart")} description={t("settings.autoStartDesc")}>{bool("settings-auto-start", preferences.server.autoStart, (value) => patch({ server: { ...preferences.server, autoStart: value } }))}</Row>
+          {isNativeRuntimeAvailable() && store?.cfg && <AutoStartTargetRow store={store} enabled={preferences.server.autoStart} onSaved={() => showSaved("saved")} />}
           {isNativeRuntimeAvailable() && store?.cfg && <Row id="settings-start-api-on-launch" label={apiLaunchCopy.label} description={apiLaunchCopy.description}>
             <div className="settings-control-stack">
               <Switch id="settings-start-api-on-launch" {...settingAria("settings-start-api-on-launch")} checked={store.cfg.start_api_on_launch === true} disabled={apiLaunchSaving} onChange={(value) => { void saveStartApiOnLaunch(value); }} />
