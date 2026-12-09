@@ -35,7 +35,7 @@ export interface ModelSettingsDialogProps {
   open: boolean; initialConfig: api.AppConfig; baselineConfig?: api.AppConfig; targetLabel: string;
   mode: 'default' | 'session' | 'benchmark'; initialSection?: string;
   freshSelection?: boolean;
-  /** The owner closes this editor after durable save and launch acceptance. */
+  /** The owner closes this editor once it accepts a launch. */
   onApply: (cfg: api.AppConfig, intent: 'save' | 'start' | 'apply', profiles: ProfileEditorResult) => Promise<void>;
   /** Starts the draft as a new saved session while this target keeps running. */
   onStartNew?: (cfg: api.AppConfig, profiles: ProfileEditorResult) => Promise<void>;

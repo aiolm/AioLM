@@ -44,6 +44,12 @@ export interface ModelSettingsContext {
   resume: () => void;
   getRequestConfig: (sessionId: string, fallback: AppConfig, status?: ServerStatus | SessionStatus) => AppConfig;
   getRequestProfile: (sessionId: string, cfg: AppConfig) => ModelProfile | null;
+  /**
+   * Starts the remembered last launch in the default slot without opening the
+   * editor. Resolves false when there is none to start. Hosts that cannot
+   * launch models may omit it.
+   */
+  startLast?: () => Promise<boolean>;
 }
 
 // Provider implementation updates must retain the context used by mounted consumers.

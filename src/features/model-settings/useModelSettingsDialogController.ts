@@ -119,7 +119,8 @@ export function useModelSettingsDialogController({ open, initialConfig, baseline
   // offers the only move that makes sense on a live target: stopping it.
   const live = (mode === 'default' || mode === 'session') && ['running', 'starting', 'stopping'].includes(liveState ?? '');
   const serverChanged = running && serverSettingsChanged(liveConfig ?? initial.current, cfg);
-  const startText = running ? (liveConfig ?? initial.current).active_model === cfg.active_model ? copy.restart : copy.switchStart : copy.start;
+  const launchOnce = freshSelection && mode === 'default';
+  const startText = launchOnce ? flowCopy.loadOnce : running ? (liveConfig ?? initial.current).active_model === cfg.active_model ? copy.restart : copy.switchStart : copy.start;
   const executionCopy = executionText[locale];
   const stateText = liveState && ['stopped', 'starting', 'stopping', 'running', 'failed', 'crashed'].includes(liveState) ? executionText[locale][liveState as 'running'] : liveState;
   const valuesDirty = freshSelection
@@ -338,11 +339,9 @@ export function useModelSettingsDialogController({ open, initialConfig, baseline
     }
     finally { applyLock.current = false; setApplying(false); if (launching) setStarting(false); }
   };
-  // Starting rewrites the profile before the model loads, so with something to
-  // save it first opens the same review the save button does; with nothing to
-  // write there is nothing to review, and the launch stays immediate.
+  // A launch that also saves edits opens the same review as an explicit save.
   const requestLaunch = (intent: 'start' | 'start-new') => {
-    if (changeCount(baseline, settings, benchmark ? '' : profiles.savedApplication.system_prompt, benchmark ? '' : profiles.systemPrompt) === 0) { void apply(intent); return; }
+    if ((launchOnce && intent === 'start') || changeCount(baseline, settings, benchmark ? '' : profiles.savedApplication.system_prompt, benchmark ? '' : profiles.systemPrompt) === 0) { void apply(intent); return; }
     setConfirmIntent(intent);
   };
   const requestStart = () => requestLaunch('start');

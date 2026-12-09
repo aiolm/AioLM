@@ -1,6 +1,7 @@
 import type * as api from '../../../shared/api/index';
 import { isProviderId } from '../../../shared/api/providers';
 import type { ProfileApplication, RUNTIME_SELECTION_KEYS } from '../../../shared/config/settingsProfiles';
+import { sanitizeProfileApplication } from '../../../shared/state/lastModelLaunch';
 
 export const BENCHMARK_TARGET_KEY = 'aiolm.benchmark-target.v1';
 
@@ -26,29 +27,6 @@ function sanitizeRuntime(raw: unknown): RuntimeSelection | undefined {
   return Object.keys(runtime).length > 0 ? runtime : undefined;
 }
 
-function sanitizeApplication(raw: unknown): ProfileApplication | undefined {
-  if (!isRecord(raw)) return undefined;
-  if (typeof raw.model !== 'string' || !isRecord(raw.settings) || typeof raw.system_prompt !== 'string') {
-    return undefined;
-  }
-  const application: ProfileApplication = {
-    model: raw.model,
-    settings: structuredClone(raw.settings),
-    system_prompt: raw.system_prompt,
-  };
-  if (isProviderId(raw.provider)) application.provider = raw.provider;
-  if (typeof raw.profile_id === 'string') application.profile_id = raw.profile_id;
-  if (typeof raw.profile_name === 'string') application.profile_name = raw.profile_name;
-  if (
-    typeof raw.profile_revision === 'number'
-    && Number.isSafeInteger(raw.profile_revision)
-    && raw.profile_revision > 0
-  ) {
-    application.profile_revision = raw.profile_revision;
-  }
-  return application;
-}
-
 export function readBenchmarkTargetSelection(): BenchmarkTargetSelection | null {
   if (typeof window === 'undefined' || typeof localStorage === 'undefined') return null;
   try {
@@ -58,7 +36,7 @@ export function readBenchmarkTargetSelection(): BenchmarkTargetSelection | null 
     if (!isRecord(parsed) || parsed.version !== 1 || !isRecord(parsed.selection)) return null;
     const selection = parsed.selection;
     const runtime = sanitizeRuntime(selection.runtime);
-    const application = sanitizeApplication(selection.application);
+    const application = sanitizeProfileApplication(selection.application);
     const hasModel = Boolean(application?.model.trim());
     const hasRuntime = Boolean(
       runtime?.active_runtime?.trim()

@@ -5,6 +5,7 @@ import { isLifecycleCancellation } from '../../shared/lib/serverLifecycle';
 import { notifySessionStatusChanged, sessionConfig } from '../../shared/runtime/sessionUtils';
 import { sessionHasActivity } from '../../shared/state/sessionActivity';
 import { finishTask, updateTask } from '../../shared/state/taskRegistry';
+import { saveLastModelLaunch } from '../../shared/state/lastModelLaunch';
 import { type ModelSettingsRequest } from '../../shared/state/modelSettingsContext';
 import { modelSettingsLaunchCopy } from '../../shared/i18n/modelSettingsLaunchCopy';
 import type { LaunchCancellation, ProfilePersistenceOptions, SettingsEditor } from './modelSettingsPersistence';
@@ -12,10 +13,11 @@ import { appliedProfile, mergeProfileEditor, profileLibrary, profileTargetConfig
 interface LaunchOptions extends ProfilePersistenceOptions {
   owner: LaunchCancellation; capturedEditor: SettingsEditor; saved: api.AppConfig; application: ProfileApplication;
   target: ModelSettingsRequest['target']; id: string; status: api.ServerStatus | api.SessionStatus | undefined;
+  launchOnce: boolean;
   stage: (value: LaunchCancellation['stage'], phase: string) => void; assertNotCancelled: () => void;
 }
 
-export async function launchModelSettings({ latest, liveProfiles, setLaunching, copy, locale, open, owner, capturedEditor, saved, application, target, id, status, stage, assertNotCancelled }: LaunchOptions) {
+export async function launchModelSettings({ latest, liveProfiles, setLaunching, copy, locale, open, owner, capturedEditor, saved, application, target, id, status, stage, assertNotCancelled, launchOnce }: LaunchOptions) {
           let handoffPending = false;
           try {
             await capturedEditor.request.onApply?.(saved, application);
@@ -26,7 +28,10 @@ export async function launchModelSettings({ latest, liveProfiles, setLaunching, 
             assertNotCancelled();
             let launchConfig = saved;
             let launchApplication = application;
-            if (!settingsEqual(executionSettings(saved), executionSettings(prepared))) {
+            if (launchOnce) {
+              launchConfig = prepared;
+              launchApplication = { ...application, model: prepared.active_model, settings: profileSettingsSnapshot(prepared) };
+            } else if (!settingsEqual(executionSettings(saved), executionSettings(prepared))) {
               stage('saving', modelSettingsLaunchCopy[locale].pending);
               const canonical = await latest.current.updateConfig(latestCfg => {
                 const definition = target.kind === 'session' ? latestCfg.sessions?.find(item => item.id === id) : undefined;
@@ -50,13 +55,13 @@ export async function launchModelSettings({ latest, liveProfiles, setLaunching, 
               launchConfig = canonicalTarget;
               launchApplication = appliedProfile(launchConfig, id) ?? launchApplication;
             }
-            updateTask(owner.id, { action: { label: modelSettingsLaunchCopy[locale].recoverLaunch, onClick: () => open({
+            updateTask(owner.id, { action: { label: launchOnce ? modelSettingsLaunchCopy[locale].reviewLaunch : modelSettingsLaunchCopy[locale].recoverLaunch, onClick: () => open({
               ...capturedEditor.request, config: launchConfig, application: launchApplication, section: 'model',
             }) } });
             assertNotCancelled();
             // Activity can start on this target while a lengthy check is
             // pending. Never interrupt its reply; other sessions keep running.
-            if (launchConfig !== saved) await capturedEditor.request.onApply?.(launchConfig, launchApplication);
+            if (!launchOnce && launchConfig !== saved) await capturedEditor.request.onApply?.(launchConfig, launchApplication);
             assertNotCancelled();
             const list = api.normalizeSessionList(await api.sessionList());
             assertNotCancelled();
@@ -72,8 +77,11 @@ export async function launchModelSettings({ latest, liveProfiles, setLaunching, 
               if (!owner.cancelled) readyStatus = await api.serverStatus().catch(() => undefined);
             }
             await owner.cancellation;
-            if (!owner.cancelled) liveProfiles.current.set(id, { model: launchConfig.active_model, pid: readyStatus?.pid, application: structuredClone(launchApplication) });
+            if (!owner.cancelled) liveProfiles.current.set(id, { model: launchConfig.active_model, pid: readyStatus?.pid, application: structuredClone(launchApplication), launchOnce });
             if (owner.cancellationError) throw new Error(owner.cancellationError);
+            // Only a launch that reached a ready model is offered again by Load
+            // model and the header Start; a failed one stays in its task review.
+            if (!owner.cancelled) saveLastModelLaunch(launchConfig, launchApplication);
             finishTask(owner.id, owner.cancelled ? 'cancelled' : 'completed');
           } catch (cause) {
             await owner.cancellation;

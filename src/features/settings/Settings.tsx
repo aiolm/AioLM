@@ -188,7 +188,7 @@ function AutoStartTargetRow({ store, enabled, onSaved }: { store: AppStore; enab
           <button
             type="button"
             className="app-button app-button--secondary"
-            onClick={() => modelSettings.open({ target: { kind: "default" }, section: "runtime" })}
+            onClick={() => modelSettings.open({ target: { kind: "default" }, section: "runtime", config: cfg })}
           >
             {hasModel ? copy.change : copy.configure}
           </button>

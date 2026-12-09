@@ -14,6 +14,7 @@ import { setSessionActivity } from "../shared/state/sessionActivity";
 import type { ModelSettingsDialogProps } from "../features/model-settings/ModelSettingsDialog";
 import type { ViewId } from "../shared/types/navigation";
 import { CHAT_WORKSPACE_KEY } from "../features/chat/history/chatHistory";
+import { saveLastModelLaunch } from "../shared/state/lastModelLaunch";
 
 let store: AppStore;
 let showBenchmarkCancel = false;
@@ -315,6 +316,40 @@ describe("Workspace navigation", () => {
     expect(screen.getByLabelText('Editor model')).toHaveValue('model.gguf');
     expect(store.start).not.toHaveBeenCalled();
     expect(store.updateConfig).not.toHaveBeenCalled();
+  });
+
+  it('reopens the last launch from Load model, starts it from the header Start, and loads another model from the runtime', async () => {
+    store = createTestStore({ active_model: 'models/startup.gguf' });
+    store.status = { state: 'stopped' };
+    saveLastModelLaunch({ ...store.cfg!, active_model: 'models/recent.gguf', ctx_size: 1024 },
+      { model: 'models/recent.gguf', settings: {}, system_prompt: 'Synthetic prompt' });
+    const view = mount();
+    await chooseModel(screen.getByRole('button', { name: 'Choose model' }));
+    const editor = await screen.findByRole('dialog', { name: 'Model settings editor' });
+    expect(editor).toHaveAttribute('data-mode', 'default');
+    expect(editor).toHaveAttribute('data-fresh', 'true');
+    expect(editor).toHaveTextContent('tuning');
+    expect(screen.getByLabelText('Editor model')).toHaveValue('models/recent.gguf');
+    fireEvent.click(screen.getByRole('button', { name: 'Close editor' }));
+
+    vi.spyOn(api, 'sessionList').mockResolvedValue([]);
+    vi.spyOn(api, 'serverStatus').mockResolvedValue({ state: 'stopped' });
+    vi.spyOn(api, 'preflightLaunch').mockImplementation(async cfg => structuredClone(cfg));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await waitFor(() => expect(store.start).toHaveBeenCalledOnce());
+    const [started, restart, options] = vi.mocked(store.start).mock.calls[0] ?? [];
+    expect(started).toMatchObject({ active_model: 'models/recent.gguf', ctx_size: 1024 });
+    expect(restart).toBe(false);
+    expect(options).toMatchObject({ persist: false });
+    expect(store.updateConfig).not.toHaveBeenCalled();
+
+    view.unmount();
+    store.status = { state: 'running', model: 'models/recent.gguf' };
+    mount();
+    await chooseModel(screen.getByRole('button', { name: 'Choose model: recent.gguf' }));
+    const another = await screen.findByRole('dialog', { name: 'Model settings editor' });
+    expect(another).toHaveAttribute('data-mode', 'session');
+    expect(another).toHaveTextContent('runtime');
   });
 
   it("reports download progress in the header center without re-rendering mounted panels", async () => {

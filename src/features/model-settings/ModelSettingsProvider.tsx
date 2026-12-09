@@ -2,7 +2,7 @@ import { lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,type ReactN
 import * as api from '../../shared/api/index';
 import { providerOf } from '../../shared/api/providers';
 import { executionConfig,executionSettings,REQUEST_KEYS } from '../../shared/config/executionSettings';
-import { applyDefaultProfile } from '../../shared/config/profileAssignments';
+import { applyDefaultProfile, resolveProfileApplicationOrDefault } from '../../shared/config/profileAssignments';
 import { mergeProviderRequestSettings } from '../../shared/config/providerRequestSettings';
 import { ensureProfileLibrary,profileSettingsSnapshot,profileTargetKey,settingsEqual,type ProfileApplication } from '../../shared/config/settingsProfiles';
 import { useSessionPolling } from '../../shared/hooks/useSessionPolling';
@@ -12,10 +12,11 @@ import { normalizeDisplayText } from '../../shared/lib/displayPaths';
 import { loadedModelPath } from '../../shared/runtime/loadedModel';
 import { newSessionDefinition, notifySessionStatusChanged, sessionConfig } from '../../shared/runtime/sessionUtils';
 import { cancelSessionActivity, hasPendingSessionActivityRelease, waitSessionActivityRelease } from '../../shared/state/sessionActivity';
+import { lastModelLaunchRequest } from '../../shared/state/lastModelLaunch';
 import type { AppStore } from '../../shared/state/store';
 import FeedbackBanner from '../../shared/ui/FeedbackBanner';
 import { modelSettingsContext as Context,MANAGE_MODEL_RUNTIMES,type ModelProfile,type ModelSettingsRequest } from '../../shared/state/modelSettingsContext';
-import { assignedTarget,createProfilePersistence,type LaunchCancellation,type SettingsEditor } from './modelSettingsPersistence';
+import { assignedTarget,createProfilePersistence,type LaunchCancellation,type ProfilePersistenceOptions,type SettingsEditor } from './modelSettingsPersistence';
 import { appliedProfile,profileLibrary,requestProfileFromApplication,type ProfileEditorResult } from './profiles/profileEditor';
 
 export { MANAGE_MODEL_RUNTIMES,useModelSettings } from '../../shared/state/modelSettingsContext';
@@ -63,7 +64,7 @@ export function ModelSettingsProvider({ store, children }: { store: AppStore; ch
   const lock = useRef(false);
   const persistOwner = useRef<number | null>(null);
   const startInFlight = useRef(false);
-  const liveProfiles = useRef(new Map<string, { model: string; pid?: number; application: ProfileApplication }>());
+  const liveProfiles = useRef<ProfilePersistenceOptions['liveProfiles']['current']>(new Map());
   const deletedProfileFallbacks = useRef(new Map<string, ProfileApplication>());
   const runningProfile = useRef<{ key: string; application?: ProfileApplication }>(undefined);
   const requestFallback = useCallback((id: string, model: string) => {
@@ -86,20 +87,23 @@ export function ModelSettingsProvider({ store, children }: { store: AppStore; ch
     let base = definition ? sessionConfig(cfg, definition) : request.target.kind === 'default' ? cfg : request.config ? executionConfig(cfg, executionSettings(request.config)) : cfg;
     const status = latest.current.status;
     const loadedModel = loadedModelPath(status);
-    let initial = request.config ? executionConfig(cfg, executionSettings(request.config)) : (target.kind === 'default' && status.state === 'running' && loadedModel !== cfg.active_model
+    const cached = target.kind === 'default' && status.state === 'running' ? liveProfiles.current.get('default') : undefined;
+    const runningDraft = cached?.launchOnce && cached.model === loadedModel && cached.pid === status.pid ? cached.application : undefined;
+    let initial = request.config ? executionConfig(cfg, executionSettings(request.config)) : (target.kind === 'default' && status.state === 'running' && (loadedModel !== cfg.active_model || runningDraft)
       ? { ...executionConfig(cfg, status.execution ?? {}), active_model: loadedModel }
       : base);
     const id = target.kind === 'session' ? target.sessionId : 'default';
     const external = target.kind === 'benchmark';
     let reference = request.application;
-    if (request.freshSelection) {
+    if (request.freshSelection && !(request.config && reference)) {
       const freshBase: api.AppConfig = { ...initial, active_provider: 'llama.cpp', active_runtime: '', active_backend: '', active_build: '' };
       const library = cfg.settings_profiles ? ensureProfileLibrary(cfg.settings_profiles, 'llama.cpp') : profileLibrary(cfg);
       const fallback = applyDefaultProfile(freshBase, library);
       initial = { ...executionConfig(freshBase, fallback.application.settings), settings_profiles: fallback.library };
       reference = fallback.application;
     } else if (!reference) {
-      if (external && request.config) reference = { model: initial.active_model, settings: profileSettingsSnapshot(initial), system_prompt: request.systemPrompt ?? '' };
+      if (!request.config && runningDraft) reference = runningDraft;
+      else if (external && request.config) reference = { model: initial.active_model, settings: profileSettingsSnapshot(initial), system_prompt: request.systemPrompt ?? '' };
       else if (target.kind === 'default' && providerOf(initial) !== providerOf(cfg)) {
         // Look up the saved target before repairing assignments from the draft:
         // a new provider without an assignment starts from its designated default.
@@ -109,7 +113,12 @@ export function ModelSettingsProvider({ store, children }: { store: AppStore; ch
           ? application : applyDefaultProfile(initial, library).application;
       } else reference = appliedProfile({ ...cfg, active_model: initial.active_model }, id);
     }
-    const assigned = assignedTarget(initial, reference, id);
+    const reviewingLaunch = request.freshSelection && request.config && reference;
+    const working = reviewingLaunch || (!request.config && runningDraft)
+      ? resolveProfileApplicationOrDefault(initial, profileLibrary(initial), reference) : undefined;
+    const assigned = working
+      ? { config: { ...initial, settings_profiles: working.library }, application: working.application }
+      : assignedTarget(initial, reference, id);
     if (target.kind === 'benchmark' && request.temporary) {
       base = assigned.config;
       initial = { ...executionConfig(assigned.config, executionSettings(initial)), settings_profiles: assigned.config.settings_profiles };
@@ -203,6 +212,23 @@ export function ModelSettingsProvider({ store, children }: { store: AppStore; ch
       request: { target: { kind: 'session' as const, sessionId: definition.id }, definition, section, application, systemPrompt } };
     await createProfilePersistence({ ...persistence, editor: retargeted, targetLabel: sessionLabel(definition.id, true) }).apply(draft, 'start', profile);
   };
+  // The header Start runs the remembered launch through the same checks,
+  // progress task and failure review as the editor's Load model, and like it
+  // leaves the startup model setup alone.
+  const startLastRef = useRef<() => Promise<boolean>>(async () => false);
+  startLastRef.current = async () => {
+    const cfg = latest.current.getConfig();
+    const request = cfg ? lastModelLaunchRequest(cfg) : null;
+    if (!cfg || !request?.config || !request.application) return false;
+    const launched: SettingsEditor = { request, base: structuredClone(cfg), initial: structuredClone(request.config), key: ++counter.current, existingSession: false };
+    const library = profileLibrary(cfg);
+    try {
+      await createProfilePersistence({ ...persistence, editor: launched, targetLabel: copy.default })
+        .apply(request.config, 'start', { library, baseRevision: library.revision, application: request.application });
+    } catch (cause) { setError(errorMessage(cause)); }
+    return true;
+  };
+  const startLast = useCallback(() => startLastRef.current(), []);
   const canStartNew = (target?.kind === 'default' || target?.kind === 'session') && ['running', 'starting', 'stopping'].includes(liveState ?? '');
   // Stopping this target, whether it is still loading or already serving. The
   // dialog offers it in place of a launch while the model is up, so there is
@@ -220,8 +246,8 @@ export function ModelSettingsProvider({ store, children }: { store: AppStore; ch
       .catch(cause => setError(errorMessage(cause)))
       .finally(() => { stoppingTargetRef.current = null; });
   };
-  const contextValue = useMemo(() => ({ open, suspended, resume, getRequestConfig, getRequestProfile }),
-    [open, suspended, resume, getRequestConfig, getRequestProfile]);
+  const contextValue = useMemo(() => ({ open, suspended, resume, getRequestConfig, getRequestProfile, startLast }),
+    [open, suspended, resume, getRequestConfig, getRequestProfile, startLast]);
   return <Context.Provider value={contextValue}>
     {children}
     {error && <div className="fixed inset-x-4 bottom-4 z-[60] mx-auto max-w-xl"><FeedbackBanner tone="error" onDismiss={() => setError('')}>{normalizeDisplayText(error)}</FeedbackBanner></div>}

@@ -43,6 +43,7 @@ import { executionText } from '../shared/i18n/executionI18n';
 import type { ExecutionSection } from '../features/models/ModelWorkspace';
 import { ModelSettingsProvider, useModelSettings, MANAGE_MODEL_RUNTIMES } from '../features/model-settings/ModelSettingsProvider';
 import { modelChoiceRequest } from '../shared/state/modelSettingsContext';
+import { lastModelLaunchRequest } from '../shared/state/lastModelLaunch';
 import AppUpdateNotice from '../features/updates/AppUpdateNotice';
 import RuntimeFailureDetails from '../shared/ui/RuntimeFailureDetails';
 
@@ -345,13 +346,17 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
     window.addEventListener("keydown", onShortcut);
     return () => window.removeEventListener("keydown", onShortcut);
   }, []);
-  // Choosing a model while the default slot is loaded starts a new session beside it.
+  // With no model loaded, Load model reopens the last launch at its options.
+  // Loading another model beside a loaded one starts from the runtime, and
+  // while the default slot is loaded it becomes a new session.
   const openModels = () => {
     const cfg = store.getConfig();
+    const nothingLoaded = !isLiveSessionState(store.status.state) && headerSessions.liveSessions.length === 0;
     modelSettings.open(
-      cfg
-        ? modelChoiceRequest(cfg, store.status.state, undefined, 'runtime', true)
-        : { target: { kind: 'default' }, section: 'runtime', freshSelection: true },
+      (cfg && nothingLoaded ? lastModelLaunchRequest(cfg) : null)
+        ?? (cfg
+          ? modelChoiceRequest(cfg, store.status.state, undefined, 'runtime', true)
+          : { target: { kind: 'default' }, section: 'runtime', freshSelection: true }),
     );
   };
   const openProfiles = () => { navigate("profiles"); };
@@ -392,6 +397,8 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   const startDefaultSession = async () => {
     const cfg = store.getConfig();
     if (!cfg) return;
+    // The last launch starts as it ran; without one, the startup model setup.
+    if (await modelSettings.startLast?.()) return;
     if (!cfg.active_model.trim()) {
       openModels();
       return;

@@ -197,7 +197,7 @@ describe("desktop settings", () => {
     expect(row).toHaveTextContent("Profile: Fast setup");
 
     fireEvent.click(screen.getByRole("button", { name: "Change" }));
-    expect(open).toHaveBeenCalledWith({ target: { kind: "default" }, section: "runtime" });
+    expect(open).toHaveBeenCalledWith({ target: { kind: "default" }, section: "runtime", config: store.cfg });
 
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
     await waitFor(() => expect(store.updateConfig).toHaveBeenCalledWith({

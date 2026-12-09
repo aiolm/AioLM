@@ -70,7 +70,7 @@ export const startApiOnLaunchText = {
 export const autoStartTargetText = {
   en: {
     label: "Startup model setup",
-    empty: "No startup model is configured yet. Choose a setup here, or launch a model once to save it as the default startup setup.",
+    empty: "No startup model is configured yet. Choose a setup here to load a model automatically when the app opens.",
     missingWarning: "Select both a runtime and a model before enabling auto-load on launch.",
     modelLabel: "Model",
     runtimeLabel: "Runtime",
@@ -83,7 +83,7 @@ export const autoStartTargetText = {
   },
   ko: {
     label: "시작 시 자동 로드 구성",
-    empty: "설정된 시작 구성이 없습니다. 여기에서 구성을 설정하거나 모델을 한 번 실행하면 기본 시작 구성으로 저장됩니다.",
+    empty: "설정된 시작 구성이 없습니다. 앱을 열 때 자동으로 로드할 모델을 여기에서 설정하세요.",
     missingWarning: "자동 로드가 동작하려면 런타임과 모델이 모두 설정되어 있어야 합니다.",
     modelLabel: "모델",
     runtimeLabel: "런타임",
@@ -96,7 +96,7 @@ export const autoStartTargetText = {
   },
   ja: {
     label: "起動時に読み込む構成",
-    empty: "起動時の構成はまだ設定されていません。ここで構成を設定するか、モデルを一度起動すると既定の起動構成として保存されます。",
+    empty: "起動時の構成はまだ設定されていません。アプリの起動時に自動で読み込むモデルをここで設定してください。",
     missingWarning: "起動時の自動読み込みを行うには、ランタイムとモデルの両方を設定してください。",
     modelLabel: "モデル",
     runtimeLabel: "ランタイム",
@@ -109,7 +109,7 @@ export const autoStartTargetText = {
   },
   zh: {
     label: "启动时加载配置",
-    empty: "尚未配置启动模型。请在此设置配置，或启动一次模型以保存为默认启动配置。",
+    empty: "尚未配置启动模型。请在此设置应用启动时自动加载的模型。",
     missingWarning: "若要在启动时自动加载，请同时配置运行时和模型。",
     modelLabel: "模型",
     runtimeLabel: "运行时",

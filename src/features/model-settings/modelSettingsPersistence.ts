@@ -34,7 +34,7 @@ export interface SettingsEditor {
 export interface ProfilePersistenceOptions {
   latest: RefObject<AppStore>; editor: SettingsEditor | null;
   lock: RefObject<boolean>; persistOwner: RefObject<number | null>; startInFlight: RefObject<boolean>;
-  liveProfiles: RefObject<Map<string, { model: string; pid?: number; application: ProfileApplication }>>;
+  liveProfiles: RefObject<Map<string, { model: string; pid?: number; application: ProfileApplication; launchOnce?: boolean }>>;
   deletedProfileFallbacks: RefObject<Map<string, ProfileApplication>>;
   setEditor: Dispatch<SetStateAction<SettingsEditor | null>>; setBusy: Dispatch<SetStateAction<boolean>>;
   setLaunching: Dispatch<SetStateAction<LaunchCancellation | null>>;
@@ -118,6 +118,7 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
     const { target } = capturedEditor.request;
     const id = target.kind === 'session' ? target.sessionId : 'default';
     const starting = intent === 'start' && (target.kind === 'default' || target.kind === 'session');
+    const launchOnce = starting && target.kind === 'default' && capturedEditor.request.freshSelection === true;
     if (starting && getTaskSnapshot().some(task => task.kind === 'model-launch' && task.targetId === id && ['running', 'cancelling'].includes(task.state))) throw new Error(copy.busy);
     lock.current = true; persistOwner.current = capturedEditor.key; startInFlight.current = starting; setBusy(true);
     let persisted: api.AppConfig | undefined;
@@ -256,7 +257,7 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
       if (target.kind === 'session' && (!definition || (editor.existingSession && !existing))) throw new Error(copy.missing);
       const baseCurrent = definition ? sessionConfig(current, definition) : current;
       let next: api.AppConfig;
-      try { next = mergeExecutionChanges(editor.base, draft, baseCurrent); }
+      try { next = launchOnce ? executionConfig(current, executionSettings(draft)) : mergeExecutionChanges(editor.base, draft, baseCurrent); }
       catch (cause) { if (cause instanceof ExecutionConflictError) throw new Error(copy.conflict + cause.fields.join(', ')); throw cause; }
       const live = status?.execution ? executionConfig(current, status.execution) : editor.base;
       const cached = liveProfiles.current.get(id);
@@ -265,6 +266,24 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
       if (intent === 'start' && (sessionHasActivity(id) || (status?.active_requests ?? 0) > 0)) throw new Error(copy.activity);
       if (status?.state === 'running' && !liveProfiles.current.has(id)) liveProfiles.current.set(id, { model: live.active_model, pid: status.pid,
         application: structuredClone(resolveProfileApplicationOrDefault(live, profileLibrary(live), appliedProfile(live, id), profileTargetKey(live.active_model, id, providerOf(live))).application) });
+      const handoff = (config: api.AppConfig, selected: ProfileApplication) => {
+        if (!owner) return;
+        updateTask(owner.id, { action: {
+          label: launchOnce ? modelSettingsLaunchCopy[locale].reviewLaunch : modelSettingsLaunchCopy[locale].recoverLaunch,
+          onClick: () => open({ ...capturedEditor.request, config, application: selected, section: 'model' }),
+        } });
+        handedOff = true;
+        void launchModelSettings({ ...options, owner, capturedEditor, saved: config, application: selected, target, id, status, stage, assertNotCancelled, launchOnce });
+        if (close) setEditor(current => current?.key === capturedEditor.key ? null : current);
+      };
+      // The ordinary model picker leaves the default startup configuration alone.
+      // Named sessions are saved so the library can reload them later.
+      if (launchOnce) {
+        assertNotCancelled();
+        application = { ...profile.application, model: next.active_model, settings: profileSettingsSnapshot(next) };
+        handoff(next, application);
+        return { config: next, application };
+      }
       const resolvedNextModelName = target.kind === 'session' && definition
         ? (needsModelNameInspection(next.active_model) ? await resolveModelDisplayName(next.active_model) : modelDisplayName(next.active_model))
         : '';
@@ -337,15 +356,7 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
       const result = { config: saved, application };
       rebase(result, capturedEditor.key);
       if (owner) {
-        // The durable draft has been accepted. This owned promise includes the
-        // long engine/model checks, canonical snapshot write, and readiness.
-        // No callback below can close or rebase a subsequently opened editor.
-        updateTask(owner.id, { action: { label: modelSettingsLaunchCopy[locale].recoverLaunch, onClick: () => open({
-          ...capturedEditor.request, config: saved, application, section: 'model',
-        }) } });
-        handedOff = true;
-        void launchModelSettings({ ...options, owner, capturedEditor, saved, application, target, id, status, stage, assertNotCancelled });
-        if (close) setEditor(current => current?.key === capturedEditor.key ? null : current);
+        handoff(saved, application);
         return structuredClone(result);
       } else if (requestOnly) {
         await api.applyRequestSettings(saved, id);

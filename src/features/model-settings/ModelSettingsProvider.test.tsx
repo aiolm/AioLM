@@ -15,6 +15,7 @@ import { applySettingsProfile, captureProfile, defaultSettingsProfile, deleteSet
 import { profileLibraryConfigPatch, requestProfileFromApplication, SettingsDeliveryError, type ProfileCommitResult, type ProfileEditorResult } from './profiles/profileEditor';
 import { createConfigSaveQueue } from '../../shared/state/configSaveQueue';
 import { getTaskSnapshot, removeTask } from '../../shared/state/taskRegistry';
+import { lastModelLaunchRequest, readLastModelLaunch } from '../../shared/state/lastModelLaunch';
 import TaskStrip from '../../shared/ui/TaskStrip';
 
 const mocks = vi.hoisted(() => ({
@@ -1675,7 +1676,7 @@ describe('post-save profile removal snapshots', () => {
     }
   });
 
-  it('starts freshSelection with cleared runtime and Default profile without mutating store.cfg until launch', async () => {
+  it.each(['ready', 'rejected'] as const)('uses a fresh default launch for a %s model without saving its selection', async outcome => {
     const customProfile = captureProfile({ ...createTestStore().cfg!, temperature: 0.2 }, 'Custom', 'global', 'Custom prompt');
     const def = defaultSettingsProfile();
     const store = createTestStore({
@@ -1716,15 +1717,76 @@ describe('post-save profile removal snapshots', () => {
       active_backend: 'vulkan',
       active_build: 'b456',
       active_model: 'models/new.gguf',
+      ctx_size: 1234,
     };
+    const prepared = { ...launched, ctx_size: 1024 };
+    if (outcome === 'ready') mocks.preflightLaunch.mockResolvedValueOnce(prepared);
+    else mocks.preflightLaunch.mockRejectedValueOnce(new Error('Synthetic launch validation failure'));
     await act(async () => {
-      await apply(dialog, launched, 'start', def.id);
+      await apply(dialog, launched, 'start', customProfile.id);
     });
-    expect(store.cfg).toMatchObject({
-      active_provider: 'llama.cpp',
-      active_backend: 'vulkan',
-      active_build: 'b456',
-      active_model: 'models/new.gguf',
-    });
+    const operationId = defined(mocks.preflightLaunch.mock.calls[0])[1];
+    await waitFor(() => expect(getTaskSnapshot().find(task => task.id === operationId)?.state).toBe(outcome === 'ready' ? 'completed' : 'failed'));
+    expect(store.updateConfig).not.toHaveBeenCalled();
+    expect(store.cfg).toEqual(before);
+    if (outcome === 'ready') {
+      expect(store.start).toHaveBeenCalledWith(prepared, false, { persist: false, operationId });
+      expect(context.getRequestProfile('default', prepared)).toMatchObject({ id: customProfile.id, system_prompt: 'Custom prompt' });
+    } else expect(store.start).not.toHaveBeenCalled();
+
+    const review = defined(getTaskSnapshot().find(task => task.id === operationId)?.action);
+    act(() => review.onClick());
+    await waitFor(() => expect(mocks.dialog?.initialConfig).toMatchObject({
+      active_backend: 'vulkan', active_build: 'b456', active_model: 'models/new.gguf',
+      ctx_size: outcome === 'ready' ? 1024 : 1234,
+    }));
+  });
+
+  it('remembers the last ready launch, reopens it at its options and starts it again as it ran', async () => {
+    const store = createTestStore({ active_model: 'models/startup.gguf' });
+    const before = structuredClone(store.cfg);
+    const dialog = await open(store, { target: { kind: 'default' }, section: 'runtime', freshSelection: true });
+    const launched = { ...dialog.initialConfig, active_backend: 'vulkan', active_build: 'b456', active_model: 'models/recent.gguf', ctx_size: 1234 };
+    const prepared = { ...launched, ctx_size: 1024 };
+    mocks.preflightLaunch.mockResolvedValueOnce(prepared);
+    await act(async () => { await apply(dialog, launched, 'start', 'profile-new'); });
+    const firstLaunch = defined(mocks.preflightLaunch.mock.calls[0])[1];
+    await waitFor(() => expect(getTaskSnapshot().find(task => task.id === firstLaunch)?.state).toBe('completed'));
+    const remembered = defined(readLastModelLaunch());
+    expect(remembered.settings).toMatchObject({ active_backend: 'vulkan', active_build: 'b456', active_model: 'models/recent.gguf', ctx_size: 1024 });
+    expect(remembered.application).toMatchObject({ profile_id: 'profile-new', system_prompt: 'New prompt' });
+
+    // Load model with nothing loaded: the remembered launch at its options.
+    act(() => context.open(defined(lastModelLaunchRequest(store.cfg!))));
+    await waitFor(() => expect(mocks.dialog?.initialSection).toBe('tuning'));
+    expect(mocks.dialog?.freshSelection).toBe(true);
+    expect(mocks.dialog?.initialConfig).toMatchObject({ active_backend: 'vulkan', active_model: 'models/recent.gguf', ctx_size: 1024 });
+    expect(mocks.dialog?.initialApplication).toMatchObject({ profile_id: 'profile-new', system_prompt: 'New prompt' });
+    act(() => mocks.dialog?.onClose());
+
+    // The header Start: the same launch, with the startup model setup untouched.
+    vi.mocked(store.start).mockClear();
+    let started = false;
+    await act(async () => { started = await context.startLast!(); });
+    expect(started).toBe(true);
+    const secondLaunch = defined(mocks.preflightLaunch.mock.calls[1])[1];
+    await waitFor(() => expect(getTaskSnapshot().find(task => task.id === secondLaunch)?.state).toBe('completed'));
+    expect(mocks.preflightLaunch.mock.calls[1]?.[0]).toMatchObject({ active_backend: 'vulkan', active_model: 'models/recent.gguf', ctx_size: 1024 });
+    expect(store.start).toHaveBeenCalledWith(expect.objectContaining({ active_model: 'models/recent.gguf', ctx_size: 1024 }), false, { persist: false, operationId: secondLaunch });
+    expect(context.getRequestProfile('default', { ...store.cfg!, active_model: 'models/recent.gguf' })).toMatchObject({ id: 'profile-new', system_prompt: 'New prompt' });
+    expect(store.updateConfig).not.toHaveBeenCalled();
+    expect(store.cfg).toEqual(before);
+
+    // A failed launch keeps the last one that worked.
+    mocks.preflightLaunch.mockRejectedValueOnce(new Error('Synthetic launch validation failure'));
+    await act(async () => { await context.startLast!(); });
+    const failedLaunch = defined(mocks.preflightLaunch.mock.calls[2])[1];
+    await waitFor(() => expect(getTaskSnapshot().find(task => task.id === failedLaunch)?.state).toBe('failed'));
+    expect(readLastModelLaunch()).toEqual(remembered);
+
+    localStorage.clear();
+    await act(async () => { started = await context.startLast!(); });
+    expect(started).toBe(false);
+    expect(mocks.preflightLaunch).toHaveBeenCalledTimes(3);
   });
 });
