@@ -68,5 +68,10 @@
     "typescript-eslint": "^8.68.0",
     "vite": "^7.0.4",
     "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "exceljs": {
+      "unzipper": "^0.12.5"
+    }
   }
 }
