@@ -508,7 +508,7 @@ mod imp {
 
         fn parse_dvfs_table(bytes: &[u8]) -> Vec<u32> {
             let mut raw = Vec::new();
-            for chunk in bytes.chunks_exact(8) {
+            for chunk in bytes.as_chunks::<8>().0 {
                 raw.push(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
             }
             normalize_pmgr_freqs_mhz(&raw)
@@ -550,7 +550,9 @@ mod imp {
                             let dict = unsafe { props.assume_init() };
                             if let Some(clusters) = cfdict_get_data(dict, "acc-clusters") {
                                 let mut found: Vec<(u8, String)> = clusters
-                                    .chunks_exact(8)
+                                    .as_chunks::<8>()
+                                    .0
+                                    .iter()
                                     .map(|c| (c[1], format!("voltage-states{}-sram", c[0])))
                                     .collect();
                                 found.sort_by_key(|c| c.0);
