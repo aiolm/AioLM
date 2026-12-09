@@ -72,12 +72,9 @@ export interface DashboardCopy {
   console: {
     title: string;
     targetSessionLabel: string;
-    pause: string;
-    resume: string;
-    pausedBadge: string;
     clear: string;
-    copy: string;
-    copied: string;
+    clearEvents: string;
+    clearTerminal: string;
     eventsHeader: string;
     eventsCount: string;
     terminalHeader: string;
@@ -166,12 +163,9 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
     console: {
       title: "Live logs & process terminal",
       targetSessionLabel: "Terminal session",
-      pause: "Pause",
-      resume: "Resume",
-      pausedBadge: "Paused",
       clear: "Clear",
-      copy: "Copy",
-      copied: "Copied",
+      clearEvents: "Clear event log",
+      clearTerminal: "Clear process terminal",
       eventsHeader: "Structured event log · inference & lifecycle",
       eventsCount: "{count}",
       terminalHeader: "Process terminal · stdout / stderr",
@@ -258,12 +252,9 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
     console: {
       title: "실시간 로그 & 프로세스 터미널",
       targetSessionLabel: "터미널 대상 세션",
-      pause: "일시정지",
-      resume: "재개",
-      pausedBadge: "일시정지됨",
       clear: "지우기",
-      copy: "복사",
-      copied: "복사됨",
+      clearEvents: "이벤트 로그 지우기",
+      clearTerminal: "프로세스 터미널 지우기",
       eventsHeader: "실시간 이벤트 로그 · 요청 처리량 및 상태 전이",
       eventsCount: "{count}건",
       terminalHeader: "프로세스 터미널 · stdout / stderr 원본",
@@ -350,12 +341,9 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
     console: {
       title: "ライブイベント & プロセス端末",
       targetSessionLabel: "対象セッション",
-      pause: "一時停止",
-      resume: "再開",
-      pausedBadge: "一時停止",
       clear: "クリア",
-      copy: "コピー",
-      copied: "コピー済み",
+      clearEvents: "イベントログをクリア",
+      clearTerminal: "プロセス端末をクリア",
       eventsHeader: "イベントログ · 推論とライフサイクル",
       eventsCount: "{count}件",
       terminalHeader: "プロセス端末 · stdout / stderr",
@@ -442,12 +430,9 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
     console: {
       title: "实时事件日志与进程终端",
       targetSessionLabel: "终端会话",
-      pause: "暂停",
-      resume: "恢复",
-      pausedBadge: "已暂停",
       clear: "清空",
-      copy: "复制",
-      copied: "已复制",
+      clearEvents: "清空事件日志",
+      clearTerminal: "清空进程终端",
       eventsHeader: "结构化事件日志 · 推理与生命周期",
       eventsCount: "{count}条",
       terminalHeader: "进程终端 · stdout / stderr",

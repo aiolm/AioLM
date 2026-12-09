@@ -65,10 +65,9 @@ export default function LogsPanel({
           events={telemetry.displayedEvents}
           terminalLines={telemetry.terminalLines}
           terminalSessionId={telemetry.terminalSessionId}
-          consolePaused={telemetry.consolePaused}
+          defaultSessionLabel={copy.sessions.defaultBadge}
           copy={copy.console}
           onSelectTerminalSession={telemetry.selectTerminalSession}
-          onTogglePaused={telemetry.toggleConsolePaused}
           onClearEvents={() => void telemetry.clearEvents()}
           onClearTerminal={() => void telemetry.clearTerminal()}
         />

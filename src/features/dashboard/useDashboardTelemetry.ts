@@ -63,7 +63,6 @@ export function useDashboardTelemetry({
   const [actionError, setActionError] = useState<string | null>(null);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   const [terminalSessionOverride, setTerminalSessionOverride] = useState<string | null>(null);
-  const [consolePaused, setConsolePaused] = useState(false);
   const [busySessionId, setBusySessionId] = useState<string | null>(null);
   const [unloadingAll, setUnloadingAll] = useState(false);
 
@@ -74,12 +73,10 @@ export function useDashboardTelemetry({
 
   const streamRef = useRef<DashboardStreamState>(emptyStreamState());
   const inFlightRef = useRef(false);
-  const rerunRef = useRef<{ force: boolean } | null>(null);
+  const rerunRef = useRef(false);
   const mountedRef = useRef(true);
   const streamingRef = useRef(streaming);
   streamingRef.current = streaming;
-  const pausedRef = useRef(consolePaused);
-  pausedRef.current = consolePaused;
 
   const savedSessions = store.cfg?.sessions;
   const sessions = useMemo(() => {
@@ -127,59 +124,53 @@ export function useDashboardTelemetry({
    * Request one incremental frame. Overlapping requests are coalesced into a
    * single follow-up so a session switch is never lost behind a slow frame.
    */
-  const fetchCycle = useCallback(
-    async (forceConsoleUpdate = false): Promise<void> => {
-      if (!streamingRef.current || !api.isNativeRuntimeAvailable()) return;
-      if (inFlightRef.current) {
-        rerunRef.current = { force: forceConsoleUpdate || (rerunRef.current?.force ?? false) };
-        return;
-      }
-      inFlightRef.current = true;
-      const requestedSessionId = terminalSessionIdRef.current || "default";
-      let followUp = false;
-      try {
-        const frame = await api.dashboardStream(
-          buildStreamCursor(streamRef.current, requestedSessionId),
-        );
-        if (!mountedRef.current) return;
-        const next = applyStreamFrame(streamRef.current, frame);
-        streamRef.current = next;
-        if (!streamingRef.current) return;
-        setSnapshot(next.snapshot);
-        setPollErrorState((current) => (current === null ? current : null));
-        setSelectedSessionId((current) => pickDefaultSessionId(frame.sessions, current));
+  const fetchCycle = useCallback(async (): Promise<void> => {
+    if (!streamingRef.current || !api.isNativeRuntimeAvailable()) return;
+    if (inFlightRef.current) {
+      rerunRef.current = true;
+      return;
+    }
+    inFlightRef.current = true;
+    const requestedSessionId = terminalSessionIdRef.current || "default";
+    let followUp = false;
+    try {
+      const frame = await api.dashboardStream(
+        buildStreamCursor(streamRef.current, requestedSessionId),
+      );
+      if (!mountedRef.current) return;
+      const next = applyStreamFrame(streamRef.current, frame);
+      streamRef.current = next;
+      if (!streamingRef.current) return;
+      setSnapshot(next.snapshot);
+      setPollErrorState((current) => (current === null ? current : null));
+      setSelectedSessionId((current) => pickDefaultSessionId(frame.sessions, current));
+      publishConsole(next);
 
-        if (forceConsoleUpdate || !pausedRef.current) {
-          publishConsole(next);
-        }
-
-        // The followed terminal depends on which sessions exist; once the
-        // first frame reveals an active session, follow it right away.
-        const effectiveTerminalId = pickDefaultSessionId(
-          frame.sessions,
-          terminalSessionIdRef.current,
-        );
-        if (effectiveTerminalId && effectiveTerminalId !== requestedSessionId) {
-          terminalSessionIdRef.current = effectiveTerminalId;
-          followUp = true;
-        }
-      } catch (cause) {
-        if (!mountedRef.current || !streamingRef.current) return;
-        const message = errorMessage(cause);
-        setPollErrorState((current) =>
-          current && current.message === message ? current : { message, dismissed: false },
-        );
-      } finally {
-        inFlightRef.current = false;
-        const queued = rerunRef.current;
-        rerunRef.current = null;
-        if (mountedRef.current && (queued || followUp)) {
-          void fetchCycle(queued?.force ?? followUp);
-        }
+      // The followed terminal depends on which sessions exist; once the
+      // first frame reveals an active session, follow it right away.
+      const effectiveTerminalId = pickDefaultSessionId(
+        frame.sessions,
+        terminalSessionIdRef.current,
+      );
+      if (effectiveTerminalId && effectiveTerminalId !== requestedSessionId) {
+        terminalSessionIdRef.current = effectiveTerminalId;
+        followUp = true;
       }
-    },
-    [publishConsole],
-  );
+    } catch (cause) {
+      if (!mountedRef.current || !streamingRef.current) return;
+      const message = errorMessage(cause);
+      setPollErrorState((current) =>
+        current && current.message === message ? current : { message, dismissed: false },
+      );
+    } finally {
+      inFlightRef.current = false;
+      const queued = rerunRef.current;
+      rerunRef.current = false;
+      if (mountedRef.current && (queued || followUp)) {
+        void fetchCycle();
+      }
+    }
+  }, [publishConsole]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -195,7 +186,7 @@ export function useDashboardTelemetry({
       if (typeof document !== "undefined" && document.visibilityState === "hidden") {
         return;
       }
-      void fetchCycle(false);
+      void fetchCycle();
     };
 
     // Refresh immediately on (re)activation so returning to the Dashboard
@@ -204,7 +195,7 @@ export function useDashboardTelemetry({
     const timerId = window.setInterval(tick, POLL_INTERVAL_MS);
     const onVisibilityChange = () => {
       if (document.visibilityState !== "hidden") {
-        void fetchCycle(false);
+        void fetchCycle();
       }
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
@@ -218,7 +209,7 @@ export function useDashboardTelemetry({
   const followTerminal = useCallback(
     (sessionId: string) => {
       terminalSessionIdRef.current = sessionId;
-      void fetchCycle(true);
+      void fetchCycle();
     },
     [fetchCycle],
   );
@@ -240,24 +231,11 @@ export function useDashboardTelemetry({
     [followTerminal],
   );
 
-  const toggleConsolePaused = useCallback(() => {
-    setConsolePaused((prev) => {
-      const next = !prev;
-      pausedRef.current = next;
-      if (!next) {
-        // Show everything accumulated while paused, then catch up.
-        publishConsole(streamRef.current);
-        void fetchCycle(true);
-      }
-      return next;
-    });
-  }, [fetchCycle, publishConsole]);
-
   const refreshNow = useCallback(() => {
     setPollErrorState((current) =>
       current?.dismissed ? { ...current, dismissed: false } : current,
     );
-    void fetchCycle(true);
+    void fetchCycle();
   }, [fetchCycle]);
 
   const clearPollError = useCallback(() => {
@@ -296,7 +274,7 @@ export function useDashboardTelemetry({
         // The store publishes default-session launch errors to the header activity center.
       } finally {
         await store.refreshStatus().catch(() => undefined);
-        await fetchCycle(false);
+        await fetchCycle();
         if (mountedRef.current) setBusySessionId(null);
       }
     },
@@ -321,7 +299,7 @@ export function useDashboardTelemetry({
         if (mountedRef.current) setActionError(errorMessage(cause));
       } finally {
         await store.refreshStatus().catch(() => undefined);
-        await fetchCycle(false);
+        await fetchCycle();
         if (mountedRef.current) setBusySessionId(null);
       }
     },
@@ -350,7 +328,7 @@ export function useDashboardTelemetry({
         setActionError(errorMessage(firstRejected.reason));
       }
       await store.refreshStatus().catch(() => undefined);
-      await fetchCycle(false);
+      await fetchCycle();
     } finally {
       if (mountedRef.current) setUnloadingAll(false);
     }
@@ -398,8 +376,6 @@ export function useDashboardTelemetry({
     clearPollError,
     actionError,
     clearActionError,
-    consolePaused,
-    toggleConsolePaused,
     busySessionId,
     unloadingAll,
     selectSession,

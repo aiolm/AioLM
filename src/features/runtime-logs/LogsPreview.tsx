@@ -13,7 +13,7 @@ interface LogsPreviewProps {
   terminalLines: readonly TerminalLine[];
   copy: DashboardCopy["console"];
   onOpenLogs: () => void;
-  /** Clears the event log and the terminal together, as the Logs view does. */
+  /** Clears the event log and the terminal together on the preview card. */
   onClear: () => void;
 }
 
@@ -64,7 +64,7 @@ function useNewestInView() {
 /**
  * The newest event log and process terminal rows on the dashboard, both oldest
  * at the top and newest at the bottom, without scrolling. One action clears
- * both; the full, scrollable console with its other controls is the Logs view.
+ * both; the full, scrollable console with per-pane controls is the Logs view.
  */
 export default function LogsPreview({
   events,

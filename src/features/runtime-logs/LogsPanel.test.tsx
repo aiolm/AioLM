@@ -52,42 +52,61 @@ describe("Logs view", () => {
     renderLogs();
     await screen.findByText("listening on 127.0.0.1:8081");
 
-    fireEvent.click(screen.getByRole("combobox", { name: "Terminal session" }));
-    fireEvent.click(await screen.findByRole("option", { name: /extra-1/ }));
+    const selector = screen.getByRole("combobox", { name: "Terminal session" });
+    expect(selector).toHaveTextContent("Synthetic-Main.gguf");
+    expect(selector).not.toHaveTextContent("(default)");
+
+    fireEvent.click(selector);
+    const coderOption = await screen.findByRole("option", { name: "Synthetic-Coder.gguf" });
+    expect(screen.queryByRole("option", { name: /extra-1/ })).not.toBeInTheDocument();
+    fireEvent.click(coderOption);
     await waitFor(() => expect(screen.getByText("coder worker ready on :8082")).toBeVisible());
     expect(screen.getByText("PID 5200")).toBeVisible();
   });
 
-  it("names terminal sessions by file name, not the reported path", async () => {
+  it("names terminal sessions by file name without session IDs and disambiguates duplicate model names", async () => {
     vi.mocked(api.dashboardStream).mockImplementation(async (cursor) => {
       const snapshot = buildSyntheticSnapshot();
-      snapshot.sessions = snapshot.sessions.map((session) => ({
-        ...session,
-        model: `C:/AioLM-test/models/library/${session.model}`,
-      }));
+      snapshot.sessions = [
+        { ...snapshot.sessions[0]!, model: "C:/AioLM-test/models/library/Shared.gguf" },
+        { ...snapshot.sessions[1]!, name: "Coder", model: "C:/AioLM-test/models/library/Shared.gguf" },
+      ];
       return frameFromSnapshot(snapshot, cursor);
     });
     renderLogs();
 
-    expect(await screen.findByText("Synthetic-Main.gguf (default)")).toBeVisible();
+    const selector = await screen.findByRole("combobox", { name: "Terminal session" });
+    expect(selector).toHaveTextContent("Shared.gguf (Default)");
     expect(screen.queryByText((text) => text.includes("C:/AioLM-test"))).not.toBeInTheDocument();
+
+    fireEvent.click(selector);
+    expect(await screen.findByRole("option", { name: "Shared.gguf (Default)" })).toBeVisible();
+    expect(await screen.findByRole("option", { name: "Shared.gguf (Coder)" })).toBeVisible();
   });
 
-  it("pauses, resumes, and clears both logs", async () => {
+  it("omits pause and copy controls and clears the event log and process terminal independently", async () => {
     renderLogs();
     await screen.findByText("listening on 127.0.0.1:8081");
 
-    const pauseButton = screen.getByRole("button", { name: "Pause" });
-    fireEvent.click(pauseButton);
-    expect(pauseButton).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText(/Paused ·/)).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Resume" }));
-    expect(pauseButton).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("button", { name: "Pause" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Resume" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy" })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    const clearEventsBtn = screen.getByRole("button", { name: "Clear event log" });
+    const clearTerminalBtn = screen.getByRole("button", { name: "Clear process terminal" });
+
+    fireEvent.click(clearEventsBtn);
     await waitFor(() => expect(api.telemetryClearEvents).toHaveBeenCalledOnce());
-    expect(api.telemetryClearTerminal).toHaveBeenCalledWith("default");
+    expect(api.telemetryClearTerminal).not.toHaveBeenCalled();
     expect(screen.getByText("No events recorded yet.")).toBeVisible();
+    expect(screen.getByText("listening on 127.0.0.1:8081")).toBeVisible();
+    expect(clearEventsBtn).toBeDisabled();
+    expect(clearTerminalBtn).toBeEnabled();
+
+    fireEvent.click(clearTerminalBtn);
+    await waitFor(() => expect(api.telemetryClearTerminal).toHaveBeenCalledWith("default"));
+    expect(screen.getByText("No process output captured for this session yet.")).toBeVisible();
+    expect(clearTerminalBtn).toBeDisabled();
   });
 
   it("stops polling while the view is hidden", async () => {
@@ -105,5 +124,22 @@ describe("Logs view", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("omits stale model names and session IDs on stopped sessions in the terminal session selector", async () => {
+    vi.mocked(api.dashboardStream).mockImplementation(async (cursor) => {
+      const snapshot = buildSyntheticSnapshot();
+      snapshot.sessions = snapshot.sessions.map((session) =>
+        session.id === "default" ? { ...session, state: "stopped", model: "Stale-Stopped.gguf" } : session,
+      );
+      return frameFromSnapshot(snapshot, cursor);
+    });
+    renderLogs();
+
+    const selector = await screen.findByRole("combobox", { name: "Terminal session" });
+    fireEvent.click(selector);
+    expect(await screen.findByRole("option", { name: "Default" })).toBeVisible();
+    expect(screen.queryByRole("option", { name: "Default (default)" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /Stale-Stopped\.gguf/ })).not.toBeInTheDocument();
   });
 });

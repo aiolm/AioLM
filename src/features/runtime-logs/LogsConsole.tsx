@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { SessionTelemetry, TelemetryEvent, TerminalLine } from "../../shared/api/telemetry";
 import type { DashboardCopy } from "../../shared/i18n/dashboardCopy";
+import { normalizeDisplayText } from "../../shared/lib/displayPaths";
+import { isRedundantSessionName } from "../../shared/runtime/sessionUtils";
 import { CustomSelect } from "../../shared/ui/CustomSelect";
 import { useModelNames } from "../../shared/ui/ModelName";
-import StableLabel from "../../shared/ui/StableLabel";
 import { formatClockTime } from "../dashboard/dashboardFormat";
 
 interface LogsConsoleProps {
@@ -11,10 +12,9 @@ interface LogsConsoleProps {
   events: readonly TelemetryEvent[];
   terminalLines: readonly TerminalLine[];
   terminalSessionId: string;
-  consolePaused: boolean;
+  defaultSessionLabel: string;
   copy: DashboardCopy["console"];
   onSelectTerminalSession: (sessionId: string) => void;
-  onTogglePaused: () => void;
   onClearEvents: () => void;
   onClearTerminal: () => void;
 }
@@ -30,90 +30,98 @@ function levelToneClass(level: string): string {
   }
 }
 
+function extractPort(url: string | null | undefined): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    return parsed.port ? `:${parsed.port}` : null;
+  } catch {
+    const match = url.match(/:(\d+)/);
+    return match ? `:${match[1]}` : null;
+  }
+}
+
 /** Event log and process terminal side by side, filling the Logs view. */
 export default function LogsConsole({
   sessions,
   events,
   terminalLines,
   terminalSessionId,
-  consolePaused,
+  defaultSessionLabel,
   copy,
   onSelectTerminalSession,
-  onTogglePaused,
   onClearEvents,
   onClearTerminal,
 }: LogsConsoleProps) {
-  const [copied, setCopied] = useState(false);
   const terminalScrollRef = useRef<HTMLDivElement | null>(null);
   const pinnedToBottomRef = useRef(true);
-  const copyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const el = terminalScrollRef.current;
-    if (!el || consolePaused || !pinnedToBottomRef.current) return;
+    if (!el || !pinnedToBottomRef.current) return;
     el.scrollTop = el.scrollHeight;
-  }, [terminalLines, consolePaused]);
-
-  useEffect(
-    () => () => {
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-    },
-    [],
-  );
+  }, [terminalLines]);
 
   const terminalSession = sessions.find((session) => session.id === terminalSessionId);
-  const modelNames = useModelNames(sessions.map((session) => session.model ?? ""));
-  const terminalOptions =
-    sessions.length > 0
-      ? sessions.map((session, index) => ({
-          value: session.id,
-          label: `${modelNames[index] || session.name} (${session.id})`,
-        }))
-      : [{ value: "default", label: "default" }];
+  const modelNames = useModelNames(sessions.map((session) => (session.state === "stopped" ? "" : (session.model ?? ""))));
+  const rawOptions = sessions.map((session, index) => {
+    const isStopped = session.state === "stopped";
+    const modelName = isStopped ? "" : (modelNames[index] || "");
+    const rawName = normalizeDisplayText(session.name || session.id).trim();
+    const fallbackName = session.id === "default" ? defaultSessionLabel : rawName;
+    const baseLabel = modelName || fallbackName;
+    const port = isStopped ? null : extractPort(session.url);
+    const tag = session.id === "default"
+      ? (defaultSessionLabel !== baseLabel ? defaultSessionLabel : (port ?? session.id))
+      : (modelName && !isRedundantSessionName(session.name, session.model ?? "", modelName) && rawName
+        ? rawName
+        : (port ?? session.id));
+    return { value: session.id, baseLabel, tag };
+  });
+  const baseCounts = new Map<string, number>();
+  for (const entry of rawOptions) baseCounts.set(entry.baseLabel, (baseCounts.get(entry.baseLabel) ?? 0) + 1);
+  const disambiguated = rawOptions.map((entry) => ({
+    value: entry.value,
+    baseLabel: entry.baseLabel,
+    label: (baseCounts.get(entry.baseLabel) ?? 0) > 1 && entry.tag && entry.tag !== entry.baseLabel
+      ? `${entry.baseLabel} (${entry.tag})`
+      : entry.baseLabel,
+  }));
+  const labelCounts = new Map<string, number>();
+  for (const entry of disambiguated) labelCounts.set(entry.label, (labelCounts.get(entry.label) ?? 0) + 1);
+  const terminalOptions = sessions.length > 0
+    ? disambiguated.map((entry) => ({
+        value: entry.value,
+        label: (labelCounts.get(entry.label) ?? 0) > 1 ? `${entry.baseLabel} (${entry.value})` : entry.label,
+      }))
+    : [{ value: "default", label: defaultSessionLabel }];
   const orderedEvents = events.slice().reverse();
-
-  const handleClear = () => {
-    onClearEvents();
-    onClearTerminal();
-  };
-
-  const handleCopy = async () => {
-    const payload =
-      terminalLines.length > 0
-        ? terminalLines.map((line) => line.text).join("\n")
-        : orderedEvents
-            .map(
-              (event) =>
-                `${formatClockTime(event.timestampMs)} [${event.level}] [${event.category}]${event.sessionId ? ` (${event.sessionId})` : ""} ${event.message}`,
-            )
-            .join("\n");
-    if (!payload) return;
-    try {
-      await navigator.clipboard.writeText(payload);
-      setCopied(true);
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = window.setTimeout(() => setCopied(false), 1600);
-    } catch {
-      // Clipboard unavailable in restricted browser preview.
-    }
-  };
-
-  const hasCopyableContent = terminalLines.length > 0 || orderedEvents.length > 0;
 
   return (
     <section aria-label={copy.title} className="logs-console" data-testid="logs-console">
-      {/* One header row: each pane carries its own label, and the shared
-          controls sit on the terminal pane's side of the row. */}
       <div className="logs-panes">
         <div className="logs-pane">
           <div className="logs-pane-head">
-            <span className="logs-pane-title" title={copy.eventsHeader}>
-              {copy.eventsLabel}
-            </span>
-            <span className="logs-pane-meta app-mono">
-              {consolePaused ? `${copy.pausedBadge} · ` : ""}
-              {copy.eventsCount.replace("{count}", String(orderedEvents.length))}
-            </span>
+            <div className="logs-pane-heading">
+              <span className="logs-pane-title" title={copy.eventsHeader}>
+                {copy.eventsLabel}
+              </span>
+              <span className="logs-pane-meta app-mono">
+                {copy.eventsCount.replace("{count}", String(orderedEvents.length))}
+              </span>
+            </div>
+            <div className="logs-actions">
+              <button
+                type="button"
+                className="app-button app-button--secondary app-button--sm"
+                aria-label={copy.clearEvents}
+                title={copy.clearEvents}
+                disabled={orderedEvents.length === 0}
+                onClick={onClearEvents}
+              >
+                {copy.clear}
+              </button>
+            </div>
           </div>
           <div className="logs-list">
             {orderedEvents.length === 0 ? (
@@ -156,37 +164,13 @@ export default function LogsConsole({
 
               <button
                 type="button"
-                className={`app-button app-button--secondary app-button--sm${
-                  consolePaused ? " is-paused" : ""
-                }`}
-                aria-pressed={consolePaused}
-                onClick={onTogglePaused}
-              >
-                <StableLabel
-                  value={consolePaused ? copy.resume : copy.pause}
-                  labels={[copy.pause, copy.resume]}
-                />
-              </button>
-
-              <button
-                type="button"
                 className="app-button app-button--secondary app-button--sm"
-                disabled={!hasCopyableContent}
-                onClick={handleClear}
+                aria-label={copy.clearTerminal}
+                title={copy.clearTerminal}
+                disabled={terminalLines.length === 0}
+                onClick={onClearTerminal}
               >
                 {copy.clear}
-              </button>
-
-              <button
-                type="button"
-                className="app-button app-button--secondary app-button--sm"
-                disabled={!hasCopyableContent}
-                onClick={() => void handleCopy()}
-              >
-                <StableLabel
-                  value={copied ? copy.copied : copy.copy}
-                  labels={[copy.copy, copy.copied]}
-                />
               </button>
             </div>
           </div>
