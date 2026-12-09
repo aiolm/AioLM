@@ -391,7 +391,7 @@ export function useMcpController(serverRequest: { id: string; revision: number }
     saveMcpApprovalPolicy(policy);
     if (policy === "deny") setApproval(null);
     setApprovedCalls(new Set());
-    setNotice(`${t("ui.approvalPolicy")}: ${policyLabel(policy)}`);
+    setNotice(null);
   };
 
   const selectedServer = servers.find((server) => server.id === selectedId);

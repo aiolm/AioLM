@@ -13,9 +13,18 @@ use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetClassNameW, GetWindowThreadProcessId, MessageBoxW, PostMessageW,
-    SetWindowsHookExW, UnhookWindowsHookEx, CBT_CREATEWNDW, HCBT_CREATEWND, IDNO, IDYES,
-    MB_ICONINFORMATION, MB_YESNO, WH_CBT, WM_COMMAND, WS_CHILD,
+    SetWindowPos, SetWindowsHookExW, UnhookWindowsHookEx, CBT_CREATEWNDW, CWPRETSTRUCT,
+    HCBT_CREATEWND, HC_ACTION, HWND_TOPMOST, IDNO, IDYES, MB_ICONINFORMATION, MB_SETFOREGROUND,
+    MB_YESNO, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, WH_CALLWNDPROCRET, WH_CBT,
+    WINDOWPOS, WM_COMMAND, WM_WINDOWPOSCHANGED, WS_CHILD,
 };
+
+/// The prompt has no owner window. Windows grants foreground (and keeps
+/// `MB_TOPMOST`) only to the process that took the last input, which is
+/// usually the WebView2 process rather than this one, so the box used to open
+/// behind the app while the request waited. It asks for the foreground and is
+/// raised above other windows once shown (see `shown_hook`).
+const PROMPT_STYLE: u32 = MB_YESNO | MB_ICONINFORMATION | MB_SETFOREGROUND;
 
 #[derive(Default)]
 struct DialogState {
@@ -136,6 +145,39 @@ unsafe extern "system" fn creation_hook(code: i32, wparam: WPARAM, lparam: LPARA
     CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
 }
 
+/// Keeps the prompt visible above other windows without taking keyboard focus.
+fn raises_prompt(flags: u32) -> bool {
+    flags & SWP_SHOWWINDOW != 0
+}
+
+unsafe extern "system" fn shown_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 {
+        let message = &*(lparam as *const CWPRETSTRUCT);
+        if message.message == WM_WINDOWPOSCHANGED
+            && raises_prompt((*(message.lParam as *const WINDOWPOS)).flags)
+        {
+            let own = PROMPT.with(|prompt| {
+                prompt
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|shared| shared.state().hwnd == Some(message.hwnd as isize))
+            });
+            if own {
+                SetWindowPos(
+                    message.hwnd,
+                    HWND_TOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                );
+            }
+        }
+    }
+    CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
+}
+
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16()
         .map(|unit| if unit == 0 { u16::from(b' ') } else { unit })
@@ -163,16 +205,28 @@ fn show(shared: &Arc<Shared>, title: &[u16], text: &[u16]) -> Result<bool, Strin
             std::io::Error::last_os_error()
         ));
     }
+    // Without this hook the prompt still works; it just may open behind.
+    let shown = unsafe {
+        SetWindowsHookExW(
+            WH_CALLWNDPROCRET,
+            Some(shown_hook),
+            std::ptr::null_mut(),
+            thread_id,
+        )
+    };
     PROMPT.with(|prompt| *prompt.borrow_mut() = Some(shared.clone()));
     let answer = unsafe {
         MessageBoxW(
             std::ptr::null_mut(),
             text.as_ptr(),
             title.as_ptr(),
-            MB_YESNO | MB_ICONINFORMATION,
+            PROMPT_STYLE,
         )
     };
     PROMPT.with(|prompt| *prompt.borrow_mut() = None);
+    if !shown.is_null() {
+        unsafe { UnhookWindowsHookEx(shown) };
+    }
     unsafe { UnhookWindowsHookEx(hook) };
     let mut state = shared.state();
     state.hwnd = None;
@@ -478,6 +532,13 @@ pub(crate) mod tests {
             Ok(false)
         );
         held.await.unwrap();
+    }
+
+    #[test]
+    fn prompts_are_raised_when_shown_and_ask_for_the_foreground() {
+        assert_eq!(PROMPT_STYLE & MB_SETFOREGROUND, MB_SETFOREGROUND);
+        assert!(raises_prompt(SWP_SHOWWINDOW | SWP_NOMOVE));
+        assert!(!raises_prompt(SWP_NOMOVE | SWP_NOSIZE));
     }
 
     #[tokio::test]
