@@ -696,11 +696,13 @@ describe("RuntimesPanel pull-request builds", () => {
     renderPanel();
     await reviewPullRequest();
     fireEvent.click(screen.getByRole("button", { name: "Build this commit" }));
-    await screen.findByText(/cancelled/i);
-    // A cancelled build is not a failure banner, and it must leave the panel
-    // ready for another attempt rather than stuck busy.
+    await waitFor(() => expect(mocked.rtInstallPr).toHaveBeenCalledOnce());
+    // A cancelled build is the user's own action: no failure banner and no
+    // confirmation notice, and the panel is ready for another attempt rather than stuck busy.
     await waitFor(() => expect(confirmDialogOpen()).toBe(false));
     expect(await screen.findByRole("button", { name: "Review PR" })).toBeEnabled();
+    expect(screen.queryByText(/cancelled/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("removes another build while a download installs the newest one, but not the build being written", async () => {

@@ -283,7 +283,8 @@ describe("loaded model and saved session controls", () => {
     renderPanel();
     fireEvent.click(savedRow().getByRole('button', { name: 'Load session' }));
     await waitFor(() => expect(getTaskSnapshot().find(task => task.id === 'session-load-work')?.state).toBe('cancelled'));
-    expect(screen.getByText('Cancelled')).toBeInTheDocument();
+    // The user asked for the stop, so the task records it without a separate notice.
+    expect(screen.queryByText('Cancelled')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 

@@ -23,6 +23,11 @@ async function openPanel() {
   fireEvent.click((await screen.findByText('alpha tools')).closest('button')!);
 }
 function save() { fireEvent.click(screen.getByRole('button', { name: 'Save server' })); }
+/** A successful save raises no notice, so wait for the save itself to finish. */
+async function saveSettled() {
+  await waitFor(() => expect(api.mcpSaveServer).toHaveBeenCalled());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save server' })).not.toHaveAttribute('aria-busy', 'true'));
+}
 function editArgs() { fireEvent.change(screen.getByLabelText('Arguments, one per line'), { target: { value: 'new' } }); }
 async function discover(name = 'old_echo') {
   fireEvent.click(screen.getByRole('button', { name: 'Discover tools' }));
@@ -103,7 +108,7 @@ describe('MCP saved definition ownership', () => {
     expect(screen.getByLabelText('Name')).toHaveValue('beta tools');
     fireEvent.click(screen.getByText('alpha tools').closest('button')!);
     editArgs(); save();
-    await screen.findByText(savedNotice);
+    await saveSettled();
     fireEvent.click(screen.getByText('beta tools').closest('button')!);
     expect(screen.getByLabelText('Name')).toHaveValue('beta tools');
     fireEvent.click(screen.getByRole('button', { name: 'New' }));
@@ -128,7 +133,7 @@ describe('MCP saved definition ownership', () => {
 
   it('discards metadata and the reviewed call when saved arguments change, then discovers the new definition', async () => {
     await openPanel(); await discover(); review(); editArgs(); save();
-    await screen.findByText(savedNotice);
+    await saveSettled();
     expect(screen.queryByRole('button', { name: 'Prepare call: old_echo' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Approve and run once' })).not.toBeInTheDocument();
     vi.mocked(api.mcpListTools).mockResolvedValue([tool('new_echo')]);
@@ -141,7 +146,7 @@ describe('MCP saved definition ownership', () => {
     await openPanel(); await discover();
     if (field === 'command') fireEvent.change(screen.getByLabelText('Executable / command'), { target: { value: 'new-synthetic-server' } });
     else fireEvent.click(screen.getByRole('switch', { name: 'Enabled' }));
-    save(); await screen.findByText(savedNotice);
+    save(); await saveSettled();
     expect(screen.queryByRole('button', { name: 'Prepare call: old_echo' })).not.toBeInTheDocument();
     if (field === 'enabled') expect(screen.getByRole('button', { name: 'Discover tools' })).toBeDisabled();
   });
@@ -149,7 +154,7 @@ describe('MCP saved definition ownership', () => {
   it('keeps metadata for an unchanged executable, arguments and enabled state when only the display name changes', async () => {
     await openPanel(); await discover(); review();
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Renamed alpha tools' } }); save();
-    await screen.findByText(savedNotice);
+    await saveSettled();
     expect(screen.getByRole('button', { name: 'Prepare call: old_echo' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Approve and run once' })).toBeEnabled();
   });
@@ -171,7 +176,7 @@ describe('MCP saved definition ownership', () => {
     saveMcpApprovalPolicy('session'); vi.mocked(api.mcpCallTool).mockResolvedValue({ text: 'Synthetic receipt' });
     await openPanel(); await discover(); review();
     fireEvent.click(screen.getByRole('button', { name: 'Approve and run once' }));
-    await screen.findByLabelText('Tool result'); editArgs(); save(); await screen.findByText(savedNotice);
+    await screen.findByLabelText('Tool result'); editArgs(); save(); await saveSettled();
     expect(screen.queryByLabelText('Tool result')).not.toBeInTheDocument();
     await discover(); review();
     expect(screen.getByRole('button', { name: 'Approve and run once' })).toBeEnabled();
@@ -232,11 +237,11 @@ describe('MCP saved definition ownership', () => {
   it('discards a successful old discovery and its completion notice after a changed definition is saved', async () => {
     const old = deferred<api.McpTool[]>(); vi.mocked(api.mcpListTools).mockReturnValueOnce(old.promise);
     await openPanel(); fireEvent.click(screen.getByRole('button', { name: 'Discover tools' })); editArgs(); save();
-    await screen.findByText(savedNotice);
+    await saveSettled();
     await act(async () => old.resolve([tool()]));
     expect(screen.queryByRole('button', { name: 'Prepare call: old_echo' })).not.toBeInTheDocument();
     expect(screen.queryByText("Tool descriptions loaded. No tools were run.")).not.toBeInTheDocument();
-    expect(screen.getByText(savedNotice)).toBeInTheDocument();
+    expect(screen.queryByText(savedNotice)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Discover tools' })).toBeEnabled();
   });
 
@@ -245,7 +250,7 @@ describe('MCP saved definition ownership', () => {
     await openPanel();
     fireEvent.click(screen.getByText('beta tools').closest('button')!); await discover(); review();
     fireEvent.click(screen.getByRole('button', { name: 'Approve and run once' })); await screen.findByLabelText('Tool result');
-    fireEvent.click(screen.getByText('alpha tools').closest('button')!); editArgs(); save(); await screen.findByText(savedNotice);
+    fireEvent.click(screen.getByText('alpha tools').closest('button')!); editArgs(); save(); await saveSettled();
     fireEvent.click(screen.getByText('beta tools').closest('button')!); await discover(); review();
     await waitFor(() => expect(api.mcpCallTool).toHaveBeenCalledTimes(2));
     expect(api.mcpCallTool).toHaveBeenLastCalledWith('beta', 'old_echo', {}, expect.any(String));

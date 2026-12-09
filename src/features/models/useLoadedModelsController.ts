@@ -86,7 +86,6 @@ export function useLoadedModelsController({ store, poll, refresh }: LoadedModels
     () => loadingId !== null && getTaskSnapshot().some(task => task.id === `session-load-${loadingId}` && task.state === 'cancelling'),
     () => false);
   const [savingId, setSavingId] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [pendingNavigation, setPendingNavigation] = useState<PendingNavigation | null>(null);
   const [pendingDelete, setPendingDelete] = useState<api.SessionDefinition | null>(null);
@@ -167,7 +166,6 @@ export function useLoadedModelsController({ store, poll, refresh }: LoadedModels
     setSelectedId(definition.id);
     setDetailsOpen(true);
     setEditing(definition.id === DEFAULT_SESSION_ID ? null : structuredClone(definition));
-    setNotice(null);
     setFailure(null);
   };
 
@@ -205,7 +203,6 @@ export function useLoadedModelsController({ store, poll, refresh }: LoadedModels
       });
       if (sameData(currentEdit.current, snapshot)) {
         setEditing(saved.sessions?.find((definition) => definition.id === normalizedEditing.id) ?? null);
-        setNotice(t("ui.sessionSaved"));
       }
     } catch (error) {
       setFailure(errorText(error));
@@ -218,7 +215,6 @@ export function useLoadedModelsController({ store, poll, refresh }: LoadedModels
     setSelectedId(definition.id);
     setDetailsOpen(true);
     setEditing(definition);
-    setNotice(null);
     setFailure(null);
   };
 
@@ -230,10 +226,9 @@ export function useLoadedModelsController({ store, poll, refresh }: LoadedModels
     addDefinition();
   };
 
-  const load = (definition: api.SessionDefinition) => loadSession(definition, { store, cfg, t, editing, hasUnsavedChanges, currentEdit, currentSelection, currentLoad, setBusyId, setLoadingId, setNotice, setFailure, updateStatus, setEditing, refresh });
+  const load = (definition: api.SessionDefinition) => loadSession(definition, { store, cfg, t, editing, hasUnsavedChanges, currentEdit, currentSelection, currentLoad, setBusyId, setLoadingId, setFailure, updateStatus, setEditing, refresh });
   const stop = async (id: string, unload = false) => {
     setBusyId(id);
-    setNotice(null);
     setFailure(null);
     try {
       cancelSessionActivity(id);
@@ -269,7 +264,6 @@ export function useLoadedModelsController({ store, poll, refresh }: LoadedModels
       return;
     }
     setBusyId(definition.id);
-    setNotice(null);
     setFailure(null);
     try {
       if (hasPendingSessionActivityRelease(definition.id)) await waitSessionActivityRelease(definition.id);
@@ -289,7 +283,6 @@ export function useLoadedModelsController({ store, poll, refresh }: LoadedModels
         setDetailsOpen(false);
         setEditing(null);
       }
-      setNotice(t("ui.sessionDeleted"));
     } catch (error) {
       setFailure(errorText(error));
     } finally {
@@ -332,7 +325,6 @@ export function useLoadedModelsController({ store, poll, refresh }: LoadedModels
       onApply: (applied) => {
         const saved = applied.sessions?.find((item) => item.id === definition.id) ?? settingsForSession(definition, applied);
         if (sameData(currentEdit.current, snapshot) && definition.id === selectedId) setEditing(definition.id === DEFAULT_SESSION_ID ? null : structuredClone(saved));
-        setNotice(t("ui.sessionSaved"));
         void refresh();
       },
     });
@@ -364,5 +356,5 @@ export function useLoadedModelsController({ store, poll, refresh }: LoadedModels
     else void remove(definition);
   };
   const controlsDisabled = busyId !== null || savingId !== null || store.busy;
-  return { allDefinitions, t, locale, copy, cfg, definitions, selectedId, setSelectedId, detailsOpen, setDetailsOpen, editing, setEditing, busyId, loadingId, notice, failure, setFailure, pendingNavigation, setPendingNavigation, pendingDelete, setPendingDelete, definitionsById, performSelection, selectDefinition, saveDefinition, addDefinition, requestNewDefinition, load, stop, cancelLoad, remove, requestRemove, updateEditing, currentDefinition, closeDetails, openSettings, rowFor, controlsDisabled, modelSettings };
+  return { allDefinitions, t, locale, copy, cfg, definitions, selectedId, setSelectedId, detailsOpen, setDetailsOpen, editing, setEditing, busyId, loadingId, failure, setFailure, pendingNavigation, setPendingNavigation, pendingDelete, setPendingDelete, definitionsById, performSelection, selectDefinition, saveDefinition, addDefinition, requestNewDefinition, load, stop, cancelLoad, remove, requestRemove, updateEditing, currentDefinition, closeDetails, openSettings, rowFor, controlsDisabled, modelSettings };
 }

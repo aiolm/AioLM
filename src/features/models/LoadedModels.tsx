@@ -52,7 +52,7 @@ function statusCopy(state: api.SessionStatus["state"], t: ReturnType<typeof useI
  * pauses while the page is hidden; this component adds no polling of its own.
  */
 export default function LoadedModels(props: LoadedModelsProps) {
-  const { allDefinitions, t, locale, copy, cfg, definitions, selectedId, setSelectedId, detailsOpen, setDetailsOpen, editing, setEditing, busyId, loadingId, notice, failure, pendingNavigation, setPendingNavigation, pendingDelete, setPendingDelete, definitionsById, performSelection, selectDefinition, saveDefinition, addDefinition, requestNewDefinition, load, stop, cancelLoad, remove, requestRemove, updateEditing, closeDetails, openSettings, rowFor, controlsDisabled, modelSettings } = useLoadedModelsController(props);
+  const { allDefinitions, t, locale, copy, cfg, definitions, selectedId, setSelectedId, detailsOpen, setDetailsOpen, editing, setEditing, busyId, loadingId, failure, pendingNavigation, setPendingNavigation, pendingDelete, setPendingDelete, definitionsById, performSelection, selectDefinition, saveDefinition, addDefinition, requestNewDefinition, load, stop, cancelLoad, remove, requestRemove, updateEditing, closeDetails, openSettings, rowFor, controlsDisabled, modelSettings } = useLoadedModelsController(props);
   const missingModels = useMissingSessionModels(definitions);
   const missingCopy = modelDeletionCopy[locale];
   const settingsButton = (definition: api.SessionDefinition) =>
@@ -97,7 +97,7 @@ export default function LoadedModels(props: LoadedModelsProps) {
 
   return (
     <section className="loaded-models" aria-label={copy.saved} data-testid="loaded-models">
-      {(notice || failure) && <PanelFeedback><FeedbackBanner tone={failure ? "error" : "info"}>{normalizeDisplayText(failure ?? notice ?? "")}</FeedbackBanner></PanelFeedback>}
+      {failure && <PanelFeedback><FeedbackBanner tone="error">{normalizeDisplayText(failure)}</FeedbackBanner></PanelFeedback>}
       <details className="loaded-models-saved">
         <summary><span>{copy.saved}</span> <span className="models-list-count">{definitions.length}</span></summary>
         <div className="loaded-models-saved-content">

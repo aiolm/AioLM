@@ -109,7 +109,7 @@ describe('MCP removal ownership', () => {
     expect(api.mcpSaveServer).not.toHaveBeenCalled();
   });
 
-  it('preserves a later beta draft and successful discovery feedback after alpha removal rejects', async () => {
+  it('preserves a later beta draft and its discovered tools after alpha removal rejects', async () => {
     const pending = deferred<api.McpServer[]>();
     vi.mocked(api.mcpRemoveServer).mockReturnValue(pending.promise);
     await openPanel();
@@ -119,12 +119,10 @@ describe('MCP removal ownership', () => {
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Keep beta draft' } });
     fireEvent.click(screen.getByRole('button', { name: 'Discover tools' }));
     await screen.findByRole('button', { name: 'Prepare call: beta_echo' });
-    expect(screen.getByText('Tool descriptions loaded. No tools were run.')).toBeVisible();
     await act(async () => pending.reject(new Error('Retired alpha removal failure')));
     expect(screen.getByText('beta tools').closest('button')).toHaveAttribute('aria-current', 'true');
     expect(screen.getByLabelText('Name')).toHaveValue('Keep beta draft');
     expect(screen.getByRole('button', { name: 'Prepare call: beta_echo' })).toBeEnabled();
-    expect(screen.getByText('Tool descriptions loaded. No tools were run.')).toBeVisible();
     expect(screen.queryByText('Retired alpha removal failure')).not.toBeInTheDocument();
     expect(screen.getByText('alpha tools')).toBeVisible();
   });
@@ -199,7 +197,7 @@ describe('MCP removal ownership', () => {
     expect(screen.getByText('beta tools')).toBeVisible();
   });
 
-  it.each(['success', 'failure'] as const)('preserves newer feedback in the same selected beta view after unrelated alpha removal %s', async outcome => {
+  it.each(['success', 'failure'] as const)('preserves newer discovery in the same selected beta view after unrelated alpha removal %s', async outcome => {
     const pending = deferred<api.McpServer[]>();
     vi.mocked(api.mcpRemoveServer).mockReturnValue(pending.promise);
     await openPanel('beta');
@@ -211,7 +209,6 @@ describe('MCP removal ownership', () => {
     await act(async () => outcome === 'success' ? pending.resolve([defined(servers[1])]) : pending.reject(new Error('Retired unrelated alpha failure')));
     expect(screen.getByText('beta tools').closest('button')).toHaveAttribute('aria-current', 'true');
     expect(screen.getByLabelText('Name')).toHaveValue('Keep beta draft');
-    expect(screen.getByText('Tool descriptions loaded. No tools were run.')).toBeVisible();
     expect(screen.queryByText('Retired unrelated alpha failure')).not.toBeInTheDocument();
     expect(screen.queryByText('MCP server removed.')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Prepare call: beta_echo' })).toBeEnabled();

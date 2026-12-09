@@ -394,9 +394,8 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
       const next = await store.updateConfig({ active_model: model.path });
       // Backend preflight completes before replacing the running process.
       await store.start(next, switching);
-      notify(switching ? `${t("panel.restartServer")}: ${formatModelLabel(model.name)}` : `${t("panel.serverStarted")}: ${formatModelLabel(model.name)}`);
     } catch (error) {
-      notify(isLifecycleCancellation(error) ? t("ui.taskCancelled") : `${t("panel.startFailed")}: ${error instanceof Error ? error.message : String(error)}`);
+      if (!isLifecycleCancellation(error)) notify(`${t("panel.startFailed")}: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
 
@@ -498,7 +497,6 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
           throw error;
         }
         forgetExecution(model.path);
-        notify(t("ui.deletedModelNamed", { name: formatModelLabel(model.name) }));
         const deleted = model.shards?.files ?? [model.path];
         try {
           await store.updateConfig(latest => referenceCleanup(latest, plan, deleted), { skipWhenEmpty: true });

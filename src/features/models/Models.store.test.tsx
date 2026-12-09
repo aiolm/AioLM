@@ -180,8 +180,9 @@ describe("Model library configuration and file operations", () => {
     expect(mocked.deleteModel).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Delete model" }));
     await waitFor(() => expect(mocked.deleteModel).toHaveBeenCalledWith(files[0], files, 'journal-1'));
-    expect(await screen.findByText("Deleted: large.gguf")).toBeVisible();
-    expect(store.updateConfig).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(store.updateConfig).toHaveBeenCalledTimes(2));
+    // The list drops the model, so a successful deletion raises no notice.
+    expect(screen.queryByText("Deleted: large.gguf")).not.toBeInTheDocument();
     const cleanupCall = defined(vi.mocked(store.updateConfig).mock.calls[1]);
     expect(cleanupCall[1]).toEqual({ skipWhenEmpty: true });
     expect(typeof cleanupCall[0] === "function" ? cleanupCall[0](cfg) : cleanupCall[0]).toEqual({});

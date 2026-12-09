@@ -58,7 +58,8 @@ describe('MCP discovery selection ownership', () => {
     await act(async () => first.reject(new Error('Retired alpha discovery failure')));
     expect(screen.queryByText('Retired alpha discovery failure')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Prepare call: beta_echo' })).toBeEnabled();
-    expect(screen.getByText("Tool descriptions loaded. No tools were run.")).toBeInTheDocument();
+    // The discovered tools are the feedback; loading them raises no separate notice.
+    expect(screen.queryByText("Tool descriptions loaded. No tools were run.")).not.toBeInTheDocument();
   });
 
   it.each(['success', 'failure'])('leaves a new server draft clear after a retired discovery %s', async outcome => {

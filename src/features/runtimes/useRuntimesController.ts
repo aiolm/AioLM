@@ -202,7 +202,6 @@ export function useRuntimesController(store: AppStore, active: boolean, native =
     setCancelBusy(true);
     try {
       await api.rtCancel();
-      flashT(t("ui.cancelRequested"));
     } catch (error) {
       fail(t("ui.cancelFailed"), error);
     } finally {

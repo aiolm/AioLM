@@ -14,7 +14,7 @@ interface SessionLoadOptions {
   editing: api.SessionDefinition | null; hasUnsavedChanges: boolean;
   currentEdit: RefObject<EditSnapshot>; currentSelection: RefObject<string>; currentLoad: RefObject<object | null>;
   setBusyId: Dispatch<SetStateAction<string | null>>; setLoadingId: Dispatch<SetStateAction<string | null>>;
-  setNotice: Dispatch<SetStateAction<string | null>>; setFailure: Dispatch<SetStateAction<string | null>>;
+  setFailure: Dispatch<SetStateAction<string | null>>;
   setEditing: Dispatch<SetStateAction<api.SessionDefinition | null>>;
   updateStatus: (id: string, update: (current: api.SessionStatus | undefined) => api.SessionStatus | undefined) => void;
   refresh: () => Promise<void>;
@@ -24,7 +24,7 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export async function loadSession(definition: api.SessionDefinition, { store, cfg, t, editing, hasUnsavedChanges, currentEdit, currentSelection, currentLoad, setBusyId, setLoadingId, setNotice, setFailure, updateStatus, setEditing, refresh }: SessionLoadOptions) {
+export async function loadSession(definition: api.SessionDefinition, { store, cfg, t, editing, hasUnsavedChanges, currentEdit, currentSelection, currentLoad, setBusyId, setLoadingId, setFailure, updateStatus, setEditing, refresh }: SessionLoadOptions) {
     // Other sessions keep running, so only a reply on this session blocks the load.
     if (sessionHasActivity(definition.id)) {
       setFailure(t("ui.sessionActiveResponseLoad"));
@@ -45,7 +45,6 @@ export async function loadSession(definition: api.SessionDefinition, { store, cf
     let cancelRequested = false;
     setBusyId(runnableDefinition.id);
     setLoadingId(runnableDefinition.id);
-    setNotice(null);
     setFailure(null);
     updateStatus(runnableDefinition.id, () => ({
       id: runnableDefinition.id,
@@ -87,7 +86,6 @@ export async function loadSession(definition: api.SessionDefinition, { store, cf
       // Native failures and the local pre-handoff cancellation share a typed kind.
       const cancelled = isIpcErrorKind(error, 'cancelled');
       if (cancelled) {
-        setNotice(t("ui.taskCancelled"));
         finishTask(taskId, "cancelled");
       } else {
         setFailure(message);

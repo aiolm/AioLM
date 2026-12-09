@@ -89,8 +89,7 @@ export async function runInstall(
   } catch (error) {
     const message = formatRuntimeError(deps.locale, error);
     const cancelled = isIpcErrorKind(error, "cancelled");
-    if (cancelled) deps.flashT(translate(deps.locale, "ui.installCancelled"));
-    else deps.setFailure(`${translate(deps.locale, "ui.installFailed")}: ${message}`);
+    if (!cancelled) deps.setFailure(`${translate(deps.locale, "ui.installFailed")}: ${message}`);
     finishRuntimeTask(owner, cancelled ? "cancelled" : "failed", message);
   } finally {
     setRows((previous) => previous.map((item) => item.backend === backend ? { ...item, busy: false, progress: null } : item));
@@ -130,9 +129,7 @@ export async function runExportRuntime(
   } catch (error) {
     const message = formatRuntimeError(deps.locale, error);
     const cancelled = isIpcErrorKind(error, "cancelled");
-    if (cancelled) {
-      deps.flashT(translate(deps.locale, "ui.runtimeBundleCancelled"));
-    } else {
+    if (!cancelled) {
       deps.setFailure(translate(deps.locale, "ui.runtimeBundleExportFailed") + ": " + message);
     }
     finishRuntimeTask(owner, cancelled ? "cancelled" : "failed", message);
@@ -169,9 +166,7 @@ export async function runImportRuntime(
   } catch (error) {
     const message = formatRuntimeError(deps.locale, error);
     const cancelled = isIpcErrorKind(error, "cancelled");
-    if (cancelled) {
-      deps.flashT(translate(deps.locale, "ui.runtimeBundleCancelled"));
-    } else {
+    if (!cancelled) {
       deps.setFailure(translate(deps.locale, "ui.runtimeBundleImportFailed") + ": " + message);
     }
     finishRuntimeTask(owner, cancelled ? "cancelled" : "failed", message);
@@ -288,8 +283,7 @@ export async function runInstallPullRequest(state: PrInstallState, deps: CommonD
   } catch (error) {
     const message = formatRuntimeError(deps.locale, error);
     const cancelled = isIpcErrorKind(error, "cancelled");
-    if (cancelled) deps.flashT(translate(deps.locale, "ui.installCancelled"));
-    else deps.setFailure(`${translate(deps.locale, "ui.installFailed")}: ${message}`);
+    if (!cancelled) deps.setFailure(`${translate(deps.locale, "ui.installFailed")}: ${message}`);
     finishRuntimeTask(owner, cancelled ? "cancelled" : "failed", message);
   } finally {
     state.setPrBusy(false);

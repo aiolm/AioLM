@@ -56,16 +56,20 @@ describe('model library replacement launches', () => {
 
   it.each([
     ['a failure naming cancellation in its path', new IpcError('not_found', 'model file does not exist or is unreadable: /synthetic/cancelled-runs/next.gguf (No such file or directory (os error 2))'), /^Start failed: model file does not exist/],
-    ['a requested stop', new IpcError('cancelled', 'server start cancelled'), /^Cancelled$/],
-    ['a requested stop with changed wording', new IpcError('cancelled', 'Launch interrupted by request'), /^Cancelled$/],
+    ['a requested stop', new IpcError('cancelled', 'server start cancelled'), null],
+    ['a requested stop with changed wording', new IpcError('cancelled', 'Launch interrupted by request'), null],
     ['a failure with cancellation wording', new IpcError('internal', 'server start cancelled'), /^Start failed: server start cancelled$/],
   ] as const)('reports %s from a model library load accordingly', async (_case, rejection, notice) => {
     const store = createTestStore({ active_model: 'models/current.gguf', models_dir: 'models' });
     vi.mocked(store.start).mockRejectedValueOnce(rejection);
     render(<I18nProvider initialLocale="en"><ModelsPanel store={store} /></I18nProvider>);
     fireEvent.click(await screen.findByRole('button', { name: 'Start: next.gguf' }));
-    await waitFor(() => expect(screen.getByText(notice)).toBeVisible());
-    expect(screen.queryByText(rejection.kind === 'cancelled' ? /^Start failed/ : /^Cancelled$/)).not.toBeInTheDocument();
+    await waitFor(() => expect(store.start).toHaveBeenCalledOnce());
+    // A stop the user requested is their own action: it raises no notice at all.
+    if (notice) await waitFor(() => expect(screen.getByText(notice)).toBeVisible());
+    else await act(async () => {});
+    expect(screen.queryByText(/^Cancelled$/)).not.toBeInTheDocument();
+    if (!notice) expect(screen.queryByText(/^Start failed/)).not.toBeInTheDocument();
   });
 
   it('explains why Delete is disabled when a model is running in a named session while the default server is stopped', async () => {

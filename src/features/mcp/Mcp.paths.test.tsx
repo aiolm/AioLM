@@ -85,8 +85,8 @@ describe("MCP path presentation", () => {
     }
     expect(input).toHaveValue(executable);
     fireEvent.click(screen.getByRole("button", { name: "Save server" }));
-    await screen.findByText("MCP server saved. Tool discovery starts only when you request it.");
-    expect(api.mcpSaveServer).toHaveBeenCalledWith(expect.objectContaining({ command: executable }));
+    await waitFor(() => expect(api.mcpSaveServer).toHaveBeenCalledWith(expect.objectContaining({ command: executable })));
+    expect(screen.queryByText("MCP server saved. Tool discovery starts only when you request it.")).not.toBeInTheDocument();
     expect(input).toHaveValue(executable);
   });
 

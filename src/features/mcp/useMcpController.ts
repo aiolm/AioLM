@@ -235,7 +235,6 @@ export function useMcpController(serverRequest: { id: string; revision: number }
       if (generation !== selectionGeneration.current) return;
       setSelectedId(id);
       draftBaseline.current = savedDraft;
-      setNotice(t("ui.mcpSaved"));
       setError(null);
     } catch (caught) {
       if (generation === selectionGeneration.current) setError(caught instanceof Error ? caught.message : String(caught));
@@ -260,7 +259,6 @@ export function useMcpController(serverRequest: { id: string; revision: number }
       setServers(next);
       if (removedCurrentTarget) resetDraft();
       if (removedCurrentTarget || current === view) {
-        setNotice(t("ui.mcpRemoved"));
         setError(null);
       }
       const confirmationNow = pendingDeleteRef.current;
@@ -286,7 +284,6 @@ export function useMcpController(serverRequest: { id: string; revision: number }
       const discovered = await api.mcpListTools(selectedId);
       if (generation !== discoveryGeneration.current) return;
       setTools(discovered);
-      setNotice(t("ui.mcpToolsLoaded"));
     } catch (caught) {
       if (generation !== discoveryGeneration.current) return;
       setError(caught instanceof Error ? caught.message : String(caught));
@@ -348,7 +345,7 @@ export function useMcpController(serverRequest: { id: string; revision: number }
       const toolError = toolExecutionFailed(response) ? t("ui.mcpToolFailed", { name: pending.tool.name }) : null;
       finishTask(call.taskId, call.cancelRequested ? "cancelled" : toolError ? "failed" : "completed", call.cancelRequested ? undefined : toolError ?? undefined);
       if (activeCallRef.current !== call || generation !== selectionGeneration.current) return;
-      if (call.cancelRequested) { setNotice(t("ui.taskCancelled")); return; }
+      if (call.cancelRequested) return;
       setResult(response);
       const currentPolicy = approvalPolicyRef.current;
       if (currentPolicy === "session" || currentPolicy === "server-tool") {
@@ -365,7 +362,7 @@ export function useMcpController(serverRequest: { id: string; revision: number }
       call.settled = true;
       finishTask(call.taskId, cancelled ? "cancelled" : "failed", cancelled ? undefined : message);
       if (activeCallRef.current !== call || generation !== selectionGeneration.current) return;
-      if (cancelled) { setNotice(t("ui.taskCancelled")); setError(null); }
+      if (cancelled) setError(null);
       else setError(message);
     } finally {
       if (activeCallRef.current === call) {

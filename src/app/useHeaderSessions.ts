@@ -302,7 +302,6 @@ export function useHeaderSessions({ store, active, startDefault, stopDefault }: 
         currentLoad,
         setBusyId: () => {},
         setLoadingId: () => {},
-        setNotice: () => {},
         setFailure: next => setError(typeof next === "function" ? next(null) : next),
         setEditing: () => {},
         updateStatus: () => {},
