@@ -495,7 +495,8 @@ fn sample_cpu_frequency_mhz() -> Option<u32> {
         if suffix.is_empty() || !suffix.bytes().all(|b| b.is_ascii_digit()) {
             continue;
         }
-        let Ok(raw) = std::fs::read_to_string(entry.path().join("cpufreq/scaling_cur_freq")) else {
+        let freq_path = entry.path().join("cpufreq").join("scaling_cur_freq");
+        let Ok(raw) = std::fs::read_to_string(freq_path) else {
             continue;
         };
         if let Ok(khz) = raw.trim().parse::<u64>() {
