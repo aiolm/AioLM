@@ -428,10 +428,11 @@ describe("Dashboard panel", () => {
 
   it("labels loaded model rows by what each figure measures without duplicating throughput rates", async () => {
     const base = buildSyntheticSnapshot();
-    const digest = "f".repeat(64);
+    // An external Python runtime is keyed by its interpreter path digest.
+    const digest = "f".repeat(48);
     streamSnapshots({
       ...base,
-      sessions: [base.sessions[0]!, { ...base.sessions[1]!, runtimeId: digest }],
+      sessions: [base.sessions[0]!, { ...base.sessions[1]!, runtimeId: `external-${digest}` }],
     });
 
     renderDashboard();
@@ -466,10 +467,11 @@ describe("Dashboard panel", () => {
       expect(sizingLabels).toEqual(expectedStates);
     }
 
-    // A discovered runtime's digest key is hidden; a readable runtime id stays.
+    // A runtime's digest key is hidden with its prefix; a readable runtime id stays.
     expect(busyRow.querySelector(".dashboard-session-meta")).toHaveTextContent("vulkan");
     const idleMeta = idleRow.querySelector(".dashboard-session-meta");
     expect(idleMeta).not.toHaveTextContent(digest);
+    expect(idleMeta).not.toHaveTextContent("external");
     expect(idleMeta).toHaveTextContent(/vllm\s*·\s*:8082/);
   });
 

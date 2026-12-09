@@ -10,7 +10,7 @@ import type { BadgeTone } from "../../shared/ui/Badge";
 import { useModelNames } from "../../shared/ui/ModelName";
 import {
   formatUptime,
-  isOpaqueRuntimeId,
+  readableRuntimeId,
   sessionDisplayState,
 } from "./dashboardFormat";
 
@@ -205,7 +205,7 @@ export default function DashboardSessionsZone({
               const metaParts = [
                 sessionLabel,
                 isStopped ? null : session.provider,
-                isStopped || isOpaqueRuntimeId(session.runtimeId) ? null : session.runtimeId,
+                isStopped ? null : readableRuntimeId(session.runtimeId),
                 portSuffix,
               ].filter((part): part is string => Boolean(part && part.trim().length > 0));
               const displayState = sessionDisplayState(session);

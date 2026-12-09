@@ -228,12 +228,19 @@ export function formatRamSpec(
 }
 
 /**
- * Discovered runtimes are identified by a SHA-256 digest of their entrypoint
- * and command. That key tells a reader nothing, so session rows leave it out;
- * readable ids such as `b10636-cuda` stay.
+ * The part of a runtime id worth showing under a session's model name.
+ * Discovered runtimes are keyed by a SHA-256 digest, external Python runtimes
+ * by `external-` plus a path digest, and imported ones carry a random hex
+ * suffix. Those digests tell a reader nothing, so hex segments of 12 or more
+ * characters are dropped; an id with nothing readable left is omitted, while
+ * readable ids such as `b10636-cuda` stay whole.
  */
-export function isOpaqueRuntimeId(runtimeId: string | null | undefined): boolean {
-  return /^[0-9a-f]{32,}$/i.test(runtimeId?.trim() ?? "");
+export function readableRuntimeId(runtimeId: string | null | undefined): string | null {
+  const readable = (runtimeId?.trim() ?? "")
+    .split("-")
+    .filter(segment => segment && !/^[0-9a-f]{12,}$/i.test(segment))
+    .join("-");
+  return readable && readable.toLowerCase() !== "external" ? readable : null;
 }
 
 /** A ready session is "inferring" only while it has requests in flight. */

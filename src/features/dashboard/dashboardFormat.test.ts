@@ -16,7 +16,7 @@ import {
   formatTpsTick,
   formatUptime,
   gpuHistorySeries,
-  isOpaqueRuntimeId,
+  readableRuntimeId,
   normalizeModelKey,
   pickActiveGpuIndex,
   pickDefaultSessionId,
@@ -150,14 +150,17 @@ describe("dashboard formatting helpers", () => {
     expect(sessionDisplayState({ state: "stopped", activeRequests: 0 })).toBe("stopped");
   });
 
-  it("treats digest runtime ids as opaque and keeps readable ones", () => {
-    expect(isOpaqueRuntimeId("a".repeat(64))).toBe(true);
-    expect(isOpaqueRuntimeId("0123456789ABCDEF0123456789abcdef")).toBe(true);
-    expect(isOpaqueRuntimeId("b10636-cuda")).toBe(false);
-    expect(isOpaqueRuntimeId("vulkan")).toBe(false);
-    expect(isOpaqueRuntimeId("deadbeef")).toBe(false);
-    expect(isOpaqueRuntimeId(null)).toBe(false);
-    expect(isOpaqueRuntimeId("")).toBe(false);
+  it("drops digest parts of runtime ids and keeps readable ones", () => {
+    expect(readableRuntimeId("a".repeat(64))).toBeNull();
+    expect(readableRuntimeId("0123456789ABCDEF0123456789abcdef")).toBeNull();
+    expect(readableRuntimeId(`external-${"0123456789abcdef".repeat(3)}`)).toBeNull();
+    expect(readableRuntimeId("managed-0-31-0-metal-0123456789ab")).toBe("managed-0-31-0-metal");
+    expect(readableRuntimeId("b10636-cuda")).toBe("b10636-cuda");
+    expect(readableRuntimeId("managed-0-31-0")).toBe("managed-0-31-0");
+    expect(readableRuntimeId("vulkan")).toBe("vulkan");
+    expect(readableRuntimeId("deadbeef")).toBe("deadbeef");
+    expect(readableRuntimeId(null)).toBeNull();
+    expect(readableRuntimeId("")).toBeNull();
   });
 
   it("formats binary GiB pairs and aggregates per-model throughput rows and history", () => {
