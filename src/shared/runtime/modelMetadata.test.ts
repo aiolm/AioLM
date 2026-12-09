@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from 'vitest';
 import { modelMetadata } from '../api/commands';
-import { invalidateModelMetadata, readModelMetadata } from './modelMetadata';
+import { invalidateModelMetadata, peekModelMetadata, readModelMetadata, seedModelMetadata } from './modelMetadata';
 import type { ModelMetadata } from '../api/types';
 import { defined } from '../../testing/assertDefined';
 
@@ -31,4 +31,20 @@ it('deduplicates pending reads and limits concurrent header access', async () =>
   await vi.waitFor(() => expect(modelMetadata).toHaveBeenCalledTimes(6));
   finish.slice(2).forEach(resolve => resolve({}));
   await Promise.all(reads);
+});
+
+it('exposes synchronously resolved or seeded metadata and clears on invalidation', async () => {
+  expect(peekModelMetadata('models/a.gguf')).toBeUndefined();
+  vi.mocked(modelMetadata).mockResolvedValueOnce({ download_repository: 'synthetic-org/model-a' });
+  await readModelMetadata('models/a.gguf');
+  expect(peekModelMetadata('models/a.gguf')).toEqual({ download_repository: 'synthetic-org/model-a' });
+
+  seedModelMetadata('models/b.gguf', { author: 'Seeded Author' });
+  expect(peekModelMetadata('models/b.gguf')).toEqual({ author: 'Seeded Author' });
+  await expect(readModelMetadata('models/b.gguf')).resolves.toEqual({ author: 'Seeded Author' });
+  expect(modelMetadata).toHaveBeenCalledTimes(1);
+
+  invalidateModelMetadata();
+  expect(peekModelMetadata('models/a.gguf')).toBeUndefined();
+  expect(peekModelMetadata('models/b.gguf')).toBeUndefined();
 });

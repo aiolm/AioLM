@@ -9,7 +9,10 @@ import * as api from "../../shared/api/index";
 import type * as ModelApi from "../../shared/api/models";
 import { createTestStore } from "../../testing/appStore";
 import ModelsPanel from "./Models";
+import ActivityCenter from "../../shared/ui/centers/ActivityCenter";
+import { PanelFeedbackOutlet, PanelFeedbackProvider } from "../../shared/ui/PanelFeedback";
 import { panelText } from "../../shared/i18n/panelI18n";
+import { normalizeDisplayPath } from "../../shared/lib/displayPaths";
 import { providerCopy } from "../../shared/i18n/providerCopy";
 import { useAppStore } from "../../shared/state/store";
 import { defined } from "../../testing/assertDefined";
@@ -593,5 +596,54 @@ describe('model folder persistence', () => {
 
     await act(async () => finishScan({ models: [], truncated: false }));
     expect(screen.getByRole("button", { name: "Rescan" })).toBeVisible();
+  });
+
+  it("keeps copy-path, folder selection, and unload quiet in ActivityCenter while reporting copy errors", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    vi.mocked(api.listModels).mockResolvedValue({
+      models: [{ name: "alpha.gguf", path: "C:/Models/alpha.gguf", size_mb: 500, is_vision: false }],
+      truncated: false,
+    });
+    vi.mocked(api.pickModelsDir).mockResolvedValue("/synthetic/next-models");
+    const unload = vi.spyOn(api, "unloadModel").mockResolvedValue(undefined);
+    const base = createTestStore({ active_model: "C:/Models/alpha.gguf", models_dir: "C:/Models" });
+    base.status = { state: "running", model: "C:/Models/alpha.gguf" };
+
+    render(
+      <I18nProvider initialLocale="en">
+        <PanelFeedbackProvider>
+          <ActivityCenter hasActivity={false} title="Tasks" attentionMessage="Attention needed" globalError={false}>
+            <PanelFeedbackOutlet />
+          </ActivityCenter>
+          <ModelsPanel store={base} />
+        </PanelFeedbackProvider>
+      </I18nProvider>,
+    );
+
+    const copyButton = await screen.findByRole("button", { name: "Copy path: alpha.gguf" });
+    const popover = screen.getByTestId("activity-center-popover");
+    fireEvent.click(copyButton);
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(normalizeDisplayPath("C:/Models/alpha.gguf")));
+    await waitFor(() => expect(copyButton).toHaveTextContent(panelText.en.copied));
+    expect(popover).toHaveAttribute("hidden");
+    expect(within(popover).queryByText("Model path copied.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: panelText.en.browse }));
+    await waitFor(() => expect(base.updateConfig).toHaveBeenCalledWith({ models_dir: "/synthetic/next-models" }));
+    expect(popover).toHaveAttribute("hidden");
+    expect(within(popover).queryByText(panelText.en.modelsSaved)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Unload model" }));
+    await waitFor(() => expect(unload).toHaveBeenCalledOnce());
+    expect(popover).toHaveAttribute("hidden");
+    expect(within(popover).queryByText("Model unloaded.")).not.toBeInTheDocument();
+
+    writeText.mockRejectedValueOnce(new Error("clipboard denied"));
+    fireEvent.click(copyButton);
+    await waitFor(() => expect(popover).not.toHaveAttribute("hidden"));
+    expect(within(popover).getByText(/clipboard denied/)).toBeVisible();
+    unload.mockRestore();
   });
 });

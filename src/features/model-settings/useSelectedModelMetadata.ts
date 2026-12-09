@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import * as api from '../../shared/api';
+import { peekModelMetadata, seedModelMetadata } from '../../shared/runtime/modelMetadata';
 
 /**
  * The context the selected model was trained for, from its own GGUF header.
@@ -10,16 +11,21 @@ import * as api from '../../shared/api';
  */
 export function useSelectedModelMetadata(modelPath: string, open: boolean): api.ModelMetadata | undefined {
   const [result, setResult] = useState<{ path: string; metadata: api.ModelMetadata }>();
+  const nativeAvailable = api.isNativeRuntimeAvailable();
+  const cached = open && modelPath.trim() && nativeAvailable ? peekModelMetadata(modelPath) : undefined;
 
   useEffect(() => {
     setResult(undefined);
     if (!open || !modelPath.trim()) return;
     let active = true;
     void api.modelMetadata(modelPath)
-      .then(metadata => { if (active) setResult({ path: modelPath, metadata }); })
+      .then(metadata => {
+        if (nativeAvailable) seedModelMetadata(modelPath, metadata);
+        if (active) setResult({ path: modelPath, metadata });
+      })
       .catch(() => undefined);
     return () => { active = false; };
-  }, [modelPath, open]);
+  }, [modelPath, open, nativeAvailable]);
 
-  return open && result?.path === modelPath ? result.metadata : undefined;
+  return open ? ((result && result.path === modelPath ? result.metadata : undefined) ?? cached) : undefined;
 }

@@ -604,7 +604,7 @@
   min-width: 0;
 }
 
-.model-settings-models strong {
+.model-settings-models button > span:first-child > strong {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -640,7 +640,7 @@
   cursor: not-allowed;
 }
 
-.model-settings-models button:disabled strong,
+.model-settings-models button:disabled > span:first-child > strong,
 .model-settings-models button:disabled small {
   color: var(--ui-faint);
 }

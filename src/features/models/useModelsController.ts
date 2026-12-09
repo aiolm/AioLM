@@ -91,13 +91,13 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
   const [providerFilter, setProviderFilter] = useState<api.ProviderId | 'all'>('all');
   const [dirDraft, setDirDraft] = useState<string | null>(null);
   const dir = dirDraft ?? cfg?.models_dir?.trim() ?? "";
-  const [folderSaved, setFolderSaved] = useState(false);
   const [folderAction, setFolderAction] = useState<'idle' | 'choosing' | 'saving'>('idle');
   const folderInFlight = useRef(false);
   const [folderError, setFolderError] = useState<string | null>(null);
   const [scanRequest, setScanRequest] = useState(0);
   const [showVision, setShowVision] = useState(false);
   const [flash, notify, dismissFlash] = useFlashMessage();
+  const [copiedPath, setCopiedPath] = useFlashMessage(1800);
   const [pendingConfirm, setPendingConfirm] = useState<{ title: string; description: ReactNode; confirmLabel: string; confirmIcon?: string; onConfirm: () => void } | null>(null);
   const pendingDeletions = useRef(new Set<string>());
   const scanTimer = useRef<number | null>(null);
@@ -368,7 +368,6 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
     setDirDraft(dir);
     setFolderAction('choosing');
     setFolderError(null);
-    setFolderSaved(false);
     let saving = false;
     try {
       const chosen = await api.pickModelsDir();
@@ -380,7 +379,6 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
       setDirDraft(savedDir);
       requestedScanDirRef.current = savedDir;
       setScanRequest((current) => current + 1);
-      setFolderSaved(true);
     } catch (error) {
       setFolderError(`${t(saving ? "panel.saveFailed" : "panel.browseFailed")}: ${error instanceof Error ? error.message : String(error)}`);
     } finally {
@@ -421,8 +419,9 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
   const copyPath = async (path: string) => {
     try {
       await navigator.clipboard.writeText(normalizeDisplayPath(path));
-      notify(t("ui.modelPathCopied"));
+      setCopiedPath(path);
     } catch (error) {
+      setCopiedPath(null);
       notify(`${t("panel.copyFailed")}: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
@@ -538,5 +537,5 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
       onConfirm: () => void remove(),
     });
   };
-  return { t, locale, copy, cfg, models, updateCatalog, scanning, scanError, scanTruncated, modelQuery, setModelQuery, modelSort, setModelSort, modelFilterInput, providerFilter, setProviderFilter, dir, folderSaved, setFolderSaved, folderAction, folderError, setFolderError, setScanRequest, showVision, setShowVision, flash, notify, dismissFlash, pendingConfirm, setPendingConfirm, updatesCopy, sessionsReady, updateBlockedFor, modelUpdates, cancelScan, visible, onlyHiddenVision, hasModelFilters, clearModelFilters, liveModel, serverRunning, memoryLine, lifecycle, lifecycleLine, runtimeGap, modelUsage, modelInUse, selectModel, setProjector, browse, selectAndStart, copyPath, removeModel, modelSettings };
+  return { t, locale, copy, cfg, models, updateCatalog, scanning, scanError, scanTruncated, modelQuery, setModelQuery, modelSort, setModelSort, modelFilterInput, providerFilter, setProviderFilter, dir, folderAction, folderError, setFolderError, setScanRequest, showVision, setShowVision, flash, notify, dismissFlash, copiedPath, pendingConfirm, setPendingConfirm, updatesCopy, sessionsReady, updateBlockedFor, modelUpdates, cancelScan, visible, onlyHiddenVision, hasModelFilters, clearModelFilters, liveModel, serverRunning, memoryLine, lifecycle, lifecycleLine, runtimeGap, modelUsage, modelInUse, selectModel, setProjector, browse, selectAndStart, copyPath, removeModel, modelSettings };
 }

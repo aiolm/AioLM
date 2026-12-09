@@ -35,7 +35,7 @@ function UpdateLine({ text }: { text: string }) {
 
 export default function ModelsPanel(props: ModelsPanelProps) {
   const { store, onSelectModel, onDiscoverModels, compact = false, active = true, children } = props;
-  const { t, locale, copy, cfg, models, updateCatalog, scanning, scanError, scanTruncated, modelQuery, setModelQuery, modelSort, setModelSort, modelFilterInput, providerFilter, setProviderFilter, dir, folderSaved, setFolderSaved, folderAction, folderError, setFolderError, setScanRequest, showVision, setShowVision, flash, notify, dismissFlash, pendingConfirm, setPendingConfirm, updatesCopy, sessionsReady, updateBlockedFor, modelUpdates, cancelScan, visible, onlyHiddenVision, hasModelFilters, clearModelFilters, liveModel, serverRunning, memoryLine, lifecycle, lifecycleLine, runtimeGap, modelUsage, modelInUse, selectModel, setProjector, browse, selectAndStart, copyPath, removeModel, modelSettings } = useModelsController(props);
+  const { t, locale, copy, cfg, models, updateCatalog, scanning, scanError, scanTruncated, modelQuery, setModelQuery, modelSort, setModelSort, modelFilterInput, providerFilter, setProviderFilter, dir, folderAction, folderError, setFolderError, setScanRequest, showVision, setShowVision, flash, notify, dismissFlash, copiedPath, pendingConfirm, setPendingConfirm, updatesCopy, sessionsReady, updateBlockedFor, modelUpdates, cancelScan, visible, onlyHiddenVision, hasModelFilters, clearModelFilters, liveModel, serverRunning, memoryLine, lifecycle, lifecycleLine, runtimeGap, modelUsage, modelInUse, selectModel, setProjector, browse, selectAndStart, copyPath, removeModel, modelSettings } = useModelsController(props);
   const sortCopy = modelSortCopy[locale];
   // Catalog names are already labels; only a model outside the catalog is resolved from its path.
   const liveCatalogName = models?.find((model) => model.path === liveModel)?.name;
@@ -61,16 +61,9 @@ export default function ModelsPanel(props: ModelsPanelProps) {
         {!scanning && scanError && <FeedbackBanner tone="error">{scanError}</FeedbackBanner>}
         {modelUpdates.lookupError && <FeedbackBanner tone="error" title={updatesCopy.lookupFailed} action={{ label: t('panel.retry'), onClick: modelUpdates.refresh }}>{normalizeDisplayText(modelUpdates.lookupError)}</FeedbackBanner>}
         {flash && <FeedbackBanner tone="info" onDismiss={dismissFlash}>{flash}</FeedbackBanner>}
-        {folderSaved && (
-          <FeedbackBanner tone="info" onDismiss={() => setFolderSaved(false)}>
-            <div className="flex items-center justify-between gap-2">
-              <span>{t("panel.modelsSaved")}</span>
-              <StatusBadge label={t("panel.saved")} tone="success" />
-            </div>
-          </FeedbackBanner>
-        )}
         {scanTruncated && <FeedbackBanner tone="warning">{t("ui.modelsScanTruncated")}</FeedbackBanner>}
       </PanelFeedback>
+      <span className="sr-only" role="status" aria-live="polite">{copiedPath ? t("ui.modelPathCopied") : ""}</span>
 
       {children}
 
@@ -94,7 +87,7 @@ export default function ModelsPanel(props: ModelsPanelProps) {
             </details>
           </div>
           <div className="models-header-actions flex min-w-0 w-full flex-wrap items-center gap-2 lg:ml-auto lg:w-auto lg:justify-end" data-testid="models-header-actions">
-            {serverRunning && <button type="button" onClick={() => void (async () => { cancelSessionActivity("default"); if (hasPendingSessionActivityRelease("default")) await waitSessionActivityRelease("default"); await api.unloadModel(); })().then(() => notify(t("ui.unloadedOk"))).catch((error) => notify(lifecycleErrorMessage("stop", error, locale)))} disabled={store.busy} className="app-button app-button--secondary app-button--sm">{t("ui.unloadModel")}</button>}
+            {serverRunning && <button type="button" onClick={() => void (async () => { cancelSessionActivity("default"); if (hasPendingSessionActivityRelease("default")) await waitSessionActivityRelease("default"); await api.unloadModel(); })().catch((error) => notify(lifecycleErrorMessage("stop", error, locale)))} disabled={store.busy} className="app-button app-button--secondary app-button--sm">{t("ui.unloadModel")}</button>}
           </div>
         </div>
       </div>}
@@ -249,7 +242,7 @@ export default function ModelsPanel(props: ModelsPanelProps) {
               <div className="models-file-actions">
                 {canUpdate && <button type="button" data-icon="refresh" onClick={() => void modelUpdates.update(model.path)} disabled={updateBlocked || incomplete} title={!sessionsReady ? updatesCopy.sessionsPending : inUse ? updatesCopy.stopFirst : updating ? updatesCopy.updating : updatesCopy.incremental} aria-label={`${updatesCopy.update}: ${displayName}`} className="app-button app-button--secondary app-button--sm shrink-0">{updatesCopy.update}</button>}
                 {updating && <span role="status" className="text-xs ui-color-muted">{updatesCopy.updating}</span>}
-                  <button type="button" data-icon="copy" onClick={() => void copyPath(model.path)} aria-label={`${t("panel.copyPath")}: ${displayName}`} className="app-button app-button--ghost app-button--sm">{t("panel.copyPath")}</button>
+                  <button type="button" data-icon="copy" onClick={() => void copyPath(model.path)} aria-label={`${copiedPath === model.path ? t("panel.copied") : t("panel.copyPath")}: ${displayName}`} className="app-button app-button--ghost app-button--sm"><StableLabel value={copiedPath === model.path ? t("panel.copied") : t("panel.copyPath")} labels={[t("panel.copied"), t("panel.copyPath")]} /></button>
                   <button type="button" data-icon="delete" onClick={() => void removeModel(model)} disabled={updating || !!inUse || store.busy} title={updating ? updatesCopy.updatingDelete : inUse ? t("ui.stopBeforeDelete") : undefined} aria-label={`${t("panel.delete")}: ${displayName}`} className="app-button app-button--ghost app-button--danger app-button--sm">{t("panel.delete")}</button>
               </div>
             </div>

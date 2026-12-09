@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { modelMetadata } from '../api/commands';
-import { invalidateModelMetadata } from '../runtime/modelMetadata';
+import { invalidateModelMetadata, seedModelMetadata } from '../runtime/modelMetadata';
 import type { ModelMetadata } from '../api/types';
 import ModelBadges from './ModelBadges';
 import { I18nProvider } from '../i18n/i18n';
@@ -34,4 +34,16 @@ it('reads only visible model rows and discards a previous path response', async 
   expect(screen.getByText('custom-tag')).toBeVisible();
   await act(async () => { finishOld({ architecture: 'llama' }); });
   expect(screen.queryByText('llama')).not.toBeInTheDocument();
+});
+
+it('renders seeded metadata synchronously without re-reading until invalidated', async () => {
+  seedModelMetadata('models/seeded.gguf', { download_repository: 'SeededOrg/seeded-model', architecture: 'qwen3' });
+  render(<I18nProvider initialLocale="ko"><ModelBadges model="models/seeded.gguf" localPath="models/seeded.gguf" /></I18nProvider>);
+  expect(screen.getByText('배포자')).toBeVisible();
+  expect(screen.getByText('SeededOrg')).toBeVisible();
+  expect(modelMetadata).not.toHaveBeenCalled();
+
+  vi.mocked(modelMetadata).mockResolvedValueOnce({ download_repository: 'RefreshedOrg/seeded-model', architecture: 'qwen3' });
+  act(() => { invalidateModelMetadata(); });
+  await waitFor(() => expect(screen.getByText('RefreshedOrg')).toBeVisible());
 });
