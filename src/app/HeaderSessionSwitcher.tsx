@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { formatHeaderSessionText, headerSessionsCopy } from "../shared/i18n/headerSessionsCopy";
 import { useI18n } from "../shared/i18n/i18n";
 import { modelActions } from "../shared/i18n/modelActions";
@@ -58,7 +58,8 @@ function PlayIcon() {
 
 /**
  * The header's model slot: names the focused session, counts the other live
- * ones, and opens a switcher to focus, configure, load or unload each session.
+ * ones, and opens a popover listing active or failed sessions to configure,
+ * retry, unload, or switch header focus when multiple sessions are live.
  */
 export default function HeaderSessionSwitcher({ controller, triggerModel, triggerName, onOpenSettings, onOpenModels }: HeaderSessionSwitcherProps) {
   const { locale, t } = useI18n();
@@ -68,10 +69,10 @@ export default function HeaderSessionSwitcher({ controller, triggerModel, trigge
   const popoverId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLElement>(null);
-  const { focused, attentionSessions, standbySessions, liveSessions, extraLiveCount, busyIds, error } = controller;
-  const rows = [...attentionSessions, ...standbySessions];
-  const names = useModelNames(rows.map(session => session.model));
-  const nameOf = (session: HeaderSession) => names[rows.indexOf(session)] || "";
+  const { focused, attentionSessions, liveSessions, extraLiveCount, busyIds, error } = controller;
+  const names = useModelNames(attentionSessions.map(session => session.model));
+  const nameOf = (session: HeaderSession) => names[attentionSessions.indexOf(session)] || "";
+  const canSwitchFocus = liveSessions.length >= 2;
 
   const close = (returnFocus: boolean) => {
     setOpen(false);
@@ -155,24 +156,42 @@ export default function HeaderSessionSwitcher({ controller, triggerModel, trigge
   };
 
   const rowMeta = (session: HeaderSession) => {
+    const live = isLiveSessionState(session.state);
     const sessionTag = session.isDefault
       ? copy.defaultTag
       : isRedundantSessionName(session.name, session.model, nameOf(session))
         ? ""
         : normalizeDisplayText(session.name).trim();
+    const parts: Array<{ key: string; node: ReactNode }> = [];
+    if (sessionTag) parts.push({ key: "tag", node: <span>{sessionTag}</span> });
+    if (live || Boolean(session.model.trim())) {
+      parts.push({
+        key: "runtime",
+        node: <span className="aiolm-session-row__runtime"><RuntimeSelectionLabel config={session.runtimeConfig} separator=" · " /></span>,
+      });
+    }
+    if (session.port > 0 && live) {
+      parts.push({ key: "port", node: <span>{formatHeaderSessionText(copy.port, { port: session.port })}</span> });
+    }
+    if (session.activeRequests > 0) {
+      parts.push({ key: "requests", node: <span>{formatHeaderSessionText(copy.requests, { count: session.activeRequests })}</span> });
+    }
     return (
       <span className="aiolm-session-row__meta">
-        {sessionTag && <><span>{sessionTag}</span><span aria-hidden="true">·</span></>}
-        <span className="aiolm-session-row__runtime"><RuntimeSelectionLabel config={session.runtimeConfig} separator=" · " /></span>
-        {session.port > 0 && isLiveSessionState(session.state) && <><span aria-hidden="true">·</span><span>{formatHeaderSessionText(copy.port, { port: session.port })}</span></>}
-        {session.activeRequests > 0 && <><span aria-hidden="true">·</span><span>{formatHeaderSessionText(copy.requests, { count: session.activeRequests })}</span></>}
+        {parts.map((part, index) => (
+          <Fragment key={part.key}>
+            {index > 0 && <span aria-hidden="true">·</span>}
+            {part.node}
+          </Fragment>
+        ))}
       </span>
     );
   };
 
   const renderRow = (session: HeaderSession) => {
     const live = isLiveSessionState(session.state);
-    const isFocused = session.id === focused.id;
+    const switchable = canSwitchFocus && live;
+    const isFocused = switchable && session.id === focused.id;
     const identity = (
       <>
         <span className="aiolm-session-row__dot" data-tone={sessionStateTone(session.state)} aria-hidden="true" />
@@ -180,11 +199,6 @@ export default function HeaderSessionSwitcher({ controller, triggerModel, trigge
           <span className="aiolm-session-row__name">
             {session.model && <ModelIcon model={session.model} />}
             <span className="aiolm-session-row__label" title={session.model ? normalizeDisplayPath(session.model) : undefined}>{rowLabel(session)}</span>
-            {isFocused && live && (
-              <svg className="aiolm-session-row__check" aria-label={copy.focused} role="img" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="m5 10 3.5 3.5L15 7" />
-              </svg>
-            )}
           </span>
           {rowMeta(session)}
           <span className="sr-only">{t(modelStatusKey(session.state))}</span>
@@ -192,8 +206,8 @@ export default function HeaderSessionSwitcher({ controller, triggerModel, trigge
       </>
     );
     return (
-      <li key={session.id} className={`aiolm-session-row${isFocused && live ? " is-focused" : ""}`} data-session-id={session.id}>
-        {live ? (
+      <li key={session.id} className={`aiolm-session-row${isFocused ? " is-focused" : ""}`} data-session-id={session.id}>
+        {switchable ? (
           <button
             type="button"
             className="aiolm-session-row__select"
@@ -256,17 +270,10 @@ export default function HeaderSessionSwitcher({ controller, triggerModel, trigge
 
           <div className="aiolm-header-popover__body">
             {error && <FeedbackBanner tone="error" onDismiss={controller.clearError}>{normalizeDisplayText(error)}</FeedbackBanner>}
-            {attentionSessions.length > 0 && (
-              <div className="aiolm-session-popover__section">
-                <h3 className="aiolm-session-popover__heading">{copy.activeSection}</h3>
-                <ul className="aiolm-session-list">{attentionSessions.map(renderRow)}</ul>
-              </div>
-            )}
-            {standbySessions.length > 0 && (
-              <div className="aiolm-session-popover__section">
-                <h3 className="aiolm-session-popover__heading">{copy.standbySection}</h3>
-                <ul className="aiolm-session-list">{standbySessions.map(renderRow)}</ul>
-              </div>
+            {attentionSessions.length > 0 ? (
+              <ul className="aiolm-session-list">{attentionSessions.map(renderRow)}</ul>
+            ) : (
+              <p className="aiolm-header-popover__empty">{copy.empty}</p>
             )}
           </div>
 

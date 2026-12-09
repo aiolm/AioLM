@@ -729,19 +729,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.aiolm-session-popover__section {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-}
-
-.aiolm-session-popover__heading {
-  margin: 0;
-  font-size: var(--ui-text-caption);
-  font-weight: 600;
-  color: var(--ui-muted);
-}
-
 .aiolm-session-list {
   display: grid;
   gap: 4px;
@@ -834,11 +821,6 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-.aiolm-session-row__check {
-  flex-shrink: 0;
-  color: var(--ui-focus);
 }
 
 .aiolm-session-row__meta {

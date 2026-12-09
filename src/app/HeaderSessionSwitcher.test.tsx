@@ -26,8 +26,8 @@ function Harness({ store, onOpenSettings, onOpenModels }: { store: AppStore; onO
 describe("HeaderSessionSwitcher", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  const mount = (summaries: api.SessionSummary[], defaultState: api.ServerState = "running") => {
-    const store = createTestStore({ active_model: "models/default.gguf" });
+  const mount = (summaries: api.SessionSummary[], defaultState: api.ServerState = "running", savedSessions: api.SessionDefinition[] = []) => {
+    const store = createTestStore({ active_model: "models/default.gguf", sessions: savedSessions });
     store.status = defaultState === "stopped" ? { state: "stopped" } : { state: defaultState, model: "models/default.gguf" };
     const list = vi.spyOn(api, "sessionSummaryList").mockResolvedValue(summaries);
     const unload = vi.spyOn(api, "sessionUnload").mockResolvedValue(undefined);
@@ -61,12 +61,44 @@ describe("HeaderSessionSwitcher", () => {
     mount([summary("coder", "running", { active_requests: 1 })]);
     const popover = await openSwitcher(/Choose model: default\.gguf/);
     expect(within(popover).getByText("2 running")).toBeVisible();
+    expect(popover.querySelector(".aiolm-session-row__check")).toBeNull();
+    const defaultRow = popover.querySelector('[data-session-id="default"]') as HTMLElement;
     const coderRow = popover.querySelector('[data-session-id="coder"]') as HTMLElement;
+    expect(defaultRow).toHaveClass("is-focused");
+    expect(within(defaultRow).getAllByRole("button")[0]).toHaveAttribute("aria-current", "true");
+    expect(coderRow).not.toHaveClass("is-focused");
+    expect(within(coderRow).getAllByRole("button")[0]).not.toHaveAttribute("aria-current");
     expect(coderRow).toHaveTextContent("Requests: 1");
     fireEvent.click(within(coderRow).getAllByRole("button")[0]!);
     expect(screen.queryByRole("dialog", { name: "Model sessions" })).not.toBeInTheDocument();
     const trigger = screen.getByRole("button", { name: "Choose model: coder.gguf, 1 more running" });
     expect(trigger).toHaveFocus();
+
+    const reopened = await openSwitcher(/Choose model: coder\.gguf/);
+    expect(reopened.querySelector(".aiolm-session-row__check")).toBeNull();
+    const reopenedCoderRow = reopened.querySelector('[data-session-id="coder"]') as HTMLElement;
+    expect(reopenedCoderRow).toHaveClass("is-focused");
+    expect(within(reopenedCoderRow).getAllByRole("button")[0]).toHaveAttribute("aria-current", "true");
+  });
+
+  it("keeps a single live session static without focus highlight, checkmarks, or stopped rows", async () => {
+    const savedStopped: api.SessionDefinition = {
+      id: "standby", name: "Standby coder", enabled: true,
+      models: { primary_model: "models/standby.gguf", mmproj: "", draft_model: "" },
+      gpu: { gpu_ids: [], main_gpu: null, split_mode: "none", tensor_split: [], draft_gpu_id: null },
+    };
+    mount([summary("failed-one", "failed")], "running", [savedStopped]);
+    const popover = await openSwitcher("Choose model: default.gguf");
+    expect(popover.querySelector(".aiolm-session-row__check")).toBeNull();
+    expect(popover.querySelector('[data-session-id="standby"]')).toBeNull();
+    const defaultRow = popover.querySelector('[data-session-id="default"]') as HTMLElement;
+    expect(defaultRow).not.toHaveClass("is-focused");
+    expect(defaultRow.querySelector(".aiolm-session-row__select")).toHaveClass("is-static");
+    expect(defaultRow.querySelector("[aria-current]")).toBeNull();
+    expect(within(defaultRow).getByRole("button", { name: "Settings for default.gguf" })).toBeEnabled();
+    expect(within(defaultRow).getByRole("button", { name: "Unload default.gguf" })).toBeEnabled();
+    expect(within(defaultRow).getAllByRole("button")).toHaveLength(2);
+    expect(popover.querySelector('[data-session-id="failed-one"]')).not.toBeNull();
   });
 
   it("opens one session's settings and unloads only that session", async () => {
@@ -98,14 +130,22 @@ describe("HeaderSessionSwitcher", () => {
     expect(view.store.stop).toHaveBeenCalledOnce();
   });
 
-  it("lists a stopped default and saved sessions as ready to load and opens model selection", async () => {
-    const view = mount([], "stopped");
+  it("shows an empty state when nothing is running or failed and opens model selection", async () => {
+    const savedStopped: api.SessionDefinition = {
+      id: "standby", name: "Standby coder", enabled: true,
+      models: { primary_model: "models/standby.gguf", mmproj: "", draft_model: "" },
+      gpu: { gpu_ids: [], main_gpu: null, split_mode: "none", tensor_split: [], draft_gpu_id: null },
+    };
+    const view = mount([], "stopped", [savedStopped]);
     const popover = await openSwitcher("Choose model");
     expect(within(popover).getByText("None running")).toBeVisible();
-    expect(within(popover).getByRole("heading", { name: "Ready to load" })).toBeVisible();
-    expect(within(popover).getByRole("button", { name: "Load default.gguf" })).toBeEnabled();
+    expect(within(popover).getByText("No models running.")).toBeVisible();
+    expect(within(popover).queryByRole("heading", { name: "Ready to load" })).not.toBeInTheDocument();
+    expect(within(popover).queryByRole("heading", { name: "Loaded" })).not.toBeInTheDocument();
+    expect(popover.querySelector('[data-session-id="default"]')).toBeNull();
+    expect(popover.querySelector('[data-session-id="standby"]')).toBeNull();
     expect(within(popover).queryByRole("button", { name: "Unload all" })).not.toBeInTheDocument();
-    fireEvent.click(within(popover).getByRole("button", { name: "Choose or manage local models…" }));
+    fireEvent.click(within(popover).getByRole("button", { name: "Load model" }));
     expect(view.onOpenModels).toHaveBeenCalledOnce();
   });
 
@@ -113,7 +153,20 @@ describe("HeaderSessionSwitcher", () => {
     mount([], "stopped");
     const popover = await openSwitcher("Choose model");
     expect(within(popover).queryByRole("switch")).not.toBeInTheDocument();
-    expect(within(popover).getByRole("button", { name: "Load default.gguf" })).toBeEnabled();
+    expect(within(popover).getByRole("button", { name: "Load model" })).toBeEnabled();
+  });
+
+  it("hides the runtime label for a failed slot that has no model selected", async () => {
+    const store = createTestStore({ active_model: "" });
+    store.status = { state: "failed" };
+    render(<I18nProvider initialLocale="en"><Harness store={store} onOpenSettings={vi.fn()} onOpenModels={vi.fn()} /></I18nProvider>);
+    const popover = await openSwitcher("Choose model");
+    const defaultRow = popover.querySelector('[data-session-id="default"]') as HTMLElement;
+    expect(within(defaultRow).getByText("No model selected")).toBeVisible();
+    const meta = defaultRow.querySelector(".aiolm-session-row__meta") as HTMLElement;
+    expect(meta).toHaveTextContent("Default");
+    expect(meta.querySelector(".aiolm-session-row__runtime")).not.toBeInTheDocument();
+    expect(meta.textContent).not.toContain("·");
   });
 
   it("closes on Escape, outside clicks and another header popover opening", async () => {

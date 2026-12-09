@@ -130,7 +130,7 @@ export default function AppHeader({
           onClick={onOpenRuntimeSettings}
         >
           <span className="aiolm-context-label">
-            <RuntimeSelectionLabel config={runtimeConfig} separator=" · " />
+            {liveModel ? <RuntimeSelectionLabel config={runtimeConfig} separator=" · " /> : modelCopy.settings}
           </span>
           <svg
             aria-hidden="true"

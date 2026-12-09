@@ -212,7 +212,6 @@ export function useHeaderSessions({ store, active, startDefault, stopDefault }: 
   const focused = resolveFocusedSession(sessions, pinnedId);
   const liveSessions = sessions.filter(session => isLiveSessionState(session.state));
   const attentionSessions = sessions.filter(session => isLiveSessionState(session.state) || isErrorSessionState(session.state));
-  const standbySessions = sessions.filter(session => session.state === "stopped");
   const extraLiveCount = isLiveSessionState(focused.state) ? Math.max(0, liveSessions.length - 1) : 0;
   const tone = headerStatusTone(focused, attentionSessions);
 
@@ -321,7 +320,6 @@ export function useHeaderSessions({ store, active, startDefault, stopDefault }: 
     focused,
     liveSessions,
     attentionSessions,
-    standbySessions,
     extraLiveCount,
     tone,
     busyIds,
