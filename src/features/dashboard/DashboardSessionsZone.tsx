@@ -194,17 +194,18 @@ export default function DashboardSessionsZone({
           <ul className="dashboard-session-items">
             {sessions.map((session, index) => {
               const isSelected = session.id === selectedSessionId;
-              const modelName = modelNames[index] ?? "";
-              const portSuffix = extractPortSuffix(session.url);
+              const isStopped = session.state === "stopped";
+              const modelName = isStopped ? "" : (modelNames[index] ?? "");
+              const portSuffix = isStopped ? null : extractPortSuffix(session.url);
               const sessionLabel = session.id === "default"
                 ? copy.defaultBadge
-                : isRedundantSessionName(session.name, session.model ?? "", modelName)
+                : isRedundantSessionName(session.name, isStopped ? "" : (session.model ?? ""), modelName)
                   ? null
                   : normalizeDisplayText(session.name).trim();
               const metaParts = [
                 sessionLabel,
-                session.provider,
-                isOpaqueRuntimeId(session.runtimeId) ? null : session.runtimeId,
+                isStopped ? null : session.provider,
+                isStopped || isOpaqueRuntimeId(session.runtimeId) ? null : session.runtimeId,
                 portSuffix,
               ].filter((part): part is string => Boolean(part && part.trim().length > 0));
               const displayState = sessionDisplayState(session);
@@ -218,7 +219,7 @@ export default function DashboardSessionsZone({
                     onClick={() => onSelectSession(session.id)}
                   >
                     <div className="dashboard-session-identity">
-                      <strong className="dashboard-session-model" title={session.model || undefined}>
+                      <strong className="dashboard-session-model" title={!isStopped && session.model ? session.model : undefined}>
                         {modelName || copy.noModelSelected}
                       </strong>
                       {metaParts.length > 0 ? (

@@ -788,4 +788,41 @@ mod tests {
             drop(teardown);
         }
     }
+
+    #[test]
+    fn cancel_launch_clears_engine_execution_and_model_from_dashboard_snapshot() {
+        let state = AppState::default();
+        {
+            let mut default = state.server.lock().unwrap();
+            default.lifecycle = Lifecycle::Ready;
+            default.model = "models/synthetic.gguf".into();
+            default.execution = Some(crate::config::AppConfig {
+                active_model: "models/synthetic.gguf".into(),
+                active_backend: "vulkan".into(),
+                active_build: "b12987".into(),
+                ..Default::default()
+            });
+            let mut engine = crate::providers::protocol::EngineInfo::llama(
+                "models/synthetic.gguf",
+                crate::providers::artifacts::Modalities::text_only(),
+            );
+            engine.runtime_id = "vulkan:b12987".into();
+            default.engine = Some(engine);
+        }
+        {
+            let mut default = state.server.lock().unwrap();
+            default.model.clear();
+            default.cancel_launch();
+        }
+        let snapshot = build_dashboard_snapshot(&state);
+        let default_row = snapshot
+            .sessions
+            .iter()
+            .find(|s| s.id == DEFAULT_SESSION_ID)
+            .expect("default session");
+        assert_eq!(default_row.state, "stopped");
+        assert!(default_row.model.is_none());
+        assert!(default_row.provider.is_none());
+        assert!(default_row.runtime_id.is_none());
+    }
 }

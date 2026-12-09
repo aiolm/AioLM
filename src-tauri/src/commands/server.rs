@@ -346,13 +346,13 @@ pub(super) async fn start_on_target(
             || launch_cancel.load(Ordering::Acquire)
         {
             if !poisoned && server.is_current_launch(launch_generation) {
-                server.lifecycle = server::Lifecycle::Stopped;
                 server.url.clear();
                 server.api_key.clear();
                 server.redaction_secret.clear();
                 server.model.clear();
                 server.mmproj.clear();
                 server.draft_model.clear();
+                server.cancel_launch();
             }
             let teardown = orphan
                 .take()
@@ -417,9 +417,10 @@ pub(super) async fn start_on_target(
                         server.url.clear();
                         server.api_key.clear();
                         server.redaction_secret.clear();
+                        server.model.clear();
                         server.mmproj.clear();
                         server.draft_model.clear();
-                        server.lifecycle = server::Lifecycle::Stopped;
+                        server.cancel_launch();
                         teardown
                     } else {
                         None
@@ -454,12 +455,13 @@ pub(super) async fn start_on_target(
                     server.api_key.clear();
                     server.mmproj.clear();
                     server.draft_model.clear();
-                    server.lifecycle = if state.exiting.load(Ordering::Acquire) {
+                    if state.exiting.load(Ordering::Acquire) {
                         server.url.clear();
-                        server::Lifecycle::Stopped
+                        server.model.clear();
+                        server.cancel_launch();
                     } else {
-                        server::Lifecycle::Failed
-                    };
+                        server.lifecycle = server::Lifecycle::Failed;
+                    }
                     server.last_error = Some(error.to_string());
                     state.telemetry.record_event(
                         "error",
@@ -1441,6 +1443,14 @@ mod tests {
             let mut model = target.lock().unwrap();
             model.lifecycle = server::Lifecycle::Ready;
             model.model = "synthetic.gguf".into();
+            model.execution = Some(config::AppConfig {
+                active_model: "synthetic.gguf".into(),
+                ..Default::default()
+            });
+            model.engine = Some(crate::providers::protocol::EngineInfo::llama(
+                "synthetic.gguf",
+                crate::providers::artifacts::Modalities::text_only(),
+            ));
             model.begin_request();
             model.begin_frontend_request();
             receivers.push(model.subscribe_request_cancel());
@@ -1454,6 +1464,8 @@ mod tests {
             let model = target.lock().unwrap();
             assert_eq!(model.lifecycle, server::Lifecycle::Stopped);
             assert!(model.model.is_empty());
+            assert!(model.execution.is_none());
+            assert!(model.engine.is_none());
             assert_eq!(model.active_requests, 0);
             assert_eq!(model.frontend_active_requests, 0);
         }

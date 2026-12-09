@@ -120,4 +120,17 @@ describe('runtime labels follow the current inventory (U2)', () => {
     for (const text of seen) expect(text).not.toContain('0.3.0-dev');
     expect(seen.at(-1)).toContain('0.3.1');
   });
+
+  it('asks the user to choose a llama.cpp runtime when active_backend is empty instead of inventing PATH', () => {
+    const view = render(<I18nProvider initialLocale="en">
+      <p data-testid="selection"><RuntimeSelectionLabel config={{ ...testConfig, active_provider: 'llama.cpp', active_backend: '', active_build: '' }} /></p>
+    </I18nProvider>);
+    expect(screen.getByTestId('selection')).toHaveTextContent('llama.cpp · Choose a runtime');
+    expect(screen.getByTestId('selection')).not.toHaveTextContent('PATH');
+
+    view.rerender(<I18nProvider initialLocale="en">
+      <p data-testid="selection"><RuntimeSelectionLabel config={{ ...testConfig, active_provider: 'llama.cpp', active_backend: 'PATH', active_build: '' }} /></p>
+    </I18nProvider>);
+    expect(screen.getByTestId('selection')).toHaveTextContent('llama.cpp · PATH');
+  });
 });

@@ -733,4 +733,33 @@ describe("Dashboard panel", () => {
     const defaultRow = within(sessionsZone).getByRole("button", { name: /Synthetic-Main\.gguf/ });
     expect(defaultRow.querySelector(".dashboard-session-meta")).toHaveTextContent(/^Default\s*·/);
   });
+
+  it("suppresses stale model, provider, runtimeId, and port on stopped session rows", async () => {
+    const base = buildSyntheticSnapshot();
+    const snapshot: DashboardSnapshot = {
+      ...base,
+      sessions: [
+        {
+          ...base.sessions[0]!,
+          state: "stopped",
+          model: "Stale-Stopped.gguf",
+          provider: "llama.cpp",
+          runtimeId: "vulkan",
+          url: "http://127.0.0.1:8081/v1",
+          pid: null,
+          uptimeSeconds: null,
+        },
+      ],
+    };
+    streamSnapshots(snapshot);
+    renderDashboard();
+
+    const sessionsZone = await screen.findByTestId("dashboard-sessions-zone");
+    const row = await within(sessionsZone).findByRole("button", { name: /No model configured/ });
+    expect(row).not.toHaveTextContent("Stale-Stopped.gguf");
+    expect(row).not.toHaveTextContent("llama.cpp");
+    expect(row).not.toHaveTextContent("vulkan");
+    expect(row).not.toHaveTextContent(":8081");
+    expect(row.querySelector(".dashboard-session-model")).not.toHaveAttribute("title");
+  });
 });

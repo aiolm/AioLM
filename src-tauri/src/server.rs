@@ -583,6 +583,7 @@ impl ServerState {
     pub fn cancel_launch(&mut self) {
         self.launch_operation = None;
         self.execution = None;
+        self.engine = None;
         self.launch_generation = self.launch_generation.wrapping_add(1);
         self.lifecycle = Lifecycle::Stopped;
         self.ready_since = None;

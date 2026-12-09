@@ -38,7 +38,8 @@ export default function RuntimeSelectionLabel({ config, separator = ' / ' }: { c
     const engine = provider.startsWith('custom.') && name === provider ? providerCopy[locale].engine : name;
     return `${engine} · ${runtime?.provider === provider && runtime.id === id ? runtimeInstanceLabel(runtime, locale) : fallback}`;
   }
-  const backend = config?.active_backend || 'PATH';
-  const build = config?.active_build;
+  const backend = config?.active_backend?.trim();
+  const build = config?.active_build?.trim();
+  if (!backend) return `llama.cpp · ${providerCopy[locale].choose}`;
   return `llama.cpp · ${backend}${build ? `${separator}${runtimeVersionLabel(installed, backend, build)}` : ''}`;
 }
