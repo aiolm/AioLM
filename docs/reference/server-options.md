@@ -48,7 +48,7 @@ Temperature controls sampling randomness, not a probability. Values above `1` ar
 | Context size | `0` uses the model context; explicit positive sizes start at `512` under the existing app policy. This minimum is not an upstream llama.cpp limit. |
 | Batch and microbatch | An explicit microbatch cannot exceed an explicit batch. Inherited settings retain their runtime-default markers instead of being clamped against stale raw placeholders. |
 
-Guided edits and command imports reject values that would otherwise be silently changed on save, including fractional integer settings. Projects preserve context `0` and Keep `-1`. Benchmark imports validate the final batch pair, using a known destination runtime default when only microbatch is imported; an unknown default is reported as an omission rather than guessed.
+Guided edits and command imports reject values that would otherwise be silently changed on save, including fractional integer settings. Benchmark imports validate the final batch pair, using a known destination runtime default when only microbatch is imported; an unknown default is reported as an omission rather than guessed.
 
 Existing advanced numeric overrides are displayed as stored and are not rewritten by opening or blurring the editor. Editing a request option also clears competing aliases, so a hidden canonical Mirostat or completion-token key cannot override the visible edit. Slider increments do not impose a rounding requirement on typed values.
 

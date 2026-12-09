@@ -17,7 +17,7 @@ Cold Prompt benchmarks (`openai-chat-serving@5`) use the same capped streaming c
 - A real-time Dashboard of GPU, memory and CPU use, loaded models, prefill/decode throughput, event logs and engine output ([Dashboard and live telemetry](docs/reference/dashboard.md))
 - Several models loaded at once, each started, stopped and configured from the header's session switcher, the Dashboard, Chat and the library's saved sessions
 - A command palette (Ctrl+K, or ⌘K on macOS) to reach any screen, setting, conversation, model or engine
-- Streaming chat with local conversations, projects, document search and MCP tools
+- Streaming chat with local conversations, document search and MCP tools
 - Personal AGENTS.md instructions and local skills, edited in **Settings → Personalization**
 - A local API server for OpenAI- and Anthropic-compatible clients
 - Serving benchmarks with history, exports and optional public sharing
@@ -41,7 +41,7 @@ The sidebar gives everyday use and model operations the same navigation depth:
 
 | Group | Screens |
 | --- | --- |
-| Workspace | Dashboard, Chat, Projects |
+| Workspace | Dashboard, Chat |
 | Model operations | Library, Discover, Inference engines, Benchmark |
 | Integrations | API server, MCP servers |
 | App | Settings |
@@ -50,7 +50,7 @@ Collapse the desktop sidebar to an icon rail, or use the navigation drawer in a 
 
 **Dashboard** opens first. It shows GPU memory and compute load, host RAM (including memory held by loaded models), CPU use, every model session with its throughput and memory, prefill and decode charts, an event log and the selected engine's process output, all on one screen. It samples only while it is visible. See [Dashboard and live telemetry](docs/reference/dashboard.md) for what each value means and which sensors each platform reports.
 
-Press **Ctrl+K** (**⌘K** on macOS) or use the header's **Command palette** button to search screens, quick actions, settings, conversations, installed models, inference engines, projects, MCP servers, profiles and sessions; arrow keys move, Enter runs and Esc closes. **Ctrl+,** opens Settings, **Ctrl+B** collapses the sidebar and **Ctrl+N** starts a new chat in Chat.
+Press **Ctrl+K** (**⌘K** on macOS) or use the header's **Command palette** button to search screens, quick actions, settings, conversations, installed models, inference engines, MCP servers, profiles and sessions; arrow keys move, Enter runs and Esc closes. **Ctrl+,** opens Settings, **Ctrl+B** collapses the sidebar and **Ctrl+N** starts a new chat in Chat.
 
 Maximized windows expand the chat canvas and workspaces instead of retaining a narrow fixed-width layout. Settings, API panels and model options use multiple columns when space permits, with each option's name, description and input kept together. Model settings adapt to the window's width and height; narrower windows reduce the column count, and shorter windows scroll the content while keeping footer actions available.
 
@@ -58,11 +58,11 @@ Workspace colors retain the original Orchid Periwinkle palette: pale sky-to-lila
 
 The chat header aligns with the message canvas. The answering model and runtime sit below the title; the session picker and Conversation settings share one control row, which moves below the title in narrow conversations.
 
-The header follows one model session: the default session while it is loaded, otherwise another loaded session. Its status, model, runtime and Load/Unload controls all refer to that session, and **+N** counts the other loaded models. Click the model name to open the session switcher. It lists loaded and failed sessions, then sessions ready to load. From it you can show a session in the header, open its settings, load or unload it, unload all of them, turn **Allow multiple models** on or off, or open local model selection. Unloading is refused while a session is still answering requests from another application. The always-visible session selector in the chat header chooses the session that answers that conversation; choosing a worker does not change the default target. Retrieval and audio/video preprocessing are in **Conversation settings**. Attachments and selected tools/skills appear above the input, with attachment/tool/skill controls and Send/Stop below it.
+The header follows one model session: the default session while it is loaded, otherwise another loaded session. Its status, model, runtime and Load/Unload controls all refer to that session, and **+N** counts the other loaded models. Click the model name to open the session switcher. It lists loaded and failed sessions. From it you can open a session's settings, retry or unload it, switch which session the header shows or unload all of them when multiple models are running, or choose **Load model** to load another model. Unloading is refused while a session is still answering requests from another application. The always-visible session selector in the chat header chooses the session that answers that conversation; choosing a worker does not change the default target. Retrieval and audio/video preprocessing are in **Conversation settings**. Attachments and selected tools/skills appear above the input, with attachment/tool/skill controls and Send/Stop below it.
 
 Loading a saved answering session can be cancelled directly from Chat or the Library. Cancellation is reported as **Cancelled**, not a failed request. Selected MCP tools show **Not loaded** or **Unavailable** until discovered; their loading/removal controls stay beside the selection, while detailed guidance stays in the MCP tools panel.
 
-Model settings use **Choose runtime → Choose profile → Adjust options**. Downloading or previewing a model does not start it; saving a profile and starting execution remain separate actions. Projects likewise separate saving a preset from applying its saved settings.
+Model settings use **Choose runtime → Choose profile → Adjust options**. Downloading or previewing a model does not start it; saving a profile and starting execution remain separate actions.
 
 Theme and font controls are in **Settings → Appearance**; density is in **General**. Compact density reduces row spacing and control padding without shrinking touch targets. Personalization separates instruction-file application from the file being edited. Benchmark input-size and concurrency rows summarize the selected values; technical environment details and advanced request options start collapsed. History and copy stay in the result toolbar, while **Export and manage** contains export, profile creation and deletion.
 

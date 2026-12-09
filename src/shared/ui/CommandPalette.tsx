@@ -10,7 +10,6 @@ export type CommandPaletteGroup =
   | "chats"
   | "models"
   | "engines"
-  | "projects"
   | "mcp"
   | "profiles"
   | "settings";
@@ -41,7 +40,6 @@ const GROUP_ORDER: readonly CommandPaletteGroup[] = [
   "chats",
   "engines",
   "models",
-  "projects",
   "mcp",
   "profiles",
   "settings",
@@ -53,7 +51,6 @@ const GROUP_PRIORITY: Record<CommandPaletteGroup, number> = {
   chats: 7,
   engines: 6,
   models: 5,
-  projects: 4,
   mcp: 3,
   profiles: 2,
   settings: 1,
@@ -72,7 +69,6 @@ function groupLabelFor(group: CommandPaletteGroup, copy: CommandPaletteCopy): st
     case "chats": return copy.groupChats;
     case "models": return copy.groupModels;
     case "engines": return copy.groupEngines;
-    case "projects": return copy.groupProjects;
     case "mcp": return copy.groupMcp;
     case "profiles": return copy.groupProfiles;
     case "settings": return copy.groupSettings;

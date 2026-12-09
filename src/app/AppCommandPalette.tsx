@@ -7,7 +7,7 @@ export type AppCommandPaletteOptions = Omit<BuildCommandPaletteItemsOptions, "da
 /**
  * The global command palette with its item catalog and dynamic data loading.
  * App loads this module on the first open, keeping the palette's search,
- * settings index and chat/project readers out of the startup bundle.
+ * settings index and chat readers out of the startup bundle.
  */
 export default function AppCommandPalette({ open, onClose, modelsDir, options }: {
   open: boolean;

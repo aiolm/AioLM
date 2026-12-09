@@ -16,7 +16,6 @@ pub(crate) mod model_deletion_journal;
 pub(crate) mod models;
 pub(crate) mod notifications;
 pub(crate) mod personalization;
-pub(crate) mod projects;
 pub(crate) mod providers;
 pub(crate) mod runtime_auto_cmd;
 pub(crate) mod runtime_help_cmd;

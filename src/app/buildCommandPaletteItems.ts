@@ -1,6 +1,5 @@
 import type { SettingsNavigationRequest } from "../features/settings/Settings";
 import { displayChatTitle } from "../features/chat/history/chatThreadTitle";
-import { activeProjectId } from "../features/projects/projectStore";
 import { PROVIDERS, providerDisplayName, type ProviderId } from "../shared/api/providers";
 import type { AppConfig } from "../shared/api/types";
 import type { AppPreferences } from "../shared/config/preferences";
@@ -19,7 +18,6 @@ export const EMPTY_PALETTE_ITEMS: CommandPaletteItem[] = [];
 const VIEW_SEARCH_KEYWORDS: Partial<Record<ViewId, string>> = {
   dashboard: "dashboard overview monitor telemetry cpu ram gpu vram throughput 대시보드 모니터링 리소스",
   chat: "chat conversation prompt message 채팅 대화 프롬프트",
-  projects: "projects presets workspace instructions 프로젝트 프리셋 작업",
   models: "models library gguf safetensors mlx weights 모델 라이브러리",
   discover: "discover download huggingface search explore 허깅페이스 다운로드 탐색",
   runtimes: "runtimes engines backend llama vllm mlx cuda vulkan rocm metal 추론 엔진 백엔드",
@@ -53,7 +51,6 @@ export interface BuildCommandPaletteItemsOptions {
   openChatThread: (threadId: string) => void;
   openRuntimeEngine: (provider: ProviderId) => void;
   openInstalledModel: (path: string, isProjector: boolean) => void;
-  openProject: (projectId: string) => void;
   openMcpServer: (serverId: string) => void;
   startDefaultSession: () => Promise<void>;
   stopDefaultSession: () => Promise<void>;
@@ -82,7 +79,6 @@ export function buildCommandPaletteItems({
   openChatThread,
   openRuntimeEngine,
   openInstalledModel,
-  openProject,
   openMcpServer,
   startDefaultSession,
   stopDefaultSession,
@@ -90,7 +86,6 @@ export function buildCommandPaletteItems({
   const msCopy = modelSettingsCopy[locale];
   const defaultChatTitle = t("chat.newConversation");
   const activeModelId = cfg?.active_model ? modelPathIdentity(cfg.active_model) : "";
-  const currentProjectId = activeProjectId();
 
   const viewItems: CommandPaletteItem[] = navigationGroups.flatMap((group) =>
     group.items.map((item) => ({
@@ -284,19 +279,6 @@ export function buildCommandPaletteItems({
     };
   });
 
-  const projectItems: CommandPaletteItem[] = data.projects.map((project) => ({
-    id: `project:${project.id}`,
-    label: project.name,
-    group: "projects",
-    subtitle: [
-      project.id === currentProjectId ? paletteCopy.activeLabel : "",
-      project.description.trim(),
-    ].filter(Boolean).join(" · ") || undefined,
-    keywords: `project preset ${project.description} ${project.systemPrompt.slice(0, 100)} 프로젝트`,
-    searchOnly: true,
-    onSelect: () => openProject(project.id),
-  }));
-
   const mcpItems: CommandPaletteItem[] = data.mcpServers.map((server) => ({
     id: `mcp:${server.id}`,
     label: server.name,
@@ -353,7 +335,6 @@ export function buildCommandPaletteItems({
     ...chatItems,
     ...engineItems,
     ...modelItems,
-    ...projectItems,
     ...mcpItems,
     ...profileItems,
     ...settingItems,

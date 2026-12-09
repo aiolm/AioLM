@@ -5,8 +5,7 @@ import { commandPaletteCopy } from "../shared/i18n/commandPaletteCopy";
 import { translate } from "../shared/i18n/i18nUnified";
 import type { Locale } from "../shared/i18n/i18nCatalog";
 import { navigationGroups, navigationText, type ViewId } from "./navigation";
-import { createTestStore, testConfig } from "../testing/appStore";
-import { projectFromConfig } from "../features/projects/projectStore";
+import { createTestStore } from "../testing/appStore";
 
 function createBaseOptions(overrides?: Partial<BuildCommandPaletteItemsOptions>): BuildCommandPaletteItemsOptions {
   const locale: Locale = "en";
@@ -44,9 +43,6 @@ function createBaseOptions(overrides?: Partial<BuildCommandPaletteItemsOptions>)
     ],
   }).cfg!;
 
-  const sampleProject = projectFromConfig("API Docs Assistant", "Strict OpenAPI reviewer", testConfig, [], [], "Verify OpenAPI schemas.", 1000);
-  sampleProject.id = "proj-docs";
-
   return {
     view: "chat",
     locale,
@@ -72,7 +68,6 @@ function createBaseOptions(overrides?: Partial<BuildCommandPaletteItemsOptions>)
           messages: [{ role: "user", content: "Inspect tokio channel backpressure." }],
         },
       ],
-      projects: [sampleProject],
       engines: [
         {
           id: "llama.cpp",
@@ -144,7 +139,6 @@ function createBaseOptions(overrides?: Partial<BuildCommandPaletteItemsOptions>)
     openChatThread: vi.fn(),
     openRuntimeEngine: vi.fn(),
     openInstalledModel: vi.fn(),
-    openProject: vi.fn(),
     openMcpServer: vi.fn(),
     startDefaultSession: vi.fn(async () => undefined),
     stopDefaultSession: vi.fn(async () => undefined),
@@ -153,7 +147,7 @@ function createBaseOptions(overrides?: Partial<BuildCommandPaletteItemsOptions>)
 }
 
 describe("buildCommandPaletteItems", () => {
-  it("indexes detailed settings, engines, chats, models, projects, MCP servers, profiles, and sessions while excluding Toggle sidebar", () => {
+  it("indexes detailed settings, engines, chats, models, MCP servers, profiles, and sessions while excluding Toggle sidebar", () => {
     const opts = createBaseOptions();
     const items = buildCommandPaletteItems(opts);
 
@@ -208,11 +202,6 @@ describe("buildCommandPaletteItems", () => {
     expect(model?.subtitle).toContain("GGUF · Q4_K_M · 4.00 GiB · Active");
     model?.onSelect();
     expect(opts.openInstalledModel).toHaveBeenCalledWith("/models/qwen-coder-7b-q4_k_m.gguf", false);
-
-    const project = items.find((item) => item.id === "project:proj-docs");
-    expect(project?.label).toBe("API Docs Assistant");
-    project?.onSelect();
-    expect(opts.openProject).toHaveBeenCalledWith("proj-docs");
 
     const mcp = items.find((item) => item.id === "mcp:mcp-fs");
     expect(mcp).toMatchObject({

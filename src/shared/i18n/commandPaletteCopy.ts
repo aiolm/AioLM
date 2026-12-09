@@ -10,7 +10,6 @@ export interface CommandPaletteCopy {
   groupChats: string;
   groupModels: string;
   groupEngines: string;
-  groupProjects: string;
   groupMcp: string;
   groupProfiles: string;
   groupSettings: string;
@@ -37,7 +36,6 @@ const en: CommandPaletteCopy = {
   groupChats: 'Conversations',
   groupModels: 'Installed models',
   groupEngines: 'Inference engines',
-  groupProjects: 'Projects',
   groupMcp: 'MCP servers',
   groupProfiles: 'Profiles & sessions',
   groupSettings: 'Settings',
@@ -64,7 +62,6 @@ const ko: CommandPaletteCopy = {
   groupChats: '대화 기록',
   groupModels: '설치된 모델',
   groupEngines: '추론 엔진',
-  groupProjects: '프로젝트',
   groupMcp: 'MCP 서버',
   groupProfiles: '프로필 · 세션',
   groupSettings: '상세 설정',
@@ -91,7 +88,6 @@ const ja: CommandPaletteCopy = {
   groupChats: '会話',
   groupModels: 'インストール済みモデル',
   groupEngines: '推論エンジン',
-  groupProjects: 'プロジェクト',
   groupMcp: 'MCP サーバー',
   groupProfiles: 'プロファイル・セッション',
   groupSettings: '詳細設定',
@@ -118,7 +114,6 @@ const zh: CommandPaletteCopy = {
   groupChats: '历史对话',
   groupModels: '已安装模型',
   groupEngines: '推理引擎',
-  groupProjects: '项目',
   groupMcp: 'MCP 服务器',
   groupProfiles: '配置预设与会话',
   groupSettings: '详细设置',

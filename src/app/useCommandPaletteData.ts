@@ -6,11 +6,9 @@ import type { ProviderDescription, RuntimeInstance } from "../shared/api/provide
 import type { ChatThread } from "../shared/api/conversationTypes";
 import { loadChatWorkspaceAsync } from "../features/chat/history/chatHistory";
 import { isPristineThread } from "../features/chat/history/chatHistorySchema";
-import { readProjects, type ProjectPreset } from "../features/projects/projectStore";
 
 export interface CommandPaletteDynamicData {
   threads: ChatThread[];
-  projects: ProjectPreset[];
   engines: ProviderDescription[];
   runtimes: RuntimeInstance[];
   models: GgufModel[];
@@ -19,7 +17,6 @@ export interface CommandPaletteDynamicData {
 
 const EMPTY_DATA: CommandPaletteDynamicData = {
   threads: [],
-  projects: [],
   engines: [],
   runtimes: [],
   models: [],
@@ -32,11 +29,9 @@ export function useCommandPaletteData({ open, modelsDir }: { open: boolean; mode
   useEffect(() => {
     if (!open) return undefined;
     let cancelled = false;
-    const initialProjects = readProjects();
     const initialEngines = api.runtimeCatalogSnapshot();
     setData((current) => ({
       ...current,
-      projects: initialProjects,
       engines: current.engines.length > 0 ? current.engines : initialEngines,
     }));
 

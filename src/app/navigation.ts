@@ -9,7 +9,6 @@ export const navigationGroups: { id: GroupId; items: NavigationItem[] }[] = [
   { id: 'dashboard', label: 'tab.dashboard', icon: 'M3 3h8v8H3V3Z M13 3h8v5h-8V3Z M13 10h8v11h-8V10Z M3 13h8v8H3v-8Z' },
   { id: 'logs', label: 'section.logs', icon: 'M3 4h18v16H3V4Z M7 9l3 3-3 3M12 15h5' },
   { id: 'chat', label: 'tab.chat', icon: 'M5 4h14v12H9l-4 4V4Z M9 8h6M9 12h4' },
-  { id: 'projects', label: 'section.projects', icon: 'M3 7h7l2-3h9v16H3V7Z M3 9h18' },
  ] },
  { id: 'execution', items: [
   { id: 'models', label: 'section.library', icon: 'm12 3 9 5-9 5-9-5 9-5Z M3 12l9 5 9-5M3 16l9 5 9-5' },
