@@ -578,7 +578,6 @@ export default function ChatComposer({
     const firstWordLower = firstWord.toLowerCase();
     const noArgCommands: Record<string, string> = {
       new: paletteCopy.commands.new.title,
-      attach: paletteCopy.commands.attach.title,
       copy: paletteCopy.commands.copy.title,
       settings: paletteCopy.commands.settings.title,
       config: paletteCopy.commands.settings.title,
@@ -632,16 +631,6 @@ export default function ChatComposer({
         complete: () => replaceCurrentTrigger(paletteCopy.commands.model.title),
         run: () => openPicker("model"),
       }] : []),
-      {
-        id: "cmd:attach",
-        meta: paletteCopy.commands.attach,
-        disabled: attachBlocked,
-        complete: () => replaceCurrentTrigger(paletteCopy.commands.attach.title),
-        run: () => {
-          replaceCurrentTrigger("", false);
-          void onAddAttachment();
-        },
-      },
       {
         id: "cmd:new",
         meta: paletteCopy.commands.new,
@@ -1118,6 +1107,10 @@ export default function ChatComposer({
         />
         <div className="chat-composer-toolbar">
           <div className="chat-composer-tools">
+            <button type="button" onClick={() => void onAddAttachment()} disabled={attachBlocked}
+              className="chat-attach-button app-icon-button" title={ct("attachFile")} aria-label={ct("attachFile")}>
+              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg>
+            </button>
             {sessionTarget && <div className="chat-session-target">
               <label className="sr-only" htmlFor="chat-session-target">{sessionTarget.label}</label>
               <CustomSelect

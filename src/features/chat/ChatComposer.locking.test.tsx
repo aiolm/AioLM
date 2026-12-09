@@ -77,7 +77,7 @@ describe('composer turn locks', () => {
     }
     void Harness;
     render(<I18nProvider initialLocale="en"><InteractiveHarness /></I18nProvider>);
-    expect(screen.queryByRole('button', { name: 'attachFile' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'attachFile' })).toBeEnabled();
     expect(screen.queryByText('mcpTools')).not.toBeInTheDocument();
     expect(screen.queryByText('skills')).not.toBeInTheDocument();
 
@@ -128,6 +128,8 @@ describe('composer turn locks', () => {
     expect(screen.getByRole('status')).not.toHaveTextContent('responseReady');
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     fireEvent.click(screen.getByRole('button', { name: 'loadMcpTools' }));
+    expect(screen.getByRole('button', { name: 'attachFile' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'attachFile' }));
     expect(options.onSend).not.toHaveBeenCalled();
     expect(options.onAddAttachment).not.toHaveBeenCalled();
     expect(options.refreshMcpTools).not.toHaveBeenCalled();
@@ -142,6 +144,21 @@ describe('composer turn locks', () => {
     expect(screen.getByRole('textbox', { name: 'chatMessage' })).toBeEnabled();
     expect(screen.getByRole('textbox', { name: 'chatMessage' })).toHaveValue('Next question');
     expect(screen.getByRole('button', { name: 'send' })).toBeEnabled();
+  });
+
+  it('opens the file picker from the + button placed before the model picker instead of a /attach command', () => {
+    const options = props();
+    const sessionTarget = { label: 'Model session', value: 'a', onChange: vi.fn(), options: [{ id: 'a', label: 'Model A' }] };
+    render(<I18nProvider initialLocale="en"><ChatComposer {...options} input="/att" sessionTarget={sessionTarget} /></I18nProvider>);
+    const commands = screen.getByRole('listbox', { name: 'Chat commands' });
+    expect(within(commands).queryByRole('option', { name: /\/attach/ })).not.toBeInTheDocument();
+
+    const attachButton = screen.getByRole('button', { name: 'attachFile' });
+    const tools = attachButton.closest('.chat-composer-tools') as HTMLElement;
+    expect(tools.firstElementChild).toBe(attachButton);
+    expect(attachButton.nextElementSibling).toHaveClass('chat-session-target');
+    fireEvent.click(attachButton);
+    expect(options.onAddAttachment).toHaveBeenCalledOnce();
   });
 
   it('disables pending media and document removal buttons while preparing or awaiting approval', () => {

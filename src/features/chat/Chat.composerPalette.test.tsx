@@ -105,7 +105,6 @@ describe("ChatPanel simplified CLI composer triggers and pickers", () => {
     saveChatWorkspace({ activeThreadId: "t1", threads: [t1] });
     renderChat();
 
-    expect(screen.queryByRole("button", { name: "Attach file" })).not.toBeInTheDocument();
     expect(screen.queryByText("MCP tools", { selector: "summary" })).not.toBeInTheDocument();
     expect(screen.queryByText("Skills", { selector: "summary" })).not.toBeInTheDocument();
 
@@ -116,13 +115,17 @@ describe("ChatPanel simplified CLI composer triggers and pickers", () => {
     const tools = toolbar.querySelector(".chat-composer-tools") as HTMLElement;
     const actions = toolbar.querySelector(".chat-send-actions") as HTMLElement;
     const sessionPicker = within(tools).getByRole("combobox", { name: "Loaded sessions" });
+    const attachButton = within(tools).getByRole("button", { name: "Attach file" });
+    expect(attachButton.compareDocumentPosition(sessionPicker) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(sessionPicker.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     // `/` hides unavailable `/retry`, `/regenerate`, `/continue` on a thread where only `/regenerate` is available (no retry, not truncated).
+    // File attachment lives on the toolbar `+` button, so `/attach` is no longer a command.
     fireEvent.change(composer, { target: { value: "/" } });
     const slashList = screen.getByRole("listbox", { name: "Chat commands" });
     const slashPalette = slashList.closest(".chat-cli-palette") as HTMLElement;
     expect(within(slashPalette).queryByRole("button")).not.toBeInTheDocument();
+    expect(within(slashList).queryByRole("option", { name: /\/attach/ })).not.toBeInTheDocument();
     expect(within(slashList).queryByRole("option", { name: "/retry" })).not.toBeInTheDocument();
     expect(within(slashList).queryByRole("option", { name: "/continue" })).not.toBeInTheDocument();
     expect(within(slashList).getByRole("option", { name: "/regenerate" })).toBeInTheDocument();

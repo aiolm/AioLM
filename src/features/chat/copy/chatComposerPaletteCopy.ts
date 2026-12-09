@@ -37,7 +37,6 @@ export interface ChatComposerPaletteCopy {
     mcp: { title: string; description: string; keywords: string };
     skill: { title: string; description: string; keywords: string };
     model: { title: string; description: string; keywords: string };
-    attach: { title: string; description: string; keywords: string };
     new: { title: string; description: string; keywords: string };
     retry: { title: string; description: string; keywords: string };
     regenerate: { title: string; description: string; keywords: string };
@@ -97,11 +96,6 @@ export const chatComposerPaletteCopy: Record<Locale, ChatComposerPaletteCopy> = 
         title: "/model",
         description: "Switch the active chat model session",
         keywords: "model session switch 모델 세션 변경",
-      },
-      attach: {
-        title: "/attach",
-        description: "Pick a document, image, audio, or video file to attach",
-        keywords: "attach file upload document image audio video 첨부 파일",
       },
       new: {
         title: "/new",
@@ -189,11 +183,6 @@ export const chatComposerPaletteCopy: Record<Locale, ChatComposerPaletteCopy> = 
         description: "사용 중인 채팅 모델 세션 변경",
         keywords: "model session switch 모델 세션 변경",
       },
-      attach: {
-        title: "/attach",
-        description: "문서, 이미지, 오디오, 비디오 파일을 선택해 첨부",
-        keywords: "attach file upload document image 첨부 파일 업로드 문서 이미지",
-      },
       new: {
         title: "/new",
         description: "새 대화를 시작합니다",
@@ -280,11 +269,6 @@ export const chatComposerPaletteCopy: Record<Locale, ChatComposerPaletteCopy> = 
         description: "使用するチャットモデルセッションを切り替え",
         keywords: "model session switch モデル セッション 切替",
       },
-      attach: {
-        title: "/attach",
-        description: "文書・画像・音声・動画ファイルを選択して添付",
-        keywords: "attach file upload document image 添付 ファイル",
-      },
       new: {
         title: "/new",
         description: "新しい会話を開始",
@@ -370,11 +354,6 @@ export const chatComposerPaletteCopy: Record<Locale, ChatComposerPaletteCopy> = 
         title: "/model",
         description: "切换当前对话的模型会话",
         keywords: "model session switch 模型 会话 切换",
-      },
-      attach: {
-        title: "/attach",
-        description: "选择并附加文档、图片、音频或视频文件",
-        keywords: "attach file upload document image 附加 文件",
       },
       new: {
         title: "/new",

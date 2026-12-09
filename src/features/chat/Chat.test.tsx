@@ -313,7 +313,7 @@ describe("ChatPanel unified attachments", () => {
   it("attaches documents and images via @ palette and blocks another selection while reading", async () => {
     renderPanel(visionStore);
     await attachDocument("notes.txt", SMALL_DOCUMENT);
-    expect(screen.queryByRole("button", { name: "Attach file" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Attach file" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Attach document" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Attach image" })).not.toBeInTheDocument();
 
@@ -327,6 +327,7 @@ describe("ChatPanel unified attachments", () => {
     fireEvent.change(composer, { target: { value: "@" } });
     const readingAttachOption = await screen.findByRole("option", { name: "@file…" });
     expect(readingAttachOption).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button", { name: "Attach file" })).toBeDisabled();
     fireEvent.click(readingAttachOption);
     fireEvent.change(composer, { target: { value: "" } });
     expect(mocked.pickAttachment).toHaveBeenCalledTimes(2);

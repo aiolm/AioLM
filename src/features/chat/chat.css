@@ -647,6 +647,21 @@
   line-height: 1.35;
 }
 
+/* Square attach control sized and toned to sit beside the session picker. */
+.chat-attach-button {
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface-muted);
+}
+
+.chat-attach-button:where(:hover:not(:disabled)) {
+  border-color: var(--ui-border-strong);
+  background-color: var(--ui-field-fill-hover);
+  color: var(--ui-ink);
+}
+
 .chat-session-target {
   flex: 0 1 auto;
   min-width: 0;
