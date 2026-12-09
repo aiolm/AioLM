@@ -193,7 +193,7 @@ pub fn info(cfg: &AppConfig) -> Result<EngineInfo, AppError> {
         serving_metadata: Some(serving_metadata(&r.manifest, &p)),
         stream_usage_supported: p.capabilities.stream_usage_supported,
         upstream_model: upstream.clone(),
-        modalities: p.capabilities.modalities,
+        modalities: with_launched_projector(p.capabilities.modalities, &r, cfg),
         tasks: p.capabilities.tasks,
         chat_supported: Some(p.capabilities.chat),
         request_option_keys: r
@@ -229,6 +229,52 @@ pub fn info(cfg: &AppConfig) -> Result<EngineInfo, AppError> {
         tools_auto: tools,
         tool_parser: tools,
     })
+}
+
+/// The automatic helper's model probe checks text chat only, so it reports no
+/// image input. A projector given to the managed engine through llama.cpp's
+/// `-mm`/`--mmproj` adds the inputs its own GGUF header declares, the same
+/// evidence the built-in llama.cpp runtime uses. Without a readable projector
+/// the probed inputs stand unchanged.
+fn with_launched_projector(
+    mut modalities: Modalities,
+    registration: &Registration,
+    cfg: &AppConfig,
+) -> Modalities {
+    let Ok(Some(argv)) =
+        runtime_auto::engine_command_record(&super::root(), cfg, &registration.manifest)
+    else {
+        return modalities;
+    };
+    let Some(path) = launched_projector(argv.get(1..).unwrap_or_default()) else {
+        return modalities;
+    };
+    let Ok(projector) = execution::inspect(Path::new(path)) else {
+        return modalities;
+    };
+    if projector.role != artifacts::ArtifactRole::Projector {
+        return modalities;
+    }
+    modalities.image |= projector.modalities.image;
+    modalities.audio |= projector.modalities.audio;
+    modalities
+}
+
+/// The projector path in an engine command line. llama.cpp keeps the last
+/// value of a repeated option.
+fn launched_projector(args: &[String]) -> Option<&str> {
+    let mut projector = None;
+    for (index, argument) in args.iter().enumerate() {
+        if let Some(value) = argument
+            .strip_prefix("--mmproj=")
+            .or_else(|| argument.strip_prefix("-mm="))
+        {
+            projector = Some(value);
+        } else if argument == "--mmproj" || argument == "-mm" {
+            projector = args.get(index + 1).map(String::as_str);
+        }
+    }
+    projector.filter(|value| !value.trim().is_empty())
 }
 
 pub fn registered_models() -> Vec<artifacts::ModelArtifact> {
@@ -280,4 +326,33 @@ pub(super) fn model_bindings(
         }
     }
     models
+}
+
+#[cfg(test)]
+mod projector_tests {
+    use super::launched_projector;
+
+    fn args(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| (*value).to_owned()).collect()
+    }
+
+    #[test]
+    fn launched_projector_reads_every_spelling_and_keeps_the_last_value() {
+        assert_eq!(
+            launched_projector(&args(&["--model", "m.gguf", "--mmproj", "a.gguf"])),
+            Some("a.gguf")
+        );
+        assert_eq!(
+            launched_projector(&args(&["-mm", "b.gguf"])),
+            Some("b.gguf")
+        );
+        assert_eq!(
+            launched_projector(&args(&["--mmproj=c.gguf", "-mm=d.gguf"])),
+            Some("d.gguf")
+        );
+        assert_eq!(launched_projector(&args(&["--model", "m.gguf"])), None);
+        assert_eq!(launched_projector(&args(&["--mmproj", " "])), None);
+        assert_eq!(launched_projector(&args(&["--mmproj"])), None);
+        assert_eq!(launched_projector(&args(&["--mmproj-offload"])), None);
+    }
 }

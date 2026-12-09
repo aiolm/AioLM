@@ -866,6 +866,67 @@ async fn managed_options_and_probe_cache_journey(home: &Path) {
             accepted
         );
     }
+    // The helper's model probe checks text chat only. A projector handed to the
+    // engine through `--mmproj` adds the inputs its GGUF header declares, so
+    // chat and the API accept images; a file that is not a projector adds none.
+    {
+        let projector = folder.join("mmproj-synthetic.gguf");
+        fs::write(&projector, synthetic_projector_gguf()).unwrap();
+        let with_projector = |path: &Path| {
+            json!({
+                engine: {
+                    label_key.clone(): "{port}",
+                    count_key.clone(): "7",
+                    "extra_args": ["--mmproj", path],
+                }
+            })
+            .to_string()
+        };
+        let image_input = || {
+            providers::execution::info(&config::load_result().unwrap())
+                .unwrap()
+                .modalities
+                .image
+        };
+        assert!(!image_input(), "the probe alone reports text input only");
+        cli(
+            home,
+            &[
+                "config",
+                "set",
+                "provider_options",
+                &with_projector(&projector),
+            ],
+        )
+        .await;
+        let engine_argv = providers::command_preview(&config::load_result().unwrap())
+            .unwrap()
+            .engine_argv
+            .unwrap();
+        assert!(
+            engine_argv
+                .windows(2)
+                .any(|pair| pair[0] == "--mmproj" && Path::new(&pair[1]) == projector),
+            "{engine_argv:?}"
+        );
+        assert!(image_input(), "a launched projector enables image input");
+        cli(
+            home,
+            &["config", "set", "provider_options", &with_projector(&model)],
+        )
+        .await;
+        assert!(!image_input(), "a non-projector file claims no image input");
+        cli(
+            home,
+            &[
+                "config",
+                "set",
+                "provider_options",
+                &saved_options(7, "path with spaces/{host}"),
+            ],
+        )
+        .await;
+    }
     // Accepted evidence stays pinned; changed executable bytes never become
     // silently accepted or launchable through the automatic-owned exception.
     let mut changed_engine = fs::read(&engine_program).unwrap();
@@ -883,6 +944,31 @@ async fn managed_options_and_probe_cache_journey(home: &Path) {
     );
     assert!(providers::registry::command(&cfg, cfg.port, "").is_err());
     cli(home, &["runtime", "remove", engine, runtime]).await;
+}
+
+/// A minimal GGUF header for a vision projector: llama.cpp's `clip`
+/// architecture with its vision encoder flag set and no tensors.
+fn synthetic_projector_gguf() -> Vec<u8> {
+    let string = |value: &str| {
+        let mut out = (value.len() as u64).to_le_bytes().to_vec();
+        out.extend_from_slice(value.as_bytes());
+        out
+    };
+    let entries: [(&str, u32, Vec<u8>); 3] = [
+        ("general.architecture", 8, string("clip")),
+        ("clip.has_vision_encoder", 7, vec![1]),
+        ("clip.has_audio_encoder", 7, vec![0]),
+    ];
+    let mut out = b"GGUF".to_vec();
+    out.extend_from_slice(&3u32.to_le_bytes());
+    out.extend_from_slice(&0u64.to_le_bytes());
+    out.extend_from_slice(&(entries.len() as u64).to_le_bytes());
+    for (key, kind, value) in entries {
+        out.extend_from_slice(&string(key));
+        out.extend_from_slice(&kind.to_le_bytes());
+        out.extend_from_slice(&value);
+    }
+    out
 }
 
 /// A managed connection registered with a readable served alias exposes that
