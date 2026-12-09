@@ -1,11 +1,10 @@
-import { useEffect, type ComponentProps } from 'react';
+import { useEffect, useState, type ComponentProps } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../shared/i18n/i18n';
 import * as api from '../../shared/api/index';
 import { useChatMcpTools } from './useChatMcpTools';
 import ChatComposer from './ChatComposer';
-import ChatSkillPicker from './ChatSkillPicker';
 
 vi.mock('../../shared/api/index', () => ({ mcpListServers: vi.fn(), mcpListTools: vi.fn() }));
 
@@ -20,65 +19,114 @@ function props(): ComponentProps<typeof ChatComposer> {
 }
 
 describe('composer turn locks', () => {
-  it('keeps only one tool picker open without losing the draft or its send action', () => {
-    const options = props();
-    options.skillPicker = <ChatSkillPicker native catalog={[]} warnings={[]} onDismissWarnings={vi.fn()} loadError={null} loading={false} loaded
-      selectedSkillIds={[]} onToggleSkill={vi.fn()} onRefresh={vi.fn()} locked={false} closeLabel="close" pt={key => key} />;
-    render(<I18nProvider initialLocale="en"><ChatComposer {...options} /></I18nProvider>);
-    const mcp = screen.getByText('mcpTools').closest('details')!;
-    const skills = screen.getByText('skills').closest('details')!;
-    mcp.open = true;
-    fireEvent(mcp, new Event('toggle'));
-    expect(mcp).toHaveAttribute('open');
-    skills.open = true;
-    fireEvent(skills, new Event('toggle'));
-    expect(skills).toHaveAttribute('open');
-    expect(mcp).not.toHaveAttribute('open');
-    mcp.open = true;
-    fireEvent(mcp, new Event('toggle'));
-    expect(skills).not.toHaveAttribute('open');
-    fireEvent.click(within(mcp).getByRole('button', { name: 'close' }));
-    expect(mcp).not.toHaveAttribute('open');
-    expect(screen.getByRole('textbox', { name: 'chatMessage' })).toHaveValue('Next question');
+  it('replaces bottom action buttons with the model target on the left and keeps Tab completion-only before Enter opens /mcp', () => {
+    function Harness() {
+      const [input, setInput] = useState('/mc');
+      const options = props();
+      return (
+        <ChatComposer
+          {...options}
+          mcpCatalogLoaded
+          input={input}
+          setInput={setInput}
+          toggleMcpTool={options.toggleMcpTool}
+          refreshMcpTools={options.refreshMcpTools}
+          onSend={options.onSend}
+          skills={{
+            native: true,
+            catalog: [],
+            warnings: [],
+            loadError: null,
+            loading: false,
+            loaded: true,
+            selectedSkillIds: [],
+            onToggleSkill: vi.fn(),
+            onRefresh: vi.fn(),
+            pt: key => key,
+          }}
+        />
+      );
+    }
+    const toggleMcpTool = vi.fn();
+    const onSend = vi.fn();
+    function InteractiveHarness() {
+      const [input, setInput] = useState('/mc');
+      const base = props();
+      return (
+        <ChatComposer
+          {...base}
+          mcpCatalogLoaded
+          input={input}
+          setInput={setInput}
+          toggleMcpTool={toggleMcpTool}
+          onSend={onSend}
+          skills={{
+            native: true,
+            catalog: [],
+            warnings: [],
+            loadError: null,
+            loading: false,
+            loaded: true,
+            selectedSkillIds: [],
+            onToggleSkill: vi.fn(),
+            onRefresh: vi.fn(),
+            pt: key => key,
+          }}
+        />
+      );
+    }
+    void Harness;
+    render(<I18nProvider initialLocale="en"><InteractiveHarness /></I18nProvider>);
+    expect(screen.queryByRole('button', { name: 'attachFile' })).not.toBeInTheDocument();
+    expect(screen.queryByText('mcpTools')).not.toBeInTheDocument();
+    expect(screen.queryByText('skills')).not.toBeInTheDocument();
+
+    const composer = screen.getByRole('textbox', { name: 'chatMessage' });
+    composer.focus();
+    fireEvent.keyDown(composer, { key: 'Tab' });
+    expect(composer).toHaveValue('/mcp');
+    expect(screen.queryByRole('listbox', { name: 'MCP tools' })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    const listbox = screen.getByRole('listbox', { name: 'MCP tools' });
+    expect(listbox).toBeInTheDocument();
+    expect(composer).toHaveFocus();
+    expect(within(listbox.closest('.chat-cli-palette') as HTMLElement).queryByRole('button')).not.toBeInTheDocument();
+    fireEvent.change(composer, { target: { value: 'look' } });
+    fireEvent.click(within(listbox).getByRole('option', { name: 'Catalog · lookup' }));
+    expect(toggleMcpTool).toHaveBeenCalledWith('catalog:lookup');
+    fireEvent.keyDown(composer, { key: 'Escape' });
+    expect(screen.queryByRole('listbox', { name: 'MCP tools' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
-    expect(options.onSend).toHaveBeenCalledOnce();
+    expect(onSend).toHaveBeenCalledOnce();
   });
 
-  it('closes an open tool picker when the turn locks and keeps it closed until idle', () => {
+  it('closes an open trigger palette when the turn locks and reopens it once idle', () => {
     const options = props();
-    const view = render(<I18nProvider initialLocale="en"><ChatComposer {...options} /></I18nProvider>);
-    const summary = screen.getByText('mcpTools', { selector: 'summary' });
-    const picker = summary.closest('details')!;
-    fireEvent.click(summary);
-    expect(picker).toHaveAttribute('open');
-    view.rerender(<I18nProvider initialLocale="en"><ChatComposer {...options} phase="preparing" /></I18nProvider>);
-    expect(picker).not.toHaveAttribute('open');
-    fireEvent.click(summary);
-    expect(picker).not.toHaveAttribute('open');
-    expect(screen.getByRole('textbox', { name: 'chatMessage' })).toHaveValue('Next question');
-    view.rerender(<I18nProvider initialLocale="en"><ChatComposer {...options} /></I18nProvider>);
-    fireEvent.click(summary);
-    expect(picker).toHaveAttribute('open');
+    const view = render(<I18nProvider initialLocale="en"><ChatComposer {...options} input="/mcp" /></I18nProvider>);
+    expect(screen.getByRole('listbox', { name: 'Chat commands' })).toBeInTheDocument();
+    view.rerender(<I18nProvider initialLocale="en"><ChatComposer {...options} input="/mcp" phase="preparing" /></I18nProvider>);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'chatMessage' })).toHaveValue('/mcp');
+    view.rerender(<I18nProvider initialLocale="en"><ChatComposer {...options} input="/mcp" phase="idle" /></I18nProvider>);
+    expect(screen.getByRole('listbox', { name: 'Chat commands' })).toBeInTheDocument();
   });
 
-  it('keeps the draft editable but locks tool changes during approval while preserving the approval actions', () => {
+  it('keeps the draft editable but locks tool and attachment changes during approval while preserving the approval actions', () => {
     const options = props();
     options.selectedMcpTools = ['catalog:lookup', 'offline:remember'];
     options.pendingToolCall = { serverId: 'catalog', serverName: 'Catalog', toolName: 'lookup', argumentsValue: {},
       call: { id: 'call-1', type: 'function', function: { name: 'lookup', arguments: '{}' } } };
-    const view = render(<I18nProvider initialLocale="en"><ChatComposer {...options} /></I18nProvider>);
-    const details = screen.getByText('mcpTools').closest('details')!;
-    details.open = true;
+    const view = render(<I18nProvider initialLocale="en"><ChatComposer {...options} input="/mcp" /></I18nProvider>);
     expect(screen.getByRole('textbox', { name: 'chatMessage' })).toBeEnabled();
-    expect(screen.getByRole('textbox', { name: 'chatMessage' })).toHaveValue('Next question');
-    expect(within(details).getByRole('checkbox')).toBeDisabled();
-    for (const name of ['attachFile', 'send', 'loadMcpTools']) expect(screen.getByRole('button', { name })).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'chatMessage' })).toHaveValue('/mcp');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    for (const name of ['send', 'loadMcpTools']) expect(screen.getByRole('button', { name })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'approveTool' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'rejectTool' })).toBeEnabled();
     expect(screen.getByRole('status')).toHaveTextContent('mcpApprovalRequired');
     expect(screen.getByRole('status')).not.toHaveTextContent('responseReady');
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
-    fireEvent.click(screen.getByRole('button', { name: 'attachFile' }));
     fireEvent.click(screen.getByRole('button', { name: 'loadMcpTools' }));
     expect(options.onSend).not.toHaveBeenCalled();
     expect(options.onAddAttachment).not.toHaveBeenCalled();
@@ -108,13 +156,16 @@ describe('composer turn locks', () => {
     expect(screen.getByRole('button', { name: 'removeAttachment: notes.md' })).toBeEnabled();
   });
 
-  it('keeps input editable but prevents sending while an attachment is still reading', () => {
+  it('keeps input editable and @ attach option blocked while an attachment is still reading', () => {
     const options = props();
-    render(<I18nProvider initialLocale="en"><ChatComposer {...options} attachmentStatus="reading" /></I18nProvider>);
+    render(<I18nProvider initialLocale="en"><ChatComposer {...options} input="@" attachmentStatus="reading" /></I18nProvider>);
     expect(screen.getByRole('textbox', { name: 'chatMessage' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'send' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'attachFile' })).toBeDisabled();
+    const attachOption = screen.getByRole('option', { name: '@file…' });
+    expect(attachOption).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(attachOption);
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    expect(options.onAddAttachment).not.toHaveBeenCalled();
     expect(options.onSend).not.toHaveBeenCalled();
   });
 
@@ -132,15 +183,58 @@ describe('composer turn locks', () => {
     expect(screen.getByRole('textbox', { name: 'chatMessage' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'stop' })).toBeEnabled();
   });
+
+  it('places the compact session target on the left in composer tools before Send actions and locks it with the turn', () => {
+    const onChange = vi.fn();
+    const sessionTarget = {
+      label: 'Model session',
+      value: 'default',
+      options: [
+        { id: 'default', label: 'default.gguf', model: 'models/default.gguf' },
+        { id: 'work', label: 'work.gguf', model: 'models/work.gguf' },
+      ],
+      onChange,
+    };
+    const options = { ...props(), sessionTarget };
+    const view = render(<I18nProvider initialLocale="en"><ChatComposer {...options} /></I18nProvider>);
+    const send = screen.getByRole('button', { name: 'send' });
+    const toolbar = send.closest('.chat-composer-toolbar') as HTMLElement;
+    const tools = toolbar.querySelector('.chat-composer-tools') as HTMLElement;
+    const actions = toolbar.querySelector('.chat-send-actions') as HTMLElement;
+    const combo = within(tools).getByRole('combobox', { name: 'Model session' });
+    expect(combo).toHaveClass('app-custom-select-trigger--sm', 'chat-session-trigger');
+    expect(actions).not.toContainElement(combo);
+    expect(combo.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    combo.focus();
+    fireEvent.click(combo);
+    const option = screen.getByRole('option', { name: 'work.gguf' });
+    fireEvent.pointerDown(option);
+    fireEvent.mouseDown(option);
+    fireEvent.mouseUp(option);
+    fireEvent.click(option);
+    expect(onChange).toHaveBeenCalledExactlyOnceWith('work');
+    expect(combo).toHaveFocus();
+
+    view.rerender(<I18nProvider initialLocale="en"><ChatComposer {...options} phase="preparing" /></I18nProvider>);
+    expect(screen.getByRole('combobox', { name: 'Model session' })).toBeDisabled();
+
+    view.rerender(<I18nProvider initialLocale="en"><ChatComposer {...options} pendingToolCall={{ serverId: 'catalog', serverName: 'Catalog', toolName: 'lookup', argumentsValue: {}, call: { id: 'call-1', type: 'function', function: { name: 'lookup', arguments: '{}' } } }} /></I18nProvider>);
+    expect(screen.getByRole('combobox', { name: 'Model session' })).toBeDisabled();
+
+    view.rerender(<I18nProvider initialLocale="en"><ChatComposer {...options} sessionTarget={{ ...sessionTarget, disabled: true }} /></I18nProvider>);
+    expect(screen.getByRole('combobox', { name: 'Model session' })).toBeDisabled();
+  });
 });
 
 function ProjectToolComposer({ onSend }: { onSend: (definitions: api.ChatToolDefinition[]) => void }) {
   const mcp = useChatMcpTools();
+  const [input, setInput] = useState('');
   const { setSelectedMcpTools } = mcp;
   useEffect(() => {
     setSelectedMcpTools(['catalog:lookup', 'offline:remember', 'removed:archive']);
   }, [setSelectedMcpTools]);
-  return <ChatComposer {...props()} {...mcp} refreshMcpTools={() => void mcp.refreshMcpTools()}
+  return <ChatComposer {...props()} {...mcp} input={input} setInput={setInput} refreshMcpTools={() => void mcp.refreshMcpTools()}
     onSend={() => onSend(mcp.mcpDefinitions)} />;
 }
 
@@ -179,9 +273,10 @@ it('lets a user resolve stored tool choices, remove one unavailable choice, and 
   fireEvent.click(screen.getByRole('button', { name: 'loadMcpTools' }));
   await selected.findByText('Memory · remember');
   expect(selected.queryByText('Archive · archive')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByText('mcpTools', { selector: 'summary' }));
-  expect(screen.getByRole('checkbox', { name: 'Archive · archive' })).not.toBeChecked();
-  expect(screen.getByRole('checkbox', { name: 'Memory · remember' })).toBeChecked();
+  fireEvent.change(screen.getByRole('textbox', { name: 'chatMessage' }), { target: { value: '/mcp' } });
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'chatMessage' }), { key: 'Enter' });
+  expect(screen.getByRole('option', { name: 'Archive · archive' })).toHaveAttribute('aria-selected', 'false');
+  expect(screen.getByRole('option', { name: 'Memory · remember' })).toHaveAttribute('aria-selected', 'true');
   fireEvent.click(screen.getByRole('button', { name: 'send' }));
   expect(send).toHaveBeenLastCalledWith([
     { type: 'function', function: { name: 'catalog__lookup', parameters: {} } },

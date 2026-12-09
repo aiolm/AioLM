@@ -62,14 +62,6 @@ export function MessageBubble({
   return (
     <div className={`chat-message-row ${!stream && !activeReply ? "chat-message-completed " : ""}flex ${isUser ? "justify-end" : "justify-start"}`}>
       <div className={`chat-message ${compact ? "chat-message-compact " : ""}${isUser ? "chat-message-user" : "chat-message-assistant"}`}>
-        {!isUser && <div className="chat-message-model flex min-w-0 items-center gap-1.5 text-xs ui-color-muted">
-          {message.model && <ModelIcon model={message.model} />}
-          <span className="min-w-0 [overflow-wrap:anywhere]">
-            <span className="sr-only">{translate(locale, "ui.responseModel")}: </span>
-            {message.model ? <ModelName model={message.model} /> : translate(locale, "ui.responseModelUnknown")}
-          </span>
-          {timeLabel}
-        </div>}
         <div className={isUser ? "chat-bubble-user min-w-0" : "chat-bubble-assistant min-w-0"}>
         {message.role === "assistant" && message.reasoning && (
           // React applies `open` only when the setting changes, so a block the
@@ -115,6 +107,14 @@ export function MessageBubble({
         {!isUser && message.toolRound && <div className="mt-2 text-xs ui-color-warning" role="status">{message.toolRound === 'failed' ? replyState.toolFailed : replyState.toolCancelled}</div>}
         {!isUser && message.finishReason === 'length' && !message.interrupted && !message.failed && <div className="mt-2 text-xs ui-color-warning" role="status">{text("outputLimitReached")}</div>}
         </div>
+        {!isUser && <div className="chat-message-model flex min-w-0 items-center gap-1.5 text-xs ui-color-muted">
+          {message.model && <ModelIcon model={message.model} />}
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            <span className="sr-only">{translate(locale, "ui.responseModel")}: </span>
+            {message.model ? <ModelName model={message.model} /> : translate(locale, "ui.responseModelUnknown")}
+          </span>
+          {timeLabel}
+        </div>}
         {isUser && (message.content || onEditMessage || timeLabel) && (
           <div className="chat-message-user-actions">
             {timeLabel}

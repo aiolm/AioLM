@@ -4,12 +4,13 @@ import StableLabel from "../../shared/ui/StableLabel";
 import PanelFeedback from "../../shared/ui/PanelFeedback";
 import FeedbackBanner from "../../shared/ui/FeedbackBanner";
 import Badge from "../../shared/ui/Badge";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode, type Ref, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode, type Ref, type RefObject } from "react";
 import type { ChatSkill } from "../../shared/api/personalization";
 import type * as api from "../../shared/api/types";
 import type { DocumentAttachment, ImageAttachment } from "../../shared/api/mediaTypes";
 import type { ChatTextKey } from "../../shared/i18n/chatI18n";
 import type { Locale } from '../../shared/i18n/i18nCatalog';
+import type { ChatPersonalizationTextKey } from "../../shared/i18n/chatPersonalizationText";
 import type { ChatMcpTool } from "./useChatMcpTools";
 import type { PendingToolCall } from "./send/useChatSend";
 import type { ChatPhase, QueuedChatMessage } from "./send/chatSendTypes";
@@ -17,6 +18,61 @@ import type { ChatBusySubmit } from "../../shared/config/preferences";
 import { chatQueueCopy } from './copy/chatQueueCopy';
 import { useImeEnterGuard } from '../../shared/ui/useImeEnterGuard';
 import { chatMcpSelectionCopy, chatReplyStateCopy } from './copy/chatRetryCopy';
+import { chatComposerPaletteCopy } from './copy/chatComposerPaletteCopy';
+import { filterSkills } from './context/chatPersonalization';
+import { CustomSelect } from "../../shared/ui/CustomSelect";
+import ModelIcon from "../../shared/ui/ModelIcon";
+import type { ChatSessionOption } from "./useChatSession";
+import ChatComposerPalette, { type ComposerPaletteItem, type ComposerPaletteMode, type ComposerPaletteNotice } from "./composer/ChatComposerPalette";
+import { detectComposerTrigger, parseSlashSubcommand, replaceTriggerToken } from "./composer/composerTriggers";
+import { formatComposerPathTrigger, matchPathEntries, parseComposerPath } from "./composer/composerPaths";
+import { useComposerDirectoryListing } from "./composer/useComposerDirectoryListing";
+
+const EMPTY_PALETTE_ITEMS: ComposerPaletteItem[] = [];
+
+type PickerMode = null | "mcp" | "skills" | "model";
+
+interface PaletteDescriptor {
+  mode: ComposerPaletteMode;
+  label: string;
+  heading?: string | null;
+  headingMeta?: string | null;
+  notice?: ComposerPaletteNotice | null;
+  items: ComposerPaletteItem[];
+  emptyMessage: string | null;
+  footerHint: string;
+  /** Enter when no enabled row is highlighted; keeps Enter from sending the draft. */
+  onEnterWithoutItem?: () => void;
+}
+
+interface ChatComposerSkillsConfig {
+  native: boolean;
+  catalog: ChatSkill[];
+  warnings: readonly string[];
+  loadError: string | null;
+  loading: boolean;
+  loaded: boolean;
+  selectedSkillIds: string[];
+  onToggleSkill: (id: string) => void;
+  onRefresh: () => void;
+  onDismissWarnings?: () => void;
+  pt: (key: ChatPersonalizationTextKey, vars?: Record<string, string | number>) => string;
+}
+
+interface ChatComposerCommandsConfig {
+  onNewThread: () => void;
+  onRetry?: () => void;
+  canRetry?: boolean;
+  onRegenerate?: () => void;
+  canRegenerate?: boolean;
+  onContinue?: () => void;
+  canContinue?: boolean;
+  onOpenSettings?: () => void;
+  onCopyConversation?: () => void;
+  canCopyConversation?: boolean;
+  onCompact?: (focus?: string) => void;
+  canCompact?: boolean;
+}
 
 interface ChatComposerProps {
   dropTargetRef?: Ref<HTMLDivElement>;
@@ -54,7 +110,7 @@ interface ChatComposerProps {
   enterToSend?: boolean;
   loadingModel?: boolean;
   phase: ChatPhase;
-  onAddAttachment: () => void;
+  onAddAttachment: () => void | Promise<void>;
   onStop: () => void;
   aborting: boolean;
   onSend: () => void;
@@ -65,12 +121,16 @@ interface ChatComposerProps {
   /** The last reply ended before producing any text or reasoning. */
   responseWithoutOutput?: boolean;
   ct: (key: ChatTextKey) => string;
-  skillPicker?: ReactNode;
+  skills?: ChatComposerSkillsConfig;
   selectedSkills?: ChatSkill[];
   onRemoveSkill?: (id: string) => void;
   skillsLocked?: boolean;
   selectedSkillsLabel?: string;
   removeSkillLabel?: string;
+  /** Attaches a path typed after `@`; omitted where no native file access exists. */
+  onAttachPath?: (path: string) => void;
+  commands?: ChatComposerCommandsConfig;
+  composerNotice?: string | null;
   /** Messages waiting for the conversation to accept a turn, oldest first. */
   queue?: QueuedChatMessage[];
   /** A message that interrupts the running turn and goes before the queue. */
@@ -88,27 +148,122 @@ interface ChatComposerProps {
   onSteerQueued?: (id: string) => void;
   onRemoveQueued?: (id: string) => void;
   onResumeQueue?: () => void;
+  sessionTarget?: {
+    label: string;
+    options: Array<ChatSessionOption & { icon?: ReactNode }>;
+    value: string;
+    disabled?: boolean;
+    onChange: (id: string) => void;
+  };
 }
 
 export default function ChatComposer({
   dropTargetRef, isDragOver = false, textareaRef, onPasteImages,
-  contextWarning, personalizationWarning = null, onDismissPersonalizationWarning, contextSources, mcpCatalog, mcpCatalogLoaded = false, selectedMcpTools, toggleMcpTool,
-  onSelectAllMcpTools, onClearMcpTools, loadingMcpTools, refreshMcpTools,
+  contextWarning, personalizationWarning = null, onDismissPersonalizationWarning, contextSources,
+  mcpCatalog, mcpCatalogLoaded = false, selectedMcpTools, toggleMcpTool,
+  loadingMcpTools, refreshMcpTools,
   mcpDefinitions, pendingToolCall, toolCallInProgress, onApproveTool, onRejectTool, attachments, onRemoveAttachment, attachmentStatus,
   documents, onRemoveDocument, input, setInput, onKeyDown, disabled, enterToSend = true, phase, onAddAttachment, onStop,
   aborting, onSend, canSend, msgsLength, responseState, responseFinishReason, responseWithoutOutput = false, ct, locale = 'en', loadingModel = false,
-  skillPicker, selectedSkills = [], onRemoveSkill, skillsLocked = false, selectedSkillsLabel, removeSkillLabel,
+  skills, selectedSkills = [], onRemoveSkill, skillsLocked = false, selectedSkillsLabel, removeSkillLabel,
+  onAttachPath, commands, composerNotice = null,
   queue = [], steering = null, queuePaused = false, queuePauseReason = null, modelUnavailable = false, canQueue = false, busySubmit = 'queue',
-  onQueue, onSteer, onSteerQueued, onRemoveQueued, onResumeQueue,
+  onQueue, onSteer, onSteerQueued, onRemoveQueued, onResumeQueue, sessionTarget,
 }: ChatComposerProps) {
   const queueCopy = chatQueueCopy[locale];
-  const toolStripRef = useRef<HTMLDivElement>(null);
+  const paletteCopy = chatComposerPaletteCopy[locale];
+  const composerSurfaceRef = useRef<HTMLDivElement>(null);
   const internalTextareaRef = useRef<HTMLTextAreaElement>(null);
   const resolvedTextareaRef = textareaRef ?? internalTextareaRef;
-  const [mcpQuery, setMcpQuery] = useState("");
-  const mcpHelpId = useId();
-  const mcpSearchId = useId();
-  const imeHandlers = useImeEnterGuard(input, onKeyDown);
+  const pendingCaretRef = useRef<{ value: string; caret: number; focusedBefore: Element | null } | null>(null);
+  const inputRef = useRef(input);
+  inputRef.current = input;
+  const paletteListboxId = useId();
+  const [caretState, setCaretState] = useState<{ value: string; caret: number; hasSelection: boolean }>(() => ({
+    value: input,
+    caret: input.length,
+    hasSelection: false,
+  }));
+  const [dismissedKey, setDismissedKey] = useState<string | null>(null);
+  const [pickerMode, setPickerMode] = useState<PickerMode>(null);
+  const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const inlineMcpRequestedRef = useRef(false);
+  const inlineSkillsRequestedRef = useRef(false);
+
+  const controlsLocked = phase !== 'idle' || pendingToolCall !== null;
+  const caretSynced = caretState.value === input;
+  const effectiveCaret = caretSynced ? Math.min(caretState.caret, input.length) : input.length;
+  const effectiveHasSelection = caretSynced ? caretState.hasSelection : false;
+  const rawTrigger = useMemo(
+    () => (controlsLocked || pickerMode !== null ? null : detectComposerTrigger(input, effectiveCaret, effectiveHasSelection)),
+    [controlsLocked, pickerMode, input, effectiveCaret, effectiveHasSelection],
+  );
+  const triggerKey = rawTrigger ? `${rawTrigger.kind}:${rawTrigger.start}` : null;
+  const autocompleteOpen = rawTrigger !== null && triggerKey !== dismissedKey;
+  const activeMode: "slash" | "mention" | null = !autocompleteOpen || !rawTrigger ? null : rawTrigger.kind;
+  const slashSub = activeMode === "slash" && rawTrigger ? parseSlashSubcommand(rawTrigger.query) : { subcommand: null, rest: "" };
+  const inlinePickerMode: PickerMode = activeMode === "slash"
+    && (slashSub.subcommand === "mcp" || slashSub.subcommand === "skills" || slashSub.subcommand === "model")
+    ? slashSub.subcommand
+    : null;
+  const mentionPath = activeMode === "mention" && rawTrigger && onAttachPath ? parseComposerPath(rawTrigger.query) : null;
+  const pathEntries = useComposerDirectoryListing(mentionPath?.directory ?? null);
+
+  // Close open pickers when a turn starts or waits on approval.
+  useEffect(() => {
+    if (controlsLocked && pickerMode !== null) setPickerMode(null);
+  }, [controlsLocked, pickerMode]);
+
+  const skillsNative = skills?.native ?? false;
+  const skillsLoaded = skills?.loaded ?? false;
+  const skillsLoading = skills?.loading ?? false;
+  const skillsError = skills?.loadError ?? null;
+  const refreshSkills = skills?.onRefresh;
+
+  useEffect(() => {
+    if (inlinePickerMode !== "mcp") {
+      inlineMcpRequestedRef.current = false;
+      return;
+    }
+    if (!inlineMcpRequestedRef.current && !controlsLocked && !mcpCatalogLoaded && !loadingMcpTools) {
+      inlineMcpRequestedRef.current = true;
+      refreshMcpTools();
+    }
+  }, [inlinePickerMode, controlsLocked, mcpCatalogLoaded, loadingMcpTools, refreshMcpTools]);
+
+  useEffect(() => {
+    if (inlinePickerMode !== "skills") {
+      inlineSkillsRequestedRef.current = false;
+      return;
+    }
+    if (!inlineSkillsRequestedRef.current && !controlsLocked && skillsNative && !skillsLoaded && !skillsLoading && !skillsError) {
+      inlineSkillsRequestedRef.current = true;
+      refreshSkills?.();
+    }
+  }, [inlinePickerMode, controlsLocked, skillsNative, skillsLoaded, skillsLoading, skillsError, refreshSkills]);
+
+  useEffect(() => {
+    if (triggerKey === null) setDismissedKey(null);
+  }, [triggerKey]);
+
+  useEffect(() => {
+    if (!autocompleteOpen && pickerMode === null) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (composerSurfaceRef.current && event.target instanceof Node && !composerSurfaceRef.current.contains(event.target)) {
+        if (autocompleteOpen) setDismissedKey(triggerKey);
+        if (pickerMode !== null) {
+          setPickerMode(null);
+          if (inputRef.current) {
+            setCaretState({ value: "", caret: 0, hasSelection: false });
+            setInput("");
+          }
+        }
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [autocompleteOpen, triggerKey, pickerMode, setInput]);
+
   useLayoutEffect(() => {
     const element = resolvedTextareaRef.current;
     if (!element) return;
@@ -121,78 +276,67 @@ export default function ChatComposer({
       element.style.height = `${Math.min(element.scrollHeight, 160)}px`;
     }
   }, [input, resolvedTextareaRef]);
-  useEffect(() => {
-    const strip = toolStripRef.current;
-    if (!strip) return;
-    const closeOtherPickers = (event: Event) => {
-      const opened = event.target;
-      if (!(opened instanceof HTMLDetailsElement) || !opened.open || opened.parentElement !== strip) return;
-      // Both pickers share one overlay area; keep its visible controls reachable.
-      for (const picker of strip.querySelectorAll<HTMLDetailsElement>('details')) {
-        if (picker !== opened && picker.parentElement === strip) picker.open = false;
-      }
-    };
-    const closeOutsidePickers = (target: EventTarget | null) => {
-      if (!(target instanceof Node)) return;
-      for (const picker of strip.querySelectorAll<HTMLDetailsElement>('details[open]')) {
-        if (picker.parentElement === strip && !picker.contains(target)) picker.open = false;
-      }
-    };
-    const onMouseDown = (event: MouseEvent) => closeOutsidePickers(event.target);
-    const onFocusIn = (event: FocusEvent) => closeOutsidePickers(event.target);
-    const onStripKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || !(event.target instanceof Node)) return;
-      if (event.target instanceof HTMLInputElement && event.target.value.length > 0) return;
-      for (const picker of strip.querySelectorAll<HTMLDetailsElement>('details[open]')) {
-        if (picker.parentElement === strip && picker.contains(event.target)) {
-          event.preventDefault();
-          event.stopPropagation();
-          picker.open = false;
-          picker.querySelector<HTMLElement>('summary')?.focus();
-          return;
+
+  useLayoutEffect(() => {
+    const pending = pendingCaretRef.current;
+    if (!pending || pending.value !== input) return;
+    pendingCaretRef.current = null;
+    const textarea = resolvedTextareaRef.current;
+    if (!textarea || !textarea.isConnected) return;
+    // Never pull focus back from a control the user moved to in the meantime,
+    // such as the model picker opened right after an attachment.
+    const focusedNow = document.activeElement;
+    if (focusedNow && focusedNow !== pending.focusedBefore && focusedNow !== document.body && focusedNow !== textarea) return;
+    textarea.focus();
+    textarea.setSelectionRange(pending.caret, pending.caret);
+  }, [input, resolvedTextareaRef]);
+
+  const applyInputUpdate = useCallback((nextText: string, nextCaret: number, focusComposer = true) => {
+    setDismissedKey(null);
+    setCaretState({ value: nextText, caret: nextCaret, hasSelection: false });
+    if (focusComposer) {
+      const focusedBefore = document.activeElement;
+      if (nextText === inputRef.current) {
+        pendingCaretRef.current = null;
+        const textarea = resolvedTextareaRef.current;
+        if (textarea && textarea.isConnected) {
+          const focusedNow = document.activeElement;
+          if (!focusedNow || focusedNow === focusedBefore || focusedNow === document.body || focusedNow === textarea) {
+            textarea.focus();
+            textarea.setSelectionRange(nextCaret, nextCaret);
+          }
         }
+      } else {
+        pendingCaretRef.current = { value: nextText, caret: nextCaret, focusedBefore };
       }
-    };
-    strip.addEventListener('toggle', closeOtherPickers, true);
-    strip.addEventListener('keydown', onStripKeyDown);
-    document.addEventListener('mousedown', onMouseDown);
-    document.addEventListener('focusin', onFocusIn);
-    return () => {
-      strip.removeEventListener('toggle', closeOtherPickers, true);
-      strip.removeEventListener('keydown', onStripKeyDown);
-      document.removeEventListener('mousedown', onMouseDown);
-      document.removeEventListener('focusin', onFocusIn);
-    };
-  }, []);
-  const controlsLocked = phase !== 'idle' || pendingToolCall !== null;
-  useEffect(() => {
-    if (!controlsLocked) return;
-    for (const picker of toolStripRef.current?.querySelectorAll<HTMLDetailsElement>('details') ?? []) {
-      const focused = picker.contains(document.activeElement);
-      picker.open = false;
-      if (focused) picker.querySelector<HTMLElement>('summary')?.focus();
+    } else {
+      pendingCaretRef.current = null;
     }
-  }, [controlsLocked]);
-  const responseStatus = responseState === 'failed' ? ct('requestFailed')
-    : responseState === 'interrupted' ? (responseWithoutOutput ? chatReplyStateCopy[locale].stoppedEmpty : ct('interrupted'))
-    : responseState === 'tool-request' ? ct('mcpResponseIncomplete')
-    : responseState === 'complete' ? ct(responseFinishReason === 'length' ? 'responseLimited' : 'responseReady') : null;
-  const conversationStatus = toolCallInProgress ? ct('waitingMcpTool')
-    : pendingToolCall ? ct('mcpApprovalRequired')
-    : phase !== 'idle' ? ct(phase)
-    : responseStatus ? `${responseStatus} · ${msgsLength} ${ct('messages')}`
-    : msgsLength === 0 ? ct('emptyConversation') : `${msgsLength} ${ct('messages')}`;
-  // Waiting is offered whenever the draft cannot go now but could later; sending
-  // now only when there is a reply or an approval to interrupt for it. The
-  // preferred action comes first and is what Enter does.
-  const hasQueued = queue.length > 0 || steering !== null;
-  const queueActions: 'none' | 'queue' | 'both' = (canSend && !hasQueued) || !canQueue ? 'none' : controlsLocked ? 'both' : 'queue';
-  const queueModes: ChatBusySubmit[] = queueActions === 'none' ? [] : queueActions === 'queue' ? ['queue']
-    : busySubmit === 'steer' ? ['steer', 'queue'] : ['queue', 'steer'];
-  // With nothing running, a draft waits only for the model being loaded.
-  const waitsForLoad = queueActions === 'queue' && loadingModel;
+    setInput(nextText);
+  }, [resolvedTextareaRef, setInput]);
+
+  const replaceCurrentTrigger = useCallback((replacement: string, focusComposer = true) => {
+    if (!rawTrigger) return;
+    const { nextText, nextCaret } = replaceTriggerToken(input, rawTrigger, replacement);
+    applyInputUpdate(nextText, nextCaret, focusComposer);
+  }, [rawTrigger, input, applyInputUpdate]);
+
+  const openPicker = (mode: Exclude<PickerMode, null>) => {
+    applyInputUpdate("", 0, true);
+    setPickerMode(mode);
+    if (mode === "mcp" && !controlsLocked && !loadingMcpTools) {
+      refreshMcpTools();
+    } else if (mode === "skills" && skills?.native && !skills.loading) {
+      skills.onRefresh();
+    }
+  };
+
+  const closePicker = () => {
+    setPickerMode(null);
+    applyInputUpdate("", 0, true);
+  };
+
   const mcpCopy = chatMcpSelectionCopy[locale];
-  const mcpSelectionHint = mcpCatalogLoaded ? mcpCopy.unavailableHint : mcpCopy.loadHint;
   const selectedTools = selectedMcpTools.map(key => {
     const entry = mcpCatalog.find(candidate => `${candidate.serverId}:${candidate.tool.name}` === key);
     const separator = key.indexOf(':');
@@ -206,17 +350,632 @@ export default function ChatComposer({
     };
   });
   const hasUnresolvedTools = selectedTools.some(tool => !tool.resolved);
+  // Attaching only edits the draft, which stays editable without a running
+  // model; media that the model cannot take is refused with its own message.
+  const attachBlocked = controlsLocked || attachmentStatus === "reading" || (documents.length >= 4 && attachments.length >= 4);
+
+  const buildMcpPalette = (filterQuery: string, inline: boolean): PaletteDescriptor => {
+    const needle = filterQuery.trim().toLowerCase();
+    const filtered = needle
+      ? mcpCatalog.filter((entry) => `${entry.serverName} ${entry.tool.name} ${entry.tool.description ?? ""}`.toLowerCase().includes(needle))
+      : mcpCatalog;
+    const items: ComposerPaletteItem[] = filtered.map((entry) => {
+      const key = `${entry.serverId}:${entry.tool.name}`;
+      const checked = selectedMcpTools.includes(key);
+      const selectTool = () => {
+        toggleMcpTool(key);
+        if (inline) replaceCurrentTrigger("");
+      };
+      return {
+        id: `mcp:${key}`,
+        token: `${entry.serverName} · ${entry.tool.name}`,
+        description: entry.tool.description,
+        stateMarker: checked ? "[x]" : "[ ]",
+        checked,
+        disabled: controlsLocked,
+        onComplete: inline ? selectTool : undefined,
+        onSelect: selectTool,
+      };
+    });
+    const unloaded = !mcpCatalogLoaded && mcpCatalog.length === 0;
+    const headingMeta = unloaded
+      ? (loadingMcpTools ? ct("loadingMcpTools") : paletteCopy.mcpNotLoaded)
+      : `${ct("mcpToolsCount").replace("{count}", String(mcpDefinitions.length))} · ${ct("mcpApproval")}${loadingMcpTools ? ` · ${ct("loadingMcpTools")}` : ""}`;
+    const emptyMessage = loadingMcpTools || unloaded
+      ? ct("loadingMcpTools")
+      : mcpCatalog.length === 0
+        ? ct("noMcpTools")
+        : ct("noMcpToolMatches");
+    return {
+      mode: "mcp",
+      label: paletteCopy.mcpLabel,
+      heading: paletteCopy.mcpLabel,
+      headingMeta,
+      items,
+      emptyMessage,
+      footerHint: paletteCopy.footerMcp,
+    };
+  };
+
+  const buildSkillsPalette = (filterQuery: string, inline: boolean): PaletteDescriptor | null => {
+    if (!skills) return null;
+    const visible = filterSkills(skills.catalog, filterQuery.trim());
+    const items: ComposerPaletteItem[] = skills.native && skills.loaded
+      ? visible.map((skill) => {
+          const checked = skills.selectedSkillIds.includes(skill.id);
+          const selectSkill = () => {
+            skills.onToggleSkill(skill.id);
+            if (inline) replaceCurrentTrigger("");
+          };
+          return {
+            id: `skill:${skill.id}`,
+            token: skill.name,
+            description: skill.description,
+            stateMarker: checked ? "[x]" : "[ ]",
+            checked,
+            disabled: controlsLocked,
+            onComplete: inline ? selectSkill : undefined,
+            onSelect: selectSkill,
+          };
+        })
+      : [];
+    const notice: ComposerPaletteNotice | null = !skills.native
+      ? { tone: "warning", text: skills.pt("nativeOnly") }
+      : skills.loadError
+        ? { tone: "error", text: skills.pt("catalogFailed", { error: skills.loadError }) }
+        : skills.warnings.length > 0
+          ? { tone: "warning", text: skills.pt("instructionWarnings", { warnings: skills.warnings.join(" ") }) }
+          : null;
+    const emptyMessage = !skills.native
+      ? null
+      : skills.loading || !skills.loaded
+        ? skills.pt("loadingSkills")
+        : skills.catalog.length === 0
+          ? skills.pt("noSkills")
+          : skills.pt("noSkillMatches");
+    const headingMeta = skills.loading
+      ? skills.pt("loadingSkills")
+      : paletteCopy.skillsSelectedCount.replace("{count}", String(skills.selectedSkillIds.length));
+    return {
+      mode: "skills-view",
+      label: paletteCopy.skillLabel,
+      heading: paletteCopy.skillLabel,
+      headingMeta,
+      notice,
+      items,
+      emptyMessage,
+      footerHint: paletteCopy.footerSkills,
+    };
+  };
+
+  const buildModelPalette = (filterQuery: string, inline: boolean): PaletteDescriptor | null => {
+    const options = sessionTarget?.options ?? [];
+    if (!inline && (!sessionTarget || options.length === 0)) return null;
+    const needle = filterQuery.trim().toLowerCase();
+    const filtered = needle
+      ? options.filter((opt) => `${opt.label} ${opt.description ?? ""}`.toLowerCase().includes(needle))
+      : options;
+    const items: ComposerPaletteItem[] = filtered.map((option) => {
+      const selected = option.id === sessionTarget?.value;
+      const selectModel = () => {
+        sessionTarget?.onChange(option.id);
+        if (inline) replaceCurrentTrigger("");
+        else closePicker();
+      };
+      return {
+        id: `model:${option.id}`,
+        token: option.label,
+        description: option.description,
+        stateMarker: selected ? "[●]" : "[ ]",
+        checked: selected,
+        disabled: controlsLocked || sessionTarget?.disabled || option.disabled,
+        onComplete: inline ? selectModel : undefined,
+        onSelect: selectModel,
+      };
+    });
+    return {
+      mode: "model",
+      label: paletteCopy.modelLabel,
+      heading: paletteCopy.modelLabel,
+      items,
+      emptyMessage: paletteCopy.noMatchingModels,
+      footerHint: paletteCopy.footerModel,
+    };
+  };
+
+  const activePalette: PaletteDescriptor | null = (() => {
+    if (controlsLocked) return null;
+
+    if (pickerMode === "mcp") return buildMcpPalette(input, false);
+    if (pickerMode === "skills") return buildSkillsPalette(input, false);
+    if (pickerMode === "model") return buildModelPalette(input, false);
+
+    if (!activeMode || !rawTrigger) return null;
+
+    if (inlinePickerMode === "mcp") return buildMcpPalette(slashSub.rest, true);
+    if (inlinePickerMode === "skills" && skills) return buildSkillsPalette(slashSub.rest, true);
+    if (inlinePickerMode === "model") return buildModelPalette(slashSub.rest, true);
+
+    if (activeMode === "mention" && mentionPath && onAttachPath) {
+      // `@` followed by a rooted path completes one folder level at a time in
+      // the separator style the user typed. A file goes to the attachment row
+      // and the typed `@path` leaves the draft, like every other `@` entry.
+      const attachTyped = (path: string) => {
+        replaceCurrentTrigger("");
+        onAttachPath(path);
+      };
+      const items: ComposerPaletteItem[] = matchPathEntries(pathEntries ?? [], mentionPath.prefix).map((entry) => {
+        const fullPath = `${mentionPath.base}${entry.name}`;
+        if (entry.directory) {
+          const openFolder = () =>
+            replaceCurrentTrigger(
+              formatComposerPathTrigger(`${fullPath}${mentionPath.separator}`, rawTrigger.query.startsWith('"')),
+            );
+          return {
+            id: `mention:path:${fullPath}`,
+            token: `${entry.name}${mentionPath.separator}`,
+            onComplete: openFolder,
+            onSelect: openFolder,
+          };
+        }
+        const attachFile = () => attachTyped(fullPath);
+        return {
+          id: `mention:path:${fullPath}`,
+          token: entry.name,
+          disabled: attachBlocked,
+          onComplete: attachFile,
+          onSelect: attachFile,
+        };
+      });
+      const typedFile = mentionPath.prefix ? `${mentionPath.base}${mentionPath.prefix}` : null;
+      return {
+        mode: "mention",
+        label: paletteCopy.mentionLabel,
+        items,
+        emptyMessage: pathEntries === null ? null : paletteCopy.noMatchingPaths,
+        footerHint: paletteCopy.footerPath,
+        // A complete path typed faster than the folder listing still attaches.
+        onEnterWithoutItem: () => {
+          if (typedFile && !attachBlocked) attachTyped(typedFile);
+        },
+      };
+    }
+
+    if (activeMode === "mention") {
+      const query = rawTrigger.query.trim();
+      const needle = query.toLowerCase();
+      const matchesFilter = (...fields: Array<string | undefined>) =>
+        !needle || fields.some((field) => field?.toLowerCase().includes(needle));
+
+      const items: ComposerPaletteItem[] = [];
+      if (!needle || matchesFilter(paletteCopy.attachFileToken, paletteCopy.attachFileDesc, ct("attachFile"), "file attach browse 파일 첨부")) {
+        const pickLocalFile = () => {
+          replaceCurrentTrigger("");
+          void onAddAttachment();
+        };
+        items.push({
+          id: "mention:attach-file",
+          token: paletteCopy.attachFileToken,
+          description: paletteCopy.attachFileDesc,
+          disabled: attachBlocked,
+          onComplete: pickLocalFile,
+          onSelect: pickLocalFile,
+        });
+      }
+      return {
+        mode: "mention",
+        label: paletteCopy.mentionLabel,
+        items,
+        emptyMessage: paletteCopy.noMatchingContext,
+        footerHint: paletteCopy.footerMention,
+      };
+    }
+
+    // Default slash command autocomplete
+    const rawSlashQuery = rawTrigger.query;
+    const hasSlashSpace = /\s/.test(rawSlashQuery);
+    const firstWord = rawSlashQuery.split(/\s/, 1)[0] ?? "";
+    const firstWordLower = firstWord.toLowerCase();
+    const noArgCommands: Record<string, string> = {
+      new: paletteCopy.commands.new.title,
+      attach: paletteCopy.commands.attach.title,
+      copy: paletteCopy.commands.copy.title,
+      settings: paletteCopy.commands.settings.title,
+      config: paletteCopy.commands.settings.title,
+      retry: paletteCopy.commands.retry.title,
+      regenerate: paletteCopy.commands.regenerate.title,
+      continue: paletteCopy.commands.continue.title,
+    };
+    if (hasSlashSpace && slashSub.subcommand === null) {
+      const canonical = noArgCommands[firstWordLower];
+      return {
+        mode: "slash",
+        label: paletteCopy.slashLabel,
+        notice: {
+          tone: "warning",
+          text: canonical
+            ? paletteCopy.noArgsCommandNotice.replace("{command}", canonical)
+            : paletteCopy.unknownCommandNotice.replace("{command}", `/${firstWord}`),
+        },
+        items: EMPTY_PALETTE_ITEMS,
+        emptyMessage: null,
+        footerHint: paletteCopy.footerSlashInvalid,
+      };
+    }
+
+    const needle = rawSlashQuery.trim().toLowerCase();
+    const compactFocus = slashSub.subcommand === "compact" ? slashSub.rest.trim() : "";
+    const allCommands: Array<{
+      id: string;
+      meta: { title: string; description: string; keywords: string };
+      disabled?: boolean;
+      descriptionOverride?: string;
+      complete: () => void;
+      run: () => void;
+    }> = [
+      {
+        id: "cmd:mcp",
+        meta: paletteCopy.commands.mcp,
+        complete: () => replaceCurrentTrigger(paletteCopy.commands.mcp.title),
+        run: () => openPicker("mcp"),
+      },
+      ...(skills ? [{
+        id: "cmd:skill",
+        meta: paletteCopy.commands.skill,
+        complete: () => replaceCurrentTrigger(paletteCopy.commands.skill.title),
+        run: () => openPicker("skills"),
+      }] : []),
+      ...(sessionTarget && sessionTarget.options.length > 0 ? [{
+        id: "cmd:model",
+        meta: paletteCopy.commands.model,
+        disabled: controlsLocked || sessionTarget.disabled,
+        complete: () => replaceCurrentTrigger(paletteCopy.commands.model.title),
+        run: () => openPicker("model"),
+      }] : []),
+      {
+        id: "cmd:attach",
+        meta: paletteCopy.commands.attach,
+        disabled: attachBlocked,
+        complete: () => replaceCurrentTrigger(paletteCopy.commands.attach.title),
+        run: () => {
+          replaceCurrentTrigger("", false);
+          void onAddAttachment();
+        },
+      },
+      {
+        id: "cmd:new",
+        meta: paletteCopy.commands.new,
+        complete: () => replaceCurrentTrigger(paletteCopy.commands.new.title),
+        run: () => {
+          replaceCurrentTrigger("", false);
+          commands?.onNewThread();
+        },
+      },
+      {
+        id: "cmd:compact",
+        meta: paletteCopy.commands.compact,
+        disabled: !commands?.canCompact,
+        descriptionOverride: compactFocus ? `${paletteCopy.compactFocusHint} → "${compactFocus}"` : undefined,
+        complete: () => {
+          if (slashSub.subcommand !== "compact") replaceCurrentTrigger("/compact ");
+        },
+        run: () => {
+          replaceCurrentTrigger("", false);
+          commands?.onCompact?.(compactFocus || undefined);
+        },
+      },
+      {
+        id: "cmd:copy",
+        meta: paletteCopy.commands.copy,
+        disabled: !commands?.canCopyConversation,
+        complete: () => replaceCurrentTrigger(paletteCopy.commands.copy.title),
+        run: () => {
+          replaceCurrentTrigger("", false);
+          commands?.onCopyConversation?.();
+        },
+      },
+      ...(commands?.canRetry ? [{
+        id: "cmd:retry",
+        meta: paletteCopy.commands.retry,
+        complete: () => replaceCurrentTrigger(paletteCopy.commands.retry.title),
+        run: () => {
+          replaceCurrentTrigger("", false);
+          commands.onRetry?.();
+        },
+      }] : []),
+      ...(commands?.canRegenerate ? [{
+        id: "cmd:regenerate",
+        meta: paletteCopy.commands.regenerate,
+        complete: () => replaceCurrentTrigger(paletteCopy.commands.regenerate.title),
+        run: () => {
+          replaceCurrentTrigger("", false);
+          commands.onRegenerate?.();
+        },
+      }] : []),
+      ...(commands?.canContinue ? [{
+        id: "cmd:continue",
+        meta: paletteCopy.commands.continue,
+        complete: () => replaceCurrentTrigger(paletteCopy.commands.continue.title),
+        run: () => {
+          replaceCurrentTrigger("", false);
+          commands.onContinue?.();
+        },
+      }] : []),
+      {
+        id: "cmd:settings",
+        meta: paletteCopy.commands.settings,
+        disabled: !commands?.onOpenSettings,
+        complete: () => replaceCurrentTrigger(paletteCopy.commands.settings.title),
+        run: () => {
+          replaceCurrentTrigger("", false);
+          commands?.onOpenSettings?.();
+        },
+      },
+    ];
+
+    const commandRank = (meta: { title: string; description: string; keywords: string }) => {
+      if (!needle) return 0;
+      const name = meta.title.replace(/^\//, "").toLowerCase();
+      if (name.startsWith(needle)) return 0;
+      if (name.includes(needle)) return 1;
+      if (meta.description.toLowerCase().includes(needle)) return 2;
+      return 3;
+    };
+    const filteredCommands = allCommands
+      .filter((cmd) => {
+        if (slashSub.subcommand === "compact") return cmd.id === "cmd:compact";
+        if (!needle) return true;
+        const haystack = `${cmd.meta.title} ${cmd.meta.description} ${cmd.meta.keywords}`.toLowerCase();
+        return haystack.includes(needle);
+      })
+      .sort((left, right) => commandRank(left.meta) - commandRank(right.meta));
+    if (filteredCommands.length === 0) {
+      return {
+        mode: "slash",
+        label: paletteCopy.slashLabel,
+        notice: {
+          tone: "warning",
+          text: paletteCopy.unknownCommandNotice.replace("{command}", `/${firstWord}`),
+        },
+        items: EMPTY_PALETTE_ITEMS,
+        emptyMessage: null,
+        footerHint: paletteCopy.footerSlashInvalid,
+      };
+    }
+    const items: ComposerPaletteItem[] = filteredCommands.map((cmd) => ({
+      id: cmd.id,
+      token: cmd.meta.title,
+      description: cmd.descriptionOverride ?? cmd.meta.description,
+      disabled: cmd.disabled,
+      onComplete: cmd.complete,
+      onSelect: cmd.run,
+    }));
+    return {
+      mode: "slash",
+      label: paletteCopy.slashLabel,
+      items,
+      emptyMessage: paletteCopy.noMatchingCommands,
+      footerHint: paletteCopy.footerSlash,
+    };
+  })();
+
+  const paletteItems = activePalette ? activePalette.items : EMPTY_PALETTE_ITEMS;
+  const paletteQueryIdentity = pickerMode && !controlsLocked
+    ? `picker:${pickerMode}:${input}:${paletteItems.length}`
+    : activePalette
+      ? `trigger:${activePalette.mode}:${rawTrigger?.query ?? ""}:${paletteItems.length}`
+      : "";
+  const defaultHighlightIndex = (() => {
+    if (paletteItems.length === 0) return -1;
+    if (pickerMode === "model" || inlinePickerMode === "model") {
+      const selectedIndex = paletteItems.findIndex((item) => item.checked && !item.disabled);
+      if (selectedIndex >= 0) return selectedIndex;
+    }
+    const firstEnabled = paletteItems.findIndex((item) => !item.disabled);
+    return firstEnabled >= 0 ? firstEnabled : 0;
+  })();
+  const lastQueryIdentityRef = useRef<string>("");
+  useEffect(() => {
+    if (lastQueryIdentityRef.current === paletteQueryIdentity) return;
+    lastQueryIdentityRef.current = paletteQueryIdentity;
+    setHighlightedIndex(defaultHighlightIndex);
+  }, [paletteQueryIdentity, defaultHighlightIndex]);
+
+  const effectiveHighlightIndex = highlightedIndex >= 0 && highlightedIndex < paletteItems.length
+    ? highlightedIndex
+    : defaultHighlightIndex;
+
+  const findEnabledPaletteIndex = (from: number, step: 1 | -1): number => {
+    if (paletteItems.length === 0) return -1;
+    for (let offset = 0; offset < paletteItems.length; offset += 1) {
+      const index = ((from + step * offset) % paletteItems.length + paletteItems.length) % paletteItems.length;
+      if (!paletteItems[index]?.disabled) return index;
+    }
+    return -1;
+  };
+
+  const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    const moveDown = event.key === "ArrowDown"
+      || (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "n");
+    const moveUp = event.key === "ArrowUp"
+      || (event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "p");
+    const isPlainTab = event.key === "Tab" && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey;
+    const isShiftTab = event.key === "Tab" && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey;
+
+    if (pickerMode !== null && activePalette) {
+      if (moveDown) {
+        event.preventDefault();
+        const next = findEnabledPaletteIndex(effectiveHighlightIndex + 1, 1);
+        if (next !== -1) setHighlightedIndex(next);
+        return;
+      }
+      if (moveUp || isShiftTab) {
+        event.preventDefault();
+        const prev = findEnabledPaletteIndex(effectiveHighlightIndex <= 0 ? paletteItems.length - 1 : effectiveHighlightIndex - 1, -1);
+        if (prev !== -1) setHighlightedIndex(prev);
+        return;
+      }
+      if (event.key === "Home") {
+        event.preventDefault();
+        const first = findEnabledPaletteIndex(0, 1);
+        if (first !== -1) setHighlightedIndex(first);
+        return;
+      }
+      if (event.key === "End") {
+        event.preventDefault();
+        const last = findEnabledPaletteIndex(paletteItems.length - 1, -1);
+        if (last !== -1) setHighlightedIndex(last);
+        return;
+      }
+      if (event.key === "Backspace" && input === "") {
+        event.preventDefault();
+        closePicker();
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closePicker();
+        return;
+      }
+      if (isPlainTab) {
+        const chosen = effectiveHighlightIndex >= 0 ? paletteItems[effectiveHighlightIndex] : undefined;
+        event.preventDefault();
+        if (chosen && !chosen.disabled) chosen.onSelect();
+        return;
+      }
+      if (event.key === " " && input === "" && (pickerMode === "mcp" || pickerMode === "skills") && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const chosen = effectiveHighlightIndex >= 0 ? paletteItems[effectiveHighlightIndex] : undefined;
+        event.preventDefault();
+        if (chosen && !chosen.disabled) chosen.onSelect();
+        return;
+      }
+      if (event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const chosen = effectiveHighlightIndex >= 0 ? paletteItems[effectiveHighlightIndex] : undefined;
+        event.preventDefault();
+        if (chosen && !chosen.disabled) chosen.onSelect();
+        return;
+      }
+      return;
+    }
+
+    if (activePalette) {
+      if (moveDown) {
+        event.preventDefault();
+        const next = findEnabledPaletteIndex(effectiveHighlightIndex + 1, 1);
+        if (next !== -1) setHighlightedIndex(next);
+        return;
+      }
+      if (moveUp || isShiftTab) {
+        event.preventDefault();
+        const prev = findEnabledPaletteIndex(effectiveHighlightIndex <= 0 ? paletteItems.length - 1 : effectiveHighlightIndex - 1, -1);
+        if (prev !== -1) setHighlightedIndex(prev);
+        return;
+      }
+      if (event.key === "Home") {
+        event.preventDefault();
+        const first = findEnabledPaletteIndex(0, 1);
+        if (first !== -1) setHighlightedIndex(first);
+        return;
+      }
+      if (event.key === "End") {
+        event.preventDefault();
+        const last = findEnabledPaletteIndex(paletteItems.length - 1, -1);
+        if (last !== -1) setHighlightedIndex(last);
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setDismissedKey(triggerKey);
+        return;
+      }
+      if (isPlainTab) {
+        const chosen = effectiveHighlightIndex >= 0 ? paletteItems[effectiveHighlightIndex] : undefined;
+        event.preventDefault();
+        if (chosen && !chosen.disabled) chosen.onComplete?.();
+        return;
+      }
+      if (event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const chosen = effectiveHighlightIndex >= 0 ? paletteItems[effectiveHighlightIndex] : undefined;
+        if (chosen && !chosen.disabled) {
+          event.preventDefault();
+          chosen.onSelect();
+          return;
+        }
+        if (activePalette.onEnterWithoutItem) {
+          event.preventDefault();
+          activePalette.onEnterWithoutItem();
+          return;
+        }
+        if (activeMode === "slash") {
+          event.preventDefault();
+          return;
+        }
+      }
+    }
+    onKeyDown(event);
+  };
+
+  const imeHandlers = useImeEnterGuard(input, handleComposerKeyDown);
+  const { onInput: imeOnInput, onKeyUp: imeOnKeyUp, ...restImeHandlers } = imeHandlers;
+  const syncCaret = (element: HTMLTextAreaElement) => {
+    const caret = element.selectionStart ?? element.value.length;
+    const selectionEnd = element.selectionEnd ?? caret;
+    const hasSelection = selectionEnd !== caret;
+    setCaretState((current) =>
+      current.value === element.value && current.caret === caret && current.hasSelection === hasSelection
+        ? current
+        : { value: element.value, caret, hasSelection },
+    );
+  };
+
+  const responseStatus = responseState === 'failed' ? ct('requestFailed')
+    : responseState === 'interrupted' ? (responseWithoutOutput ? chatReplyStateCopy[locale].stoppedEmpty : ct('interrupted'))
+    : responseState === 'tool-request' ? ct('mcpResponseIncomplete')
+    : responseState === 'complete' ? ct(responseFinishReason === 'length' ? 'responseLimited' : 'responseReady') : null;
+  const conversationStatus = toolCallInProgress ? ct('waitingMcpTool')
+    : pendingToolCall ? ct('mcpApprovalRequired')
+    : phase !== 'idle' ? ct(phase)
+    : responseStatus ? `${responseStatus} · ${msgsLength} ${ct('messages')}`
+    : msgsLength === 0 ? ct('emptyConversation') : `${msgsLength} ${ct('messages')}`;
+
+  const isSlashActive = pickerMode === null && activeMode === "slash" && activePalette !== null;
+  const activeSlashItem = isSlashActive && effectiveHighlightIndex >= 0 ? paletteItems[effectiveHighlightIndex] : undefined;
+  const canRunActiveSlash = Boolean(activeSlashItem && !activeSlashItem.disabled);
+  const hasUnescapedSlashDraft = pickerMode === null && !controlsLocked && dismissedKey === null
+    && detectComposerTrigger(input, input.length, false)?.kind === "slash";
+
+  const hasQueued = queue.length > 0 || steering !== null;
+  const rawQueueActions: 'none' | 'queue' | 'both' = (canSend && !hasQueued) || !canQueue ? 'none' : controlsLocked ? 'both' : 'queue';
+  const queueActions: 'none' | 'queue' | 'both' = phase === "idle" && (isSlashActive || hasUnescapedSlashDraft) ? 'none' : rawQueueActions;
+  const queueModes: ChatBusySubmit[] = queueActions === 'none' ? [] : queueActions === 'queue' ? ['queue']
+    : busySubmit === 'steer' ? ['steer', 'queue'] : ['queue', 'steer'];
+  const waitsForLoad = queueActions === 'queue' && loadingModel;
+
+  const sendButtonDisabled = isSlashActive
+    ? !canRunActiveSlash || pendingToolCall !== null
+    : hasUnescapedSlashDraft
+      ? true
+      : !canSend || pendingToolCall !== null || attachmentStatus === 'reading';
+
+  const handleSendAction = () => {
+    if (isSlashActive) {
+      if (canRunActiveSlash) activeSlashItem?.onSelect();
+      return;
+    }
+    if (hasUnescapedSlashDraft) return;
+    if (pickerMode !== null) setPickerMode(null);
+    onSend();
+  };
   const loadToolsButton = <button type="button" data-icon="refresh" onClick={refreshMcpTools}
-    disabled={controlsLocked || loadingMcpTools} aria-describedby={mcpHelpId} className="app-button app-button--secondary app-button--sm">
+    disabled={controlsLocked || loadingMcpTools} className="app-button app-button--secondary app-button--sm">
     <StableLabel value={loadingMcpTools ? ct("loadingMcpTools") : ct("loadMcpTools")} labels={[ct("loadingMcpTools"), ct("loadMcpTools")]} />
   </button>;
-  const normalizedMcpQuery = mcpQuery.trim().toLowerCase();
-  const filteredMcpCatalog = normalizedMcpQuery
-    ? mcpCatalog.filter((entry) =>
-        `${entry.serverName} ${entry.tool.name} ${entry.tool.description ?? ''}`.toLowerCase().includes(normalizedMcpQuery))
-    : mcpCatalog;
+
   const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
-    if (disabled || controlsLocked || !onPasteImages || !event.clipboardData) return;
+    if (controlsLocked || !onPasteImages || !event.clipboardData) return;
     const files: File[] = [];
     if (event.clipboardData.items) {
       for (const item of Array.from(event.clipboardData.items)) {
@@ -236,8 +995,25 @@ export default function ChatComposer({
       onPasteImages(files);
     }
   };
+
+  const activeDescendantId = activePalette && effectiveHighlightIndex >= 0 && paletteItems[effectiveHighlightIndex]
+    ? `${paletteListboxId}-opt-${effectiveHighlightIndex}`
+    : undefined;
+
+  const composerPlaceholder = controlsLocked
+    ? queueCopy.placeholderBusy
+    : pickerMode === "mcp"
+      ? paletteCopy.filterMcpPlaceholder
+      : pickerMode === "skills"
+        ? paletteCopy.filterSkillsPlaceholder
+        : pickerMode === "model"
+          ? paletteCopy.filterModelPlaceholder
+          : disabled
+            ? (loadingModel ? queueCopy.placeholderLoading : ct("offline"))
+            : ct(enterToSend ? "placeholder" : "placeholderNewline");
+
   return (
-    <div className="chat-composer">
+    <div className="chat-composer" ref={composerSurfaceRef}>
 
       <div className="chat-pending-tool-slot">
         {pendingToolCall && <div className="chat-tool-approval app-card app-card--warning app-card--tight text-xs ui-color-warning-ink" role="alert">
@@ -256,15 +1032,30 @@ export default function ChatComposer({
       </PanelFeedback>
       {contextSources.length > 0 && <FeedbackBanner tone="info" className="mb-2"><span className="font-medium">{ct("contextSources")}</span><span className="mx-1.5 opacity-40">·</span>{normalizeDisplayText(contextSources.join(" · "))}</FeedbackBanner>}
       <div className={`chat-composer-actions${isDragOver ? " is-drag-over" : ""}`} ref={dropTargetRef}>
+      {activePalette && (
+        <ChatComposerPalette
+          mode={activePalette.mode}
+          listboxId={paletteListboxId}
+          label={activePalette.label}
+          heading={activePalette.heading}
+          headingMeta={activePalette.headingMeta}
+          notice={activePalette.notice}
+          items={activePalette.items}
+          highlightedIndex={effectiveHighlightIndex}
+          onHighlight={setHighlightedIndex}
+          emptyMessage={activePalette.emptyMessage}
+          footerHint={activePalette.footerHint}
+        />
+      )}
       {isDragOver && <div className="chat-drop-overlay" aria-hidden="true"><span>{ct("dropFilesHint")}</span></div>}
       {(attachments.length > 0 || documents.length > 0 || attachmentStatus === "reading" || attachmentStatus === "failed") && <div className="chat-composer-context" tabIndex={0} role="region" aria-label={ct("pendingAttachments")}>
       <div className="chat-attachment-status-slot">
-        {attachmentStatus !== "idle" && <div className="text-xs ui-color-faint"  role="status" aria-live="polite">{attachmentStatus === "reading" ? ct("attachmentReading") : attachmentStatus === "ready" ? ct("attachmentReady") : ct("attachmentFailed")}</div>}
+        {attachmentStatus !== "idle" && <div className="text-xs ui-color-faint" role="status" aria-live="polite">{attachmentStatus === "reading" ? ct("attachmentReading") : attachmentStatus === "ready" ? ct("attachmentReady") : ct("attachmentFailed")}</div>}
       </div>
       {attachments.length > 0 && <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label={ct("pendingMedia")}>{attachments.map((image) => <div key={image.ref ?? image.dataUrl} className="flex items-start gap-1"><MediaPreview locale={locale} attachment={image} small /><button type="button" onClick={() => onRemoveAttachment(image.ref ?? image.dataUrl)} disabled={controlsLocked} className="app-icon-button app-icon-button--sm app-icon-button--danger" aria-label={`${ct("removeAttachment")}: ${normalizeDisplayText(image.name)}`}><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 3 9 9M9 3 3 9" /></svg></button></div>)}</div>}
       {documents.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={ct("pendingDocuments")}>{documents.map((document) => <div key={document.path} className="app-list-row flex items-center gap-1.5 px-2.5 py-1 text-xs ui-color-muted"><span className="max-w-48 app-text-wrap">{normalizeDisplayText(document.name)}</span><button type="button" onClick={() => onRemoveDocument(document.path)} disabled={controlsLocked} className="app-icon-button app-icon-button--sm app-icon-button--danger" aria-label={`${ct("removeAttachment")}: ${normalizeDisplayText(document.name)}`}><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 3 9 9M9 3 3 9" /></svg></button></div>)}</div>}
       </div>}
-        {selectedSkills.length > 0 && <div className="col-span-full flex flex-wrap gap-1.5" role="group" aria-label={selectedSkillsLabel}>{selectedSkills.map((skill) => <div key={skill.id} className="app-list-row flex items-center gap-1.5 px-2.5 py-1 text-xs ui-color-muted"><span className="max-w-48 app-text-wrap">${normalizeDisplayText(skill.name)}</span><button type="button" onClick={() => onRemoveSkill?.(skill.id)} disabled={skillsLocked} className="app-icon-button app-icon-button--sm app-icon-button--danger" aria-label={`${removeSkillLabel}: ${normalizeDisplayText(skill.name)}`}><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 3 9 9M9 3 3 9" /></svg></button></div>)}</div>}
+        {selectedSkills.length > 0 && <div className="col-span-full flex flex-wrap gap-1.5" role="group" aria-label={selectedSkillsLabel}>{selectedSkills.map((skill) => <div key={skill.id} className="app-list-row flex items-center gap-1.5 px-2.5 py-1 text-xs ui-color-muted"><span className="max-w-48 app-text-wrap">{normalizeDisplayText(skill.name)}</span><button type="button" onClick={() => onRemoveSkill?.(skill.id)} disabled={skillsLocked} className="app-icon-button app-icon-button--sm app-icon-button--danger" aria-label={`${removeSkillLabel}: ${normalizeDisplayText(skill.name)}`}><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 3 9 9M9 3 3 9" /></svg></button></div>)}</div>}
         {selectedMcpTools.length > 0 && <div className="chat-selected-tools flex flex-wrap gap-1.5" role="group" aria-label={ct("mcpTools")}>
           {selectedTools.map(({ key, resolved, label }) => (
             <div key={key} className="flex min-w-0 max-w-full items-center gap-1">
@@ -295,98 +1086,69 @@ export default function ChatComposer({
         </div>}
         {/* The draft stays editable through replies, approvals and model loads;
             the actions below decide whether it is sent, queued or steers. */}
-        <textarea ref={resolvedTextareaRef} value={input} onChange={(event) => setInput(event.target.value)}
+        <textarea
+          ref={resolvedTextareaRef}
+          value={input}
+          onChange={(event) => {
+            pendingCaretRef.current = null;
+            setDismissedKey(null);
+            syncCaret(event.target);
+            setInput(event.target.value);
+          }}
+          onInput={(event) => {
+            syncCaret(event.currentTarget);
+            imeOnInput(event);
+          }}
+          onSelect={(event) => syncCaret(event.currentTarget)}
+          onClick={(event) => syncCaret(event.currentTarget)}
           onPaste={handlePaste}
-          {...imeHandlers}
-          rows={2} aria-label={ct("chatMessage")} placeholder={controlsLocked ? queueCopy.placeholderBusy : disabled ? (loadingModel ? queueCopy.placeholderLoading : ct("offline")) : ct(enterToSend ? "placeholder" : "placeholderNewline")} className="app-textarea min-w-0 flex-1" />
+          {...restImeHandlers}
+          onKeyUp={(event) => {
+            imeOnKeyUp(event);
+            syncCaret(event.currentTarget);
+          }}
+          rows={2}
+          aria-label={ct("chatMessage")}
+          aria-autocomplete="list"
+          aria-haspopup={activePalette ? "listbox" : undefined}
+          aria-controls={activePalette ? paletteListboxId : undefined}
+          aria-activedescendant={activeDescendantId}
+          placeholder={composerPlaceholder}
+          className="app-textarea min-w-0 flex-1"
+        />
         <div className="chat-composer-toolbar">
           <div className="chat-composer-tools">
-        <button type="button" data-icon="add" onClick={onAddAttachment} disabled={disabled || controlsLocked || attachmentStatus === "reading" || (documents.length >= 4 && attachments.length >= 4)} title={ct("attachFile")} className="chat-attach-button app-button app-button--secondary app-button--sm shrink-0" aria-label={ct("attachFile")}><span className="chat-attach-label">{ct("attachFile")}</span></button>
-      <div className="chat-tool-strip" ref={toolStripRef}>
-      <details className="chat-mcp-tools" onToggle={(event) => { if (!event.currentTarget.open) setMcpQuery(""); }}>
-        <summary className="chat-mcp-summary app-button app-button--secondary app-button--sm cursor-pointer" aria-disabled={controlsLocked}
-          data-count={selectedMcpTools.length > 0 ? String(selectedMcpTools.length) : undefined}
-          onClick={event => { if (controlsLocked) event.preventDefault(); }}>{ct("mcpTools")}</summary>
-        <div className="chat-mcp-expanded border-t p-3 ui-border-color-border" >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            {!hasUnresolvedTools && loadToolsButton}
-            <span className="text-xs ui-color-faint"><StableLabel value={`${ct("mcpToolsCount").replace("{count}", String(mcpDefinitions.length))} · ${ct("mcpApproval")}`} labels={[`${ct("mcpToolsCount").replace("{count}", "9999")} · ${ct("mcpApproval")}`]} /></span>
+            {sessionTarget && <div className="chat-session-target">
+              <label className="sr-only" htmlFor="chat-session-target">{sessionTarget.label}</label>
+              <CustomSelect
+                id="chat-session-target"
+                size="sm"
+                className="chat-session-picker"
+                triggerClassName="chat-session-trigger"
+                value={sessionTarget.value}
+                disabled={controlsLocked || sessionTarget.disabled}
+                onChange={sessionTarget.onChange}
+                options={sessionTarget.options.map(option => ({
+                  value: option.id,
+                  label: option.label,
+                  description: option.description,
+                  title: option.title ?? option.label,
+                  icon: option.icon ?? (option.model ? <ModelIcon model={option.model} /> : undefined),
+                  disabled: option.disabled,
+                }))}
+              />
+            </div>}
           </div>
-          <button type="button" data-icon="close" className="chat-mcp-close app-button app-button--secondary app-button--sm shrink-0" onClick={event => { const details = event.currentTarget.closest("details"); if (details) { details.open = false; details.querySelector("summary")?.focus(); } }}>{ct("close")}</button>
-        </div>
-        <p id={mcpHelpId} className="mt-2 text-xs ui-color-faint">{hasUnresolvedTools ? mcpSelectionHint : ct("mcpOptional")}</p>
-        {mcpCatalogLoaded && mcpCatalog.length === 0 && !loadingMcpTools && (
-          <p className="mt-2 text-xs ui-color-faint" role="status">{ct("noMcpTools")}</p>
-        )}
-        {mcpCatalog.length > 0 && (
-          <>
-            <div className="mt-2 flex flex-wrap items-end gap-2">
-              <div className="min-w-0 flex-1">
-                <label htmlFor={mcpSearchId} className="block text-xs ui-color-muted">{ct("searchMcpTools")}</label>
-                <input
-                  id={mcpSearchId}
-                  type="search"
-                  className="app-input mt-1"
-                  value={mcpQuery}
-                  onChange={(event) => setMcpQuery(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape" && mcpQuery.length > 0) {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      event.nativeEvent.stopPropagation();
-                      setMcpQuery("");
-                    }
-                  }}
-                />
-              </div>
-              {onSelectAllMcpTools && onClearMcpTools && (
-                <div className="flex items-center gap-1.5">
-                  <button type="button" onClick={onSelectAllMcpTools} disabled={controlsLocked || selectedMcpTools.length === mcpCatalog.length} className="app-button app-button--secondary">{ct("selectAll")}</button>
-                  <button type="button" onClick={onClearMcpTools} disabled={controlsLocked || selectedMcpTools.length === 0} className="app-button app-button--ghost">{ct("clearAll")}</button>
-                </div>
-              )}
-            </div>
-            {filteredMcpCatalog.length === 0 ? (
-              <p className="mt-2 text-xs ui-color-faint" role="status">{ct("noMcpToolMatches")}</p>
-            ) : (
-              <div className="chat-mcp-catalog-slot mt-2">
-                <div className="flex flex-col gap-1.5">
-                  {filteredMcpCatalog.map((entry, idx) => {
-                    const key = `${entry.serverId}:${entry.tool.name}`;
-                    const checked = selectedMcpTools.includes(key);
-                    const descId = entry.tool.description ? `${mcpSearchId}-desc-${idx}` : undefined;
-                    return (
-                      <div key={key} className="chat-mcp-tool-item">
-                        <label className="flex max-w-full items-center gap-1.5 text-xs ui-color-muted">
-                          <input type="checkbox" checked={checked} onChange={() => toggleMcpTool(key)} disabled={controlsLocked} aria-describedby={descId} />
-                          <span className="min-w-0 flex-1 app-text-wrap" title={`${normalizeDisplayText(entry.serverName)}: ${normalizeDisplayText(entry.tool.name)}`}>{normalizeDisplayText(entry.serverName)} · {normalizeDisplayText(entry.tool.name)}</span>
-                        </label>
-                        {descId && entry.tool.description && <p id={descId} className="chat-mcp-tool-desc text-xs ui-color-faint">{normalizeDisplayText(entry.tool.description)}</p>}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </>
-        )}
-        </div>
-      </details>
-
-      {skillPicker}
-      </div>
+          <span className="chat-composer-status text-xs tabular-nums ui-color-faint" role="status" aria-label={ct("conversation")} aria-live="polite">{composerNotice ?? conversationStatus}</span>
+          <div className="chat-send-actions">
+            {queueActions === 'none' && phase === "idle" && <button type="button" onClick={handleSendAction} disabled={sendButtonDisabled} className="chat-send-button app-button app-button--sm app-button--primary shrink-0" data-icon="play" title={ct("send")} aria-label={ct("send")}><span className="chat-send-label">{ct("send")}</span></button>}
+            {queueModes.map((mode, index) => (
+              <button key={mode} type="button" onClick={mode === 'queue' ? onQueue : onSteer}
+                className={"chat-queue-button app-button app-button--sm shrink-0 " + (index === 0 ? "app-button--primary" : "app-button--secondary")}
+                title={mode === 'steer' ? queueCopy.steerTitle : waitsForLoad ? queueCopy.queueUntilLoadedTitle : queueCopy.queueTitle}>{mode === 'steer' ? queueCopy.steer : waitsForLoad ? queueCopy.queueUntilLoaded : queueCopy.queue}</button>
+            ))}
+            {phase !== "idle" && <button type="button" onClick={onStop} disabled={aborting} className="chat-send-button app-button app-button--sm app-button--danger shrink-0" data-icon="stop" title={ct("stop")} aria-label={ct("stop")}><span className="chat-send-label"><StableLabel value={aborting ? ct("stopping") : ct("stop")} labels={[ct("stop"), ct("stopping")]} /></span></button>}
           </div>
-        <span className="chat-composer-status text-xs tabular-nums ui-color-faint" role="status" aria-label={ct("conversation")} aria-live="polite">{conversationStatus}</span>
-        <div className="chat-send-actions">
-        {queueActions === 'none' && phase === "idle" && <button type="button" onClick={onSend} disabled={!canSend || pendingToolCall !== null || attachmentStatus === 'reading'} className="chat-send-button app-button app-button--sm app-button--primary shrink-0" data-icon="play" title={ct("send")} aria-label={ct("send")}><span className="chat-send-label">{ct("send")}</span></button>}
-        {queueModes.map((mode, index) => (
-          <button key={mode} type="button" onClick={mode === 'queue' ? onQueue : onSteer}
-            className={"chat-queue-button app-button app-button--sm shrink-0 " + (index === 0 ? "app-button--primary" : "app-button--secondary")}
-            title={mode === 'steer' ? queueCopy.steerTitle : waitsForLoad ? queueCopy.queueUntilLoadedTitle : queueCopy.queueTitle}>{mode === 'steer' ? queueCopy.steer : waitsForLoad ? queueCopy.queueUntilLoaded : queueCopy.queue}</button>
-        ))}
-        {phase !== "idle" && <button type="button" onClick={onStop} disabled={aborting} className="chat-send-button app-button app-button--sm app-button--danger shrink-0" data-icon="stop" title={ct("stop")} aria-label={ct("stop")}><span className="chat-send-label"><StableLabel value={aborting ? ct("stopping") : ct("stop")} labels={[ct("stop"), ct("stopping")]} /></span></button>}
-        </div>
         </div>
       </div>
 

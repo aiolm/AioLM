@@ -25,11 +25,11 @@ export async function prepareTurnMedia(turn: ChatTurnSnapshot, images: ImageAtta
 }
 
 /** Retry uses the accepted turn's frozen instructions, never rereading local files. */
-export async function prepareTurnSkills(turn: ChatTurnSnapshot, text: string, skillIds: string[], retry: boolean, failed: FailedRequest | null, signal: AbortSignal, locale: Locale) {
-  turn.personalization = retry && failed ? failed.personalization ?? null : await prepareTurnPersonalization(text, skillIds, signal,
+export async function prepareTurnSkills(turn: ChatTurnSnapshot, skillIds: string[], retry: boolean, failed: FailedRequest | null, signal: AbortSignal, locale: Locale) {
+  turn.personalization = retry && failed ? failed.personalization ?? null : await prepareTurnPersonalization(skillIds, signal,
     (key, vars) => chatPersonalizationText(locale, key, vars));
   signal.throwIfAborted();
-  // Explicitly selected/named skills stay inline on runtimes without tool calls.
+  // Explicitly selected skills stay inline on runtimes without tool calls.
   if (turn.personalization?.catalog.length && turn.engine?.tools_auto === false) turn.personalization = { ...turn.personalization, catalog: [] };
   if (turn.personalization?.catalog.length && !turn.toolEntries.has(SKILL_TOOL_NAME)) turn.tools = [...turn.tools, skillToolDefinition()];
 }

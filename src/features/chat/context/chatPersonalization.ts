@@ -33,7 +33,7 @@ export interface TurnPersonalization {
   /** Existing, non-empty instruction files: `.agents` first, then `.aiolm`. */
   instructions: AgentInstructionsFile[];
   catalog: ChatSkill[];
-  /** Skills the user selected or referenced with `$name`, resolved before the request. */
+  /** Skills selected by the user via `/skills`, resolved before the request. */
   invoked: InvokedSkill[];
   warnings: string[];
   /** Skill bodies already read in this turn, so a retry or follow-up never re-reads a changed file. */
@@ -129,50 +129,13 @@ export function skillToolResult(skill: ChatSkill, content: string): string {
   return `Skill: ${skill.name} (${skill.id})\n\n${content}`;
 }
 
-/**
- * Finds `$skill-name` references (in any script) typed in a message. Code spans and fenced
- * blocks are ignored, as are amounts (`$5`), escaped `\$name`, inline math
- * (`$x^2$`) and all-caps words such as `$PATH` or `$USD`.
- */
-export function findSkillReferences(text: string): string[] {
-  let fence: string | null = null;
-  const prose = text.split("\n").map((line) => {
-    const marker = /^\s{0,3}(`{3,}|~{3,})/.exec(line)?.[1];
-    if (fence) {
-      if (marker && marker[0] === fence[0] && marker.length >= fence.length) fence = null;
-      return "";
-    }
-    if (marker) {
-      fence = marker;
-      return "";
-    }
-    return line.replace(/(`+)[^`]*?\1/g, " ");
-  }).join("\n").normalize("NFC");
-  const names: string[] = [];
-  let seenNames: Set<string> | undefined;
-  // Skill names may use any script (native folder and front-matter names are Unicode), so letters are matched with \p{L}.
-  const pattern = /(^|[^\p{L}\p{M}\p{N}_$\\])\$(\p{L}(?:[\p{L}\p{M}\p{N}_.:-]{0,62}[\p{L}\p{M}\p{N}_])?)(?=$|[\s.,;:!?)\]}"'。、，．！？：；）」』】〉》])/gmu;
-  for (const match of prose.matchAll(pattern)) {
-    const name = match[2];
-    if (name === undefined) continue;
-    if (name === name.toUpperCase() && /\p{Lu}/u.test(name)) continue;
-    const key = name.toLowerCase();
-    if (seenNames?.has(key)) continue;
-    if (!seenNames) seenNames = new Set();
-    seenNames.add(key);
-    names.push(name);
-  }
-  return names;
-}
-
 export interface ResolvedSkillSelection {
   skills: ChatSkill[];
-  unknownNames: string[];
   missingIds: string[];
 }
 
-/** Matches picker selections (by id) and `$name` references (by catalog name) against the turn catalog, deduplicated by id. */
-export function resolveSkillSelection(text: string, selectedIds: string[], catalog: ChatSkill[]): ResolvedSkillSelection {
+/** Matches `/skills` selections by id against the turn catalog, deduplicated by id. */
+export function resolveSkillSelection(selectedIds: string[], catalog: ChatSkill[]): ResolvedSkillSelection {
   const skills: ChatSkill[] = [];
   const add = (skill: ChatSkill) => { if (!skills.some((item) => item.id === skill.id)) skills.push(skill); };
   const missingIds: string[] = [];
@@ -181,20 +144,7 @@ export function resolveSkillSelection(text: string, selectedIds: string[], catal
     if (skill) add(skill);
     else missingIds.push(id);
   }
-  const unknownNames: string[] = [];
-  const referencedNames = findSkillReferences(text);
-  // Reuse only visited names across references; a single lookup needs no cache.
-  const normalizedNames: Array<string | undefined> | undefined = referencedNames.length > 1 ? [] : undefined;
-  for (const name of referencedNames) {
-    const catalogName = (item: ChatSkill, index: number) => {
-      if (!normalizedNames) return item.name.normalize("NFC");
-      return normalizedNames[index] ??= item.name.normalize("NFC");
-    };
-    const skill = catalog.find((item, index) => catalogName(item, index) === name) ?? catalog.find((item, index) => catalogName(item, index).toLowerCase() === name.toLowerCase());
-    if (skill) add(skill);
-    else unknownNames.push(name);
-  }
-  return { skills, unknownNames, missingIds };
+  return { skills, missingIds };
 }
 
 type PersonalizationText = (key: ChatPersonalizationTextKey, vars?: Record<string, string | number>) => string;
@@ -210,11 +160,11 @@ async function readCatalogSkill(skill: ChatSkill): Promise<string> {
 }
 
 /**
- * Loads a fresh snapshot for a new user turn and resolves the skills the user
- * invoked. Throws a user-facing message when loading fails or a requested
- * skill is unknown, so the caller can keep the unsent draft.
+ * Loads a fresh snapshot for a new user turn and resolves the skills selected
+ * via `/skills`. Throws a user-facing message when loading fails or a chosen
+ * skill is missing, so the caller can keep the unsent draft.
  */
-export async function prepareTurnPersonalization(text: string, selectedIds: string[], signal: AbortSignal, pt: PersonalizationText): Promise<TurnPersonalization> {
+export async function prepareTurnPersonalization(selectedIds: string[], signal: AbortSignal, pt: PersonalizationText): Promise<TurnPersonalization> {
   let context;
   try {
     context = await getChatPersonalization();
@@ -223,8 +173,7 @@ export async function prepareTurnPersonalization(text: string, selectedIds: stri
   }
   signal.throwIfAborted();
   const catalog = context.skills.filter((skill) => isSafeSkillId(skill.id));
-  const selection = resolveSkillSelection(text, selectedIds, catalog);
-  if (selection.unknownNames.length > 0) throw new Error(pt("unknownSkill", { names: selection.unknownNames.map((name) => `$${name}`).join(", ") }));
+  const selection = resolveSkillSelection(selectedIds, catalog);
   if (selection.missingIds.length > 0) throw new Error(pt("skillUnavailable", { names: selection.missingIds.join(", ") }));
   const reads = new Map<string, string>();
   const invoked: InvokedSkill[] = [];

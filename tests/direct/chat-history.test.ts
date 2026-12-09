@@ -27,17 +27,17 @@ test("chat history contracts", async () => {
   assert.equal(empty.threads.length, 1);
   assert.equal(defined(empty.threads[0]).id, "thread-1000");
   assert.equal(defined(empty.threads[0]).systemPrompt, "");
-  const boundStore = storage();
-  const boundWorkspace = defaultChatWorkspace(1200);
-  defined(boundWorkspace.threads[0]).projectBinding = { id: 'synthetic-project', updatedAt: 1100 };
-  defined(boundWorkspace.threads[0]).systemPrompt = 'Conversation override after project application';
-  saveChatWorkspace(boundWorkspace, boundStore);
-  const reloadedBinding = defined(loadChatWorkspace(boundStore).threads[0]);
-  assert.deepEqual(reloadedBinding.projectBinding, { id: 'synthetic-project', updatedAt: 1100 });
-  assert.equal(reloadedBinding.systemPrompt, 'Conversation override after project application');
-  boundStore.setItem(CHAT_WORKSPACE_KEY, JSON.stringify({ ...boundWorkspace, threads: [{ ...defined(boundWorkspace.threads[0]), projectBinding: { id: [], updatedAt: 'unknown' } }] }));
-  assert.equal(defined(loadChatWorkspace(boundStore).threads[0]).projectBinding, undefined);
-  assert.equal(defined(loadChatWorkspace(boundStore).threads[0]).systemPrompt, 'Conversation override after project application');
+  const obsoleteBindingStore = storage();
+  const obsoleteBindingWorkspace = defaultChatWorkspace(1200);
+  const obsoleteBindingThread = {
+    ...defined(obsoleteBindingWorkspace.threads[0]),
+    projectBinding: { id: 'synthetic-project', updatedAt: 1100 },
+    systemPrompt: 'Conversation instructions kept after project removal',
+  };
+  obsoleteBindingStore.setItem(CHAT_WORKSPACE_KEY, JSON.stringify({ ...obsoleteBindingWorkspace, threads: [obsoleteBindingThread] }));
+  const reloadedWithoutBinding = defined(loadChatWorkspace(obsoleteBindingStore).threads[0]);
+  assert.equal('projectBinding' in reloadedWithoutBinding, false);
+  assert.equal(reloadedWithoutBinding.systemPrompt, 'Conversation instructions kept after project removal');
   assert.equal(titleFromMessage("  Explain local inference\nwith details "), "Explain local inference with details");
   assert.equal(titleFromMessage(""), "New conversation");
   assert.equal(titleFromMessage("긴 대화 제목을 생략하지 않습니다. ".repeat(20)), "긴 대화 제목을 생략하지 않습니다. ".repeat(20).trim());
@@ -290,7 +290,6 @@ test("configured empty conversations survive beside an active used conversation"
     { systemPrompt: "Synthetic instructions" },
     { useDefaultSystemPrompt: false },
     { mediaBeforeText: true },
-    { projectBinding: { id: "synthetic-project", updatedAt: 1 } },
   ]) {
     const configured = { ...draft, ...configuration };
     saveChatWorkspace({ activeThreadId: used.id, threads: [configured, used, createChatThread(3, "pristine")] }, storage);

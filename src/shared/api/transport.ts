@@ -8,7 +8,7 @@ const layoutReads = new Set([
   "rt_list", "rt_latest", "rt_probe", "rt_pending_downloads", "provider_catalog", "provider_runtimes", "provider_runtime_options", "provider_option_schema",
   "snapshot_model_name", "mcp_list_servers", "mcp_list_tools", "api_server_status", "anthropic_gateway_status",
   "hf_search_models", "hf_model_files", "hf_token_status", "hf_pending_downloads", "hf_installed_files", "hf_installed_snapshots",
-  "read_document_binding", "performance_bench_admission", "benchmark_history_list", "benchmark_sharing_owned_list",
+  "performance_bench_admission", "benchmark_history_list", "benchmark_sharing_owned_list",
   "launch_at_login", "personalization_read_agents",
 ]);
 

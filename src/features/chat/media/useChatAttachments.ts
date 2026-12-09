@@ -178,6 +178,12 @@ export function useChatAttachments({ visionReady, modalities, setError, audioPre
     await importAttachment(api.pickAttachment);
   };
 
+  /** A path typed after `@` takes the picker's import path once the user approves it natively. */
+  const attachTypedPath = async (path: string) => {
+    if (pendingDrop.current) return;
+    await importAttachment(() => api.selectTypedAttachment(path));
+  };
+
   const addDroppedAttachments = (id: string, count: number) => {
     if (!Number.isInteger(count) || count < 1 || count > 64) {
       setError(translate(locale, "chat.attachmentError", { error: translate(locale, "chat.attachmentInvalidDrop") }));
@@ -287,6 +293,6 @@ export function useChatAttachments({ visionReady, modalities, setError, audioPre
 
   return {
     attachments, documents, attachmentStatus, setAttachments, setDocuments,
-    addAttachment, addDroppedAttachments, addPastedImages, removeAttachment, removeDocument, clearComposerAttachments,
+    addAttachment, attachTypedPath, addDroppedAttachments, addPastedImages, removeAttachment, removeDocument, clearComposerAttachments,
   };
 }

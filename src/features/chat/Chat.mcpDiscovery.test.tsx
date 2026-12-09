@@ -39,18 +39,22 @@ it.each(['success', 'failure'] as const)('retains a request error when an earlie
       modalities: { text: true, image: false, audio: false, video: false }, tasks: ['generate'],
       chat_supported: true, tools_auto: false, tool_parser: false, request_fields: {} } };
   render(<I18nProvider initialLocale="en"><ChatPanel store={store} /></I18nProvider>);
-  const summary = screen.getByText('MCP tools');
-  fireEvent.click(summary);
-  fireEvent.click(screen.getByRole('button', { name: 'Load MCP tools' }));
-  await screen.findByLabelText('Synthetic tools · echo');
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Load MCP tools' })).toBeEnabled());
+  const composer = screen.getByLabelText('Chat message');
+  fireEvent.change(composer, { target: { value: '/mcp' } });
+  fireEvent.keyDown(composer, { key: 'Enter' });
+  await screen.findByRole('option', { name: 'Synthetic tools · echo' });
+  fireEvent.keyDown(composer, { key: 'Escape' });
 
   let complete!: (value: api.McpTool[]) => void;
   let fail!: (cause: Error) => void;
   vi.mocked(api.mcpListTools).mockImplementationOnce(() => new Promise((resolve, reject) => { complete = resolve; fail = reject; }));
-  fireEvent.click(screen.getByRole('button', { name: 'Load MCP tools' }));
+
+  fireEvent.change(composer, { target: { value: '/mcp' } });
+  fireEvent.keyDown(composer, { key: 'Enter' });
   await waitFor(() => expect(api.mcpListTools).toHaveBeenCalledTimes(2));
-  fireEvent.change(screen.getByLabelText('Chat message'), { target: { value: 'Synthetic tool request' } });
+  fireEvent.keyDown(composer, { key: 'Escape' });
+
+  fireEvent.change(composer, { target: { value: 'Synthetic tool request' } });
   fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
   const log = within(screen.getByRole('log', { name: 'Conversation' }));
   await log.findByText(requestError);
@@ -63,8 +67,8 @@ it.each(['success', 'failure'] as const)('retains a request error when an earlie
   expect(log.getByText(requestError)).toBeInTheDocument();
   if (outcome === 'failure') {
     expect(screen.getByText('MCP tool discovery failed: Synthetic tools (fixture): Synthetic discovery unavailable')).toBeInTheDocument();
-    fireEvent.click(summary);
-    fireEvent.click(screen.getByRole('button', { name: 'Load MCP tools' }));
+    fireEvent.change(composer, { target: { value: '/mcp' } });
+    fireEvent.keyDown(composer, { key: 'Enter' });
     await waitFor(() => expect(screen.queryByText('MCP tool discovery failed: Synthetic tools (fixture): Synthetic discovery unavailable')).not.toBeInTheDocument());
     expect(log.getByText(requestError)).toBeInTheDocument();
   }

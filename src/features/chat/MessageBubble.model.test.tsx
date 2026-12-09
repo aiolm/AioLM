@@ -15,6 +15,9 @@ it('displays the recorded model and icon with a readable filename', () => {
   expect(screen.getByText('Qwen-example.gguf')).toBeVisible();
   expect(screen.getByText('응답 모델:')).toBeInTheDocument();
   expect(container.querySelector('.model-family-icon')).toHaveAttribute('src', '/model-icons/qwen.svg');
+  const bubbleEl = container.querySelector('.chat-bubble-assistant')!;
+  const modelMeta = container.querySelector('.chat-message-model')!;
+  expect(Boolean(bubbleEl.compareDocumentPosition(modelMeta) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
 });
 
 it('displays the recorded snapshot model instead of its immutable revision directory', () => {

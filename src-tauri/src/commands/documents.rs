@@ -1,5 +1,6 @@
 //! Native document and image selection, extraction and bounded reads.
 mod grants;
+pub(crate) mod typed_path;
 use super::files::open_verified_file;
 use crate::error::AppError;
 use crate::state::AppState;
@@ -97,6 +98,35 @@ fn document_extension(path: &Path) -> bool {
         .is_some_and(|value| DOCUMENT_EXTENSIONS.contains(&value.to_ascii_lowercase().as_str()))
 }
 
+/// Bytes inspected to decide whether a file without a known document
+/// extension (`.jsonl`, `.lock`, `Makefile`, `.gitignore`) is plain text.
+const TEXT_SNIFF_BYTES: usize = 8 * 1024;
+
+/// Plain text has no NUL byte and decodes as UTF-8; a character cut at the
+/// sniff boundary still counts. Size and extraction limits apply when read.
+fn looks_like_text(path: &Path) -> bool {
+    let Ok(file) = fs::File::open(path) else {
+        return false;
+    };
+    let mut head = Vec::with_capacity(TEXT_SNIFF_BYTES);
+    if file
+        .take(TEXT_SNIFF_BYTES as u64)
+        .read_to_end(&mut head)
+        .is_err()
+        || head.contains(&0)
+    {
+        return false;
+    }
+    match std::str::from_utf8(&head) {
+        Ok(_) => true,
+        Err(error) => error.error_len().is_none() && head.len() == TEXT_SNIFF_BYTES,
+    }
+}
+
+fn readable_document(path: &Path) -> bool {
+    document_extension(path) || looks_like_text(path)
+}
+
 enum AttachmentSelection {
     Media,
     Document,
@@ -108,12 +138,16 @@ fn resolve_attachment_selection(path: &Path) -> Result<(PathBuf, AttachmentSelec
         .map_err(|error| AppError::io("cannot select attachment", &error))?;
     let selection = if crate::media::mime(&canonical).is_some() {
         AttachmentSelection::Media
-    } else if document_extension(&canonical) {
+    } else if readable_document(&canonical) {
         AttachmentSelection::Document
     } else {
-        return Err(AppError::validation(
-            "unsupported attachment type; choose an image or document",
-        ));
+        let name = canonical
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        return Err(AppError::validation(format!(
+            "unsupported attachment type: {name} is not an image, audio, video, or text document"
+        )));
     };
     Ok((canonical, selection))
 }
@@ -424,7 +458,7 @@ fn ensure_selected_document_path(
             "document path was not selected by the native picker",
         ));
     }
-    if !document_extension(&canonical) {
+    if !readable_document(&canonical) {
         return Err(AppError::validation(
             "unsupported document type; choose a text, DOCX, or PDF document",
         ));
@@ -503,25 +537,6 @@ pub(crate) async fn read_document_text(
         *selected = None;
         canonical
     };
-    read_document_path(canonical).await
-}
-
-#[tauri::command]
-pub(crate) async fn read_document_binding(path: String) -> Result<String, AppError> {
-    let canonical = ensure_document_binding_path(Path::new(path.trim()))?;
-    grants::document_grants()?.authorize(&canonical, || {
-        let description = format!(
-            "Allow AioLM to read this document for project context?\n\n{}\n\nThis permission is remembered for this path.",
-            canonical.display()
-        );
-        async move { crate::native_confirm::confirm("Allow project document", &description).await }
-    }).await?;
-    // Approval can remain open while the filesystem changes.
-    if ensure_document_binding_path(&canonical)? != canonical {
-        return Err(AppError::validation(
-            "document binding changed while awaiting approval",
-        ));
-    }
     read_document_path(canonical).await
 }
 
@@ -695,6 +710,33 @@ mod tests {
     }
 
     #[test]
+    fn text_detection_accepts_utf8_without_nul_and_rejects_binary() {
+        let root = std::env::temp_dir().join(format!("aiolm-text-sniff-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let write = |name: &str, bytes: &[u8]| {
+            let path = root.join(name);
+            fs::write(&path, bytes).unwrap();
+            path
+        };
+        assert!(looks_like_text(&write("events.jsonl", b"{\"a\":1}\n")));
+        assert!(looks_like_text(&write(
+            "Makefile",
+            "한글 target\n".as_bytes()
+        )));
+        assert!(!looks_like_text(&write("program.exe", b"MZ\0\0program")));
+        assert!(!looks_like_text(&write("latin1.cfg", b"caf\xe9\n")));
+        // A character cut by the sniff window is still text.
+        let mut long = vec![b'a'; TEXT_SNIFF_BYTES - 1];
+        long.extend_from_slice("é".as_bytes());
+        assert!(looks_like_text(&write("long.log2", &long)));
+        assert!(!looks_like_text(&root.join("missing.txt")));
+        assert!(!looks_like_text(&root));
+        let (_, selection) = resolve_attachment_selection(&root.join("events.jsonl")).unwrap();
+        assert!(matches!(selection, AttachmentSelection::Document));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn unified_attachment_selection_grants_only_the_matching_reader() {
         let root =
             std::env::temp_dir().join(format!("aiolm-attachment-path-{}", uuid::Uuid::new_v4()));
@@ -726,7 +768,8 @@ mod tests {
 
         let state = AppState::default();
         let unsupported = root.join("program.exe");
-        fs::write(&unsupported, b"unsupported").expect("write unsupported attachment");
+        fs::write(&unsupported, b"MZ\0\0unsupported program")
+            .expect("write unsupported attachment");
         assert!(grant_selected_attachment(&state, &unsupported).is_err());
         assert!(state
             .selected_image
@@ -828,9 +871,10 @@ mod tests {
         let document = root.join("selected.txt");
         let image = root.join("selected.png");
         let unsupported = root.join("program.exe");
-        for path in [&document, &image, &unsupported] {
+        for path in [&document, &image] {
             fs::write(path, b"synthetic selection").unwrap();
         }
+        fs::write(&unsupported, b"MZ\0\0synthetic program").unwrap();
         let state = AppState::default();
         grant_selected_attachment(&state, &document).unwrap();
         grant_selected_attachment(&state, &image).unwrap();

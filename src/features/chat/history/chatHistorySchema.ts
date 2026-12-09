@@ -11,7 +11,14 @@ const PERSISTED_TEXT_LIMIT = 16 * 1024;
 const PERSISTED_REASONING_LIMIT = 16 * 1024;
 const PERSISTED_MESSAGES_LIMIT = 100;
 const PERSISTED_THREADS_LIMIT = 100;
+const PERSISTED_SESSION_ID_LIMIT = 128;
 const PERSISTED_RAW_LIMIT = 4 * 1024 * 1024;
+
+function sanitizeSessionId(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed.slice(0, PERSISTED_SESSION_ID_LIMIT) : undefined;
+}
 
 function validImage(value: unknown): value is ImageAttachment {
   if (value === null || typeof value !== "object") return false;
@@ -109,16 +116,14 @@ export function normalizeThread(value: unknown): ChatThread | null {
   const thread = value as Partial<ChatThread>;
   if (typeof thread.id !== "string" || !thread.id || typeof thread.title !== "string") return null;
   if (!Array.isArray(thread.messages) || !thread.messages.every(validMessage)) return null;
+  const sessionId = sanitizeSessionId(thread.sessionId);
   return {
     id: thread.id,
     title: thread.title.trim() || "New conversation",
     systemPrompt: typeof thread.systemPrompt === "string" ? thread.systemPrompt : "You are a helpful assistant.",
     ...(thread.useDefaultSystemPrompt === false ? { useDefaultSystemPrompt: false } : {}),
     ...(thread.mediaBeforeText === true ? { mediaBeforeText: true } : {}),
-    ...(thread.projectBinding && typeof thread.projectBinding.id === 'string'
-      && thread.projectBinding.id.length > 0 && thread.projectBinding.id.length <= 256
-      && typeof thread.projectBinding.updatedAt === 'number' && Number.isFinite(thread.projectBinding.updatedAt)
-      ? { projectBinding: { id: thread.projectBinding.id, updatedAt: thread.projectBinding.updatedAt } } : {}),
+    ...(sessionId ? { sessionId } : {}),
     createdAt: typeof thread.createdAt === "number" ? thread.createdAt : Date.now(),
     updatedAt: typeof thread.updatedAt === "number" ? thread.updatedAt : Date.now(),
     messages: thread.messages,
@@ -149,8 +154,11 @@ export function parseWorkspace(raw: string | null): ChatWorkspace | null {
 }
 
 export function safeThread(thread: ChatThread, nativeRuntime: boolean): ChatThread {
+  const { sessionId: rawSessionId, ...rest } = thread;
+  const sessionId = sanitizeSessionId(rawSessionId);
   return {
-    ...thread,
+    ...rest,
+    ...(sessionId ? { sessionId } : {}),
     systemPrompt: thread.systemPrompt.slice(0, PERSISTED_TEXT_LIMIT),
     messages: thread.messages.slice(-PERSISTED_MESSAGES_LIMIT).map((message, index, kept) => {
       const safeMessage: ChatHistoryMessage = {
@@ -210,7 +218,6 @@ export function isPristineThread(thread: ChatThread): boolean {
     && !thread.systemPrompt.trim()
     && thread.useDefaultSystemPrompt !== false
     && thread.mediaBeforeText !== true
-    && thread.projectBinding === undefined
     && thread.title === "New conversation";
 }
 

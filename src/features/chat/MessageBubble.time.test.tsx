@@ -54,7 +54,12 @@ describe('message bubble time', () => {
     expect(sent.getAttribute('title')).toContain('December 6, 2026');
 
     rerender(bubble({ role: 'assistant', content: 'Answer', model: 'Qwen-example.gguf', createdAt: TODAY }));
-    expect(screen.getByText('2:05 PM').closest('.chat-message-model')).not.toBeNull();
+    const modelMeta = screen.getByText('2:05 PM').closest('.chat-message-model');
+    expect(modelMeta).not.toBeNull();
+    const bubbleEl = container.querySelector('.chat-bubble-assistant')!;
+    const footerEl = container.querySelector('.chat-message-footer')!;
+    expect(Boolean(bubbleEl.compareDocumentPosition(modelMeta!) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(Boolean(modelMeta!.compareDocumentPosition(footerEl) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
   });
 
   it('leaves older messages without a time unchanged', () => {

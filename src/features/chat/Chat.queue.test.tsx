@@ -15,7 +15,6 @@ vi.mock("../../shared/api/index", () => ({
   isNativeRuntimeAvailable: vi.fn(() => false),
   pickAttachment: vi.fn(),
   readDocumentText: vi.fn(),
-  readDocumentBinding: vi.fn(),
   readImageData: vi.fn(),
   importMedia: vi.fn(),
   embedText: vi.fn(),

@@ -10,12 +10,10 @@ import { providerCopy } from '../../shared/i18n/providerCopy';
 import { modelSettingsCopy } from "../../shared/i18n/modelSettingsCopy";
 import { formatModelLabel, isModelFilePath, normalizeDisplayPath } from "../../shared/lib/displayPaths";
 import { chatRetryCopy, chatRetryToolsCopy } from "./copy/chatRetryCopy";
-import ChatSkillPicker from "./ChatSkillPicker";
 import { dismissPersonalizationWarnings, useVisiblePersonalizationWarnings } from "./context/personalizationWarningDismissal";
 import { embeddingSessionLabel, embeddingSessionPath } from './context/embeddingTarget';
 import { embeddingTargetCopy } from './copy/embeddingTargetCopy';
 import { mediaPreparationCopy } from './copy/mediaPreparationCopy';
-import { projectChatBindingCopy } from './copy/projectChatBindingCopy';
 import FeedbackBanner from '../../shared/ui/FeedbackBanner';
 import PanelFeedback from '../../shared/ui/PanelFeedback';
 import { displayChatTitle } from './history/chatThreadTitle';
@@ -23,18 +21,19 @@ import { chatPersistenceCopy } from './copy/chatPersistenceCopy';
 import { LocalTaskCancelButton } from '../../shared/ui/TaskCancellation';
 import { chatTurnOwnerCopy } from './copy/chatTurnOwnerCopy';
 import { useChatPanelController, type ChatPanelProps } from './useChatPanelController';
+import { isNativeRuntimeAvailable } from '../../shared/api/transport';
 
-export default function ChatPanel({ store, preferences, onOpenModels, onDiscoverModels, active = true, threadRequest = null }: ChatPanelProps) {
+export default function ChatPanel({ store, preferences, onOpenModels, onDiscoverModels, active = true, preferredSessionId, threadRequest = null }: ChatPanelProps) {
   const {
     t, locale, ct, pt, modelSettings, phase, input, setInput, copied, composerDropRef, composerTextareaRef, isDragOver,
     session: {
-      selectedSessionId, setSelectedSessionId, selectedStatus, sessionOptions,
+      selectedSessionId, selectedStatus, sessionOptions,
       embeddingSelection, setEmbeddingSelection, availableEmbeddingSessions,
       audioSessionId, setAudioSessionId, videoFrames, setVideoFrames, speechSessions,
-      serverOn, visionReady, configuredModel, model, effectiveConfig,
+      serverOn, visionReady, configuredModel, model,
     },
     sessionLoad: { startingSession, sessionLoadNotice, openModelSettings, startSelectedSession, cancelSelectedSessionLoad },
-    attachmentState: { attachments, documents, attachmentStatus, addAttachment, addPastedImages, removeAttachment, removeDocument },
+    attachmentState: { attachments, documents, attachmentStatus, addAttachment, attachTypedPath, addPastedImages, removeAttachment, removeDocument },
     mcp: { mcpCatalog, mcpCatalogLoaded, selectedMcpTools, loadingMcpTools, mcpError, dismissMcpError, refreshMcpTools, toggleMcpTool, selectAllMcpTools, clearMcpTools, mcpDefinitions },
     skills,
     threads: {
@@ -47,20 +46,17 @@ export default function ChatPanel({ store, preferences, onOpenModels, onDiscover
       contextWarning, personalizationWarnings, contextSources, aborting, pendingToolCall, toolCallInProgress, streamingDraftStore,
       canRetry, retryUnavailable, setError, send, approvePendingTool, rejectPendingTool,
     },
-    project: {
-      projectName: activeProjectName, documentsLoading: projectDocumentsLoading,
-      documentsError: projectDocumentsError, retryDocuments: retryProjectDocuments,
-    },
     scroll: { scrollRef, onDraftRendered, onScrollAtBottomChange, showScrollToBottom, scrollToBottom },
     retry: { retryTools, restoreRetryTools },
     visiblePhase, visibleError, uiError, setUiError, requireIdle, incompatibleMedia, chatSupported, generates,
     chatUnavailable, canSend, canEditMessages, canRegenerate, disabled, loadingModel, closeThreadPanel, startNewThread,
-    copyMessage, editUserMessage, regenerateLast, continueLast, sendMessage,
+    copyMessage, editUserMessage, regenerateLast, continueLast, sendMessage, selectChatSession,
+    settingsOpenRevision, openConversationSettings, composerNotice, copyConversation, compactConversation,
+    canRegenerateLast, canContinueLast, canCompact,
     enterToSend, onKeyDown, lastMessage, responseState, recoverable, queueState,
-  } = useChatPanelController({ store, preferences, onOpenModels, active, threadRequest });
+  } = useChatPanelController({ store, preferences, onOpenModels, active, preferredSessionId, threadRequest });
   const embeddingCopy = embeddingTargetCopy[locale];
   const mediaCopy = mediaPreparationCopy[locale];
-  const projectCopy = projectChatBindingCopy[locale];
   const ownerCopy = chatTurnOwnerCopy[locale];
   const pickerWarnings = useVisiblePersonalizationWarnings(skills.warnings);
   const turnWarnings = useVisiblePersonalizationWarnings(personalizationWarnings);
@@ -215,15 +211,12 @@ export default function ChatPanel({ store, preferences, onOpenModels, onDiscover
             threadPanelOpen={threadPanelOpen}
             setThreadPanelOpen={setThreadPanelOpen}
             activeThread={activeThread}
-            activeProjectName={activeProjectName}
             phase={phase}
             targetBusy={pendingToolCall !== null || startingSession}
             threadFieldsLocked={viewingLiveThread && (phase !== 'idle' || pendingToolCall !== null)}
+            openSettingsRevision={settingsOpenRevision}
             onUpdateThread={updateActiveThread}
-            sessionLabel={t("ui.sessionsTitle")}
-            sessionOptions={sessionOptions}
-            selectedSessionId={selectedSessionId}
-            embedding={selectedStatus.engine || availableEmbeddingSessions.length ? {
+            embedding={(serverOn && selectedStatus.engine) || availableEmbeddingSessions.length ? {
               label: embeddingCopy.label, hint: embeddingCopy.hint, value: embeddingSelection,
               options: [{ value: 'auto', label: embeddingCopy.auto }, { value: 'lexical', label: embeddingCopy.lexical },
                 ...availableEmbeddingSessions.map(session => ({ value: session.id, label: embeddingSessionLabel(session), description: embeddingSessionPath(session) })),
@@ -231,9 +224,6 @@ export default function ChatPanel({ store, preferences, onOpenModels, onDiscover
                   ? [{ value: embeddingSelection, label: `${embeddingCopy.unavailable} · ${embeddingSelection}` }] : [])],
               onChange: value => { if (requireIdle()) setEmbeddingSelection(value); },
             } : undefined}
-            model={model || configuredModel}
-            runtimeConfig={selectedStatus.engine ? { ...effectiveConfig, active_provider: selectedStatus.engine.provider, active_runtime: selectedStatus.engine.runtime_id } : effectiveConfig}
-            onSelectSession={(id) => { if (!startingSession && requireIdle()) { setSelectedSessionId(id); skills.clearSelectedSkills(); } }}
             ct={ct}
             mediaControls={
               <fieldset className="chat-media-controls" aria-describedby="chat-media-preprocessing-hint">
@@ -288,8 +278,6 @@ export default function ChatPanel({ store, preferences, onOpenModels, onDiscover
             {saveFailed && <FeedbackBanner tone="error" action={{ label: chatPersistenceCopy[locale].retry, onClick: retrySave }}>{chatPersistenceCopy[locale].failed}</FeedbackBanner>}
             {uiError && <FeedbackBanner tone="error" onDismiss={() => setUiError(null)}>{uiError}</FeedbackBanner>}
             {mcpError && <FeedbackBanner tone="error" onDismiss={dismissMcpError}>{mcpError}</FeedbackBanner>}
-            {viewingLiveThread && projectDocumentsLoading && <FeedbackBanner tone="info">{projectCopy.loading}</FeedbackBanner>}
-            {viewingLiveThread && projectDocumentsError && <FeedbackBanner tone="error" action={{ label: projectCopy.retry, onClick: retryProjectDocuments }}>{projectDocumentsError}</FeedbackBanner>}
           </PanelFeedback>
           {!viewingLiveThread && liveThread && <div className="chat-owner-banner">
             <button type="button" className="app-button app-button--secondary" onClick={() => selectThread(liveThread)}>{ownerCopy.returnTo}</button>
@@ -331,7 +319,7 @@ export default function ChatPanel({ store, preferences, onOpenModels, onDiscover
             disabled={disabled}
             phase={phase}
             loadingModel={loadingModel}
-            onAddAttachment={() => void addAttachment()}
+            onAddAttachment={() => addAttachment()}
             onStop={queueState.stopByUser}
             aborting={aborting}
             onSend={sendMessage}
@@ -341,12 +329,40 @@ export default function ChatPanel({ store, preferences, onOpenModels, onDiscover
             responseWithoutOutput={lastMessage?.role === 'assistant' && !lastMessage.content && !lastMessage.reasoning}
             responseFinishReason={lastMessage?.finishReason}
             ct={ct}
-            skillPicker={<ChatSkillPicker native={skills.native} catalog={skills.catalog} warnings={pickerWarnings} onDismissWarnings={() => dismissPersonalizationWarnings(skills.warnings)} loadError={skills.loadError} loading={skills.loading} loaded={skills.loaded} selectedSkillIds={skills.selectedSkillIds} onToggleSkill={skills.toggleSkill} onRefresh={() => void skills.refreshSkills()} locked={phase !== "idle" || pendingToolCall !== null} closeLabel={ct("close")} pt={pt} />}
+            skills={{
+              native: skills.native,
+              catalog: skills.catalog,
+              warnings: pickerWarnings,
+              loadError: skills.loadError,
+              loading: skills.loading,
+              loaded: skills.loaded,
+              selectedSkillIds: skills.selectedSkillIds,
+              onToggleSkill: skills.toggleSkill,
+              onRefresh: () => void skills.refreshSkills(),
+              onDismissWarnings: () => dismissPersonalizationWarnings(skills.warnings),
+              pt,
+            }}
             selectedSkills={skills.selectedSkills}
             onRemoveSkill={skills.toggleSkill}
             skillsLocked={phase !== "idle" || pendingToolCall !== null}
             selectedSkillsLabel={pt("selectedSkills")}
             removeSkillLabel={pt("removeSkill")}
+            onAttachPath={isNativeRuntimeAvailable() ? (path) => void attachTypedPath(path) : undefined}
+            commands={{
+              onNewThread: startNewThread,
+              onRetry: handleRetry,
+              canRetry: viewingLiveThread && recoverable && canRetry,
+              onRegenerate: regenerateLast,
+              canRegenerate: canRegenerateLast,
+              onContinue: continueLast,
+              canContinue: canContinueLast,
+              onOpenSettings: openConversationSettings,
+              onCopyConversation: () => void copyConversation(),
+              canCopyConversation: viewMessages.length > 0,
+              onCompact: (focus) => void compactConversation(focus),
+              canCompact,
+            }}
+            composerNotice={composerNotice}
             queue={queueState.queue}
             steering={queueState.steering}
             queuePaused={queueState.queuePaused}
@@ -359,6 +375,13 @@ export default function ChatPanel({ store, preferences, onOpenModels, onDiscover
             onSteerQueued={queueState.steerQueued}
             onRemoveQueued={queueState.removeQueued}
             onResumeQueue={queueState.resumeQueue}
+            sessionTarget={{
+              label: t("ui.sessionsTitle"),
+              options: sessionOptions,
+              value: selectedSessionId,
+              disabled: startingSession,
+              onChange: selectChatSession,
+            }}
           />}
         </div>
       </div>

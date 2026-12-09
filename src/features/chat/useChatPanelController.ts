@@ -21,12 +21,13 @@ import { useChatSkills } from './useChatSkills';
 import { canPrepareAttachment } from './media/mediaPreprocessing';
 import { chatTemplateCopy } from './copy/chatTemplateCopy';
 import { chatTaskCopy } from './copy/chatTaskCopy';
-import { useProjectChatBinding } from './useProjectChatBinding';
 import { displayChatTitle, isGeneratedChatTitle } from './history/chatThreadTitle';
 import { useChatSession } from './useChatSession';
 import { useChatSessionLoad } from './useChatSessionLoad';
 import { useChatScroll } from './useChatScroll';
 import { useChatRetryTools } from './send/useChatRetryTools';
+import { formatConversationMarkdown } from './history/chatMarkdownExport';
+import { chatComposerPaletteCopy } from './copy/chatComposerPaletteCopy';
 
 export interface ChatPanelProps {
   store: AppStore;
@@ -34,17 +35,17 @@ export interface ChatPanelProps {
   onOpenModels?: () => void;
   onDiscoverModels?: () => void;
   active?: boolean;
+  preferredSessionId?: string;
   threadRequest?: { id: string; revision: number } | null;
 }
 
-export function useChatPanelController({ store, preferences, onOpenModels, active = true, threadRequest = null }: ChatPanelProps) {
+export function useChatPanelController({ store, preferences, onOpenModels, active = true, preferredSessionId, threadRequest = null }: ChatPanelProps) {
   const { t, locale } = useI18n();
   const modelSettings = useModelSettings();
   const ct = useCallback((key: ChatTextKey) => t(`chat.${key}`), [t]);
   const pt = useCallback((key: ChatPersonalizationTextKey, vars?: Record<string, string | number>) => chatPersonalizationText(locale, key, vars), [locale]);
   const [phase, setPhase] = useState<ChatPhase>('idle');
   const [input, setInput] = useState('');
-  const [composerRevision, setComposerRevision] = useState(0);
   const [uiError, setUiError] = useState<string | null>(null);
   // Messages written while a turn could not start yet. They belong to the live
   // conversation; `steering` goes first and interrupts whatever is running.
@@ -59,9 +60,12 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
   const queueCopy = chatQueueCopy[locale];
   const [copiedMessage, showCopied] = useFlashMessage(1800);
   const copied = copiedMessage === null ? null : Number(copiedMessage);
-  const session = useChatSession({ store, active, modelSettings, t, locale });
+  const [composerNotice, showComposerNotice] = useFlashMessage(2400);
+  const [settingsOpenRevision, setSettingsOpenRevision] = useState(0);
+  const openConversationSettings = useCallback(() => setSettingsOpenRevision((revision) => revision + 1), []);
+  const session = useChatSession({ store, active, modelSettings, preferredSessionId, t, locale });
   const {
-    selectedSessionId, selectedStatus, embeddingSelection, embeddingChoice,
+    selectedSessionId, setSelectedSessionId, autoSelectSessionId, resolveThreadSessionId, selectedStatus, embeddingSelection, embeddingChoice,
     mediaOptions, serverOn, modalities, visionReady, baseUrl, apiKey, model, effectiveConfig,
   } = session;
   const composerDropRef = useRef<HTMLDivElement>(null);
@@ -99,7 +103,6 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
     setSteering(null);
     setQueuePaused(false);
     resetChatState();
-    setComposerRevision((revision) => revision + 1);
   };
 
   const threads = useChatThreads({ phase, hasPendingTurn: () => pendingToolCall !== null || hasQueued, requireIdle, onSwitchThread: resetComposer, defaultThreadTitle: ct('newConversation') });
@@ -131,7 +134,7 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
     selectedSkillIds: skills.selectedSkillIds, onSkillsAccepted: skills.clearSelectedSkills, locale,
     onQueuedNotSent: (message) => restoreUnsentRef.current(message),
   });
-  const { setError, error, aborting, pendingToolCall, toolCallInProgress, retryToolsMissing, sendQueued, regenerate, continueResponse, stop, rejectPendingTool, resetChatState } = turn;
+  const { setError, error, aborting, pendingToolCall, toolCallInProgress, retryToolsMissing, sendQueued, regenerate, continueResponse, compact, stop, rejectPendingTool, resetChatState } = turn;
 
   const visiblePhase = viewingLiveThread ? phase : 'idle';
   const visibleError = viewingLiveThread ? error : null;
@@ -142,11 +145,47 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
     onOpenModels, requireIdle, setError, ct,
   });
   const { startingSession } = sessionLoad;
-
-  const project = useProjectChatBinding({ workspace, setWorkspace, documents, setDocuments,
-    setSelectedTools: setSelectedMcpTools, composerRevision, phase,
-    hasPendingTurn: pendingToolCall !== null, locale });
-  const { documentsLoading: projectDocumentsLoading, documentsError: projectDocumentsError } = project;
+  const sessionSelectionLocked = phase !== 'idle' || pendingToolCall !== null || startingSession;
+  const restoredForThreadRef = useRef<{ threadId: string; sessionId: string | undefined } | null>(null);
+  const rememberThreadSession = (threadId: string, sessionId: string) => {
+    const normalized = sessionId.trim();
+    if (!threadId || !normalized) return;
+    if (threadId === msgsThreadId) {
+      restoredForThreadRef.current = { threadId, sessionId: normalized };
+    }
+    setWorkspace((current) => {
+      const target = current.threads.find((thread) => thread.id === threadId);
+      if (!target || target.sessionId === normalized) return current;
+      return {
+        ...current,
+        threads: current.threads.map((thread) => thread.id === threadId
+          ? { ...thread, sessionId: normalized }
+          : thread),
+      };
+    });
+  };
+  const selectChatSession = (id: string) => {
+    if (startingSession || !requireIdle()) return;
+    restoredForThreadRef.current = { threadId: msgsThreadId, sessionId: id };
+    setSelectedSessionId(id);
+    skills.clearSelectedSkills();
+    rememberThreadSession(msgsThreadId, id);
+  };
+  const liveThreadSessionId = liveThread?.sessionId;
+  useEffect(() => {
+    if (sessionSelectionLocked || !msgsThreadId) return;
+    const previous = restoredForThreadRef.current;
+    if (previous && previous.threadId === msgsThreadId && previous.sessionId === liveThreadSessionId) return;
+    restoredForThreadRef.current = { threadId: msgsThreadId, sessionId: liveThreadSessionId };
+    if (!liveThreadSessionId) return;
+    const nextSessionId = resolveThreadSessionId(liveThreadSessionId);
+    if (nextSessionId !== selectedSessionId) setSelectedSessionId(nextSessionId);
+  }, [sessionSelectionLocked, msgsThreadId, liveThreadSessionId, resolveThreadSessionId, selectedSessionId, setSelectedSessionId]);
+  useEffect(() => {
+    if (!sessionSelectionLocked && autoSelectSessionId && autoSelectSessionId !== selectedSessionId) {
+      setSelectedSessionId(autoSelectSessionId);
+    }
+  }, [sessionSelectionLocked, autoSelectSessionId, selectedSessionId, setSelectedSessionId]);
 
   const incompatibleMedia = attachments.some(attachment => {
     return !canPrepareAttachment(attachment, modalities ?? { text: true, image: visionReady, audio: false, video: false }, mediaOptions);
@@ -156,7 +195,7 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
   // A session that serves only other tasks (embeddings, transcription) is explained by those tasks, not as a missing chat template.
   const chatUnavailable = !serverOn ? null : !generates ? chatTaskCopy(locale, selectedStatus.engine?.tasks ?? []) : !chatSupported ? chatTemplateCopy[locale] : null;
   // Whether the live conversation can start a turn now, whoever is viewing it.
-  const turnReady = serverOn && chatSupported && !startingSession && !clearingWorkspace && generates && !!apiKey && !!model && !projectDocumentsLoading && !projectDocumentsError && phase === 'idle' && !pendingToolCall && !aborting && !store.busy;
+  const turnReady = serverOn && chatSupported && !startingSession && !clearingWorkspace && generates && !!apiKey && !!model && phase === 'idle' && !pendingToolCall && !aborting && !store.busy;
   const composerReady = !incompatibleMedia && attachmentStatus !== 'reading' && (!!input.trim() || attachments.length > 0 || documents.length > 0);
   const canSend = viewingLiveThread && turnReady && composerReady;
   const loadingModel = !serverOn && selectedStatus.state !== 'failed' && selectedStatus.state !== 'crashed' && (selectedStatus.state === 'starting' || store.busy || startingSession);
@@ -169,10 +208,10 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
   const turnBusy = phase !== 'idle' || pendingToolCall !== null;
   const busySubmit: ChatBusySubmit = preferences?.chat.busySubmit ?? 'queue';
   const canEditMessages = viewingLiveThread && phase === 'idle' && !pendingToolCall && !toolCallInProgress && !aborting;
-  const canRegenerate = viewingLiveThread && serverOn && chatSupported && !startingSession && !clearingWorkspace && generates && !!apiKey && !!model && !projectDocumentsLoading && !projectDocumentsError && phase === 'idle' && !pendingToolCall && !toolCallInProgress && !aborting && !store.busy;
+  const canRegenerate = viewingLiveThread && serverOn && chatSupported && !startingSession && !clearingWorkspace && generates && !!apiKey && !!model && phase === 'idle' && !pendingToolCall && !toolCallInProgress && !aborting && !store.busy;
   const disabled = !serverOn || !model || !apiKey;
   const { isDragOver } = useNativeAttachmentDrop({ targetRef: composerDropRef, active,
-    enabled: viewingLiveThread && !disabled && phase === 'idle' && pendingToolCall === null && attachmentStatus !== 'reading'
+    enabled: viewingLiveThread && phase === 'idle' && pendingToolCall === null && attachmentStatus !== 'reading'
       && !(documents.length >= 4 && attachments.length >= 4),
     onDrop: addDroppedAttachments, setError: setUiError, locale });
 
@@ -273,6 +312,7 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
     if (!canSend) return;
     setUiError(null);
     retitleLiveThread(input);
+    rememberThreadSession(msgsThreadId, selectedSessionId);
     void sendQueued(takeComposer());
   };
 
@@ -382,6 +422,7 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
     else setQueue((current) => current.filter((candidate) => candidate.id !== next.id));
     setUiError(null);
     retitleLiveThread(next.text);
+    rememberThreadSession(msgsThreadId, selectedSessionId);
     void sendQueued(next);
   };
   // Started only after the finished turn is written back: the next turn's
@@ -414,6 +455,28 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
   };
 
   const lastMessage = viewMessages.at(-1);
+  const canRegenerateLast = canRegenerate && viewMessages.length >= 2 && lastMessage?.role === 'assistant';
+  const canContinueLast = canRegenerate && lastMessage?.role === 'assistant' && lastMessage.finishReason === 'length';
+  const canCompact = viewingLiveThread && turnReady && msgs.length >= 2;
+  const copyConversation = useCallback(async () => {
+    if (viewMessages.length === 0) return;
+    try {
+      const markdown = formatConversationMarkdown(displayChatTitle(activeThread?.title, ct('newConversation')), viewMessages, locale);
+      await navigator.clipboard.writeText(markdown);
+      showComposerNotice(chatComposerPaletteCopy[locale].conversationCopied);
+    } catch (caught) {
+      setUiError(`${t('chat.requestFailed')}: ${errorMessage(caught)}`);
+    }
+  }, [activeThread?.title, ct, locale, showComposerNotice, t, viewMessages]);
+  const compactConversation = async (focus?: string) => {
+    if (!viewingLiveThread || !turnReady || msgs.length < 2) return;
+    setUiError(null);
+    rememberThreadSession(msgsThreadId, selectedSessionId);
+    const compactedCount = await compact(focus);
+    if (compactedCount !== null) {
+      showComposerNotice(chatComposerPaletteCopy[locale].compactedNotice.replace('{count}', String(compactedCount)));
+    }
+  };
   const responseState: 'failed' | 'interrupted' | 'tool-request' | 'complete' | 'none' = visibleError || lastMessage?.failed ? 'failed'
     : lastMessage?.interrupted ? 'interrupted'
     : lastMessage?.finishReason === 'tool_calls' || lastMessage?.toolRound ? 'tool-request'
@@ -428,10 +491,12 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
 
   return {
     t, locale, ct, pt, modelSettings, phase, input, setInput, copied, composerDropRef, composerTextareaRef, isDragOver,
-    session, sessionLoad, attachmentState, mcp, skills, threads, msgsThreadId, turn, project, scroll, retry,
+    session, sessionLoad, attachmentState, mcp, skills, threads, msgsThreadId, turn, scroll, retry,
     visiblePhase, visibleError, uiError, setUiError, ownerTitle, requireIdle, incompatibleMedia, chatSupported, generates,
     chatUnavailable, canSend, canEditMessages, canRegenerate, disabled, loadingModel, closeThreadPanel, startNewThread,
-    copyMessage, editUserMessage, regenerateLast, continueLast, sendMessage,
+    copyMessage, editUserMessage, regenerateLast, continueLast, sendMessage, selectChatSession,
+    settingsOpenRevision, openConversationSettings, composerNotice, copyConversation, compactConversation,
+    canRegenerateLast, canContinueLast, canCompact,
     enterToSend, onKeyDown, lastMessage, responseState, recoverable,
     queueState: {
       queue, steering, queuePaused, queuePauseReason, modelUnavailable, canQueue, turnBusy, busySubmit,

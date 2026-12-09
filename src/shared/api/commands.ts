@@ -27,9 +27,6 @@ export const saveConfig = (cfg: AppConfig, deletionRecord?: string, base?: AppCo
   invoke<AppConfig>("save_config", { cfg, ...(base ? { base } : {}), ...(deletionRecord ? { deletionRecord } : {}) });
 export const syncTrayState = (locale: string, modelState: string, modelName?: string | null) =>
   invoke<void>("sync_tray_state", { locale, modelState, modelName: modelName ?? null });
-export const projectExportJson = (contents: string, fileName?: string) =>
-  invoke<boolean>("project_export_json", { contents, fileName });
-export const projectImportJson = () => invoke<string | null>("project_import_json");
 
 export { listModelArtifacts as listModels } from './providers.ts';
 export const cancelModelScan = (scanId: string) => invoke<void>("cancel_model_scan", { scanId });
@@ -100,6 +97,15 @@ export const hfDownloadSnapshot = (
     ...(downloadId !== undefined ? { downloadId } : {}),
   });
 export const pickAttachment = () => invoke<string | null>("pick_attachment");
+export interface AttachmentDirectoryEntry {
+  name: string;
+  directory: boolean;
+}
+/** One level of folders and attachable files for `@path` completion; unreadable folders list nothing. */
+export const listAttachmentDirectory = (path: string) =>
+  invoke<AttachmentDirectoryEntry[]>('list_attachment_directory', { path });
+/** Grants a typed absolute or `~` path after native approval; `null` when the user declines. */
+export const selectTypedAttachment = (path: string) => invoke<string | null>('select_typed_attachment', { path });
 export interface AttachmentDropNotice {
   id: string | null;
   count: number;
@@ -150,8 +156,6 @@ export const extractVideoFrames = (reference: string, signal?: AbortSignal, maxF
   mediaOperation<VideoFrames>('extract_video_frames', { reference, maxFrames }, signal);
 export const pickDocument = () => invoke<string | null>("pick_document");
 export const readDocumentText = (path: string) => invoke<string>("read_document_text", { path });
-/** Restored paths may require native approval; denial rejects like an unavailable file. */
-export const readDocumentBinding = (path: string) => invoke<string>("read_document_binding", { path });
 
 export const mcpListServers = () => invoke<McpServer[]>("mcp_list_servers");
 export const mcpSaveServer = (server: McpServer) => invoke<McpServer[]>("mcp_save_server", { server });

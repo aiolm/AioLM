@@ -57,10 +57,10 @@ beforeEach(() => {
 
 describe('chat Enter and IME confirmation', () => {
   it.each([
-    { locale: 'en', hint: 'Message (Enter for newline; use the send button)', send: 'Send message' },
-    { locale: 'ko', hint: '메시지 (Enter 줄바꿈, 전송 버튼으로 전송)', send: '메시지 전송' },
-    { locale: 'ja', hint: 'メッセージ（Enterで改行、送信ボタンで送信）', send: 'メッセージを送信' },
-    { locale: 'zh', hint: '消息（Enter 换行，使用发送按钮发送）', send: '发送消息' },
+    { locale: 'en', hint: 'Message (/ commands, @ files · Enter for newline; use the send button)', send: 'Send message' },
+    { locale: 'ko', hint: '메시지 (/ 명령, @ 첨부 · Enter 줄바꿈, 전송 버튼으로 전송)', send: '메시지 전송' },
+    { locale: 'ja', hint: 'メッセージ（/ コマンド、@ 添付 · Enterで改行、送信ボタンで送信）', send: 'メッセージを送信' },
+    { locale: 'zh', hint: '消息（/ 命令、@ 附件 · Enter 换行，使用发送按钮发送）', send: '发送消息' },
   ] as const)('explains newline Enter and sends only with the button when Enter-to-send is off ($locale)', async ({ locale, hint, send }) => {
     const textarea = await composer(false, locale);
     expect(textarea).toHaveAttribute('placeholder', hint);
@@ -78,7 +78,7 @@ describe('chat Enter and IME confirmation', () => {
 
   it('consumes a WK replacement commit before Enter and sends only with the next Enter', async () => {
     const textarea = await composer();
-    expect(textarea).toHaveAttribute('placeholder', 'Message (Enter to send, Shift+Enter for newline)');
+    expect(textarea).toHaveAttribute('placeholder', 'Message (/ commands, @ files · Enter to send, Shift+Enter for newline)');
     koreanDraft(textarea);
     nativeInput(textarea, '한', 'insertReplacementText', '한');
     expect(fireEvent.keyDown(textarea, { key: 'Enter', keyCode: 13, isComposing: false })).toBe(false);

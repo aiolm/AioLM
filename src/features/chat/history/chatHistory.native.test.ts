@@ -78,7 +78,6 @@ describe("conversations in the data folder", () => {
     { systemPrompt: 'Synthetic instructions' },
     { useDefaultSystemPrompt: false },
     { mediaBeforeText: true },
-    { projectBinding: { id: 'synthetic-project', updatedAt: 1 } },
   ])('keeps configured empty conversations when another conversation becomes active: %j', async configuration => {
     const configured: ChatThread = { id: 'configured', title: 'New conversation', systemPrompt: '', messages: [], createdAt: 1, updatedAt: 1, ...configuration };
     const used = thread('used', 'Synthetic question', 2);
@@ -110,6 +109,18 @@ describe("conversations in the data folder", () => {
     expect(native.files.get(conversation.id)).toMatchObject({ useDefaultSystemPrompt: false, messages: [] });
     const loaded = await (await freshHistory()).loadChatWorkspaceAsync();
     expect(loaded.threads.find(item => item.id === conversation.id)?.useDefaultSystemPrompt).toBe(false);
+  });
+  it('preserves a conversation session selection across native save and load and omits blank values', async () => {
+    const remembered: ChatThread = { ...thread('remembered-session', 'Synthetic question', 1), sessionId: 'work' };
+    const blankSession = { ...thread('blank-session', 'Other question', 2), sessionId: '   ' };
+    const history = await freshHistory();
+    await history.loadChatWorkspaceAsync();
+    await history.saveChatWorkspaceAsync({ activeThreadId: remembered.id, threads: [remembered, blankSession] });
+    expect((native.files.get(remembered.id) as ChatThread).sessionId).toBe('work');
+    expect('sessionId' in (native.files.get(blankSession.id) as Record<string, unknown>)).toBe(false);
+    const loaded = await (await freshHistory()).loadChatWorkspaceAsync();
+    expect(loaded.threads.find(item => item.id === remembered.id)?.sessionId).toBe('work');
+    expect(loaded.threads.find(item => item.id === blankSession.id)?.sessionId).toBeUndefined();
   });
   it('preserves runtime finish reasons through native saving and a fresh history load', async () => {
     const conversation = thread('limits', 'Question');

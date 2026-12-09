@@ -66,8 +66,8 @@ export interface ChatThread {
   useDefaultSystemPrompt?: boolean;
   /** Explicit model compatibility choice; legacy conversations keep text first. */
   mediaBeforeText?: boolean;
-  /** Project defaults already applied; later turns keep conversation overrides. */
-  projectBinding?: { id: string; updatedAt: number };
+  /** Last selected runtime session for this conversation. */
+  sessionId?: string;
   createdAt: number;
   updatedAt: number;
   messages: ChatHistoryMessage[];

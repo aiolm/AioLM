@@ -5,7 +5,6 @@ import { I18nProvider } from '../../shared/i18n/i18n';
 import { createTestStore } from '../../testing/appStore';
 import { defined } from '../../testing/assertDefined';
 import { buildMcpFunctionNames } from '../mcp/mcpUtils';
-import { projectFromConfig, setActiveProjectId, writeProjects } from '../projects/projectStore';
 import ChatPanel from './Chat';
 import { loadChatWorkspace, saveChatWorkspace } from './history/chatHistory';
 import { createChatThread } from './history/chatWorkspace';
@@ -20,7 +19,6 @@ vi.mock('../../shared/api/index', () => ({
   sessionList: vi.fn(async () => []),
   normalizeSessionList: (value: unknown): unknown[] => Array.isArray(value) ? value : [],
   serverActivity: vi.fn(async () => undefined),
-  readDocumentBinding: vi.fn(),
   mcpListServers: vi.fn(),
   mcpListTools: vi.fn(),
   mcpCallTool: vi.fn(),
@@ -57,7 +55,6 @@ async function renderSaved(thread: ChatThread = { ...createChatThread(1, 'saved-
     <PanelFeedbackActivity hasActivity><summary>Activity</summary><PanelFeedbackOutlet /></PanelFeedbackActivity>
   </PanelFeedbackProvider> : panel}</I18nProvider>);
   await screen.findByRole('heading', { name: heading });
-  fireEvent.click(screen.getByText('MCP tools'));
   return { thread, log: within(screen.getByRole('log', { name: 'Conversation' })) };
 }
 
@@ -94,8 +91,11 @@ it('after a restart, offers to reload the tools a saved tool turn used instead o
   const retry = await log.findByRole('button', { name: 'Retry last message' });
   expect(api.mcpListServers).toHaveBeenCalledOnce();
   // Only the reply's own tool is restored; discovery does not choose every listed tool.
-  expect(screen.getByRole('checkbox', { name: 'Synthetic tools · slow_lookup' })).toBeChecked();
-  expect(screen.getByRole('checkbox', { name: 'Synthetic tools · other_lookup' })).not.toBeChecked();
+  fireEvent.change(screen.getByLabelText('Chat message'), { target: { value: '/mcp' } });
+  fireEvent.keyDown(screen.getByLabelText('Chat message'), { key: 'Enter' });
+  expect(screen.getByRole('option', { name: 'Synthetic tools · slow_lookup' })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('option', { name: 'Synthetic tools · other_lookup' })).toHaveAttribute('aria-selected', 'false');
+  fireEvent.keyDown(screen.getByLabelText('Chat message'), { key: 'Escape' });
 
   requestsTool();
   fireEvent.click(retry);
@@ -200,7 +200,10 @@ it('does not restore a tool whose definition changed since the reply, and explai
   const { thread, log } = await renderSaved();
   fireEvent.click(await log.findByRole('button', { name: 'Reload MCP tools for Retry' }));
   expect(await log.findByText(/MCP tools offered with this reply \(Synthetic tools · slow_lookup\) changed since then/)).toBeInTheDocument();
-  expect(screen.getByRole('checkbox', { name: 'Synthetic tools · slow_lookup' })).not.toBeChecked();
+  fireEvent.change(screen.getByLabelText('Chat message'), { target: { value: '/mcp' } });
+  fireEvent.keyDown(screen.getByLabelText('Chat message'), { key: 'Enter' });
+  expect(screen.getByRole('option', { name: 'Synthetic tools · slow_lookup' })).toHaveAttribute('aria-selected', 'false');
+  fireEvent.keyDown(screen.getByLabelText('Chat message'), { key: 'Escape' });
   expect(log.queryByRole('button', { name: 'Retry last message' })).not.toBeInTheDocument();
   expect(streamMock).not.toHaveBeenCalled();
   expect(defined(loadChatWorkspace().threads[0]).messages).toEqual(thread.messages);
@@ -213,7 +216,10 @@ function deferDiscovery() {
   return async () => {
     await waitFor(() => expect(answer).toBeTypeOf('function'));
     await act(async () => { answer([slowLookup, otherLookup]); });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Load MCP tools' })).toBeEnabled());
+    await waitFor(() => {
+      const load = screen.queryByRole('button', { name: 'Load MCP tools' });
+      if (load) expect(load).toBeEnabled();
+    });
   };
 }
 
@@ -227,8 +233,11 @@ it('does not let a restore started in one conversation select tools after switch
   fireEvent.click(screen.getByRole('button', { name: 'Other conversation' }));
   await screen.findByRole('heading', { name: 'Other conversation' });
   await finish();
-  expect(screen.getByRole('checkbox', { name: 'Synthetic tools · slow_lookup' })).not.toBeChecked();
-  expect(screen.getByRole('checkbox', { name: 'Synthetic tools · other_lookup' })).not.toBeChecked();
+  fireEvent.change(screen.getByLabelText('Chat message'), { target: { value: '/mcp' } });
+  fireEvent.keyDown(screen.getByLabelText('Chat message'), { key: 'Enter' });
+  expect(screen.getByRole('option', { name: 'Synthetic tools · slow_lookup' })).toHaveAttribute('aria-selected', 'false');
+  expect(screen.getByRole('option', { name: 'Synthetic tools · other_lookup' })).toHaveAttribute('aria-selected', 'false');
+  fireEvent.keyDown(screen.getByLabelText('Chat message'), { key: 'Escape' });
 
   // Back in the saved conversation the restore can simply be asked for again.
   fireEvent.click(screen.getByRole('button', { name: 'Saved tool turn' }));
@@ -238,47 +247,22 @@ it('does not let a restore started in one conversation select tools after switch
   expect(streamMock).not.toHaveBeenCalled();
 });
 
-it("leaves a project's tools in place when the project is applied while a restore is pending", async () => {
-  const { log } = await renderSaved();
-  const finish = deferDiscovery();
-  fireEvent.click(await log.findByRole('button', { name: 'Reload MCP tools for Retry' }));
-  const project = projectFromConfig('Synthetic project', '', createTestStore().cfg!, [], ['fixture:other_lookup']);
-  act(() => { writeProjects([project]); setActiveProjectId(project.id); });
-  await finish();
-  expect(screen.getByRole('checkbox', { name: 'Synthetic tools · other_lookup' })).toBeChecked();
-  expect(screen.getByRole('checkbox', { name: 'Synthetic tools · slow_lookup' })).not.toBeChecked();
-  expect(log.queryByRole('button', { name: 'Retry last message' })).not.toBeInTheDocument();
-  expect(streamMock).not.toHaveBeenCalled();
-});
-
 it('keeps a tool choice the user makes while a restore is pending', async () => {
   const { log } = await renderSaved();
   // A first catalog load selects every tool, so the turn's tool is available at first.
-  fireEvent.click(screen.getByRole('button', { name: 'Load MCP tools' }));
+  const composer = screen.getByLabelText('Chat message');
+  fireEvent.change(composer, { target: { value: '/mcp' } });
+  fireEvent.keyDown(composer, { key: 'Enter' });
   await log.findByRole('button', { name: 'Retry last message' });
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Synthetic tools · slow_lookup' }));
+  fireEvent.click(screen.getByRole('option', { name: 'Synthetic tools · slow_lookup' }));
   const finish = deferDiscovery();
   fireEvent.click(await log.findByRole('button', { name: 'Reload MCP tools for Retry' }));
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Synthetic tools · other_lookup' }));
+  fireEvent.click(screen.getByRole('option', { name: 'Synthetic tools · other_lookup' }));
   await finish();
-  expect(screen.getByRole('checkbox', { name: 'Synthetic tools · slow_lookup' })).not.toBeChecked();
-  expect(screen.getByRole('checkbox', { name: 'Synthetic tools · other_lookup' })).not.toBeChecked();
+  expect(screen.getByRole('option', { name: 'Synthetic tools · slow_lookup' })).toHaveAttribute('aria-selected', 'false');
+  expect(screen.getByRole('option', { name: 'Synthetic tools · other_lookup' })).toHaveAttribute('aria-selected', 'false');
   expect(log.queryByRole('button', { name: 'Retry last message' })).not.toBeInTheDocument();
   expect(streamMock).not.toHaveBeenCalled();
-});
-
-it("keeps a restored tool selection when the conversation's project defaults select none", async () => {
-  const project = projectFromConfig('Synthetic project', '', createTestStore().cfg!, [], []);
-  writeProjects([project]); setActiveProjectId(project.id);
-  const thread: ChatThread = { ...createChatThread(1, 'project-tool-turn'), title: 'Project tool turn', messages: savedToolTurn(),
-    projectBinding: { id: project.id, updatedAt: project.updatedAt } };
-  const { log } = await renderSaved(thread, `${thread.title} · ${project.name}`);
-  fireEvent.click(await log.findByRole('button', { name: 'Reload MCP tools for Retry' }));
-  answers('Answer with the restored tool offered.');
-  fireEvent.click(await log.findByRole('button', { name: 'Retry last message' }));
-  expect(await log.findByText('Answer with the restored tool offered.')).toBeInTheDocument();
-  expect(defined(streamMock.mock.calls[0])[4].tools).toEqual([definition]);
-  expect(screen.getByRole('checkbox', { name: 'Synthetic tools · slow_lookup' })).toBeChecked();
 });
 
 it('shows clipboard copy failures in the visible alert banner and warns when deleting a busy background thread', async () => {

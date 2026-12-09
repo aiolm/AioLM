@@ -135,7 +135,7 @@ describe("chat personalization", () => {
       modalities: { text: true, image: false, audio: false, video: false }, tasks: ["generate"], request_fields: {},
       chat_supported: true, tools_auto: false };
     answers("Done");
-    const { result } = setup({ input: "Use $pdf", engine });
+    const { result } = setup({ input: "Use the pdf helper", selected: ["aiolm:pdf"], engine });
     await act(async () => { await result.current.send(); });
     expect(defined(streamMock.mock.calls[0])[4].tools).toEqual([]);
     expect(systemText(0)).not.toContain("aiolm_read_skill");
@@ -144,24 +144,24 @@ describe("chat personalization", () => {
     expect(systemText(0)).toContain("AGENTS-RULE");
   });
 
-  it("includes a skill picked and referenced with $name once, and leaves amounts and code alone", async () => {
+  it("includes skills chosen via /skills and leaves literal $ tokens untouched in user prose", async () => {
     answers("Done");
-    const { result, accepted } = setup({ input: "Use $pdf for the $5 invoice, not `$review`", selected: ["aiolm:pdf"] });
+    const { result, accepted } = setup({ input: "Summarize $review for the $5 invoice, and ignore $missing-skill", selected: ["aiolm:pdf"] });
     await act(async () => { await result.current.send(); });
     expect(readMock.mock.calls).toEqual([["aiolm:pdf"]]);
     expect(systemText(0).split("BODY-OF-aiolm:pdf").length - 1).toBe(1);
     expect(accepted).toHaveBeenCalledOnce();
     expect(result.current.input).toBe("");
-    expect(result.current.msgs[0]).toMatchObject({ role: "user", content: "Use $pdf for the $5 invoice, not `$review`" });
+    expect(result.current.msgs[0]).toMatchObject({ role: "user", content: "Summarize $review for the $5 invoice, and ignore $missing-skill" });
   });
 
-  it("keeps the draft and selection when an explicit skill is unknown", async () => {
-    const { result, accepted } = setup({ input: "Please use $missing-skill" });
+  it("keeps the draft and selection when a chosen skill is no longer available", async () => {
+    const { result, accepted } = setup({ input: "Please use the missing skill", selected: ["aiolm:missing"] });
     await act(async () => { await result.current.send(); });
-    expect(result.current.error).toContain("$missing-skill");
+    expect(result.current.error).toContain("aiolm:missing");
     expect(streamMock).not.toHaveBeenCalled();
     expect(readMock).not.toHaveBeenCalled();
-    expect(result.current.input).toBe("Please use $missing-skill");
+    expect(result.current.input).toBe("Please use the missing skill");
     expect(accepted).not.toHaveBeenCalled();
     expect(result.current.phase).toBe("idle");
   });
@@ -283,11 +283,12 @@ describe("chat personalization", () => {
     const { result } = setup({ input: "First" });
     await act(async () => { await result.current.send(); });
     expect(result.current.failedRef.current).not.toBeNull();
-    act(() => result.current.setInput("Use $missing-skill"));
+    loadMock.mockRejectedValueOnce(new Error("permission denied"));
+    act(() => result.current.setInput("Second attempt"));
     await act(async () => { await result.current.send(); });
-    expect(result.current.error).toContain("$missing-skill");
+    expect(result.current.error).toContain("permission denied");
     expect(result.current.failedRef.current).toBeNull();
-    expect(result.current.input).toBe("Use $missing-skill");
+    expect(result.current.input).toBe("Second attempt");
     expect(streamMock).toHaveBeenCalledOnce();
   });
 
@@ -306,7 +307,7 @@ describe("chat personalization", () => {
   it("does not start a request when stopped while instructions load", async () => {
     let resolveLoad!: (value: ChatPersonalization) => void;
     loadMock.mockReturnValueOnce(new Promise((resolve) => { resolveLoad = resolve; }));
-    const { result, accepted } = setup({ input: "Use $pdf" });
+    const { result, accepted } = setup({ input: "Hello", selected: ["aiolm:pdf"] });
     let sending!: Promise<void>;
     act(() => { sending = result.current.send(); });
     await waitFor(() => expect(loadMock).toHaveBeenCalledOnce());
@@ -315,7 +316,7 @@ describe("chat personalization", () => {
     await act(async () => { resolveLoad(context()); await sending; });
     expect(readMock).not.toHaveBeenCalled();
     expect(streamMock).not.toHaveBeenCalled();
-    expect(result.current.input).toBe("Use $pdf");
+    expect(result.current.input).toBe("Hello");
     expect(accepted).not.toHaveBeenCalled();
     expect(result.current.phase).toBe("idle");
   });

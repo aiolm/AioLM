@@ -99,7 +99,6 @@ vi.mock("./history/chatHistory", async () => {
 vi.mock("../../shared/api/index", () => ({
   pickAttachment: vi.fn(),
   readDocumentText: vi.fn(),
-  readDocumentBinding: vi.fn(),
   readImageData: vi.fn(),
   embedText: vi.fn(),
   chatStream: vi.fn(),

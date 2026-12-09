@@ -20,6 +20,8 @@ import { useChatToolApproval } from "./useChatToolApproval";
 import { useChatStreamingDraft } from "./useChatStreamingDraft";
 import { createHistoryConversionCache, type HistoryConversionCache } from "../history/chatHistoryConversion";
 import { buildTurnRequest, prepareTurnMedia, prepareTurnSkills, retrieveTurnDocuments } from "./chatTurnPreparation";
+import { buildCompactionRequest } from "./chatCompaction";
+import { chatComposerPaletteCopy } from "../copy/chatComposerPaletteCopy";
 import type { ChatTurnSnapshot, UseChatSendOptions } from "./chatSendOptions";
 import { useChatRetryState } from "./useChatRetryState";
 
@@ -355,7 +357,7 @@ export function useChatSend({
 
       if (!toolFollowup) {
         images = await prepareTurnMedia(turn, images, controller.signal);
-        await prepareTurnSkills(turn, text, skillIds, retry, failed, controller.signal, locale);
+        await prepareTurnSkills(turn, skillIds, retry, failed, controller.signal, locale);
       }
       const { documentContext, retrievalSources, retrievalCitations, documentChunksTruncated } = await retrieveTurnDocuments(turn, pendingDocuments, text, controller.signal);
       controller.signal.throwIfAborted();
@@ -559,6 +561,94 @@ export function useChatSend({
     return executeSend({ textOverride: translate(locale, "chat.continuePrompt") });
   };
 
+  /** Summarizes the current conversation into a two-message checkpoint without sending tools or modifying messages on failure/abort. */
+  const compact = async (focus?: string): Promise<number | null> => {
+    if (isChatWorkspaceClearing() || ctrlRef.current || !baseUrl || pendingToolCall) return null;
+    if (msgs.length < 2) {
+      setError(chatComposerPaletteCopy[locale].compactNeedMessages);
+      return null;
+    }
+    const generation = turnGeneration.current;
+    const isCurrent = () => generation === turnGeneration.current;
+    const originalCount = msgs.length;
+    const controller = new AbortController();
+    ctrlRef.current = controller;
+    setPhase("preparing");
+    setError(null);
+    streamRef.current = { assistant: "", reasoning: "", toolCalls: [] };
+    cancelScheduledRender();
+    metricsRef.current = { preparationStartedAt: performance.now() };
+    try {
+      if (!activityRef.current) {
+        const activity: { sessionId: string; started: boolean; unregister?: () => void } = { sessionId, started: false };
+        activityRef.current = activity;
+        setSessionActivity(sessionId, true);
+        activity.unregister = registerSessionActivityCancel(sessionId, () => cancelActiveTurnRef.current());
+        await api.serverActivity("start", sessionId);
+        activity.started = true;
+        if (activityRef.current !== activity) {
+          activity.unregister?.();
+          endNativeActivity(sessionId);
+        }
+      }
+      controller.signal.throwIfAborted();
+
+      const requestConfig = structuredClone(effectiveConfig ?? store.cfg);
+      const { messages, sampling } = buildCompactionRequest({ msgs, focus, config: requestConfig, engine });
+      const handleDelta = createStreamDeltaHandler({
+        streamRef,
+        metricsRef,
+        streamResponses: false,
+        setPhase,
+        scheduleAssistantRender: () => {},
+      });
+      metricsRef.current.requestStartedAt = performance.now();
+      setPhase("prefill");
+      const full = await api.chatStream(baseUrl, apiKey, model, messages, sampling, (delta) => {
+        if (isCurrent() && !controller.signal.aborted && ctrlRef.current === controller) handleDelta(delta);
+      }, controller.signal);
+      if (!isCurrent()) return null;
+
+      const summary = (full || streamRef.current.assistant).trim();
+      if (!summary) throw new Error(chatComposerPaletteCopy[locale].compactEmpty);
+
+      const responseMetrics = snapshotMetrics();
+      reportChatTelemetry(sessionId, "complete", responseMetrics);
+      const finishedAt = Date.now();
+      const marker = chatComposerPaletteCopy[locale].compactMarker.replace("{count}", String(originalCount));
+      setMsgs([
+        { role: "user", content: marker, createdAt: finishedAt },
+        {
+          role: "assistant",
+          content: summary,
+          createdAt: finishedAt,
+          model,
+          metrics: responseMetrics,
+          finishReason: streamRef.current.finishReason,
+        },
+      ]);
+      failedRef.current = null;
+      supersededRef.current = null;
+      historyConversionCacheRef.current = createHistoryConversionCache();
+      setError(null);
+      setPhase("idle");
+      return originalCount;
+    } catch (caught) {
+      if (!isCurrent()) return null;
+      const isAbort = controller.signal.aborted || isIpcErrorKind(caught, "cancelled") || (caught instanceof DOMException && caught.name === "AbortError");
+      if (!isAbort) setError(caught instanceof Error ? caught.message : String(caught));
+      setPhase("idle");
+      return null;
+    } finally {
+      if (isCurrent()) {
+        releaseActivity();
+        ctrlRef.current = null;
+        setAborting(false);
+        void store.refreshStatus();
+      }
+    }
+  };
+
   const stop = () => {
     setAborting(true);
     ctrlRef.current?.abort();
@@ -567,6 +657,6 @@ export function useChatSend({
   return {
     error, setError, contextWarning, personalizationWarnings, contextSources,
     aborting, pendingToolCall, toolCallInProgress, streamingDraftStore, failedRef, canRetry, retryUnavailable, retryToolsMissing,
-    send, sendQueued, regenerate, continueResponse, approvePendingTool, rejectPendingTool, stop, resetChatState,
+    send, sendQueued, regenerate, continueResponse, compact, approvePendingTool, rejectPendingTool, stop, resetChatState,
   };
 }

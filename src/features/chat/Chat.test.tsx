@@ -14,7 +14,6 @@ import { createTestStore } from "../../testing/appStore";
 import { defined } from "../../testing/assertDefined";
 import { useSessionPolling } from "../../shared/hooks/useSessionPolling";
 import { captureProfile, defaultSettingsProfile, emptyProfileLibrary, materializeProfileApplication, profileTargetKey } from "../../shared/config/settingsProfiles";
-import { projectFromConfig, setActiveProjectId, writeProjects } from "../projects/projectStore";
 import { loadChatWorkspace, saveChatWorkspace } from "./history/chatHistory";
 import { createChatThread } from "./history/chatWorkspace";
 import type { ChatRetrySnapshot } from "../../shared/api/conversationTypes";
@@ -27,7 +26,6 @@ vi.mock("../../shared/api/index", () => { const readImageData = vi.fn<typeof api
   isNativeRuntimeAvailable: vi.fn(() => false),
   pickAttachment: vi.fn(),
   readDocumentText: vi.fn(),
-  readDocumentBinding: vi.fn(),
   readImageData,
   importMedia: vi.fn(async (path: string) => ({ name: path.split(/[\\/]/).pop(), dataUrl: await readImageData(path), kind: 'image' })),
   embedText: vi.fn(),
@@ -162,7 +160,8 @@ const SMALL_DOCUMENT = "y".repeat(3_000);
 async function attachDocument(name: string, text: string) {
   mocked.pickAttachment.mockResolvedValue(`C:/docs/${name}`);
   mocked.readDocumentText.mockResolvedValue(text);
-  fireEvent.click(await screen.findByRole("button", { name: "Attach file" }));
+  fireEvent.change(await screen.findByLabelText("Chat message"), { target: { value: "@" } });
+  fireEvent.click(await screen.findByRole("option", { name: "@file…" }));
   await screen.findByText(name);
   await screen.findByText("Attachment ready");
 }
@@ -283,30 +282,6 @@ describe("ChatPanel unified attachments", () => {
     expect(mocked.chatStream).not.toHaveBeenCalled();
   });
 
-  it.each(['', 'Use the project citation'])("reapplies project documents after new chat with prompt %j", async (prompt) => {
-    const project = projectFromConfig('Document workspace', prompt, cfg,
-      [{ name: 'project-notes.txt', path: 'C:/synthetic/project-notes.txt' }]);
-    writeProjects([project]); setActiveProjectId(project.id);
-    mocked.readDocumentBinding.mockResolvedValue('Acceptance code ORBIT-73.');
-    renderPanel();
-    await screen.findByRole('button', { name: 'Remove attachment: project-notes.txt' });
-    fireEvent.click(screen.getByRole('button', { name: 'Conversations' }));
-    fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
-    await screen.findByRole('button', { name: 'Remove attachment: project-notes.txt' });
-    respondWithText('First reply');
-    await sendMessage('First question');
-    await screen.findByText('First reply', { exact: true });
-    fireEvent.click(screen.getByRole('button', { name: 'Conversations' }));
-    fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
-    await screen.findByRole('button', { name: 'Remove attachment: project-notes.txt' });
-    respondWithText('ORBIT-73');
-    await sendMessage('What is the acceptance code?');
-    await screen.findByText('ORBIT-73', { exact: true });
-    const messages: unknown = defined(mocked.chatStream.mock.calls.at(-1))[3];
-    if (prompt) expect(JSON.stringify(messages)).toContain(prompt);
-    expect(JSON.stringify(messages)).toContain('Acceptance code ORBIT-73.');
-  });
-
   it("sends the original model identifier for a sharded model", async () => {
     // The app header identifies the selected model, while the request must name the
     // first shard exactly as the server knows it, not a grouped display name.
@@ -335,51 +310,60 @@ describe("ChatPanel unified attachments", () => {
     expect(mocked.stopApiServer).not.toHaveBeenCalled();
   });
 
-  it("attaches documents and images with one button and blocks another selection while reading", async () => {
+  it("attaches documents and images via @ palette and blocks another selection while reading", async () => {
     renderPanel(visionStore);
     await attachDocument("notes.txt", SMALL_DOCUMENT);
-    const attachButton = screen.getByRole("button", { name: "Attach file" });
+    expect(screen.queryByRole("button", { name: "Attach file" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Attach document" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Attach image" })).not.toBeInTheDocument();
 
     let finishReading!: (dataUrl: string) => void;
     mocked.pickAttachment.mockResolvedValue("C:/images/photo.JPEG");
     mocked.readImageData.mockImplementationOnce(() => new Promise<string>(resolve => { finishReading = resolve; }));
-    fireEvent.click(attachButton);
+    const composer = screen.getByLabelText("Chat message");
+    fireEvent.change(composer, { target: { value: "@" } });
+    fireEvent.click(await screen.findByRole("option", { name: "@file…" }));
     await waitFor(() => expect(mocked.readImageData).toHaveBeenCalledWith("C:/images/photo.JPEG"));
-    expect(attachButton).toBeDisabled();
-    fireEvent.click(attachButton);
+    fireEvent.change(composer, { target: { value: "@" } });
+    const readingAttachOption = await screen.findByRole("option", { name: "@file…" });
+    expect(readingAttachOption).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(readingAttachOption);
+    fireEvent.change(composer, { target: { value: "" } });
     expect(mocked.pickAttachment).toHaveBeenCalledTimes(2);
 
     await act(async () => finishReading("data:image/jpeg;base64,cGhvdG8="));
     expect(screen.getByRole("img", { name: "photo.JPEG" })).toBeInTheDocument();
     expect(screen.getByText("notes.txt")).toBeInTheDocument();
     expect(mocked.readDocumentText).toHaveBeenCalledTimes(1);
-    expect(attachButton).toBeEnabled();
+    fireEvent.change(composer, { target: { value: "@" } });
+    expect(await screen.findByRole("option", { name: "@file…" })).not.toHaveAttribute("aria-disabled", "true");
   });
 
   it("explains the vision requirement for a selected image and still lets the user attach a document", async () => {
     renderPanel();
     mocked.pickAttachment.mockResolvedValue("C:/images/photo.png");
-    fireEvent.click(await screen.findByRole("button", { name: "Attach file" }));
+    const composer = await screen.findByLabelText("Chat message");
+    fireEvent.change(composer, { target: { value: "@" } });
+    fireEvent.click(await screen.findByRole("option", { name: "@file…" }));
     const error = await screen.findByText(/does not support image input/);
     expect(mocked.readImageData).not.toHaveBeenCalled();
     expect(mocked.readDocumentText).not.toHaveBeenCalled();
 
     await attachDocument("notes.txt", SMALL_DOCUMENT);
     expect(error).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Attach file" })).toBeEnabled();
+    fireEvent.change(composer, { target: { value: "@" } });
+    expect(await screen.findByRole("option", { name: "@file…" })).not.toHaveAttribute("aria-disabled", "true");
   });
 
   it("keeps existing attachments when file selection is cancelled", async () => {
     renderPanel();
     await attachDocument("notes.txt", SMALL_DOCUMENT);
     mocked.pickAttachment.mockResolvedValue(null);
-    const attachButton = screen.getByRole("button", { name: "Attach file" });
-    fireEvent.click(attachButton);
-    await waitFor(() => expect(attachButton).toBeEnabled());
+    const composer = screen.getByLabelText("Chat message");
+    fireEvent.change(composer, { target: { value: "@" } });
+    fireEvent.click(await screen.findByRole("option", { name: "@file…" }));
+    await waitFor(() => expect(mocked.pickAttachment).toHaveBeenCalledTimes(2));
 
-    expect(mocked.pickAttachment).toHaveBeenCalledTimes(2);
     expect(mocked.readDocumentText).toHaveBeenCalledTimes(1);
     expect(mocked.readImageData).not.toHaveBeenCalled();
     expect(screen.getByText("notes.txt")).toBeInTheDocument();
@@ -388,26 +372,33 @@ describe("ChatPanel unified attachments", () => {
   it("keeps image slots available when four documents are attached and enforces both limits", async () => {
     renderPanel(visionStore);
     for (let index = 0; index < 4; index++) await attachDocument(`notes-${index}.txt`, SMALL_DOCUMENT);
-    const attachButton = screen.getByRole("button", { name: "Attach file" });
-    expect(attachButton).toBeEnabled();
+    const composer = screen.getByLabelText("Chat message");
+    fireEvent.change(composer, { target: { value: "@" } });
+    expect(await screen.findByRole("option", { name: "@file…" })).not.toHaveAttribute("aria-disabled", "true");
 
     mocked.pickAttachment.mockResolvedValue("C:/docs/extra.txt");
-    fireEvent.click(attachButton);
-    await waitFor(() => expect(attachButton).toBeEnabled());
+    fireEvent.click(screen.getByRole("option", { name: "@file…" }));
+    await waitFor(() => expect(mocked.readDocumentText).toHaveBeenCalledTimes(4));
     expect(screen.queryByText("extra.txt")).not.toBeInTheDocument();
 
     for (let index = 0; index < 4; index++) {
       mocked.pickAttachment.mockResolvedValue(`C:/images/photo-${index}.png`);
       mocked.readImageData.mockResolvedValue(`data:image/png;base64,${btoa(`photo-${index}`)}`);
-      fireEvent.click(attachButton);
+      fireEvent.change(composer, { target: { value: "@" } });
+      fireEvent.click(await screen.findByRole("option", { name: "@file…" }));
       await screen.findByRole("img", { name: `photo-${index}.png` });
       await screen.findByText("Attachment ready");
     }
-    expect(attachButton).toBeDisabled();
+    fireEvent.change(composer, { target: { value: "@" } });
+    expect(await screen.findByRole("option", { name: "@file…" })).toHaveAttribute("aria-disabled", "true");
+    fireEvent.change(composer, { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Remove attachment: notes-0.txt" }));
-    expect(attachButton).toBeEnabled();
+    fireEvent.change(composer, { target: { value: "@" } });
+    expect(await screen.findByRole("option", { name: "@file…" })).not.toHaveAttribute("aria-disabled", "true");
+    fireEvent.change(composer, { target: { value: "" } });
     await attachDocument("replacement.txt", SMALL_DOCUMENT);
-    expect(attachButton).toBeDisabled();
+    fireEvent.change(composer, { target: { value: "@" } });
+    expect(await screen.findByRole("option", { name: "@file…" })).toHaveAttribute("aria-disabled", "true");
   });
 });
 
@@ -436,9 +427,11 @@ describe("ChatPanel document context warning", () => {
     renderPanel();
 
     const selector = await screen.findByLabelText("Loaded sessions");
-    fireEvent.click(selector); await screen.findByRole("option", { name: "Vision · 8091 · Running" });
-    fireEvent.click(screen.getByRole("option", { name: "Vision · 8091 · Running" }));
-    expect(selector).toHaveTextContent("Vision · 8091 · Running");
+    fireEvent.click(selector);
+    const option = await screen.findByRole("option", { name: "vision.gguf" });
+    expect(option).toHaveAccessibleDescription("Vision · 8091 · Running");
+    fireEvent.click(option);
+    expect(selector).toHaveTextContent("vision.gguf");
   });
 
   it('translates session states while keeping transition locks and session routing unchanged', async () => {
@@ -449,9 +442,13 @@ describe("ChatPanel document context warning", () => {
     render(<I18nProvider initialLocale="ko"><ChatPanel store={store} /></I18nProvider>);
     const picker = await screen.findByLabelText('로드된 세션');
     fireEvent.click(picker);
-    expect(await screen.findByRole('option', { name: 'Synthetic closing · 8092 · 중지 중' })).toHaveAttribute('aria-disabled', 'true');
-    fireEvent.click(screen.getByRole('option', { name: 'Synthetic work · 8091 · 실행 중' }));
-    expect(picker).toHaveTextContent('Synthetic work · 8091 · 실행 중');
+    const closingOption = await screen.findByRole('option', { name: 'closing.gguf' });
+    expect(closingOption).toHaveAccessibleDescription('Synthetic closing · 8092 · 중지 중');
+    expect(closingOption).toHaveAttribute('aria-disabled', 'true');
+    const workOption = screen.getByRole('option', { name: 'work.gguf' });
+    expect(workOption).toHaveAccessibleDescription('Synthetic work · 8091 · 실행 중');
+    fireEvent.click(workOption);
+    expect(picker).toHaveTextContent('work.gguf');
     expect(mocked.sessionStart).not.toHaveBeenCalled();
     expect(mocked.chatStream).not.toHaveBeenCalled();
   });
@@ -463,8 +460,13 @@ describe("ChatPanel document context warning", () => {
     }]);
     renderPanel();
     fireEvent.click(await screen.findByLabelText("Loaded sessions"));
-    fireEvent.click(await screen.findByRole("option", { name: "Work · 8091 · Running" }));
-    expect(screen.getByText('work.gguf')).toBeInTheDocument();
+    const option = await screen.findByRole("option", { name: "work.gguf" });
+    expect(option).toHaveAccessibleDescription("Work · 8091 · Running");
+    fireEvent.click(option);
+    const picker = screen.getByLabelText("Loaded sessions");
+    expect(document.querySelector(".chat-composer")).toContainElement(picker);
+    expect(picker).toHaveTextContent("work.gguf");
+    expect(document.querySelector(".chat-answer-context")).not.toBeInTheDocument();
     respondWithText("Session answer");
     await sendMessage("Hello");
     await screen.findByText("Session answer");
@@ -475,12 +477,62 @@ describe("ChatPanel document context warning", () => {
     expect(sessionHasActivity("work")).toBe(false);
   });
 
+  it("keeps model and session metadata out of the conversation header while honoring preferredSessionId in the composer", async () => {
+    const savedCfg = { ...cfg, active_model: "C:/models/saved-stale.gguf", active_backend: "vulkan", active_build: "b12987" };
+    mocked.sessionList.mockResolvedValue([
+      {
+        id: "work",
+        name: "Work",
+        state: "running",
+        port: 8091,
+        url: "http://127.0.0.1:8091",
+        api_key: "work-key",
+        model: "models/work.gguf",
+        execution: { active_backend: "vulkan", active_model: "models/work.gguf" },
+        engine: {
+          provider: "llama.cpp",
+          runtime_id: "vulkan",
+          upstream_model: "work.gguf",
+          modalities: { text: true, image: false, audio: false, video: false },
+          tasks: ["generate"],
+          request_fields: {},
+        },
+      },
+    ]);
+
+    const stoppedView = renderPanel({ ...store, cfg: savedCfg, status: { state: "stopped" } });
+    const heading = document.querySelector(".chat-conversation-heading")!;
+    expect(within(heading as HTMLElement).getByRole("heading", { name: "New conversation" })).toBeVisible();
+    expect(heading.querySelector(".chat-answer-context")).not.toBeInTheDocument();
+    expect(heading.querySelector(".chat-answer-model")).not.toBeInTheDocument();
+    expect(heading.querySelector(".chat-answer-runtime")).not.toBeInTheDocument();
+    expect(heading.querySelector("#chat-session-target")).not.toBeInTheDocument();
+    expect(heading).not.toHaveTextContent("saved-stale.gguf");
+    expect(heading).not.toHaveTextContent("vulkan");
+    expect(document.querySelector(".chat-composer")).toContainElement(screen.getByLabelText("Loaded sessions"));
+    stoppedView.unmount();
+
+    render(createElement(I18nProvider, {
+      initialLocale: "en",
+      children: createElement(ChatPanel, { store: { ...store, cfg: savedCfg }, preferredSessionId: "work" }),
+    }));
+    const liveHeading = document.querySelector(".chat-conversation-heading")!;
+    const composerPicker = await screen.findByLabelText("Loaded sessions");
+    await waitFor(() => expect(composerPicker).toHaveTextContent("work.gguf"));
+    expect(document.querySelector(".chat-composer")).toContainElement(composerPicker);
+    expect(liveHeading.querySelector(".chat-answer-context")).not.toBeInTheDocument();
+    expect(liveHeading.querySelector("#chat-session-target")).not.toBeInTheDocument();
+  });
+
   it.each(['llama.cpp', 'vllm', 'mlx-vlm'] as const)('opens common model settings for a stopped %s session despite a saved model', async provider => {
     const open = vi.fn();
     const start = vi.fn();
     vi.mocked(useModelSettings).mockReturnValue({ open, suspended: false, resume: vi.fn(), getRequestConfig: (_id, value) => value, getRequestProfile: () => null });
     const selected = { ...cfg, active_provider: provider, active_model: provider === 'llama.cpp' ? 'models/synthetic.gguf' : 'models/snapshots/synthetic-instruct' };
     renderPanel({ ...store, cfg: selected, status: { state: 'stopped', model: selected.active_model }, start });
+    expect(document.querySelector('.chat-answer-context')).not.toBeInTheDocument();
+    expect(document.querySelector('.chat-answer-model')).not.toBeInTheDocument();
+    expect(document.querySelector('.chat-answer-runtime')).not.toBeInTheDocument();
     expect(screen.getByText('Open Model & settings to load a model before sending a message.')).toBeInTheDocument();
     expect(screen.queryByText('Model ready')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Load model' })).not.toBeInTheDocument();
@@ -577,7 +629,9 @@ describe("ChatPanel document context warning", () => {
     const panelStore = createTestStore({ ...cfg, sessions: [definition] });
     renderPanel(panelStore);
     fireEvent.click(await screen.findByLabelText("Loaded sessions"));
-    fireEvent.click(await screen.findByRole("option", { name: "Work · — · Stopped" }));
+    const option = await screen.findByRole("option", { name: "work.gguf" });
+    expect(option).toHaveAccessibleDescription("Work · — · Stopped");
+    fireEvent.click(option);
     fireEvent.click(await screen.findByRole("button", { name: "Load model" }));
     await waitFor(() => expect(mocked.sessionStart).toHaveBeenCalledWith("work", expect.objectContaining({ active_model: "models/work.gguf", ctx_size: 8192, temperature: 0.2 })));
     expect(panelStore.start).not.toHaveBeenCalled();
@@ -589,7 +643,9 @@ describe("ChatPanel document context warning", () => {
     const entries = structuredClone(panelStore.cfg!.settings_profiles!.entries);
     renderPanel(panelStore);
     fireEvent.click(await screen.findByLabelText("Loaded sessions"));
-    fireEvent.click(await screen.findByRole("option", { name: "Work · — · Stopped" }));
+    const option = await screen.findByRole("option", { name: "work.gguf" });
+    expect(option).toHaveAccessibleDescription("Work · — · Stopped");
+    fireEvent.click(option);
     fireEvent.click(await screen.findByRole("button", { name: "Load model" }));
     await waitFor(() => expect(mocked.sessionStart).toHaveBeenCalledWith("work", expect.objectContaining({
       active_model: "models/work.gguf", ctx_size: 16384, temperature: 0.5, ngl: 17,
@@ -610,7 +666,9 @@ describe("ChatPanel document context warning", () => {
     vi.mocked(panelStore.updateConfig).mockRejectedValueOnce(new Error("Profile save failed"));
     renderPanel(panelStore);
     fireEvent.click(await screen.findByLabelText("Loaded sessions"));
-    fireEvent.click(await screen.findByRole("option", { name: "Work · — · Stopped" }));
+    const option = await screen.findByRole("option", { name: "work.gguf" });
+    expect(option).toHaveAccessibleDescription("Work · — · Stopped");
+    fireEvent.click(option);
     fireEvent.click(await screen.findByRole("button", { name: "Load model" }));
     expect(await screen.findByText(/Profile save failed/)).toBeInTheDocument();
     expect(mocked.sessionStart).not.toHaveBeenCalled();
@@ -626,9 +684,11 @@ describe("ChatPanel document context warning", () => {
     fireEvent.change(screen.getByLabelText("Chat message"), { target: { value: "Keep this draft" } });
     const picker = screen.getByLabelText("Loaded sessions");
     fireEvent.click(picker);
-    fireEvent.click(await screen.findByRole("option", { name: "Work · 8091 · Running" }));
+    const option = await screen.findByRole("option", { name: "work.gguf" });
+    expect(option).toHaveAccessibleDescription("Work · 8091 · Running");
+    fireEvent.click(option);
 
-    expect(picker).toHaveTextContent("Work · 8091 · Running");
+    expect(picker).toHaveTextContent("work.gguf");
     expect(screen.getByLabelText("Chat message")).toHaveValue("Keep this draft");
     expect(screen.getByText("notes.txt")).toBeInTheDocument();
   });
@@ -636,7 +696,6 @@ describe("ChatPanel document context warning", () => {
   it.each([
     { useDefaultSystemPrompt: false },
     { mediaBeforeText: true },
-    { projectBinding: { id: 'synthetic-project', updatedAt: 1 } },
   ])("does not reuse a configured empty conversation as a new draft: %j", async configuration => {
     const configured = { ...createChatThread(1, 'configured-draft'), ...configuration };
     saveChatWorkspace({ activeThreadId: configured.id, threads: [configured] });
@@ -795,21 +854,6 @@ describe("ChatPanel document context warning", () => {
     expect(defined(loadChatWorkspace().threads[0]).messages).toEqual(thread.messages);
   });
 
-  it('bounds the combined conversation and project heading while retaining both full labels', async () => {
-    const title = `Synthetic conversation prefix. ${'x'.repeat(989)}`;
-    const project = projectFromConfig('Synthetic project context', '', cfg, []);
-    writeProjects([project]); setActiveProjectId(project.id);
-    const thread = { ...createChatThread(1, 'project-title'), title };
-    saveChatWorkspace({ activeThreadId: thread.id, threads: [thread] });
-    renderPanel();
-    const fullHeading = `${title} · ${project.name}`;
-    const heading = await screen.findByRole('heading', { name: fullHeading });
-    expect(heading).toHaveAttribute('title', fullHeading);
-    expect(heading.textContent).toMatch(/^Synthetic conversation prefix\./);
-    expect(heading.textContent!.length).toBeLessThanOrEqual(1025);
-    expect(defined(loadChatWorkspace().threads[0]).title).toBe(title);
-  });
-
   it("frees the composer while preparing a request and lets Stop cancel before generation", async () => {
     let release!: () => void;
     mocked.serverActivity.mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve; }));
@@ -856,12 +900,15 @@ describe("ChatPanel document context warning", () => {
     renderPanel();
 
     const selector = await screen.findByLabelText("Loaded sessions");
-    fireEvent.click(selector); await screen.findByRole("option", { name: "Worker · 8092 · Running" });
+    fireEvent.click(selector);
+    expect(await screen.findByRole("option", { name: "worker.gguf" })).toHaveAccessibleDescription("Worker · 8092 · Running");
 
     mocked.sessionList.mockResolvedValue([{ id: "worker", name: "Worker", state: "crashed", port: 8092, model: "worker.gguf" }]);
     window.dispatchEvent(new Event(SESSION_STATUS_CHANGED_EVENT));
 
-    await waitFor(() => expect(screen.getByRole("option", { name: "Worker · 8092 · Crashed" })).not.toHaveAttribute("aria-disabled", "true"));
+    const crashed = await screen.findByRole("option", { name: "worker.gguf" });
+    await waitFor(() => expect(crashed).toHaveAccessibleDescription("Worker · 8092 · Crashed"));
+    expect(crashed).not.toHaveAttribute("aria-disabled", "true");
   });
 
   it("shares one session list request with other open session views", async () => {
@@ -884,7 +931,7 @@ describe("ChatPanel document context warning", () => {
     try {
       renderPanel();
       fireEvent.click(await screen.findByLabelText("Loaded sessions"));
-      await screen.findByRole("option", { name: "Worker · 8092 · Running" });
+      expect(await screen.findByRole("option", { name: "worker.gguf" })).toHaveAccessibleDescription("Worker · 8092 · Running");
       const calls = mocked.sessionList.mock.calls.length;
 
       visibility.mockReturnValue("hidden");
@@ -893,7 +940,7 @@ describe("ChatPanel document context warning", () => {
       visibility.mockReturnValue("visible");
       act(() => { document.dispatchEvent(new Event("visibilitychange")); });
 
-      await screen.findByRole("option", { name: "Worker · 8092 · Crashed" });
+      await waitFor(() => expect(screen.getByRole("option", { name: "worker.gguf" })).toHaveAccessibleDescription("Worker · 8092 · Crashed"));
       expect(mocked.sessionList).toHaveBeenCalledTimes(calls + 1);
     } finally {
       visibility.mockRestore();
@@ -950,16 +997,17 @@ describe("ChatPanel document context warning", () => {
     });
   });
 
-  it("opens tool controls without loading until their single load action is used", async () => {
+  it("does not load MCP servers while typing commands until /mcp is run", async () => {
     mocked.mcpListServers.mockResolvedValue([{ id: "srv1", name: "Test Server", command: "node", args: [], enabled: true }]);
     mocked.mcpListTools.mockResolvedValue([{ name: "test_tool", description: "A test tool.", input_schema: { type: "object", properties: {} } }]);
     renderPanel();
-    fireEvent.click(screen.getByText("MCP tools", { selector: "summary" }));
+    const composer = await screen.findByLabelText("Chat message");
+    fireEvent.change(composer, { target: { value: "/mc" } });
     expect(mocked.mcpListServers).not.toHaveBeenCalled();
-    const load = screen.getAllByRole("button", { name: "Load MCP tools" });
-    expect(load).toHaveLength(1);
-    fireEvent.click(defined(load[0]));
-    await screen.findByRole('checkbox', { name: /Test Server/ });
+    fireEvent.keyDown(composer, { key: "Enter" });
+    const mcpList = screen.getByRole("listbox", { name: "MCP tools" });
+    expect(within(mcpList.closest(".chat-cli-palette") as HTMLElement).queryByRole("button")).not.toBeInTheDocument();
+    await screen.findByRole('option', { name: 'Test Server · test_tool' });
     expect(mocked.mcpListServers).toHaveBeenCalledOnce();
     expect(mocked.mcpListTools).toHaveBeenCalledWith("srv1");
   });
@@ -971,8 +1019,11 @@ describe("ChatPanel document context warning", () => {
 
     const mutableConfig = structuredClone(cfg);
     renderPanel({ ...store, cfg: mutableConfig });
-    fireEvent.click(await screen.findByRole("button", { name: "Load MCP tools" }));
-    await screen.findByRole('checkbox', { name: /Test Server/ });
+    const composer = await screen.findByLabelText("Chat message");
+    fireEvent.change(composer, { target: { value: "/mcp" } });
+    fireEvent.keyDown(composer, { key: "Enter" });
+    await screen.findByRole('option', { name: 'Test Server · test_tool' });
+    fireEvent.keyDown(composer, { key: "Escape" });
 
     await attachDocument("big.txt", OVERSIZED_DOCUMENT);
 
@@ -1111,8 +1162,11 @@ describe('ChatPanel retry recovery', () => {
     mocked.mcpCallTool.mockImplementation(() => new Promise((_resolve, reject) => { cancelCall = reject; }));
     mocked.mcpCancelToolCall.mockImplementation(async () => cancelCall(new IpcError('cancelled', 'MCP tool call cancelled')));
     renderPanel();
-    fireEvent.click(await screen.findByRole('button', { name: 'Load MCP tools' }));
-    await screen.findByRole('checkbox', { name: /Test Server/ });
+    const composer = await screen.findByLabelText('Chat message');
+    fireEvent.change(composer, { target: { value: '/mcp' } });
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await screen.findByRole('option', { name: 'Test Server · test_tool' });
+    fireEvent.keyDown(composer, { key: 'Escape' });
     mocked.chatStream.mockImplementationOnce(async (_url: string, _key: string, _model: string, _messages: unknown, _sampling: unknown, onDelta: (delta: { tool_calls?: Array<{ index: number; id?: string; name?: string; arguments?: string }>; finish_reason?: string }) => void) => {
       onDelta({ tool_calls: [{ index: 0, id: 'call-1', name: 'srv1__test_tool', arguments: '{}' }], finish_reason: 'tool_calls' });
       return '';
@@ -1229,7 +1283,6 @@ describe('saved names for running chat targets', () => {
     mocked.mcpListTools.mockResolvedValue([]);
     mocked.serverActivity.mockResolvedValue(undefined);
     mocked.embedText.mockImplementation(async (_url: string, _key: string, _model: string, input: string[]) => input.map(() => [1, 0]));
-    setActiveProjectId(null);
     for (const task of getTaskSnapshot()) removeTask(task.id);
   });
 
@@ -1250,7 +1303,9 @@ describe('saved names for running chat targets', () => {
     }
     renderPanel(target);
     fireEvent.click(await screen.findByLabelText('Loaded sessions'));
-    fireEvent.click(await screen.findByRole('option', { name: 'My answer engine · — · Stopped' }));
+    const workOption = await screen.findByRole('option', { name: 'work.gguf' });
+    expect(workOption).toHaveAccessibleDescription('My answer engine · — · Stopped');
+    fireEvent.click(workOption);
     fireEvent.click(screen.getByRole('button', { name: 'Load model' }));
     await waitFor(() => expect(stage === 'preparation' ? completePreparation : rejectStart).toBeTypeOf('function'));
     expect(getTaskSnapshot().find(task => task.id === 'session-load-work')?.state).toBe('running');
@@ -1276,7 +1331,9 @@ describe('saved names for running chat targets', () => {
     mocked.sessionStart.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
     renderPanel(target);
     fireEvent.click(await screen.findByLabelText('Loaded sessions'));
-    fireEvent.click(await screen.findByRole('option', { name: 'My answer engine · — · Stopped' }));
+    const workOption = await screen.findByRole('option', { name: 'work.gguf' });
+    expect(workOption).toHaveAccessibleDescription('My answer engine · — · Stopped');
+    fireEvent.click(workOption);
     fireEvent.click(screen.getByRole('button', { name: 'Load model' }));
     await waitFor(() => expect(complete).toBeTypeOf('function'));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -1295,7 +1352,9 @@ describe('saved names for running chat targets', () => {
     fireEvent.click(screen.getByText('Conversation settings'));
     const picker = await screen.findByLabelText('Loaded sessions');
     fireEvent.click(picker);
-    fireEvent.click(await screen.findByRole('option', { name: 'My answer engine · 8091 · Running' }));
+    const workOption = await screen.findByRole('option', { name: 'work.gguf' });
+    expect(workOption).toHaveAccessibleDescription('My answer engine · 8091 · Running');
+    fireEvent.click(workOption);
     respondWithText('Named engine answer');
     await sendMessage('Use my selected engine');
     await screen.findByText('Named engine answer', { exact: true });
@@ -1433,10 +1492,11 @@ describe('saved names for running chat targets', () => {
     mocked.mcpListServers.mockResolvedValue([{ id: 'srv1', name: 'Test Server', command: 'node', args: [], enabled: true }]);
     mocked.mcpListTools.mockResolvedValue([{ name: 'test_tool', description: 'A test tool.', input_schema: { type: 'object', properties: {} } }]);
     render(createElement(I18nProvider, { initialLocale: 'ko', children: createElement(ChatPanel, { store }) }));
-    fireEvent.click(screen.getByText('MCP 도구'));
-    fireEvent.click(await screen.findByRole('button', { name: 'MCP 도구 불러오기' }));
-    const checkbox = await screen.findByRole('checkbox', { name: /Test Server · test_tool/ });
-    expect(checkbox).toBeChecked();
+    const composer = await screen.findByLabelText('채팅 메시지');
+    fireEvent.change(composer, { target: { value: '/mcp' } });
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    const option = await screen.findByRole('option', { name: 'Test Server · test_tool' });
+    expect(option).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByText(/도구 1개 ·/)).toBeInTheDocument();
     expect(screen.queryByText(/1 tools/)).not.toBeInTheDocument();
   });
@@ -1447,7 +1507,84 @@ describe('saved names for running chat targets', () => {
     renderPanel(createTestStore({ ...cfg, sessions: kind === 'missing' ? [] : [definition('work', '   ')] }));
     fireEvent.click(screen.getByText('Conversation settings'));
     fireEvent.click(await screen.findByLabelText('Loaded sessions'));
-    expect(await screen.findByRole('option', { name: 'Runtime fallback · 8091 · Running' })).toBeInTheDocument();
+    const option = await screen.findByRole('option', { name: 'work.gguf' });
+    expect(option).toHaveAccessibleDescription('Runtime fallback · 8091 · Running');
+  });
+
+  it('lists only currently loaded models with model names, disambiguates duplicates, and hides stopped saved sessions', async () => {
+    const idleSaved = definition('idle', 'Idle saved session');
+    const workSaved = definition('work', 'Second model');
+    mocked.sessionList.mockResolvedValue([
+      { id: 'work', name: 'Second model', state: 'running', port: 8091, model: 'models/qwen-work.gguf', url: 'http://127.0.0.1:8091', api_key: 'work-key' },
+    ]);
+    const panelStore = {
+      ...createTestStore({ ...cfg, active_model: 'C:/models/qwen-main.gguf', sessions: [workSaved, idleSaved] }),
+      status: { state: 'running' as const, url: 'http://127.0.0.1:8080', api_key: 'default-key', model: 'C:/models/qwen-main.gguf', port: 8080 },
+    };
+    renderPanel(panelStore);
+    const picker = await screen.findByLabelText('Loaded sessions');
+    await waitFor(() => expect(picker).toHaveTextContent('qwen-main.gguf'));
+    fireEvent.click(picker);
+
+    expect(screen.getByRole('option', { name: 'qwen-main.gguf' })).toHaveAccessibleDescription('Default server · 8080 · Running');
+    const workOption = await screen.findByRole('option', { name: 'qwen-work.gguf' });
+    expect(workOption).toHaveAccessibleDescription('Second model · 8091 · Running');
+    expect(screen.queryByRole('option', { name: 'idle.gguf' })).not.toBeInTheDocument();
+
+    fireEvent.click(workOption);
+    expect(picker).toHaveTextContent('qwen-work.gguf');
+    respondWithText('Answer from work model');
+    await sendMessage('Hi work model');
+    await screen.findByText('Answer from work model', { exact: true });
+    expect(mocked.chatStream.mock.calls.at(-1)?.slice(0, 3)).toEqual(['http://127.0.0.1:8091', 'work-key', 'models/qwen-work.gguf']);
+  });
+
+  it('disambiguates loaded sessions running identically named models', async () => {
+    const workSaved = definition('work', 'Secondary slot');
+    mocked.sessionList.mockResolvedValue([
+      { id: 'work', name: 'Secondary slot', state: 'running', port: 8091, model: 'D:/alt/shared.gguf', url: 'http://127.0.0.1:8091', api_key: 'work-key' },
+    ]);
+    const panelStore = {
+      ...createTestStore({ ...cfg, active_model: 'C:/models/shared.gguf', sessions: [workSaved] }),
+      status: { state: 'running' as const, url: 'http://127.0.0.1:8080', api_key: 'default-key', model: 'C:/models/shared.gguf', port: 8080 },
+    };
+    renderPanel(panelStore);
+    const picker = await screen.findByLabelText('Loaded sessions');
+    fireEvent.click(picker);
+    expect(await screen.findByRole('option', { name: 'shared.gguf (Default server)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'shared.gguf (Secondary slot)' })).toBeInTheDocument();
+  });
+
+  it('auto-selects a running loaded model when default is stopped and switches to remaining loaded model on unload', async () => {
+    const secondSaved = definition('second', 'Second model');
+    mocked.sessionList.mockResolvedValue([
+      { id: 'work', name: 'First loaded', state: 'running', port: 8091, model: 'models/first.gguf', url: 'http://127.0.0.1:8091', api_key: 'first-key' },
+      { id: 'second', name: 'Second model', state: 'running', port: 8092, model: 'models/second.gguf', url: 'http://127.0.0.1:8092', api_key: 'second-key' },
+    ]);
+    const panelStore = createTestStore({ ...cfg, active_model: 'C:/models/example.gguf', sessions: [secondSaved] });
+    renderPanel(panelStore);
+
+    const picker = await screen.findByLabelText('Loaded sessions');
+    await waitFor(() => expect(picker).toHaveTextContent('first.gguf'));
+    expect(screen.queryByRole('button', { name: 'Model & settings' })).not.toBeInTheDocument();
+
+    fireEvent.click(picker);
+    expect(screen.queryByRole('option', { name: 'Default server' })).not.toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'first.gguf' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'second.gguf' })).toBeInTheDocument();
+    fireEvent.click(picker);
+
+    respondWithText('Direct answer');
+    await sendMessage('Hello loaded');
+    await screen.findByText('Direct answer', { exact: true });
+    expect(mocked.chatStream.mock.calls.at(-1)?.slice(0, 3)).toEqual(['http://127.0.0.1:8091', 'first-key', 'models/first.gguf']);
+
+    // Unload `work` while `second` remains loaded: Chat should automatically fall back to `second`.
+    mocked.sessionList.mockResolvedValue([
+      { id: 'second', name: 'Second model', state: 'running', port: 8092, model: 'models/second.gguf', url: 'http://127.0.0.1:8092', api_key: 'second-key' },
+    ]);
+    act(() => { window.dispatchEvent(new Event(SESSION_STATUS_CHANGED_EVENT)); });
+    await waitFor(() => expect(picker).toHaveTextContent('second.gguf'));
   });
 });
 describe("ChatPanel conversation log sizing", () => {
@@ -1550,5 +1687,106 @@ describe('ChatPanel message times', () => {
     await waitFor(() => expect(savedMessages().map(message => [message.role, message.createdAt, message.interrupted]))
       .toEqual([['user', SENT, undefined], ['assistant', FINISHED, true]]));
     expect(log().getByText('9:47 AM').closest('.chat-message-model')).not.toBeNull();
+  });
+});
+
+describe("ChatPanel per-conversation session memory", () => {
+  const twoNamedSessions: api.SessionStatus[] = [
+    { id: "work", name: "Work", state: "running", port: 8091, url: "http://127.0.0.1:8091", api_key: "work-key", model: "models/work.gguf" },
+    { id: "vision", name: "Vision", state: "running", port: 8092, url: "http://127.0.0.1:8092", api_key: "vision-key", model: "models/vision.gguf" },
+  ];
+
+  beforeEach(() => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    mocked.chatStream.mockReset();
+    mocked.serverActivity.mockResolvedValue(undefined);
+    vi.mocked(useModelSettings).mockReturnValue(null);
+    mocked.sessionList.mockResolvedValue(twoNamedSessions);
+  });
+
+  it("remembers and persists each conversation's selected session independently across thread switches and reloads", async () => {
+    const view = renderPanel();
+    const picker = () => screen.getByLabelText("Loaded sessions");
+    fireEvent.click(await screen.findByLabelText("Loaded sessions"));
+    fireEvent.click(await screen.findByRole("option", { name: "work.gguf" }));
+    expect(picker()).toHaveTextContent("work.gguf");
+
+    respondWithText("Work answer");
+    await sendMessage("First thread question");
+    await screen.findByText("Work answer", { exact: true });
+    expect(mocked.chatStream.mock.calls.at(-1)?.slice(0, 3)).toEqual(["http://127.0.0.1:8091", "work-key", "models/work.gguf"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
+    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    fireEvent.click(picker());
+    fireEvent.click(screen.getByRole("option", { name: "vision.gguf" }));
+    expect(picker()).toHaveTextContent("vision.gguf");
+
+    respondWithText("Vision answer");
+    await sendMessage("Second thread question");
+    await screen.findByText("Vision answer", { exact: true });
+    expect(mocked.chatStream.mock.calls.at(-1)?.slice(0, 3)).toEqual(["http://127.0.0.1:8092", "vision-key", "models/vision.gguf"]);
+
+    // Switching back to the first thread restores `work.gguf` and leaves the second thread with `vision.gguf`.
+    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
+    fireEvent.click(screen.getByRole("button", { name: "First thread question" }));
+    await waitFor(() => expect(picker()).toHaveTextContent("work.gguf"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
+    fireEvent.click(screen.getByRole("button", { name: "Second thread question" }));
+    await waitFor(() => expect(picker()).toHaveTextContent("vision.gguf"));
+
+    await waitFor(() => {
+      const threads = loadChatWorkspace().threads;
+      expect(threads.find(thread => thread.title.includes("First thread question"))?.sessionId).toBe("work");
+      expect(threads.find(thread => thread.title.includes("Second thread question"))?.sessionId).toBe("vision");
+    });
+
+    view.unmount();
+    renderPanel();
+    await waitFor(() => expect(screen.getByLabelText("Loaded sessions")).toHaveTextContent("vision.gguf"));
+  });
+
+  it("falls back to a running chat session when the remembered session is stopped without erasing saved preference", async () => {
+    const saved = {
+      ...createChatThread(1, "remembered-work", "Saved work thread"),
+      sessionId: "work",
+      messages: [{ role: "user" as const, content: "Earlier prompt" }, { role: "assistant" as const, content: "Earlier reply" }],
+    };
+    saveChatWorkspace({ activeThreadId: saved.id, threads: [saved] });
+    mocked.sessionList.mockResolvedValue([
+      { id: "work", name: "Work", state: "stopped", port: 8091, model: "models/work.gguf" },
+    ]);
+
+    renderPanel();
+    await waitFor(() => expect(screen.getByLabelText("Loaded sessions")).toHaveTextContent("example.gguf"));
+    expect(defined(loadChatWorkspace().threads.find(thread => thread.id === saved.id)).sessionId).toBe("work");
+  });
+
+  it("keeps a live stream on its starting session while browsing another conversation, then restores the browsed session once idle", async () => {
+    const threadA = { ...createChatThread(1, "thread-a", "Streaming thread"), sessionId: "work", updatedAt: 2 };
+    const threadB = { ...createChatThread(2, "thread-b", "Vision thread"), sessionId: "vision", updatedAt: 1 };
+    saveChatWorkspace({ activeThreadId: threadA.id, threads: [threadA, threadB] });
+
+    let finishStream!: (text: string) => void;
+    mocked.chatStream.mockImplementationOnce(() => new Promise<string>((resolve) => { finishStream = resolve; }));
+
+    renderPanel();
+    await waitFor(() => expect(screen.getByLabelText("Loaded sessions")).toHaveTextContent("work.gguf"));
+
+    await sendMessage("Long streaming request");
+    await waitFor(() => expect(mocked.chatStream).toHaveBeenCalledOnce());
+    expect(mocked.chatStream.mock.calls[0]?.slice(0, 3)).toEqual(["http://127.0.0.1:8091", "work-key", "models/work.gguf"]);
+
+    // Browsing threadB during streaming hides the composer and avoids mutating the live request target.
+    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
+    fireEvent.click(screen.getByRole("button", { name: "Vision thread" }));
+    expect(screen.queryByLabelText("Loaded sessions")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Return to ongoing conversation" })).toBeInTheDocument();
+
+    await act(async () => { finishStream("Done on work"); });
+    await waitFor(() => expect(screen.getByLabelText("Loaded sessions")).toHaveTextContent("vision.gguf"));
+    await waitFor(() => expect(mocked.serverActivity).toHaveBeenLastCalledWith("end", "work"));
   });
 });

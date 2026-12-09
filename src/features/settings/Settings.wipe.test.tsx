@@ -147,9 +147,11 @@ it.each(['preparation', 'streaming', 'approval', 'tool-running'] as const)('canc
   mount();
   await waitFor(() => expect(vi.spyOn(storageAdapter, 'set')).toHaveBeenCalled());
   if (stage === 'approval' || stage === 'tool-running') {
-    fireEvent.click(screen.getByText('MCP tools'));
-    fireEvent.click(screen.getByRole('button', { name: 'Load MCP tools' }));
-    await screen.findByLabelText('Synthetic tools · echo');
+    const composer = screen.getByLabelText('Chat message');
+    fireEvent.change(composer, { target: { value: '/mcp' } });
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    await screen.findByRole('option', { name: 'Synthetic tools · echo' });
+    fireEvent.keyDown(composer, { key: 'Escape' });
   }
   await send('Old active turn');
   if (stage === 'preparation') await waitFor(() => expect(api.serverActivity).toHaveBeenCalled());
@@ -209,7 +211,8 @@ it('discards an attachment read that was started before removal', async () => {
   vi.mocked(api.readDocumentText).mockReturnValueOnce(pending.promise);
   mount();
   await waitFor(() => expect(vi.spyOn(storageAdapter, 'set')).toHaveBeenCalled());
-  fireEvent.click(screen.getByRole('button', { name: 'Attach file' }));
+  fireEvent.change(screen.getByLabelText('Chat message'), { target: { value: '@' } });
+  fireEvent.click(screen.getByRole('option', { name: '@file…' }));
   await waitFor(() => expect(api.readDocumentText).toHaveBeenCalled());
   await erase();
   await act(async () => { pending.resolve('Late extracted document content'); });
@@ -223,7 +226,8 @@ it('does not recreate the document cache from a cancelled embedding request', as
   localStorage.setItem('aiolm.document-index.v1.synthetic', 'OLD-SYNTHETIC-CACHE');
   mount();
   await waitFor(() => expect(vi.spyOn(storageAdapter, 'set')).toHaveBeenCalled());
-  fireEvent.click(screen.getByRole('button', { name: 'Attach file' }));
+  fireEvent.change(screen.getByLabelText('Chat message'), { target: { value: '@' } });
+  fireEvent.click(screen.getByRole('option', { name: '@file…' }));
   await screen.findByText('context.md', { exact: true });
   await send('Search the attached document');
   await waitFor(() => expect(api.embedText).toHaveBeenCalled());

@@ -68,15 +68,12 @@ function runningStore(vision = false): AppStore {
   };
 }
 
-function openDetails(summaryText: string): HTMLDetailsElement {
-  const summary = screen.getByText(summaryText, { selector: 'summary' });
-  fireEvent.click(summary);
-  const details = summary.closest('details')!;
-  if (!details.open) {
-    details.open = true;
-    fireEvent(details, new Event('toggle'));
-  }
-  return details;
+function openInteractiveCommand(command: '/mcp' | '/skills' | '/model') {
+  const composer = screen.getByRole('textbox', { name: 'Chat message' });
+  composer.focus();
+  fireEvent.change(composer, { target: { value: command } });
+  fireEvent.keyDown(composer, { key: 'Enter' });
+  return screen.getByRole('listbox').closest('.chat-cli-palette') as HTMLElement;
 }
 
 describe('Chat UX improvements', () => {
@@ -234,8 +231,7 @@ describe('Chat UX improvements', () => {
   it('allows dismissing MCP and stream errors and clears stale stream errors after recovery', async () => {
     vi.mocked(api.mcpListTools).mockRejectedValueOnce(new Error('MCP discovery boom'));
     render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} /></I18nProvider>);
-    openDetails('MCP tools');
-    fireEvent.click(screen.getByRole('button', { name: 'Load MCP tools' }));
+    openInteractiveCommand('/mcp');
 
     const mcpAlert = await screen.findByText(/MCP discovery boom/);
     fireEvent.click(within(mcpAlert.closest('[role="alert"]')!).getByRole('button', { name: 'Dismiss' }));
@@ -266,7 +262,7 @@ describe('Chat UX improvements', () => {
     expect(screen.queryByText(/Second send failed/)).not.toBeInTheDocument();
   });
 
-  it('closes pickers on focusin and two-step Escape, and adds MCP filter, bulk selection, descriptions, and empty state', async () => {
+  it('closes palettes on Escape and outside click, and adds MCP filter, bulk selection, descriptions, and empty state', async () => {
     vi.mocked(api.isNativeRuntimeAvailable).mockReturnValue(true);
     vi.mocked(transport.isNativeRuntimeAvailable).mockReturnValue(true);
     const skills: ChatSkill[] = [
@@ -283,47 +279,46 @@ describe('Chat UX improvements', () => {
       ]);
 
     render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} /></I18nProvider>);
-    const skillDetails = openDetails('Skills');
-    const skillSummary = within(skillDetails).getByText('Skills', { selector: 'summary' });
-    const skillSearch = await within(skillDetails).findByLabelText('Search skills');
-    fireEvent.change(skillSearch, { target: { value: 'review' } });
-    fireEvent.keyDown(skillSearch, { key: 'Escape' });
-    expect(skillSearch).toHaveValue('');
-    expect(skillDetails.open).toBe(true);
-
-    fireEvent.keyDown(skillSearch, { key: 'Escape' });
-    expect(skillDetails.open).toBe(false);
-    expect(skillSummary).toHaveFocus();
-
-    openDetails('Skills');
-    expect(within(skillDetails).getByLabelText('Search skills')).toHaveValue('');
     const composer = screen.getByRole('textbox', { name: 'Chat message' });
-    fireEvent.focusIn(composer);
-    expect(skillDetails.open).toBe(false);
+    const skillPalette = openInteractiveCommand('/skills');
+    await within(skillPalette).findByRole('option', { name: 'review' });
+    fireEvent.change(composer, { target: { value: 'rev' } });
+    expect(within(skillPalette).queryByRole('option', { name: 'pdf' })).not.toBeInTheDocument();
+    expect(within(skillPalette).queryByRole('button')).not.toBeInTheDocument();
 
-    const mcpDetails = openDetails('MCP tools');
-    fireEvent.click(within(mcpDetails).getByRole('button', { name: 'Load MCP tools' }));
-    expect(await within(mcpDetails).findByText('No MCP tools are available from enabled servers.')).toBeVisible();
+    fireEvent.keyDown(composer, { key: 'Escape' });
+    expect(screen.queryByRole('listbox', { name: 'Skills' })).not.toBeInTheDocument();
 
-    fireEvent.click(within(mcpDetails).getByRole('button', { name: 'Load MCP tools' }));
-    const echoCheckbox = await within(mcpDetails).findByRole('checkbox', { name: 'Synthetic tools · echo' });
-    expect(echoCheckbox.closest('label')).not.toHaveTextContent('Echo text back');
-    const describedBy = echoCheckbox.getAttribute('aria-describedby')!;
-    expect(document.getElementById(describedBy)).toHaveTextContent('Echo text back');
+    openInteractiveCommand('/skills');
+    await screen.findByRole('option', { name: 'pdf' });
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole('listbox', { name: 'Skills' })).not.toBeInTheDocument();
 
-    const mcpSearch = within(mcpDetails).getByLabelText('Search MCP tools');
-    fireEvent.change(mcpSearch, { target: { value: 'search' } });
-    expect(within(mcpDetails).queryByRole('checkbox', { name: 'Synthetic tools · echo' })).not.toBeInTheDocument();
-    expect(within(mcpDetails).getByRole('checkbox', { name: 'Synthetic tools · search' })).toBeInTheDocument();
-    fireEvent.change(mcpSearch, { target: { value: '' } });
+    const mcpPalette = openInteractiveCommand('/mcp');
+    expect(within(mcpPalette).queryByRole('button')).not.toBeInTheDocument();
+    expect(composer).toHaveFocus();
+    expect(await within(mcpPalette).findByText('No MCP tools are available from enabled servers.')).toBeVisible();
+    fireEvent.keyDown(composer, { key: 'Escape' });
 
-    fireEvent.click(within(mcpDetails).getByRole('button', { name: 'Select all' }));
-    expect(within(mcpDetails).getByRole('checkbox', { name: 'Synthetic tools · echo' })).toBeChecked();
-    expect(within(mcpDetails).getByRole('checkbox', { name: 'Synthetic tools · search' })).toBeChecked();
+    const reloadedPalette = openInteractiveCommand('/mcp');
+    const mcpList = within(reloadedPalette).getByRole('listbox', { name: 'MCP tools' });
+    const echoOption = await within(mcpList).findByRole('option', { name: 'Synthetic tools · echo' });
+    expect(within(echoOption).queryByText('Echo text back')).toBeInTheDocument();
+    expect(echoOption).toHaveAccessibleName('Synthetic tools · echo');
+    expect(echoOption).toHaveAccessibleDescription('Echo text back');
+    expect(screen.getByRole('option', { name: 'Synthetic tools · search' })).toHaveAttribute('aria-selected', 'false');
 
-    fireEvent.click(within(mcpDetails).getByRole('button', { name: 'Clear all' }));
-    expect(within(mcpDetails).getByRole('checkbox', { name: 'Synthetic tools · echo' })).not.toBeChecked();
-    expect(within(mcpDetails).getByRole('checkbox', { name: 'Synthetic tools · search' })).not.toBeChecked();
+    fireEvent.change(composer, { target: { value: 'search' } });
+    expect(within(mcpList).queryByRole('option', { name: 'Synthetic tools · echo' })).not.toBeInTheDocument();
+    expect(within(mcpList).getByRole('option', { name: 'Synthetic tools · search' })).toHaveAttribute('aria-selected', 'false');
+
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    expect(within(mcpList).getByRole('option', { name: 'Synthetic tools · search' })).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(composer, { key: 'Enter' });
+    expect(within(mcpList).getByRole('option', { name: 'Synthetic tools · search' })).toHaveAttribute('aria-selected', 'false');
+    fireEvent.keyDown(composer, { key: 'Escape' });
+    expect(composer).toHaveValue('');
+    expect(composer).toHaveFocus();
   });
 
   it('pastes valid images via native importPastedImage and rejects unsupported or oversized images', async () => {

@@ -1,45 +1,43 @@
-import ModelName from '../../shared/ui/ModelName';
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import type { ChatThread } from "../../shared/api/conversationTypes";
 import type { ChatPhase } from "./send/chatSendTypes";
 import type { ChatTextKey } from "../../shared/i18n/chatI18n";
 import { CustomSelect } from "../../shared/ui/CustomSelect";
-import { normalizeDisplayPath } from "../../shared/lib/displayPaths";
-import ModelIcon from "../../shared/ui/ModelIcon";
-import RuntimeSelectionLabel from '../../shared/ui/RuntimeSelectionLabel';
-import type { AppConfig } from '../../shared/api/types';
 import { chatTitlePreview, displayChatTitle, isGeneratedChatTitle } from './history/chatThreadTitle';
 
 interface ChatConversationHeaderProps {
   threadPanelOpen: boolean;
   setThreadPanelOpen: (updater: (value: boolean) => boolean) => void;
   activeThread: ChatThread | undefined;
-  activeProjectName: string | null;
   phase: ChatPhase;
   targetBusy?: boolean;
   threadFieldsLocked?: boolean;
+  openSettingsRevision?: number;
   onUpdateThread: (patch: Partial<Pick<ChatThread, "title" | "systemPrompt" | "useDefaultSystemPrompt" | "mediaBeforeText">>) => void;
-  sessionLabel: string;
-  sessionOptions: Array<{ id: string; label: string; disabled?: boolean }>;
-  selectedSessionId: string;
-  model: string;
-  runtimeConfig?: Partial<AppConfig> | null;
-  onSelectSession: (id: string) => void;
   ct: (key: ChatTextKey) => string;
   embedding?: { label: string; hint: string; value: string; options: Array<{ value: string; label: string }>; onChange: (value: string) => void };
   mediaControls?: ReactNode;
 }
 
 export default function ChatConversationHeader({
-  threadPanelOpen, setThreadPanelOpen, activeThread, activeProjectName, phase, onUpdateThread,
-  sessionLabel, sessionOptions, selectedSessionId, model, runtimeConfig, onSelectSession, ct, embedding, mediaControls, targetBusy = false, threadFieldsLocked,
+  threadPanelOpen, setThreadPanelOpen, activeThread, phase, onUpdateThread,
+  openSettingsRevision = 0, ct, embedding, mediaControls, targetBusy = false, threadFieldsLocked,
 }: ChatConversationHeaderProps) {
   const threadLocked = threadFieldsLocked ?? (phase !== "idle" || targetBusy);
   const detailsRef = useRef<HTMLDetailsElement>(null);
   const summaryRef = useRef<HTMLElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const title = displayChatTitle(activeThread?.title, ct('newConversation'));
-  const headingTitle = activeProjectName ? `${title} · ${activeProjectName}` : title;
+
+  useEffect(() => {
+    if (openSettingsRevision <= 0) return;
+    const details = detailsRef.current;
+    if (!details) return;
+    details.open = true;
+    const titleInput = details.querySelector<HTMLInputElement>("#chat-thread-title");
+    if (titleInput && !titleInput.disabled) titleInput.focus();
+    else summaryRef.current?.focus();
+  }, [openSettingsRevision]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -116,19 +114,10 @@ export default function ChatConversationHeader({
         </button>
         {/* Keep long conversation titles to one line so the controls stay visible. */}
         <div className="chat-conversation-title">
-          <h1 title={headingTitle} aria-label={headingTitle} className="chat-page-title">{chatTitlePreview(title)}</h1>
-          {activeProjectName && <p className="chat-project-name" title={activeProjectName}>{activeProjectName}</p>}
-          {(model || runtimeConfig) && <div className="chat-answer-context">
-            {model && <span className="chat-answer-model" title={normalizeDisplayPath(model)}><ModelIcon model={model} /><span><ModelName model={model} /></span></span>}
-            {runtimeConfig && <span className="chat-answer-runtime"><RuntimeSelectionLabel config={runtimeConfig} /></span>}
-          </div>}
+          <h1 title={title} aria-label={title} className="chat-page-title">{chatTitlePreview(title)}</h1>
         </div>
       </div>
       <div className="chat-heading-controls">
-        <div className="chat-session-target">
-          <label className="sr-only" htmlFor="chat-session-target">{sessionLabel}</label>
-          <CustomSelect id="chat-session-target" className="chat-session-picker" triggerClassName="chat-session-trigger" value={selectedSessionId} disabled={phase !== "idle" || targetBusy} onChange={onSelectSession} options={sessionOptions.map(option => ({ value: option.id, label: option.label, title: option.label, disabled: option.disabled }))} />
-        </div>
       {/* Escape is delegated from descendant controls after their own handlers. */}
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
       <details
