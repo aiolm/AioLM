@@ -13,21 +13,6 @@ fn profile_vram_bytes(gpu: &GpuDevice) -> Option<u64> {
     gpu.vram_mb.and_then(|mb| mb.checked_mul(1024 * 1024))
 }
 
-/// Pick the first profile GPU not yet matched by an earlier sensor entry that
-/// satisfies `matches`.
-fn claim_profile_gpu<'a>(
-    profile: &'a [GpuDevice],
-    used: &mut [bool],
-    matches: impl Fn(&GpuDevice) -> bool,
-) -> Option<&'a GpuDevice> {
-    let position = profile
-        .iter()
-        .enumerate()
-        .position(|(index, gpu)| !used[index] && matches(gpu))?;
-    used[position] = true;
-    Some(&profile[position])
-}
-
 // ---------------------------------------------------------------------------
 // Linux: /sys/class/drm/cardN/device
 // ---------------------------------------------------------------------------
@@ -46,6 +31,21 @@ mod linux {
     use crate::telemetry::system::{pci_device_key, GpuTelemetry, LocalMemoryKind};
     use std::path::Path;
     use std::time::Instant;
+
+    /// Pick the first profile GPU not yet matched by an earlier sensor entry
+    /// that satisfies `matches`.
+    fn claim_profile_gpu<'a>(
+        profile: &'a [GpuDevice],
+        used: &mut [bool],
+        matches: impl Fn(&GpuDevice) -> bool,
+    ) -> Option<&'a GpuDevice> {
+        let position = profile
+            .iter()
+            .enumerate()
+            .position(|(index, gpu)| !used[index] && matches(gpu))?;
+        used[position] = true;
+        Some(&profile[position])
+    }
 
     fn read_trimmed(path: &Path) -> Option<String> {
         std::fs::read_to_string(path)

@@ -131,6 +131,11 @@ impl GatewayHandle {
         !self.task.is_finished()
     }
 
+    #[cfg(test)]
+    pub(crate) fn task_abort_handle(&self) -> tokio::task::AbortHandle {
+        self.task.abort_handle()
+    }
+
     /// Drop the listener and its connections without waiting, for the exit path.
     pub fn abort(&self) {
         self.task.abort();

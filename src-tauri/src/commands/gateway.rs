@@ -514,8 +514,16 @@ mod tests {
     async fn stopping_recovers_a_poisoned_gateway_slot_and_closes_owned_connections() {
         let state = AppState::default();
         let started = start_api(&state, 0).await.unwrap();
-        let port = started.port;
-        let mut connection = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let listener_task = state
+            .gateway
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .task_abort_handle();
+        let mut connection = TcpStream::connect(("127.0.0.1", started.port))
+            .await
+            .unwrap();
         connection
             .write_all(b"GET /v1/models HTTP/1.1\r\n")
             .await
@@ -529,7 +537,11 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(closed, Ok(0) | Err(_)), "connection remained open");
-        assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err());
+        // The OS can reassign the released port to an unrelated listener.
+        assert!(
+            listener_task.is_finished(),
+            "gateway listener remained active"
+        );
         assert!(state
             .gateway
             .lock()
