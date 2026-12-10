@@ -1,4 +1,3 @@
-import { useEffect, useRef } from "react";
 import type { SessionTelemetry, TelemetryEvent, TerminalLine } from "../../shared/api/telemetry";
 import type { DashboardCopy } from "../../shared/i18n/dashboardCopy";
 import { normalizeDisplayText } from "../../shared/lib/displayPaths";
@@ -6,6 +5,7 @@ import { isRedundantSessionName } from "../../shared/runtime/sessionUtils";
 import { CustomSelect } from "../../shared/ui/CustomSelect";
 import { useModelNames } from "../../shared/ui/ModelName";
 import { formatClockTime } from "../dashboard/dashboardFormat";
+import { useFollowNewest } from "./useFollowNewest";
 
 interface LogsConsoleProps {
   sessions: readonly SessionTelemetry[];
@@ -41,7 +41,11 @@ function extractPort(url: string | null | undefined): string | null {
   }
 }
 
-/** Event log and process terminal side by side, filling the Logs view. */
+/**
+ * Event log and process terminal side by side, filling the Logs view. Both
+ * list oldest at the top and newest at the bottom, like the dashboard preview,
+ * and follow the newest row until the reader scrolls up.
+ */
 export default function LogsConsole({
   sessions,
   events,
@@ -53,14 +57,8 @@ export default function LogsConsole({
   onClearEvents,
   onClearTerminal,
 }: LogsConsoleProps) {
-  const terminalScrollRef = useRef<HTMLDivElement | null>(null);
-  const pinnedToBottomRef = useRef(true);
-
-  useEffect(() => {
-    const el = terminalScrollRef.current;
-    if (!el || !pinnedToBottomRef.current) return;
-    el.scrollTop = el.scrollHeight;
-  }, [terminalLines]);
+  const eventsFollow = useFollowNewest();
+  const terminalFollow = useFollowNewest(terminalSessionId);
 
   const terminalSession = sessions.find((session) => session.id === terminalSessionId);
   const modelNames = useModelNames(sessions.map((session) => (session.state === "stopped" ? "" : (session.model ?? ""))));
@@ -95,7 +93,6 @@ export default function LogsConsole({
         label: (labelCounts.get(entry.label) ?? 0) > 1 ? `${entry.baseLabel} (${entry.value})` : entry.label,
       }))
     : [{ value: "default", label: defaultSessionLabel }];
-  const orderedEvents = events.slice().reverse();
 
   return (
     <section aria-label={copy.title} className="logs-console" data-testid="logs-console">
@@ -107,7 +104,7 @@ export default function LogsConsole({
                 {copy.eventsLabel}
               </span>
               <span className="logs-pane-meta app-mono">
-                {copy.eventsCount.replace("{count}", String(orderedEvents.length))}
+                {copy.eventsCount.replace("{count}", String(events.length))}
               </span>
             </div>
             <div className="logs-actions">
@@ -116,27 +113,37 @@ export default function LogsConsole({
                 className="app-button app-button--secondary app-button--sm"
                 aria-label={copy.clearEvents}
                 title={copy.clearEvents}
-                disabled={orderedEvents.length === 0}
+                disabled={events.length === 0}
                 onClick={onClearEvents}
               >
                 {copy.clear}
               </button>
             </div>
           </div>
-          <div className="logs-list">
-            {orderedEvents.length === 0 ? (
-              <p className="logs-empty">{copy.emptyEvents}</p>
-            ) : (
-              orderedEvents.map((event) => (
-                <div key={event.seq} className="logs-event-row app-mono">
-                  <span className="logs-event-time">{formatClockTime(event.timestampMs)}</span>
-                  <span className={`logs-event-tag ${levelToneClass(event.level)}`}>
-                    {event.category}
-                  </span>
-                  <span className="logs-event-message">{event.message}</span>
-                </div>
-              ))
-            )}
+          <div
+            ref={eventsFollow.scrollRef}
+            className="logs-list"
+            role="log"
+            aria-live="off"
+            aria-label={copy.eventsHeader}
+            onScroll={eventsFollow.onScroll}
+            onWheel={eventsFollow.onWheel}
+          >
+            <div ref={eventsFollow.contentRef}>
+              {events.length === 0 ? (
+                <p className="logs-empty">{copy.emptyEvents}</p>
+              ) : (
+                events.map((event) => (
+                  <div key={event.seq} className="logs-event-row app-mono">
+                    <span className="logs-event-time">{formatClockTime(event.timestampMs)}</span>
+                    <span className={`logs-event-tag ${levelToneClass(event.level)}`}>
+                      {event.category}
+                    </span>
+                    <span className="logs-event-message">{event.message}</span>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
 
@@ -175,30 +182,30 @@ export default function LogsConsole({
             </div>
           </div>
           <div
-            ref={terminalScrollRef}
+            ref={terminalFollow.scrollRef}
             className="logs-list logs-terminal-list"
             role="log"
             aria-live="off"
             aria-label={copy.terminalHeader}
-            onScroll={(event) => {
-              const el = event.currentTarget;
-              pinnedToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 24;
-            }}
+            onScroll={terminalFollow.onScroll}
+            onWheel={terminalFollow.onWheel}
           >
-            {terminalLines.length === 0 ? (
-              <p className="logs-empty logs-empty--terminal">{copy.emptyTerminal}</p>
-            ) : (
-              terminalLines.map((line) => (
-                <div
-                  key={`${line.stream}-${line.seq}`}
-                  className={`logs-terminal-row app-mono${
-                    line.stream === "stderr" ? " is-stderr" : ""
-                  }`}
-                >
-                  {line.text || " "}
-                </div>
-              ))
-            )}
+            <div ref={terminalFollow.contentRef}>
+              {terminalLines.length === 0 ? (
+                <p className="logs-empty logs-empty--terminal">{copy.emptyTerminal}</p>
+              ) : (
+                terminalLines.map((line) => (
+                  <div
+                    key={`${line.stream}-${line.seq}`}
+                    className={`logs-terminal-row app-mono${
+                      line.stream === "stderr" ? " is-stderr" : ""
+                    }`}
+                  >
+                    {line.text || " "}
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
       </div>
