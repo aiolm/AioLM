@@ -5,7 +5,7 @@
 //! platform; only the Windows build calls them outside tests.
 #![cfg_attr(not(windows), allow(dead_code))]
 
-#[cfg(any(windows, test))]
+#[cfg(windows)]
 use super::system::GpuTelemetry;
 use super::system::LocalMemoryKind;
 use std::collections::HashMap;
