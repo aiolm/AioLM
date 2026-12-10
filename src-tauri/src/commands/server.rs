@@ -73,21 +73,15 @@ fn take_matching_handoff(
         return Ok(None);
     }
     validate_start_config(cfg)?;
-    if crate::providers::provider_of(cfg) != crate::providers::ProviderId::Llama {
-        if let Some(refusal) = crate::verify::engine::launch_refusal(cfg) {
-            return Err(refusal);
-        }
-    } else if let Some(capabilities) = handoff.capabilities.as_ref() {
-        let fingerprint = handoff
-            .hardware_fingerprint
-            .clone()
-            .unwrap_or_else(|| crate::hardware::detect().fingerprint);
-        crate::verify::launch_refusal(cfg, &handoff.gpu, &fingerprint, &capabilities.devices)?;
-    }
+    crate::legacy_verification::check_launch(
+        cfg,
+        &handoff.gpu,
+        handoff.capabilities.as_ref(),
+        None,
+    )?;
     Ok(Some(ValidatedLaunch {
         gpu: handoff.gpu,
         capabilities: handoff.capabilities,
-        hardware_fingerprint: handoff.hardware_fingerprint,
     }))
 }
 
@@ -163,7 +157,7 @@ fn ensure_launch_allowed(state: &AppState, launch_cancel: &AtomicBool) -> Result
     Ok(())
 }
 
-/// Reject launches, preflights, deep verification, and benchmarks whose
+/// Reject launches, preflights and benchmarks whose
 /// target weights, sidecars, or non-Llama companions are currently being updated.
 pub(super) fn ensure_not_updating(
     state: &AppState,
@@ -1235,7 +1229,6 @@ mod tests {
             execution: config::execution::snapshot(&cfg),
             gpu: gpu::ResolvedGpu::default(),
             capabilities: None,
-            hardware_fingerprint: None,
             completed_at: std::time::Instant::now(),
             lease: Some(lease),
         };
@@ -1827,7 +1820,6 @@ mod tests {
                     execution: config::execution::snapshot(&normalized),
                     gpu: expected_gpu.clone(),
                     capabilities: Some(expected_caps.clone()),
-                    hardware_fingerprint: None,
                     completed_at: std::time::Instant::now(),
                     lease: None,
                 },
@@ -1874,7 +1866,6 @@ mod tests {
                     execution: config::execution::snapshot(&normalized),
                     gpu: expected_gpu,
                     capabilities: Some(expected_caps),
-                    hardware_fingerprint: None,
                     completed_at: std::time::Instant::now(),
                     lease: None,
                 },

@@ -18,6 +18,7 @@ pub mod home;
 mod inference_args;
 mod jobs;
 mod launch_validation;
+mod legacy_verification;
 mod mcp;
 pub mod media;
 pub mod model_names;
@@ -34,7 +35,6 @@ pub mod session;
 mod state;
 pub(crate) mod telemetry;
 pub mod tuning_defaults;
-pub mod verify;
 
 #[cfg(target_os = "linux")]
 pub(crate) use desktop::desktop_notifications;
@@ -131,7 +131,6 @@ pub(crate) fn shutdown_managed_processes(state: &AppState) {
     state.bench_cancel.store(true, Ordering::Release);
     state.runtime_cancel.store(true, Ordering::Release);
     state.download_jobs.cancel_all();
-    state.verify_cancel.store(true, Ordering::Release);
     // Help discoveries publish nothing after this; their children are owned
     // transient trees and are terminated below.
     let _ = commands::runtime_help_cmd::cancel_all_discoveries();
@@ -276,16 +275,10 @@ pub fn run() {
             commands::providers::model_artifact,
             commands::models::snapshot_model_name,
             commands::providers::list_model_artifacts,
-            commands::providers::model_compatibility,
             commands::providers::provider_import_command,
             commands::providers::provider_command_preview,
             commands::providers::provider_option_issues,
-            commands::runtime_help_cmd::runtime_help_discover,
-            commands::runtime_help_cmd::runtime_help_cached,
-            commands::runtime_help_cmd::runtime_help_cancel_owner,
             commands::runtime_help_cmd::runtime_help_resolve,
-            commands::runtime_help_cmd::runtime_help_diff,
-            commands::runtime_help_cmd::runtime_help_parse,
             commands::runtime_help_cmd::runtime_help_resolve_plan,
             commands::runtime_help_cmd::runtime_help_target,
             commands::runtime_help_cmd::runtime_help_discover_selected,
@@ -367,10 +360,7 @@ pub fn run() {
             commands::documents::discard_attachment_drop,
             commands::documents::typed_path::list_attachment_directory,
             commands::documents::typed_path::select_typed_attachment,
-            commands::documents::pick_document,
             commands::documents::read_document_text,
-            commands::documents::pick_image,
-            commands::documents::read_image_data,
             commands::documents::import_media,
             commands::documents::import_pasted_image,
             commands::documents::resolve_media,
@@ -381,8 +371,6 @@ pub fn run() {
             commands::launch::preflight_launch,
             commands::launch::preflight_launch_cancel,
             commands::launch::launch_cancel,
-            commands::launch::verify_model_deeply,
-            commands::launch::verify_cancel,
             commands::launch::allow_verification_override,
             commands::server::stop_server,
             commands::server::unload_model,
@@ -395,9 +383,6 @@ pub fn run() {
             commands::gateway::stop_api_server,
             commands::gateway::api_server_status,
             commands::gateway::set_api_key,
-            commands::gateway::start_anthropic_gateway,
-            commands::gateway::stop_anthropic_gateway,
-            commands::gateway::anthropic_gateway_status,
             commands::server::server_activity,
             commands::server::apply_request_settings,
             commands::server::server_status,

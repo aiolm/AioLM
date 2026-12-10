@@ -26,25 +26,6 @@
   flex: 1 1 192px;
 }
 
-.discover-download-complete {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 16px;
-  padding: 12px 16px;
-  border: 1px solid var(--tone-success-border);
-  border-radius: var(--ui-radius-panel);
-  background: var(--tone-success-bg);
-}
-
-.discover-download-complete p {
-  margin: 0;
-  font-size: var(--ui-text);
-  color: var(--ui-ink);
-}
-
 .discover-repository {
   overflow-wrap: anywhere;
 }
@@ -78,29 +59,6 @@
 .discover-file-filter {
   border-bottom: 1px solid var(--ui-border);
   padding-bottom: 12px;
-}
-
-/* Download actions move to a new line before a narrow card can clip Cancel. */
-.discover-progress-summary,
-.discover-progress-actions {
-  min-width: 0;
-  flex-wrap: wrap;
-}
-
-.discover-progress-bytes,
-.discover-progress-actions {
-  max-width: 100%;
-}
-
-.discover-progress-bytes {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.discover-progress-rate {
-  min-width: min(120px, 100%);
-  max-width: 100%;
-  overflow-wrap: anywhere;
 }
 
 .discover-row-transfer {

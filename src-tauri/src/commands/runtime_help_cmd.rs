@@ -8,8 +8,7 @@
 //! keeps its structured `OptionIssue` list rather than flattening validation.
 use crate::providers::{
     runtime_help::{HelpCommand, HelpReport, HelpService},
-    runtime_help_parse::SchemaDiff,
-    runtime_help_store::{self, HelpSnapshot, RuntimeDescriptor},
+    runtime_help_store::{self, RuntimeDescriptor},
     runtime_metadata,
     runtime_options::{OptionIssue, OptionSchema, ResolvedOptions},
     runtime_schema,
@@ -123,39 +122,6 @@ async fn authorize_execution(
     .await
     .map_err(crate::error::AppError::from)??;
     Ok(command)
-}
-
-/// Explicit discovery: runs the owned help child once, parses, persists and
-/// describes the result against the previous snapshot. Saved values are never
-/// deleted; absent keys are reported as retained.
-#[tauri::command]
-pub(crate) async fn runtime_help_discover(
-    owner: String,
-    engine: String,
-    runtime: String,
-    command: HelpCommand,
-    saved_keys: Vec<String>,
-) -> Result<(HelpReport, RuntimeDescriptor), crate::error::AppError> {
-    // Discovery never starts a model server, so live sessions do not block it;
-    // sessions only gate registration, which owns probes.
-    let root = adapters_root();
-    let pending = PendingDiscovery(service().begin(&owner)?);
-    let command = authorize_execution(command, &pending.0).await?;
-    let ticket = pending.0.clone();
-    tokio::task::spawn_blocking(move || {
-        runtime_help_store::discover_with_ticket(
-            service(),
-            &root,
-            ticket,
-            &engine,
-            &runtime,
-            &command,
-            &saved_keys,
-            runtime_help_store::Baseline::Latest,
-        )
-    })
-    .await
-    .map_err(crate::error::AppError::from)?
 }
 
 /// The adapter-owned help command for the selected runtime: program, entry
@@ -289,30 +255,6 @@ pub(crate) async fn provider_option_schema(
         .map_err(crate::error::AppError::from)?
 }
 
-/// Cached display path: never spawns a child. Returns the persistent snapshot
-/// for an exact fingerprint, or `None` when rediscovery is required.
-#[tauri::command]
-pub(crate) async fn runtime_help_cached(
-    engine: String,
-    runtime: String,
-    fingerprint: String,
-) -> Result<Option<HelpSnapshot>, crate::error::AppError> {
-    let root = adapters_root();
-    tokio::task::spawn_blocking(move || {
-        runtime_help_store::load_snapshot(&root, &engine, &runtime, &fingerprint)
-    })
-    .await
-    .map_err(crate::error::AppError::from)?
-}
-
-/// Cancel the in-flight discovery for one settings owner. Other owners keep running.
-#[tauri::command]
-pub(crate) async fn runtime_help_cancel_owner(
-    owner: String,
-) -> Result<bool, crate::error::AppError> {
-    service().cancel_owner(&owner)
-}
-
 /// App-shutdown stop path: cancels every in-flight help discovery. Only help
 /// discoveries are cancelled; runtime installs, builds and probes keep their own
 /// cancellation flag. Owned children are reaped by the capture loop, and app
@@ -330,22 +272,6 @@ pub(crate) fn runtime_help_resolve(
     stored: Map<String, Value>,
 ) -> Result<ResolvedOptions, Vec<OptionIssue>> {
     runtime_help_store::resolve_stored(&schema, &scope, &stored)
-}
-
-/// Compare two schemas and note retained saved keys.
-#[tauri::command]
-pub(crate) fn runtime_help_diff(
-    old: OptionSchema,
-    new: OptionSchema,
-    saved_keys: Vec<String>,
-) -> Result<SchemaDiff, crate::error::AppError> {
-    old.validate().map_err(crate::error::AppError::validation)?;
-    new.validate().map_err(crate::error::AppError::validation)?;
-    Ok(crate::providers::runtime_help_parse::diff_with_saved(
-        &old,
-        &new,
-        &saved_keys,
-    ))
 }
 
 /// Order-preserving resolution: flags follow plan order within each scope
@@ -456,22 +382,6 @@ pub(crate) fn entrypoint_manifest_preview(
 ) -> Result<crate::providers::registry::RuntimeManifest, crate::error::AppError> {
     crate::providers::registry::manifest_from_draft(&draft)
         .map_err(crate::error::AppError::validation)
-}
-
-/// Parse a complete help report without spawning. Failed or truncated reports
-/// never parse; callers must rediscover.
-#[tauri::command]
-pub(crate) fn runtime_help_parse(
-    report: HelpReport,
-    engine: String,
-    runtime: String,
-) -> Result<OptionSchema, crate::error::AppError> {
-    let binding = crate::providers::runtime_options::SchemaBinding {
-        engine,
-        runtime,
-        fingerprint: report.identity.fingerprint.clone(),
-    };
-    crate::providers::runtime_help_parse::parse_help_report(&report, binding)
 }
 
 #[cfg(test)]

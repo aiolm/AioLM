@@ -3,7 +3,7 @@ import * as api from "../../shared/api/index";
 import type { Locale } from "../../shared/i18n/i18nCatalog";
 import { canBuildPrBackend, formatRuntimeVersion } from "../../shared/runtime/runtimeUtils";
 import { translate } from "../../shared/i18n/i18nUnified";
-import { finishTask, getTaskSnapshot, registerTask, type TaskState } from "../../shared/state/taskRegistry";
+import { finishTask, getTask, getTaskSnapshot, registerTask, type TaskState } from "../../shared/state/taskRegistry";
 import { backendDisplayName, type BackendRow } from "./runtimesHelpers";
 import { notifyRuntimeInventoryChanged } from '../../shared/runtime/runtimeInventoryEvents';
 import { formatRuntimeError } from "../../shared/runtime/runtimeErrorText";
@@ -42,7 +42,7 @@ function beginRuntimeTask(
 }
 
 function finishRuntimeTask(owner: RuntimeTaskOwner, state: Exclude<TaskState, 'running' | 'cancelling'>, detail?: string): void {
-  if (getTaskSnapshot().find(task => task.id === owner.id)?.cancel === owner.cancel) finishTask(owner.id, state, detail);
+  if (getTask(owner.id)?.cancel === owner.cancel) finishTask(owner.id, state, detail);
 }
 
 interface CommonDeps {

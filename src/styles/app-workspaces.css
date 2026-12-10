@@ -28,4 +28,3 @@ a.tuning-default-note:hover { text-decoration-thickness: 2px; }
 .tuning-section { min-width: 0; container: fields / inline-size; }
 .tuning-section + .tuning-section { margin-top: 24px; }
 .tuning-section .app-form-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
-.tuning-sampling-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }

@@ -156,6 +156,8 @@ export function dismissTask(id: string) {
   removeTask(id);
 }
 
+export function getTask(id: string): AppTask | undefined { return tasks.get(id); }
+
 export function getTaskSnapshot(): AppTask[] { return snapshot; }
 
 export function getModelDownloadSnapshot(): AppTask[] { return modelDownloadSnapshot; }

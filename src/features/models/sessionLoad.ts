@@ -5,7 +5,7 @@ import { useI18n } from "../../shared/i18n/i18n";
 import { notifySessionStatusChanged } from "../../shared/runtime/sessionUtils";
 import { sessionHasActivity } from "../../shared/state/sessionActivity";
 import type { AppStore } from "../../shared/state/store";
-import { finishTask, getTaskSnapshot, registerTask } from "../../shared/state/taskRegistry";
+import { finishTask, getTask, registerTask } from "../../shared/state/taskRegistry";
 import { prepareSessionProfile } from "../model-settings/profiles/prepareSessionProfile";
 import { sameData } from './useExecutionStore';
 type EditSnapshot = { selectedId: string; editing: api.SessionDefinition | null };
@@ -76,7 +76,7 @@ export async function loadSession(definition: api.SessionDefinition, { store, cf
         if (prepared) setEditing(current => currentSelection.current === runnableDefinition.id
           && sameData({ selectedId: runnableDefinition.id, editing: current }, editSnapshot) ? structuredClone(prepared) : current);
       }
-      if (cancelRequested || getTaskSnapshot().find(task => task.id === taskId)?.state !== 'running') throw new IpcError('cancelled', 'Session load cancelled.');
+      if (cancelRequested || getTask(taskId)?.state !== 'running') throw new IpcError('cancelled', 'Session load cancelled.');
       const loaded = await api.sessionStart(runnableDefinition.id, launchConfig);
       notifySessionStatusChanged();
       updateStatus(loaded.id, () => loaded);

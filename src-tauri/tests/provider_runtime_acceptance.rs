@@ -134,7 +134,6 @@ fn honest_live_result() -> serde_json::Value {
         serde_json::json!({ "toolsAccepted": true, "toolCalled": true });
     result["checks"]["embeddings"]["evidence"] = serde_json::json!({ "count": 1, "dims": 4 });
     result["checks"]["benchmark"] = serde_json::json!({ "name": "benchmark", "status": "unrun", "detail": "desktop follow-up", "evidence": {} });
-    result["checks"]["deep_verification"] = serde_json::json!({ "name": "deep_verification", "status": "unrun", "detail": "desktop follow-up", "evidence": {} });
     result
 }
 

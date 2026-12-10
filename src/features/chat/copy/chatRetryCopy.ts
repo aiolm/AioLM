@@ -95,7 +95,7 @@ export const chatRetryToolsCopy: Record<Locale, Record<RetryToolsState | 'reload
   },
 };
 
-/** Saved project tool choices remain selected until the user removes them. */
+/** Saved conversation tool choices remain selected until the user removes them. */
 export const chatMcpSelectionCopy: Record<Locale, {
   notLoaded: string; unavailable: string; remove: string; tool: string; loadHint: string; unavailableHint: string;
 }> = {

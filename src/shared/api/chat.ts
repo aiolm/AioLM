@@ -1,13 +1,4 @@
 import { SseParser } from "./sse.ts";
-import {
-  anthropicMessagesUrl,
-  buildAnthropicMessagesRequestBody,
-  buildNativeChatRequestBody,
-  consumeAnthropicStream,
-  consumeNativeChatStream,
-  nativeChatUrl,
-  type AnthropicTool,
-} from "./endpointAdapters.ts";
 import { mapChatOptionAliases, type JsonObject } from "../config/tuningValidation.ts";
 import { readBoundedResponseText } from "./http.ts";
 import type { ChatDelta, ChatMessage, ChatRequestBody, ChatSampling } from "./types.ts";
@@ -153,70 +144,4 @@ async function materializeMedia(messages: ChatMessage[], sampling: ChatSampling,
     }));
     return { ...message, content };
   }));
-}
-
-export async function nativeChatStream(
-  baseUrl: string,
-  apiKey: string,
-  model: string,
-  messages: ChatMessage[],
-  sampling: ChatSampling,
-  onDelta: (delta: ChatDelta) => void,
-  previousResponseId?: string,
-  signal?: AbortSignal,
-): Promise<string> {
-  if (!apiKey) throw new Error("Server authentication is not ready; retry after the server becomes ready.");
-  const response = await fetch(nativeChatUrl(baseUrl), {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify(buildNativeChatRequestBody(model, await materializeMedia(messages, sampling, signal), sampling, previousResponseId)),
-    signal,
-  });
-  if (!response.ok) {
-    const body = await readBoundedResponseText(response);
-    throw new Error(`Native API HTTP ${response.status}: ${body.slice(0, 500)}`);
-  }
-  if (!response.body) throw new Error("The native API returned an empty response stream.");
-  return consumeNativeChatStream(response.body, (delta) => {
-    onDelta({ reasoning: delta.reasoning, content: delta.text, usage: delta.usage });
-  });
-}
-
-export async function anthropicMessagesStream(
-  baseUrl: string,
-  apiKey: string,
-  model: string,
-  messages: ChatMessage[],
-  sampling: ChatSampling,
-  onDelta: (delta: ChatDelta) => void,
-  tools: AnthropicTool[] = [],
-  signal?: AbortSignal,
-): Promise<string> {
-  if (!apiKey) throw new Error("Server authentication is not ready; retry after the server becomes ready.");
-  const response = await fetch(anthropicMessagesUrl(baseUrl), {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "anthropic-version": "2023-06-01",
-      "x-api-key": apiKey,
-    },
-    body: JSON.stringify(buildAnthropicMessagesRequestBody(model, await materializeMedia(messages, sampling, signal), sampling, tools)),
-    signal,
-  });
-  if (!response.ok) {
-    const body = await readBoundedResponseText(response);
-    throw new Error(`Anthropic-compatible API HTTP ${response.status}: ${body.slice(0, 500)}`);
-  }
-  if (!response.body) throw new Error("The Anthropic-compatible API returned an empty response stream.");
-  return consumeAnthropicStream(response.body, (delta) => {
-    onDelta({
-      reasoning: delta.thinking,
-      content: delta.text,
-      usage: delta.usage ? {
-        prompt_tokens: delta.usage.input_tokens,
-        completion_tokens: delta.usage.output_tokens,
-        total_tokens: delta.usage.input_tokens + delta.usage.output_tokens,
-      } : undefined,
-    });
-  });
 }

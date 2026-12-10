@@ -22,12 +22,11 @@ import { getTaskSnapshot, removeTask } from '../../shared/state/taskRegistry';
 
 vi.mock("../model-settings/ModelSettingsProvider", () => ({ useModelSettings: vi.fn(() => null) }));
 
-vi.mock("../../shared/api/index", () => { const readImageData = vi.fn<typeof api.readImageData>(); return ({
+vi.mock("../../shared/api/index", () => ({
   isNativeRuntimeAvailable: vi.fn(() => false),
   pickAttachment: vi.fn(),
   readDocumentText: vi.fn(),
-  readImageData,
-  importMedia: vi.fn(async (path: string) => ({ name: path.split(/[\\/]/).pop(), dataUrl: await readImageData(path), kind: 'image' })),
+  importMedia: vi.fn<typeof api.importMedia>(),
   embedText: vi.fn(),
   chatStream: vi.fn(),
   serverActivity: vi.fn(async () => undefined),
@@ -44,7 +43,7 @@ vi.mock("../../shared/api/index", () => { const readImageData = vi.fn<typeof api
   startApiServer: vi.fn(),
   stopApiServer: vi.fn(),
   setApiKey: vi.fn(),
-}); });
+}));
 
 const mocked = api as unknown as { [K in keyof typeof api]: Mock };
 
@@ -317,13 +316,13 @@ describe("ChatPanel unified attachments", () => {
     expect(screen.queryByRole("button", { name: "Attach document" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Attach image" })).not.toBeInTheDocument();
 
-    let finishReading!: (dataUrl: string) => void;
+    let finishReading!: (attachment: Awaited<ReturnType<typeof api.importMedia>>) => void;
     mocked.pickAttachment.mockResolvedValue("C:/images/photo.JPEG");
-    mocked.readImageData.mockImplementationOnce(() => new Promise<string>(resolve => { finishReading = resolve; }));
+    mocked.importMedia.mockImplementationOnce(() => new Promise(resolve => { finishReading = resolve; }));
     const composer = screen.getByLabelText("Chat message");
     fireEvent.change(composer, { target: { value: "@" } });
     fireEvent.click(await screen.findByRole("option", { name: "@file…" }));
-    await waitFor(() => expect(mocked.readImageData).toHaveBeenCalledWith("C:/images/photo.JPEG"));
+    await waitFor(() => expect(mocked.importMedia).toHaveBeenCalledWith("C:/images/photo.JPEG"));
     fireEvent.change(composer, { target: { value: "@" } });
     const readingAttachOption = await screen.findByRole("option", { name: "@file…" });
     expect(readingAttachOption).toHaveAttribute("aria-disabled", "true");
@@ -332,7 +331,7 @@ describe("ChatPanel unified attachments", () => {
     fireEvent.change(composer, { target: { value: "" } });
     expect(mocked.pickAttachment).toHaveBeenCalledTimes(2);
 
-    await act(async () => finishReading("data:image/jpeg;base64,cGhvdG8="));
+    await act(async () => finishReading({ name: "photo.JPEG", kind: "image", dataUrl: "data:image/jpeg;base64,cGhvdG8=" }));
     expect(screen.getByRole("img", { name: "photo.JPEG" })).toBeInTheDocument();
     expect(screen.getByText("notes.txt")).toBeInTheDocument();
     expect(mocked.readDocumentText).toHaveBeenCalledTimes(1);
@@ -347,7 +346,7 @@ describe("ChatPanel unified attachments", () => {
     fireEvent.change(composer, { target: { value: "@" } });
     fireEvent.click(await screen.findByRole("option", { name: "@file…" }));
     const error = await screen.findByText(/does not support image input/);
-    expect(mocked.readImageData).not.toHaveBeenCalled();
+    expect(mocked.importMedia).not.toHaveBeenCalled();
     expect(mocked.readDocumentText).not.toHaveBeenCalled();
 
     await attachDocument("notes.txt", SMALL_DOCUMENT);
@@ -366,7 +365,7 @@ describe("ChatPanel unified attachments", () => {
     await waitFor(() => expect(mocked.pickAttachment).toHaveBeenCalledTimes(2));
 
     expect(mocked.readDocumentText).toHaveBeenCalledTimes(1);
-    expect(mocked.readImageData).not.toHaveBeenCalled();
+    expect(mocked.importMedia).not.toHaveBeenCalled();
     expect(screen.getByText("notes.txt")).toBeInTheDocument();
   });
 
@@ -384,7 +383,7 @@ describe("ChatPanel unified attachments", () => {
 
     for (let index = 0; index < 4; index++) {
       mocked.pickAttachment.mockResolvedValue(`C:/images/photo-${index}.png`);
-      mocked.readImageData.mockResolvedValue(`data:image/png;base64,${btoa(`photo-${index}`)}`);
+      mocked.importMedia.mockResolvedValue({ name: `photo-${index}.png`, kind: "image", dataUrl: `data:image/png;base64,${btoa(`photo-${index}`)}` });
       fireEvent.change(composer, { target: { value: "@" } });
       fireEvent.click(await screen.findByRole("option", { name: "@file…" }));
       await screen.findByRole("img", { name: `photo-${index}.png` });

@@ -24,10 +24,9 @@ which contains the fix. This identifies a dependency set for reproduction;
 it is not an application default or a claim that every newer package was tested.
 
 ROCm runtimes that AioLM builds from llama.cpp source use the upstream
-peer-copy behavior; they do not force `GGML_CUDA_NO_PEER_COPY`. Launches do not
-run an automatic GPU canary check, though a recorded deep verification failure
-still blocks that matching runtime and GPU placement unless overridden; a failing
-runtime is not made usable by disabling an engine feature.
+peer-copy behavior; they do not force `GGML_CUDA_NO_PEER_COPY`. Launches consult
+stored numerical failures for the same runtime and device placement. Installing
+an AMD package that contains the fix is the way to resolve the underlying issue.
 
 ## Portable packaging
 
@@ -47,11 +46,8 @@ When AioLM builds a ROCm runtime from source or packages a release runtime, set 
 - Stops after packaging one complete SDK and rejects conflicting existing
   ROCm DLLs instead of mixing them with another SDK's kernel data.
 
-Import/export verifies the bundle's file hashes. Stored deep verification
-verdicts are keyed by the runtime's file names, sizes and modification times,
-including GPU kernel data, so replacing a vendor dependency under the same engine
-build prevents stale verdicts from matching. This identity only scopes stored
-verification records; it does not replace archive integrity checks.
+Import/export verifies the bundle's file hashes. Replacing runtime libraries or
+kernel data under the same build changes the identity used for stored failures.
 
 ## Troubleshooting
 
@@ -59,7 +55,7 @@ verification records; it does not replace archive integrity checks.
   data when a data file's full path exceeds 260 characters, even though the
   files were copied correctly. Keep the AioLM data folder (`AIOLM_HOME`) and
   runtime locations on short paths.
-- **Multi-GPU results differ or deep verification fails.** Confirm that the AMD
+- **Multi-GPU results differ.** Confirm that the AMD
   runtime includes the fix described in [Multi-GPU correctness](#multi-gpu-correctness).
   Updating llama.cpp alone does not update the AMD libraries it loads.
 - **Mixed SDK files.** Packaging refuses to combine a bundle with ROCm DLLs from

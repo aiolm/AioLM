@@ -1,8 +1,8 @@
-//! Launch preflight ownership and explicit model verification commands.
+//! Launch preflight ownership and cancellation commands.
 //! Typed cancellation and admission errors cross IPC without changing diagnostic text.
 use crate::error::AppError;
-use crate::launch_validation::{validate_launch_detailed, validate_start_config};
-use crate::{config, gpu, hardware, runtime, state::AppState};
+use crate::launch_validation::validate_launch_detailed;
+use crate::{config, state::AppState};
 use std::sync::atomic::Ordering;
 use tauri::State;
 
@@ -80,7 +80,6 @@ async fn run_launch_preflight(
                 execution: config::execution::snapshot(&cfg),
                 gpu: validated.gpu,
                 capabilities: validated.capabilities,
-                hardware_fingerprint: validated.hardware_fingerprint,
                 completed_at,
                 lease,
             },
@@ -109,89 +108,12 @@ pub(crate) fn launch_cancel(
     super::server::cancel_launch_operation(&state, &operation_id, session_id.as_deref())
 }
 
-/// Accept a blocked GPU placement and let it start anyway.
-///
-/// The refusal prints the key for the exact combination it measured; nothing
-/// else unlocks, so agreeing to run one known-bad setup cannot quietly cover a
-/// different runtime, GPU selection, or machine.
+/// Accept the stored failure for this exact launch configuration.
 #[tauri::command]
 pub(crate) async fn allow_verification_override(key: String) -> Result<(), AppError> {
-    crate::verify::allow_override(&key)
-}
-
-/// Score the selected model's own weights on the selected devices against the
-/// host, and store the verdict.
-///
-/// Opt-in on purpose: streaming the user's weights twice can take minutes
-/// rather than seconds, so nothing calls it automatically. Stored failures
-/// still block matching launches unless overridden.
-#[tauri::command]
-pub(crate) async fn verify_model_deeply(
-    state: State<'_, AppState>,
-    mut cfg: config::AppConfig,
-) -> Result<crate::verify::Record, AppError> {
-    crate::providers::adapter::require_feature(
-        &cfg,
-        crate::providers::adapter::RuntimeFeature::DeepVerification,
-    )
-    .map_err(AppError::validation)?;
-    let _operation = begin_deep_verification(&state)?;
-    cfg.normalize();
-    cfg.validate().map_err(AppError::validation)?;
-    super::server::ensure_not_updating(&state, &cfg)?;
-    if crate::providers::provider_of(&cfg) != crate::providers::ProviderId::Llama {
-        return crate::verify::engine::run_deep(&cfg, state.verify_cancel.clone()).await;
-    }
-    validate_start_config(&mut cfg)?;
-    let capabilities =
-        runtime::probe_for_launch(&cfg.active_backend, &cfg.active_build, None).await?;
-    let profile = hardware::detect();
-    let resolved = gpu::resolve_with_runtime_devices(
-        &cfg.gpu,
-        &cfg.active_backend,
-        &profile,
-        &capabilities.devices,
-    )
-    .map_err(AppError::validation)?;
-    crate::verify::run_deep(
-        &cfg,
-        &resolved,
-        &profile.fingerprint,
-        &capabilities.devices,
-        Some(&state.verify_cancel),
-    )
-    .await
-}
-
-/// Ask a deep verification in flight to stop. It reads the flag between passes
-/// and between chunks, so a cancel is honoured without killing the process.
-#[tauri::command]
-pub(crate) fn verify_cancel(state: State<'_, AppState>) -> Result<(), AppError> {
-    state.verify_cancel.store(true, Ordering::Release);
-    Ok(())
-}
-
-fn begin_deep_verification(state: &AppState) -> Result<tokio::sync::MutexGuard<'_, ()>, AppError> {
-    let operation = state
-        .operation
-        .try_lock()
-        .map_err(|_| AppError::busy("another model operation is in progress"))?;
-    if state.exiting.load(Ordering::Acquire) {
-        return Err(AppError::cancelled("application is exiting"));
-    }
-    if state.runtime_changing() {
-        return Err(AppError::busy(
-            "wait for the runtime operation to finish before deep verification",
-        ));
-    }
-    if super::runtimes::runtime_resources_in_use(state)? {
-        return Err(AppError::busy(
-            "stop all model sessions before deep verification",
-        ));
-    }
-    // Only the run that owns the operation may clear a previous cancellation.
-    state.verify_cancel.store(false, Ordering::Release);
-    Ok(operation)
+    tokio::task::spawn_blocking(move || crate::legacy_verification::allow_override(&key))
+        .await
+        .map_err(AppError::from)?
 }
 
 #[cfg(test)]
@@ -234,38 +156,6 @@ mod tests {
         let error = result.unwrap_err();
         assert_eq!(error.message, "server start cancelled");
         assert_eq!(error.kind, crate::error::ErrorKind::Cancelled);
-    }
-
-    #[test]
-    fn deep_verification_excludes_active_sessions_and_preserves_an_existing_run_cancellation() {
-        let state = AppState::default();
-        let first = begin_deep_verification(&state).unwrap();
-        state.verify_cancel.store(true, Ordering::Release);
-        assert_eq!(
-            begin_deep_verification(&state).unwrap_err().kind,
-            crate::error::ErrorKind::Busy
-        );
-        assert!(state.verify_cancel.load(Ordering::Acquire));
-        drop(first);
-        let named = state
-            .sessions
-            .get_or_create("synthetic", "Synthetic")
-            .unwrap();
-        named.state.lock().unwrap().lifecycle = crate::server::Lifecycle::Ready;
-        let error = begin_deep_verification(&state).unwrap_err();
-        assert_eq!(error.kind, crate::error::ErrorKind::Busy);
-        assert!(error.message.contains("all model sessions"));
-        assert!(state.verify_cancel.load(Ordering::Acquire));
-        named.state.lock().unwrap().lifecycle = crate::server::Lifecycle::Stopped;
-        state.runtime_busy.store(true, Ordering::Release);
-        assert!(begin_deep_verification(&state).is_err());
-        state.runtime_busy.store(false, Ordering::Release);
-        state.exiting.store(true, Ordering::Release);
-        assert!(begin_deep_verification(&state).is_err());
-        state.exiting.store(false, Ordering::Release);
-        let recovered = begin_deep_verification(&state).unwrap();
-        assert!(!state.verify_cancel.load(Ordering::Acquire));
-        drop(recovered);
     }
 
     #[tokio::test]

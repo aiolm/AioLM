@@ -45,7 +45,7 @@ function context(overrides: Partial<ChatPersonalization> = {}): ChatPersonalizat
   };
 }
 
-const thread: ChatThread = { id: "t1", title: "Project chat", systemPrompt: "PROJECT-PROMPT", messages: [], createdAt: 1, updatedAt: 1 };
+const thread: ChatThread = { id: "t1", title: "Synthetic chat", systemPrompt: "THREAD-PROMPT", messages: [], createdAt: 1, updatedAt: 1 };
 
 function setup(options: { input?: string; selected?: string[]; ctxSize?: number; withMcp?: boolean; engine?: Parameters<typeof useChatSend>[0]["engine"] } = {}) {
   const store = createTestStore(options.ctxSize ? { ctx_size: options.ctxSize } : {});
@@ -113,12 +113,12 @@ describe("chat personalization", () => {
     await act(async () => { await result.current.send(); });
     const system = systemText(0);
     expect(system.indexOf("AGENTS-RULE")).toBeLessThan(system.indexOf("AIOLM-RULE"));
-    expect(system.indexOf("AIOLM-RULE")).toBeLessThan(system.indexOf("PROJECT-PROMPT"));
+    expect(system.indexOf("AIOLM-RULE")).toBeLessThan(system.indexOf("THREAD-PROMPT"));
     expect(system).toContain("id: aiolm:pdf");
     expect(system).not.toContain("BODY-OF");
     expect(defined(streamMock.mock.calls[0])[4].tools?.map((tool) => tool.function.name)).toEqual(["aiolm_read_skill"]);
     expect(JSON.stringify(result.current.msgs)).not.toContain("AGENTS-RULE");
-    expect(thread.systemPrompt).toBe("PROJECT-PROMPT");
+    expect(thread.systemPrompt).toBe("THREAD-PROMPT");
   });
 
   it("sends the conversation prompt unchanged when there is nothing local", async () => {
@@ -126,7 +126,7 @@ describe("chat personalization", () => {
     answers("Done");
     const { result } = setup();
     await act(async () => { await result.current.send(); });
-    expect(systemText(0)).toBe("PROJECT-PROMPT");
+    expect(systemText(0)).toBe("THREAD-PROMPT");
     expect(defined(streamMock.mock.calls[0])[4].tools).toEqual([]);
   });
 

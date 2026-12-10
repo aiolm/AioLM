@@ -1,5 +1,6 @@
 import DiagnosticDetails, { isLongDiagnostic, summarizeDiagnostic } from './DiagnosticDetails';
 import { normalizeDisplayText } from '../lib/displayPaths';
+import VerificationOverride from './VerificationOverride';
 
 /**
  * A model failure shown where it happened: the error stays the readable
@@ -11,7 +12,11 @@ export default function RuntimeFailureDetails({ error, log }: { error?: string |
   const message = error?.trim() ? error : '';
   const tail = log?.trim() ? log : '';
   if (!message && !tail) return null;
-  if (!tail && !isLongDiagnostic(message)) return <p className="app-diagnostic-summary">{normalizeDisplayText(message)}</p>;
   const detail = message && tail ? `${message}\n\n${tail}` : message || tail;
-  return <DiagnosticDetails summary={summarizeDiagnostic(message || tail)} detail={detail} />;
+  return <>
+    {!tail && !isLongDiagnostic(message)
+      ? <p className="app-diagnostic-summary">{normalizeDisplayText(message)}</p>
+      : <DiagnosticDetails summary={summarizeDiagnostic(message || tail)} detail={detail} />}
+    {message && <VerificationOverride message={message} />}
+  </>;
 }

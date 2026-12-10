@@ -2,7 +2,6 @@
 .mcp-page { height: 100%; min-height: 0; }
 .mcp-security-note { margin-bottom: 12px; padding: 8px 12px; }
 .mcp-workspace { display: grid; gap: 16px; align-items: start; }
-.mcp-heading { margin: 0; color: var(--ui-ink); font-size: var(--ui-text-group); font-weight: 600; line-height: 1.4; }
 .mcp-hint { max-inline-size: 80ch; margin: 4px 0 0; color: var(--ui-muted); font-size: var(--ui-text-support); line-height: 1.5; overflow-wrap: break-word; }
 
 .mcp-servers { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; padding: var(--ui-page-padding); border: 1px solid var(--ui-border); border-radius: var(--ui-radius-panel); background: var(--ui-panel); box-shadow: var(--ui-elev-1); }

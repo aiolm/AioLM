@@ -193,17 +193,14 @@ pub(super) async fn detected_cuda_capabilities() -> Vec<String> {
 /// What a PR build produces, stated once so the UI, the docs and the build
 /// itself cannot drift apart.
 ///
-/// aiolm builds the server and the perplexity tool that GPU verification runs
-/// before a device placement may start; without it a GPU PR runtime could never
-/// pass that check. Nothing else is built: llama-bench is an optional
-/// diagnostic helper that aiolm never needs, so a source build neither builds
-/// nor requires it.
+/// aiolm builds only the server. llama-bench is an optional diagnostic helper
+/// that aiolm never needs, so a source build neither builds nor requires it.
 /// Tests and examples are off because they roughly double the build for code
 /// aiolm never runs. The server's optional embedded web UI is **not**
 /// built here: aiolm uses the loopback API directly, so no Node
 /// toolchain is needed and no UI asset is fetched at build time - the same
 /// reason the network options in `SOURCE_BUILD_OFFLINE_OPTIONS` are off.
-pub const SOURCE_BUILD_TARGETS: &[&str] = &["llama-server", "llama-perplexity"];
+pub const SOURCE_BUILD_TARGETS: &[&str] = &["llama-server"];
 
 pub(super) fn source_build_configure_args(
     backend: &str,

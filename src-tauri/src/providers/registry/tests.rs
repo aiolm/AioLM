@@ -923,7 +923,7 @@ fn catalog_reuses_one_inventory_without_changing_host_recovery_order_or_freshnes
             "engine":record.manifest.display_name,"server":"openai-v1",
             "availability":availability,"options":options,"managed_version":null,
             "kind":"external-process","capabilities":{"benchmark":"openai-chat-serving@5",
-                "deep_verification":"unsupported","portable":"unsupported"}})
+                "portable":"unsupported"}})
     }
 
     fn stored_bytes(records: &[Registration]) -> Vec<(PathBuf, Vec<u8>)> {

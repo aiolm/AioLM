@@ -5,12 +5,12 @@
 //! folder is just an empty list. Whether a file can be attached is decided
 //! when it is chosen, with an error that names it. Typing a path is not a
 //! native selection, so attaching one asks for native approval first: known
-//! document types remember it like project document bindings, while media
+//! document types remember approval for the resolved path, while media
 //! and other text files ask each time. The existing readers then apply their
 //! usual type and size checks.
 use super::{
     clear_attachment_selection, document_extension, grant_canonical_attachment, grants,
-    persist_selected_document, resolve_attachment_selection, AttachmentSelection,
+    resolve_attachment_selection, AttachmentSelection,
 };
 use crate::error::{AppError, ErrorKind};
 use crate::state::AppState;
@@ -157,8 +157,7 @@ where
             "attachment path changed while awaiting approval",
         ));
     }
-    let selected = grant_canonical_attachment(state, canonical, selection)?;
-    persist_selected_document(Some(selected))
+    grant_canonical_attachment(state, canonical, selection).map(Some)
 }
 
 #[cfg(test)]

@@ -86,7 +86,7 @@ The runtime help is authoritative, including options from custom PR builds. If t
 
 Dedicated model, adapter, GPU, context and reasoning controls remain the owners of their corresponding flags. The shared model settings dialog edits these values as a draft until the user saves the profile or saves and starts it. Local binding and ephemeral authentication are managed by the application. Commands that print information and exit (`--help`, `--version`, etc.) are not persistent startup settings.
 
-Options are saved as server arguments with the profile, so existing configuration files, execution profiles and project snapshots keep them. Correct invalid input before switching between guided controls and **Direct input**. Direct input provides the server-argument and chat-JSON editors without a second editable copy on screen.
+Options are saved as server arguments with the profile, so existing configuration files and execution profiles keep them. Correct invalid input before switching between guided controls and **Direct input**. Direct input provides the server-argument and chat-JSON editors without a second editable copy on screen.
 
 Benchmark capture metadata does not make additional flags app-managed.
 Ordinary runtime tunings such as `--top-k` retain their saved overrides and

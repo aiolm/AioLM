@@ -4,12 +4,11 @@ import { hfCancelDownload } from '../../shared/api/commands';
 import { isIpcErrorKind } from '../../shared/api/ipcError';
 import {
   createDownloadId,
-  getModelDownloadTasks,
   isDownloadTaskActive,
   modelDownloadTaskId,
   useModelDownloads,
 } from '../../shared/state/modelDownloadTask';
-import { finishTask, getTaskSnapshot, registerTask, subscribeTasks, updateTask } from '../../shared/state/taskRegistry';
+import { finishTask, getModelDownloadSnapshot, getTask, registerTask, subscribeTasks, updateTask } from '../../shared/state/taskRegistry';
 import { modelDisplayName, modelPathIdentity } from '../../shared/lib/displayPaths';
 import { resolveModelDisplayName } from '../../shared/lib/modelNames';
 import { invalidateModelCatalog } from '../model-settings/useModelCatalog';
@@ -19,9 +18,6 @@ export interface ModelUpdateCatalog {
   paths: string[];
   directory: string;
 }
-
-const currentTask = (taskId: string) =>
-  getTaskSnapshot().find(task => task.id === taskId);
 
 export function useModelUpdates({ active, directory, catalog, isBlocked }: {
   active: boolean;
@@ -99,7 +95,7 @@ export function useModelUpdates({ active, directory, catalog, isBlocked }: {
       const known = lastKnownStatuses.current.directory === context.current.directoryKey
         ? lastKnownStatuses.current.byKey
         : new Map<string, ModelUpdateStatus>();
-      const activeTasks = getModelDownloadTasks();
+      const activeTasks = getModelDownloadSnapshot();
       const entries = statuses.map(status => {
         const key = modelPathIdentity(status.path);
         const taskActive = origins.current.has(key)
@@ -163,10 +159,10 @@ export function useModelUpdates({ active, directory, catalog, isBlocked }: {
     let superseded = false;
     // A replacement can appear and disappear before the next React render.
     const unsubscribe = subscribeTasks(() => {
-      const next = currentTask(taskId);
+      const next = getTask(taskId);
       if (next && next.cancel !== cancel) superseded = true;
     });
-    const ownsTask = () => !superseded && currentTask(taskId)?.cancel === cancel;
+    const ownsTask = () => !superseded && getTask(taskId)?.cancel === cancel;
     registerTask({ id: taskId, kind: 'model-download', downloadKind: 'update', label: modelDisplayName(path),
       filePath: path, modelsDir: current.directory, phase: 'starting', received: 0, total: status.download_bytes, interruptible: true, cancel });
     // A snapshot may carry a declared or selected title; the path label is the fallback.

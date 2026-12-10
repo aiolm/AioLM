@@ -387,6 +387,17 @@ mod tests {
     use super::*;
     use crate::error::ErrorKind;
     #[test]
+    fn mime_recognizes_supported_image_extensions_case_insensitively() {
+        for (name, expected) in [
+            ("photo.PNG", "image/png"),
+            ("photo.jpeg", "image/jpeg"),
+            ("photo.webp", "image/webp"),
+        ] {
+            assert_eq!(mime(Path::new(name)), Some(("image", expected)));
+        }
+        assert_eq!(mime(Path::new("photo.svg")), None);
+    }
+    #[test]
     fn references_cannot_escape_owned_storage() {
         for value in [
             "../a.wav",

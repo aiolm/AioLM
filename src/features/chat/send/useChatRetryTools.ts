@@ -33,7 +33,7 @@ export function useChatRetryTools({ retryToolsMissing, mcpCatalog, selectedMcpTo
     const revision = mcpSelectionRevision();
     const catalog = await refreshMcpTools();
     // Leaving the chat, another conversation or message, or a newer selection by
-    // the user or a project wins: this restore must not land in that context.
+    // the user wins: this restore must not land in that context.
     if (!catalog || retryScope.current.threadId !== scope.threadId || retryScope.current.reply !== scope.reply
       || mcpSelectionRevision() !== revision) return;
     const keys = restorableRetryTools(missing, catalog);

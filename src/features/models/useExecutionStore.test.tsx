@@ -329,7 +329,7 @@ describe('execution store', () => {
     expect(base.cfg!.settings_profiles.applied[profileTargetKey(other.model)]).toEqual(other);
     expect(base.cfg!.settings_profiles.entries.filter(profile => (profile.provider ?? 'llama.cpp') === 'llama.cpp')).toEqual([profile]);
   });
-  it('serializes selections and makes explicit project configuration take precedence', async () => {
+  it('serializes selections and makes explicit configuration take precedence', async () => {
     const base = createTestStore({ active_model: 'a.gguf' });
     const hook = renderHook(() => useExecutionStore(base));
     await act(async () => { await Promise.all([hook.result.current.store.updateConfig({ ctx_size: 8192 }), hook.result.current.selectModel('b.gguf')]); });

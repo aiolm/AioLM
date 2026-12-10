@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as commands from '../../api/commands';
 import { I18nProvider } from '../../i18n/i18n';
 import { finishTask, getTaskSnapshot, registerTask, removeTask } from '../../state/taskRegistry';
 import ActivityCenter from './ActivityCenter';
@@ -8,10 +9,31 @@ import { PanelFeedbackOutlet, PanelFeedbackProvider } from '../PanelFeedback';
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   for (const task of getTaskSnapshot()) removeTask(task.id);
 });
 
 describe('LaunchStatusCenter', () => {
+  it('lets the user approve the exact recorded failure and confirms the saved approval', async () => {
+    const allow = vi.spyOn(commands, 'allowVerificationOverride')
+      .mockRejectedValueOnce(new Error('Synthetic write failure'))
+      .mockResolvedValueOnce(undefined);
+    const key = 'a'.repeat(64);
+    registerTask({ id: 'recorded-failure', kind: 'model-launch', label: 'Synthetic model', interruptible: true });
+    finishTask('recorded-failure', 'failed', `Previous verification found wrong results. Approve verification override key ${key}.`);
+    render(<I18nProvider initialLocale="en"><LaunchStatusCenter /></I18nProvider>);
+
+    const override = await screen.findByRole('button', { name: 'Run this runtime and GPU selection anyway' });
+    expect(allow).not.toHaveBeenCalled();
+    fireEvent.click(override);
+    expect(await screen.findByText('Synthetic write failure')).toBeVisible();
+    fireEvent.click(override);
+    expect(await screen.findByText('Accepted. Start the model again to use this selection.')).toBeVisible();
+    expect(override).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(override);
+    expect(allow.mock.calls).toEqual([[key], [key]]);
+  });
+
   it('stays collapsed while a model is loading, opens details on click, and cancels when allowed', async () => {
     const cancelLaunch = vi.fn(async () => undefined);
     registerTask({

@@ -7,6 +7,7 @@ import { formatRuntimeError } from "../runtime/runtimeErrorText";
 import { notifyRuntimeInventoryChanged } from "../runtime/runtimeInventoryEvents";
 import {
   finishTask,
+  getTask,
   getTaskSnapshot,
   registerTask,
 } from "./taskRegistry";
@@ -146,13 +147,13 @@ export async function resumeRuntimeDownload(
     } else {
       await api.rtInstall(entry.backend, entry.build);
     }
-    if (getTaskSnapshot().find((task) => task.id === RUNTIME_DOWNLOAD_TASK_ID)?.cancel === cancel) {
+    if (getTask(RUNTIME_DOWNLOAD_TASK_ID)?.cancel === cancel) {
       finishTask(RUNTIME_DOWNLOAD_TASK_ID, "completed");
     }
     notifyRuntimeInventoryChanged();
   } catch (error) {
     const owns =
-      getTaskSnapshot().find((task) => task.id === RUNTIME_DOWNLOAD_TASK_ID)?.cancel === cancel;
+      getTask(RUNTIME_DOWNLOAD_TASK_ID)?.cancel === cancel;
     if (owns) {
       if (isIpcErrorKind(error, "cancelled")) {
         finishTask(RUNTIME_DOWNLOAD_TASK_ID, "cancelled");
@@ -188,14 +189,6 @@ export async function discardRuntimeDownload(id: string): Promise<void> {
     publish();
     await refreshRuntimePendingDownloads();
   }
-}
-
-/** Drop the paused row of an install that another surface already finished. */
-export function forgetRuntimePending(id: string): void {
-  const next = entries.filter((entry) => entry.id !== id);
-  if (next.length === entries.length) return;
-  entries = next;
-  publish();
 }
 
 export function clearRuntimePendingError(): void {

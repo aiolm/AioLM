@@ -94,17 +94,17 @@ describe('composer attachment ownership', () => {
     expect(setError).toHaveBeenLastCalledWith(expect.stringContaining('up to 4 documents'));
   });
 
-  it('stops a native batch when a project binding fills the last document slot during its read', async () => {
+  it('stops a native batch when another update fills the last document slot during its read', async () => {
     const read = deferred<string>();
     vi.mocked(api.claimAttachmentDrop).mockResolvedValue('/synthetic/new.md');
     vi.mocked(api.readDocumentText).mockReturnValue(read.promise);
     const { result } = setup();
-    act(() => result.current.addDroppedAttachments('project-race', 2));
+    act(() => result.current.addDroppedAttachments('slot-race', 2));
     await waitFor(() => expect(api.readDocumentText).toHaveBeenCalledOnce());
-    const project = Array.from({ length: 4 }, (_, i) => ({ name: `bound-${i}`, path: `/synthetic/bound-${i}.md`, text: 'Bound' }));
-    await act(async () => { result.current.setDocuments(project); read.resolve('New'); });
-    await waitFor(() => expect(api.discardAttachmentDrop).toHaveBeenCalledWith('project-race'));
-    expect(result.current.documents).toEqual(project);
+    const existing = Array.from({ length: 4 }, (_, i) => ({ name: `existing-${i}`, path: `/synthetic/existing-${i}.md`, text: 'Existing' }));
+    await act(async () => { result.current.setDocuments(existing); read.resolve('New'); });
+    await waitFor(() => expect(api.discardAttachmentDrop).toHaveBeenCalledWith('slot-race'));
+    expect(result.current.documents).toEqual(existing);
     expect(result.current.attachmentStatus).toBe('failed');
     expect(api.claimAttachmentDrop).toHaveBeenCalledOnce();
   });
@@ -168,9 +168,9 @@ describe('composer attachment ownership', () => {
     let adding!: Promise<void>;
     act(() => { adding = result.current.addAttachment(); });
     await waitFor(() => expect(kind === 'document' ? api.readDocumentText : api.importMedia).toHaveBeenCalledOnce());
-    const existingDocuments = Array.from({ length: 4 }, (_, index) => ({ name: `project-${index}.md`, path: `/synthetic/project-${index}.md`, text: `Bound document ${index}` }));
+    const existingDocuments = Array.from({ length: 4 }, (_, index) => ({ name: `existing-${index}.md`, path: `/synthetic/existing-${index}.md`, text: `Existing document ${index}` }));
     const existingMedia = Array.from({ length: 4 }, (_, index) => ({ name: `existing-${index}.png`, ref: `existing-media-${index}`, dataUrl: '', kind: 'image' as const }));
-    // A project binding can fill the slots in the same batch that the manual read finishes.
+    // Another update can fill the slots in the same batch that the manual read finishes.
     await act(async () => {
       if (kind === 'document') { result.current.setDocuments(existingDocuments); text.resolve('Requested document'); }
       else { result.current.setAttachments(existingMedia); media.resolve({ name: 'requested.png', ref: 'requested-media', dataUrl: '', kind: 'image' }); }

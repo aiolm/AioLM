@@ -111,7 +111,7 @@ export function useExecutionStore(base: AppStore) {
         setError(null);
         return saved;
       }
-      // Save the departing model before allowing a selection/project to overwrite it.
+      // Save the departing model before a selection or explicit configuration overwrites it.
       if (preview.active_model && preview.active_model !== current.active_model) rememberExecution(current);
       const previousMemory = window.localStorage.getItem(MODEL_EXECUTION_KEY);
       // Detect storage/quota failures before publishing a new native selection.

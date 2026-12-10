@@ -57,9 +57,6 @@
 /* Workload choices stay expanded: the checked chips state exactly what will run. */
 .performance-choice { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .performance-choice > legend { margin-bottom: 6px; padding: 0; color: var(--ui-muted); font-size: var(--ui-text-support); font-weight: 500; }
-.performance-toggle { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: var(--ui-control); color: var(--ui-ink); font-size: var(--ui-text-support); cursor: pointer; }
-.performance-toggle > input { flex: none; margin: 0; }
-.performance-toggle > span { min-width: 0; overflow-wrap: anywhere; }
 /* Output length and samples per point are fixed by the app, so they read as
    facts beside the editable choices rather than as disabled controls. */
 .performance-fixed-workload { display: grid; gap: 6px; min-width: 0; padding: 12px; border-radius: var(--ui-radius-control); background: var(--ui-surface-muted); }
@@ -125,14 +122,11 @@
 .performance-results th:last-child, .performance-results td:last-child { padding-inline-end: 10px; }
 .performance-results thead th { color: var(--ui-ink); font-size: var(--ui-text-caption); font-weight: 600; line-height: 1.25; vertical-align: bottom; white-space: normal; word-break: keep-all; background: var(--ui-surface-muted); }
 .performance-results .performance-th-sub { display: block; margin-top: 2px; color: var(--ui-muted); font-size: var(--ui-text-caption); font-weight: 400; line-height: 1.2; }
-.performance-results .performance-phase-heading { min-width: 9rem; max-width: 12rem; white-space: normal; line-height: 1.5; }
 .performance-results th:first-child { text-align: left; }
 .performance-results tbody th { font-weight: 500; }
 .performance-results small { display: block; margin-top: 2px; color: var(--ui-muted); font-size: 10px; font-weight: 400; line-height: 1.2; white-space: nowrap; }
 .performance-results tbody tr:last-child > * { border-bottom: 0; }
 .performance-results > .performance-hint { padding: 12px 16px; }
-.performance-metric-primary { color: var(--ui-accent); font-weight: 600; }
-.performance-row-error { display: block; max-width: 240px; margin-top: 4px; color: var(--ui-danger); font-size: var(--ui-text-support); white-space: normal; overflow-wrap: anywhere; }
 .performance-disclosures { min-width: 0; overflow: hidden; }
 .performance-details { min-width: 0; }
 .performance-disclosures > .performance-details + .performance-details { border-top: 1px solid var(--ui-border); }

@@ -127,8 +127,6 @@ export async function onAttachmentDrag(callback: (notice: AttachmentDragNotice) 
   if (!isNativeRuntimeAvailable()) return () => undefined;
   return listen<AttachmentDragNotice>('aiolm://attachments-drag', event => callback(event.payload));
 }
-export const pickImage = () => invoke<string | null>("pick_image");
-export const readImageData = (path: string) => invoke<string>("read_image_data", { path });
 export const importMedia = (path: string) => invoke<ImageAttachment>('import_media', { path });
 export const importPastedImage = (base64Data: string, mime: string, name: string) =>
   invoke<ImageAttachment>('import_pasted_image', { base64Data, mime, name });
@@ -154,7 +152,6 @@ export interface VideoFrames { frames: PreparedVideoFrame[] }
 /** Samples local video into immutable images; never reads a caller URL. */
 export const extractVideoFrames = (reference: string, signal?: AbortSignal, maxFrames = 4) =>
   mediaOperation<VideoFrames>('extract_video_frames', { reference, maxFrames }, signal);
-export const pickDocument = () => invoke<string | null>("pick_document");
 export const readDocumentText = (path: string) => invoke<string>("read_document_text", { path });
 
 export const mcpListServers = () => invoke<McpServer[]>("mcp_list_servers");
@@ -178,6 +175,8 @@ export interface LaunchOptions { persist?: boolean; operationId?: string }
 export const startServer = (cfg: AppConfig, options?: LaunchOptions) => invoke<string>("start_server", { cfg, ...options });
 /** `sessionId` names the session being loaded, which status views then report as
  * starting from the preflight on; stopping that session cancels the preflight. */
+export const allowVerificationOverride = (key: string) => invoke<void>("allow_verification_override", { key });
+
 export const preflightLaunch = (cfg: AppConfig, operationId?: string, sessionId?: string) =>
   invoke<AppConfig>('preflight_launch', { cfg, ...(operationId ? { operationId } : {}), ...(sessionId ? { sessionId } : {}) });
 /** Cancel only this preflight, including one whose IPC command is still queued. */
@@ -185,7 +184,6 @@ export const cancelLaunchPreflight = (operationId: string) => invoke<void>('pref
 /** Cancel one launch across preflight, queue admission and its native generation. */
 export const cancelLaunch = (operationId: string, sessionId = 'default') => invoke<void>('launch_cancel', { operationId, sessionId });
 /** Accept one blocked GPU placement, using the key printed in its refusal. */
-export const allowVerificationOverride = (key: string) => invoke<void>('allow_verification_override', { key });
 export const applyRequestSettings = (cfg: AppConfig, sessionId = 'default') => invoke<NonNullable<ServerStatus['execution']>>('apply_request_settings', { cfg, sessionId });
 export const stopServer = () => invoke<void>("stop_server");
 export const unloadModel = () => invoke<void>("unload_model");
@@ -196,9 +194,6 @@ export const startApiServer = () => invoke<ApiServerStatus>("start_api_server");
 export const stopApiServer = () => invoke<void>("stop_api_server");
 export const apiServerStatus = (phase: LayoutReadPhase = "initial") => invoke<ApiServerStatus>("api_server_status", undefined, phase);
 export const setApiKey = (key: string) => invoke<ApiServerStatus>("set_api_key", { key });
-export const startAnthropicGateway = () => invoke<string>("start_anthropic_gateway");
-export const stopAnthropicGateway = () => invoke<void>("stop_anthropic_gateway");
-export const anthropicGatewayStatus = () => invoke<{ running: boolean; url?: string }>("anthropic_gateway_status");
 
 export const performanceBenchAdmission = (cfg: AppConfig, request: PerformanceBenchmarkRequest) =>
   invoke<PerformanceBenchmarkAdmission>("performance_bench_admission", { cfg, request });

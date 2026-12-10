@@ -64,7 +64,6 @@
 .settings-profile-arguments code { min-inline-size: 0; font: inherit; font-family: var(--font-mono, monospace); overflow-wrap: anywhere; white-space: pre-wrap; }
 .settings-profile-argument-key { color: var(--ui-muted); }
 .settings-profile-argument-values { display: flex; flex-wrap: wrap; gap: 0 1ch; min-inline-size: 0; font-weight: 600; }
-.settings-profile-inherited { color: var(--ui-muted); font-size: var(--ui-text-support); }
 .settings-profile-prompt { grid-column: 1 / -1; }
 .settings-profile-prompt p { max-height: 180px; margin: 0; overflow: auto; color: var(--ui-muted); font-size: var(--ui-text-support); white-space: pre-wrap; overflow-wrap: break-word; }
 .settings-profile-defaults { margin-top: 16px; }
@@ -80,7 +79,6 @@
 .settings-profile-action .app-input { min-width: 0; }
 .settings-profile-action > .app-input { max-inline-size: 32rem; }
 .settings-profile-action > .settings-profile-buttons { justify-content: flex-start; }
-.settings-profile-scope { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px; }
 @container profile (max-width: 56rem) {
   .settings-profile-banner { flex-wrap: wrap; }
   .settings-profile-banner > .settings-profile-buttons { flex-basis: 100%; justify-content: flex-start; padding-left: 20px; }

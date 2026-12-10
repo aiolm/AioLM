@@ -6,8 +6,6 @@
 .app-master-detail, .discover-columns { grid-template-columns: minmax(0,1fr); }
 .discover-columns { min-height: 240px; }
 .app-master-detail > *, .app-form-grid > * { min-width: 0; }
-.chat-mcp-tools { min-height: auto; }
-.chat-mcp-catalog-slot { min-height: 20px; overflow: auto; }
 .chat-attachment-status-slot { min-height: 16px; }
 .chat-pending-tool-slot { min-width: 0; }
 .chat-pending-tool-slot:not(:empty) { margin-bottom: 12px; }

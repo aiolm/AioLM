@@ -30,7 +30,7 @@ export function useChatMcpTools() {
   const [mcpError, setMcpError] = useState<string | null>(null);
   const catalogLoaded = useRef(false);
   const selectionExplicit = useRef(false);
-  /** Counts explicit selection writes (user or project); discovery does not count. */
+  /** Counts explicit selection writes; discovery does not count. */
   const selectionRevision = useRef(0);
   const pendingRefresh = useRef(false);
   const generation = useRef(0);

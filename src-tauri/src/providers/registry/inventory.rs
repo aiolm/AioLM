@@ -101,7 +101,7 @@ pub fn catalog() -> Vec<Value> {
     inventory.iter().filter(|r| seen.insert(r.manifest.engine_id)).map(|r| {
         // All adapters expose the common benchmark; model-specific chat
         // support and configuration are checked by read-only admission.
-        serde_json::json!({"id":r.manifest.engine_id,"engine":r.manifest.display_name,"server":"openai-v1","availability":availability_in_inventory(&inventory, r.manifest.engine_id, std::env::consts::OS, std::env::consts::ARCH),"options":r.manifest.options,"managed_version":null,"kind":"external-process","capabilities":{"benchmark":benchmark,"deep_verification":"unsupported","portable":"unsupported"}})
+        serde_json::json!({"id":r.manifest.engine_id,"engine":r.manifest.display_name,"server":"openai-v1","availability":availability_in_inventory(&inventory, r.manifest.engine_id, std::env::consts::OS, std::env::consts::ARCH),"options":r.manifest.options,"managed_version":null,"kind":"external-process","capabilities":{"benchmark":benchmark,"portable":"unsupported"}})
     }).collect()
 }
 /// Probe identity (including explicit nulls) and ownership (including unknown)

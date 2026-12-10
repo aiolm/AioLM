@@ -870,19 +870,6 @@ pub(crate) async fn list_model_artifacts(
 }
 
 #[tauri::command]
-pub(crate) async fn model_compatibility(
-    cfg: config::AppConfig,
-) -> Result<ModelCompatibility, AppError> {
-    cfg.validate().map_err(AppError::validation)?;
-    if providers::provider_of(&cfg).is_custom() {
-        providers::registry::refresh(&cfg, None).await?;
-    }
-    tokio::task::spawn_blocking(move || providers::execution::compatibility(&cfg))
-        .await
-        .map_err(AppError::from)?
-}
-
-#[tauri::command]
 pub(crate) fn provider_import_command(
     provider_id: String,
     command: String,

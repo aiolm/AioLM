@@ -11,7 +11,8 @@ import { createChatThread } from './history/chatWorkspace';
 import type { ChatHistoryMessage, ChatThread } from '../../shared/api/conversationTypes';
 import { mcpToolDefinition } from './useChatMcpTools';
 import { chatText } from '../../shared/i18n/chatI18n';
-import { PanelFeedbackActivity, PanelFeedbackOutlet, PanelFeedbackProvider } from '../../shared/ui/PanelFeedback';
+import { PanelFeedbackOutlet, PanelFeedbackProvider } from '../../shared/ui/PanelFeedback';
+import ActivityCenter from '../../shared/ui/centers/ActivityCenter';
 
 vi.mock('../model-settings/ModelSettingsProvider', () => ({ useModelSettings: () => null }));
 vi.mock('../../shared/api/index', () => ({
@@ -52,7 +53,7 @@ async function renderSaved(thread: ChatThread = { ...createChatThread(1, 'saved-
   const panel = <ChatPanel store={store} />;
   render(<I18nProvider initialLocale="en">{withActivityDrawer ? <PanelFeedbackProvider>
     {panel}
-    <PanelFeedbackActivity hasActivity><summary>Activity</summary><PanelFeedbackOutlet /></PanelFeedbackActivity>
+    <ActivityCenter hasActivity title='Activity' attentionMessage='Check notices' globalError={false}><PanelFeedbackOutlet /></ActivityCenter>
   </PanelFeedbackProvider> : panel}</I18nProvider>);
   await screen.findByRole('heading', { name: heading });
   return { thread, log: within(screen.getByRole('log', { name: 'Conversation' })) };
@@ -136,9 +137,9 @@ it.each(['approve', 'reject'] as const)('keeps a pending tool turn with its conv
   expect(screen.queryByRole('button', { name: 'Send message' })).not.toBeInTheDocument();
   expect(screen.queryByText(chatText.en.stopCurrentResponseFirst)).not.toBeInTheDocument();
 
-  const drawer = screen.getByText('Activity').closest('details')!;
-  if (drawer.open) fireEvent.click(screen.getByText('Activity'));
-  expect(drawer).toHaveProperty('open', false);
+  const trigger = screen.getByTestId('activity-center-trigger');
+  if (trigger.getAttribute('aria-expanded') === 'true') fireEvent.click(trigger);
+  expect(trigger).toHaveAttribute('aria-expanded', 'false');
   expect(screen.getByRole('button', { name: 'Return to ongoing conversation' })).toBeVisible();
 
   fireEvent.click(screen.getByRole('button', { name: 'Return to ongoing conversation' }));

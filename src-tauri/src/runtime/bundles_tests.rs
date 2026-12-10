@@ -201,16 +201,16 @@ async fn live_pr27342_rocm_bundle_round_trips_without_host_sdk() {
 }
 
 /// Explicit real-environment check: the caller supplies an empty data
-/// folder, an engine directory, an SDK and the pinned canary weights.
-/// The resulting portable bundle is kept there for inspection/import.
+/// folder, an engine directory and an SDK. The packaged runtime must list both
+/// GPUs before export and after import. The resulting portable bundle is kept
+/// there for inspection/import.
 #[cfg(windows)]
 #[tokio::test]
 #[ignore = "requires a ROCm SDK, two GPUs and an isolated AIOLM_HOME directory"]
-async fn live_rocm_sdk_bundle_passes_dual_gpu_verification() {
+async fn live_rocm_sdk_bundle_round_trips_with_both_gpus() {
     let input = |name: &str| PathBuf::from(std::env::var_os(name).expect(name));
     let engine = input("AIOLM_LIVE_ROCM_ENGINE");
     let sdk = input("AIOLM_LIVE_ROCM_SDK");
-    let canary = input("AIOLM_LIVE_ROCM_CANARY");
     let isolated = input("AIOLM_LIVE_ROCM_HOME");
     assert_eq!(
         std::env::var_os("AIOLM_HOME"),
@@ -220,7 +220,7 @@ async fn live_rocm_sdk_bundle_passes_dual_gpu_verification() {
         fs::read_dir(&isolated).map_or(true, |mut entries| entries.next().is_none()),
         "use an empty test AIOLM_HOME"
     );
-    let build = "local_rocm_verified";
+    let build = "local_rocm_bundle";
     let destination = runtime_dir("rocm", build).unwrap();
     fs::create_dir_all(&destination).unwrap();
     for entry in fs::read_dir(&engine).unwrap().flatten() {
@@ -248,48 +248,17 @@ async fn live_rocm_sdk_bundle_passes_dual_gpu_verification() {
         .unwrap()
         .expect("engine version");
     write_version_manifest(&destination, &version);
-    let verification = isolated.join("verification");
-    fs::create_dir_all(&verification).unwrap();
-    fs::copy(canary, verification.join("stories15M-q4_0.gguf")).unwrap();
-    let cfg = crate::config::AppConfig {
-        active_backend: "rocm".into(),
-        active_build: build.into(),
-        ngl: 99,
-        ..Default::default()
-    };
-    let placement = crate::gpu::ResolvedGpu {
-        device_flag: Some("ROCm0,ROCm1".into()),
-        split_mode: Some("layer"),
-        tensor_split: vec![1.0, 1.0],
-        ..Default::default()
-    };
     let devices = probe("rocm", build).await.unwrap().devices;
-    crate::verify::ensure_verified(
-        &cfg,
-        &placement,
-        "explicit-live-test",
-        &devices,
-        Some(&cancel),
-    )
-    .await
-    .unwrap();
-    let archive = isolated.join("rocm-verified.zip");
-    println!("ROCm bundle: dual GPU gate passed; exporting");
+    assert!(devices.len() >= 2, "expected two ROCm devices: {devices:?}");
+    let archive = isolated.join("rocm-bundle.zip");
+    println!("ROCm bundle: both GPUs listed; exporting");
     let exported = export_bundle(&archive, "rocm", build, progress, &cancel).unwrap();
-    println!("ROCm bundle: exported; importing and verifying again");
+    println!("ROCm bundle: exported; importing and probing again");
     let imported = import_bundle(&archive, progress, cancel.clone())
         .await
         .unwrap();
     assert_eq!(imported.build, build);
     assert_eq!(imported.backend, "rocm");
-    crate::verify::ensure_verified(
-        &cfg,
-        &placement,
-        "explicit-live-test",
-        &devices,
-        Some(&cancel),
-    )
-    .await
-    .unwrap();
-    println!("Verified ROCm bundle SHA-256: {}", exported.archive_sha256);
+    assert_eq!(probe("rocm", build).await.unwrap().devices, devices);
+    println!("Imported ROCm bundle SHA-256: {}", exported.archive_sha256);
 }

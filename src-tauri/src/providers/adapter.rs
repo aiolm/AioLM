@@ -342,17 +342,3 @@ pub(crate) async fn prepare_launch(
         _ => refresh(cfg, cancel).await,
     }
 }
-
-#[derive(Clone, Copy)]
-pub enum RuntimeFeature {
-    DeepVerification,
-    Portable,
-}
-pub fn require_feature(cfg: &AppConfig, feature: RuntimeFeature) -> Result<(), String> {
-    let adapter = resolve(cfg);
-    match (adapter.kind(), feature) {
-        (RuntimeKind::ExternalProcess, RuntimeFeature::DeepVerification) => Err("unsupported: this adapter provides no device/reference comparison for deep verification".into()),
-        (RuntimeKind::ExternalProcess, RuntimeFeature::Portable) => Err("unsupported: this external process adapter provides no portable dependency/ABI bundle".into()),
-        _ => Ok(()),
-    }
-}

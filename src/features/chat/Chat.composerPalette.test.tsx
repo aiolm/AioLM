@@ -49,7 +49,6 @@ vi.mock("../../shared/api/index", () => ({
   listAttachmentDirectory: vi.fn(async () => []),
   selectTypedAttachment: vi.fn(),
   readDocumentText: vi.fn(),
-  readImageData: vi.fn(),
   embedText: vi.fn(),
   chatStream: vi.fn(),
   serverActivity: vi.fn(async () => undefined),
@@ -579,7 +578,7 @@ describe("ChatPanel simplified CLI composer triggers and pickers", () => {
     await screen.findByText("later.md");
     expect(composer).toHaveValue("");
 
-    // Relative text keeps searching project documents instead of the disk.
+    // Relative text keeps filtering context entries instead of listing the disk.
     const listCalls = vi.mocked(api.listAttachmentDirectory).mock.calls.length;
     fireEvent.change(composer, { target: { value: "@docs/spec" } });
     expect(screen.getByRole("listbox", { name: "Files and context" })).toBeInTheDocument();

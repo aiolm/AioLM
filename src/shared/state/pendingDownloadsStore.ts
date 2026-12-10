@@ -9,6 +9,7 @@ import {
 } from "./modelDownloadTask";
 import {
   finishTask,
+  getTask,
   getTaskSnapshot,
   registerTask,
   subscribeTasks,
@@ -183,7 +184,7 @@ export async function resumePendingDownload(
   let superseded = false;
   const cancelToken = { cancelled: false };
   const unsubscribe = subscribeTasks(() => {
-    const next = getTaskSnapshot().find((task) => task.id === taskId);
+    const next = getTask(taskId);
     if (next && next.cancel !== cancelDownload) superseded = true;
   });
 
@@ -231,7 +232,7 @@ export async function resumePendingDownload(
     const owns = () =>
       !cancelToken.cancelled &&
       !superseded &&
-      getTaskSnapshot().find((task) => task.id === taskId)?.cancel === cancelDownload;
+      getTask(taskId)?.cancel === cancelDownload;
     if (owns()) finishTask(taskId, "completed");
     entries = entries.filter((item) => item.id !== entry.id);
     publish();
@@ -257,7 +258,7 @@ export async function resumePendingDownload(
     const owns = () =>
       !cancelToken.cancelled &&
       !superseded &&
-      getTaskSnapshot().find((task) => task.id === taskId)?.cancel === cancelDownload;
+      getTask(taskId)?.cancel === cancelDownload;
     if (owns()) finishTask(taskId, paused ? "cancelled" : "failed", message);
     outcome = paused ? { outcome: "cancelled" } : { outcome: "failed", error: message };
   } finally {
@@ -276,7 +277,7 @@ export async function pauseDownloadTask(task: AppTask): Promise<void> {
   try {
     await task.cancel();
   } catch (error) {
-    const current = getTaskSnapshot().find((item) => item.id === task.id);
+    const current = getTask(task.id);
     if (current?.state === "cancelling" && current.cancel === task.cancel) {
       updateTask(task.id, { state: "running" });
     }

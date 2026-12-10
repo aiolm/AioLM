@@ -12,7 +12,7 @@ import { isLifecycleCancellation } from '../../shared/lib/serverLifecycle';
 import { isAutoSessionName, notifySessionStatusChanged, sessionConfig } from '../../shared/runtime/sessionUtils';
 import { sessionHasActivity } from '../../shared/state/sessionActivity';
 import type { AppStore } from '../../shared/state/store';
-import { finishTask, getTaskSnapshot, registerTask, removeTask, updateTask } from '../../shared/state/taskRegistry';
+import { finishTask, getTask, getTaskSnapshot, registerTask, removeTask, updateTask } from '../../shared/state/taskRegistry';
 import { type ModelSettingsRequest } from '../../shared/state/modelSettingsContext';
 import { modelSettingsLaunchCopy } from '../../shared/i18n/modelSettingsLaunchCopy';
 import { launchModelSettings } from './modelSettingsLaunch';
@@ -132,7 +132,7 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
         if (!owner || owner.cancelled) return owner?.cancellation ?? Promise.resolve();
         owner.cancelled = true; owner.cancellationError = undefined;
         if (persistOwner.current === owner.editorKey) setPreflightState('cancelling');
-        const previousPhase = getTaskSnapshot().find(task => task.id === owner.id)?.phase;
+        const previousPhase = getTask(owner.id)?.phase;
         updateTask(owner.id, { state: 'cancelling', phase: modelSettingsLaunchCopy[locale].launchCancelling });
         owner.cancellation = (async () => {
           try {

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { errorMessage } from "../api/errors";
 import { useI18n } from "../i18n/i18n";
 import { taskPhaseLabelKey } from "../runtime/runtimeUtils";
-import { dismissTask, getTaskSnapshot, isDownloadCenterTask, updateTask, useTasks, type AppTask, type TaskKind } from "../state/taskRegistry";
+import { dismissTask, getTask, isDownloadCenterTask, updateTask, useTasks, type AppTask, type TaskKind } from "../state/taskRegistry";
 import { useLocalTaskCancellationIds } from "./TaskCancellation";
 import { formatBytes, formatDuration, formatSpeedBps } from "../lib/units";
 import { estimateRemainingSeconds } from "../lib/transfer";
@@ -103,7 +103,7 @@ export default function TaskStrip({
       await task.cancel();
     } catch (error) {
       const message = errorMessage(error);
-      if (getTaskSnapshot().find((item) => item.id === task.id)?.state === "cancelling") {
+      if (getTask(task.id)?.state === "cancelling") {
         updateTask(task.id, { state: "running" });
       }
       setCancelError(message);

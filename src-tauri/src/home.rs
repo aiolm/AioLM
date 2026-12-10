@@ -84,7 +84,7 @@ pub fn aiolm_home() -> PathBuf {
 pub(crate) struct PreviousLayout {
     /// `config.json`: `%APPDATA%\aiolm` on Windows.
     pub(crate) config: PathBuf,
-    /// Runtimes and verification records: `%APPDATA%\aiolm` on Windows.
+    /// Runtimes and recorded verification: `%APPDATA%\aiolm` on Windows.
     pub(crate) data: PathBuf,
     /// CLI state: `%LOCALAPPDATA%\aiolm`, on Windows only.
     pub(crate) local: Option<PathBuf>,
@@ -152,11 +152,9 @@ enum Transfer {
 ///
 /// Each item is complete once its destination exists, and a destination that
 /// already exists wins: it is never merged or replaced. Configuration, MCP
-/// servers, verification records and benchmarks are copied, leaving the
-/// originals for an older release. Runtimes can take gigabytes, so they are
-/// moved: a rename keeps every file's modification time, which verification
-/// records are keyed by. Models are never moved, not even a model folder that
-/// sits inside an earlier data folder.
+/// servers, verification records and benchmarks are copied, leaving the originals
+/// for an older release. Runtimes can take gigabytes, so they are moved. Models are never
+/// moved, not even a model folder that sits inside an earlier data folder.
 pub fn prepare_home() -> Result<(), String> {
     let home = resolve_aiolm_home()?;
     create_home(&home)?;
@@ -200,13 +198,8 @@ fn migrate(home: &Path, previous: &PreviousLayout) -> Result<(), String> {
         (config, home.join("config.json"), Transfer::Copy),
         (mcp, home.join(MCP_FILE), Transfer::Copy),
         (
-            previous.data.join("verification.json"),
-            home.join("verification.json"),
-            Transfer::Copy,
-        ),
-        (
-            previous.data.join("verification"),
-            home.join("verification"),
+            previous.data.join(crate::legacy_verification::RECORDS_FILE),
+            home.join(crate::legacy_verification::RECORDS_FILE),
             Transfer::Copy,
         ),
         (
@@ -305,8 +298,8 @@ fn move_dir(source: &Path, target: &Path) -> Result<(), String> {
     }
     match fs::rename(source, target) {
         Ok(()) => Ok(()),
-        // A folder on another volume cannot be renamed into place. The copy
-        // keeps modification times, so verification records still apply.
+        // A folder on another volume cannot be renamed into place, so it is
+        // copied and the original removed.
         Err(error) if error.kind() == ErrorKind::CrossesDevices => {
             copy(source, target)?;
             // The copy is committed; removing the original is what the rename
@@ -401,10 +394,13 @@ mod tests {
         let home = root.join("home").join(".aiolm");
         write(&previous.config.join("config.json"), "{\"port\":8080}");
         write(&previous.app_config.join(MCP_FILE), "[]");
-        write(&previous.data.join("verification.json"), "{}");
+        let records = crate::legacy_verification::RECORDS_FILE;
+        let previous_records = previous.data.join(records);
+        let records_data = "{\"deep\":{},\"overrides\":[]}";
+        write(&previous_records, records_data);
         write(
-            &previous.data.join("verification").join("probe.txt"),
-            "probe",
+            &previous.data.join("verification").join("old-input"),
+            "synthetic",
         );
         write(
             &previous.app_data.join("benchmarks").join("run.jsonl"),
@@ -423,15 +419,19 @@ mod tests {
             "{\"port\":8080}"
         );
         assert!(home.join(MCP_FILE).is_file());
-        assert!(home.join("verification.json").is_file());
-        assert!(home.join("verification").join("probe.txt").is_file());
+        assert_eq!(
+            fs::read_to_string(home.join(records)).unwrap(),
+            records_data
+        );
+        assert_eq!(fs::read_to_string(previous_records).unwrap(), records_data);
+        assert!(!home.join("verification").exists());
         assert!(home.join("benchmarks").join("run.jsonl").is_file());
         let moved = home
             .join("runtimes")
             .join("b1-cpu")
             .join("llama-server.exe");
         assert_eq!(fs::read_to_string(&moved).unwrap(), "binary");
-        // Verification records are keyed by runtime file modification times.
+        // A move keeps runtime files as they were, modification times included.
         assert_eq!(modified(&moved), before);
         assert!(!previous.data.join("runtimes").exists());
         // Copies keep their originals for an older release; models stay put.

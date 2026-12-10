@@ -8,7 +8,7 @@ AioLM is a local-first desktop application for Windows, macOS and Linux. It chec
 
 The current application does not include telemetry, advertising, analytics, crash-reporting, or background usage tracking. It does not send a usage profile or diagnostic report to the aiolm maintainers.
 
-The application can store application settings, projects, chat threads, model metadata, runtime files, downloaded models, and local diagnostics on the user’s computer. These are created or managed as a result of the user’s actions and remain under the user’s control.
+The application can store application settings, chat threads, model metadata, runtime files, downloaded models, and local diagnostics on the user’s computer. These are created or managed as a result of the user’s actions and remain under the user’s control.
 
 ## Network requests
 

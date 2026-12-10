@@ -63,7 +63,6 @@ pub(crate) fn validate_start_config(cfg: &mut config::AppConfig) -> Result<(), A
 pub(crate) struct ValidatedLaunch {
     pub gpu: gpu::ResolvedGpu,
     pub capabilities: Option<runtime::RuntimeCapabilities>,
-    pub hardware_fingerprint: Option<String>,
 }
 
 pub async fn validate_launch_config(
@@ -151,15 +150,11 @@ pub(crate) async fn validate_launch_detailed(
         if cancel.is_some_and(|flag| flag.load(Ordering::Acquire)) {
             return Err(AppError::cancelled("server start cancelled"));
         }
-        // A stored deep failure for this exact engine, model and settings
-        // blocks the launch, as it does for llama.cpp placements.
-        if let Some(refusal) = crate::verify::engine::launch_refusal(cfg) {
-            return Err(refusal);
-        }
+        let gpu = gpu::ResolvedGpu::default();
+        crate::legacy_verification::check_launch(cfg, &gpu, None, None)?;
         return Ok(ValidatedLaunch {
-            gpu: gpu::ResolvedGpu::default(),
+            gpu,
             capabilities: None,
-            hardware_fingerprint: None,
         });
     }
     if repair {
@@ -182,15 +177,15 @@ pub(crate) async fn validate_launch_detailed(
         &capabilities.devices,
     )
     .map_err(AppError::validation)?;
-    // Check only whether an explicit deep verification previously recorded a
-    // failure for this exact runtime, placement, weights, and offload depth,
-    // matching `verify::engine::launch_refusal` for non-Llama engines without
-    // automatically running a canary on launch.
-    crate::verify::launch_refusal(cfg, &resolved, &profile.fingerprint, &capabilities.devices)?;
+    crate::legacy_verification::check_launch(
+        cfg,
+        &resolved,
+        Some(&capabilities),
+        Some(&profile.fingerprint),
+    )?;
     Ok(ValidatedLaunch {
         gpu: resolved,
         capabilities: Some(capabilities),
-        hardware_fingerprint: Some(profile.fingerprint),
     })
 }
 

@@ -1,6 +1,5 @@
 import { Children, createContext, isValidElement, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { useI18n } from "../i18n/i18n";
 
 export const ActivePanelContext = createContext(true);
 type NoticeCount = { count: number; attention: number; signature: string };
@@ -101,46 +100,6 @@ export function usePanelFeedbackSummary() {
 export function PanelFeedbackOutlet() {
   const context = useContext(FeedbackContext);
   return <div ref={context?.setTarget} className="app-feedback-layer app-panel-notices" aria-live="polite" />;
-}
-
-export function PanelFeedbackActivity({ hasActivity, attentionKeys = [], children }: { hasActivity: boolean; attentionKeys?: readonly string[]; children: ReactNode }) {
-  const context = useContext(FeedbackContext);
-  const drawerRef = useRef<HTMLDetailsElement>(null);
-  const seen = useRef({ count: context?.count ?? 0, attention: context?.attention ?? 0 });
-  const seenAttentionKeys = useRef(new Set<string>());
-  const count = context?.count ?? 0;
-  const attention = context?.attention ?? 0;
-  const combinedAttentionKeys = useMemo(
-    () => [...attentionKeys, ...(context?.attentionSignatures ?? [])],
-    [attentionKeys, context?.attentionSignatures],
-  );
-  useEffect(() => {
-    // Only new failures or new/escalated notices reopen a manually collapsed
-    // drawer. Compare failure identities, not counts: one failure can replace
-    // another while the number of tasks needing attention stays unchanged.
-    const newFailure = combinedAttentionKeys.some(key => !seenAttentionKeys.current.has(key));
-    if ((newFailure || count > seen.current.count || attention > seen.current.attention) && drawerRef.current && !drawerRef.current.open) {
-      drawerRef.current.open = true;
-    }
-    seen.current = { count, attention };
-    seenAttentionKeys.current = new Set(combinedAttentionKeys);
-  }, [count, attention, combinedAttentionKeys]);
-  // The bar stays mounted with a fixed height even when there is nothing to
-  // report, so work or a notice arriving after the page appears never resizes
-  // the page. An empty bar cannot be expanded.
-  const empty = !hasActivity && !count;
-  useEffect(() => {
-    if (empty && drawerRef.current?.open) drawerRef.current.open = false;
-  }, [empty]);
-  return <details ref={drawerRef} className="app-activity" data-empty={empty ? "" : undefined}
-    onToggle={event => { if (empty && event.currentTarget.open) event.currentTarget.open = false; }}>{children}</details>;
-}
-
-export function PanelFeedbackIndicator({ message, globalError }: { message: string; globalError: boolean }) {
-  const context = useContext(FeedbackContext);
-  const { t } = useI18n();
-  const needsAttention = globalError || !!context?.attention;
-  return <span className={needsAttention ? "app-activity-error" : "app-activity-notice"} aria-live="polite">{needsAttention ? message : context?.count ? t("ui.noticeCount", { count: context.count }) : ""}</span>;
 }
 
 export default function PanelFeedback({ children }: { children: ReactNode }) {

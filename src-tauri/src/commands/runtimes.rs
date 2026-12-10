@@ -526,7 +526,7 @@ pub(super) fn needs_saved_gpu_realignment(
     cfg: &config::AppConfig,
 ) -> bool {
     // These backend/device names belong to the managed llama.cpp adapter.
-    // Other adapters retain dormant legacy fields in project/profile snapshots;
+    // Other adapters retain dormant legacy fields in profile snapshots;
     // changing those fields must not probe llama.cpp or replace their placement.
     use crate::providers::{provider_of, ProviderId};
     provider_of(previous) == ProviderId::Llama

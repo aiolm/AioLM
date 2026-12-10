@@ -88,18 +88,6 @@ async function readLocalModels(baseUrl: string, apiKey: string): Promise<LocalMo
   return Array.isArray(parsed.data) ? parsed.data : [];
 }
 
-export const nativeModels = (baseUrl: string, apiKey: string) => trackInitialRead(() => readNativeModels(baseUrl, apiKey));
-async function readNativeModels(baseUrl: string, apiKey: string): Promise<LocalModelInfo[]> {
-  if (!baseUrl) throw new Error("The local server is not ready.");
-  const response = await fetch(`${baseUrl.replace(/\/+$/, "").replace(/\/v1$/, "")}/api/v1/models`, {
-    headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
-  });
-  const body = await readBoundedResponseText(response);
-  if (!response.ok) throw new Error(`Native API HTTP ${response.status}: ${body.slice(0, 500)}`);
-  const parsed = JSON.parse(body) as { data?: LocalModelInfo[]; models?: LocalModelInfo[] };
-  return Array.isArray(parsed.data) ? parsed.data : Array.isArray(parsed.models) ? parsed.models : [];
-}
-
 export async function embedText(
   baseUrl: string,
   apiKey: string,

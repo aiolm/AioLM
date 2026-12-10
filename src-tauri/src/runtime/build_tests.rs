@@ -163,13 +163,12 @@ fn the_extracted_tree_has_to_carry_the_commit_that_was_requested() {
 }
 
 #[test]
-fn a_pr_build_produces_the_server_and_verification_tool_and_nothing_else() {
+fn a_pr_build_produces_only_the_server() {
     let args = source_build_args(Path::new("build"));
     for target in SOURCE_BUILD_TARGETS {
         assert!(args.iter().any(|arg| arg == target), "{target}");
     }
-    // GPU verification refuses a runtime without it before the server starts.
-    assert!(SOURCE_BUILD_TARGETS.contains(&perplexity_executable_name().trim_end_matches(".exe")));
+    assert_eq!(SOURCE_BUILD_TARGETS, ["llama-server"]);
     assert!(args.iter().any(|arg| arg == "--target"));
     assert!(args.iter().any(|arg| arg == "Release"));
     assert!(args.iter().any(|arg| arg == "--parallel"));

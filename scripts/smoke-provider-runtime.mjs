@@ -150,7 +150,8 @@ function serverPort(server) {
  export function newChecks() {
    const checks = /** @type {Checks} */ ({});
    for (const name of CHECKS) {
-     checks[name] = { name, status: "unrun", detail: "not attempted", evidence: {} };
+     const detail = name === "deep_verification" ? "retired numerical verification check; retained for result schema 1" : "not attempted";
+     checks[name] = { name, status: "unrun", detail, evidence: {} };
    }
    return checks;
  }
@@ -918,7 +919,7 @@ export function sanitizeResultForFile(result) {
        setCheck(checks, "transcription", "fail", `synthetic transcription status ${transcription.status}`, { evidenceNote });
      }
      // Statuses that need a real engine stay unrun in synthetic mode.
-     for (const name of ["platform", "registration", "probe", "runtime_identity", "config_selection", "model_validation", "restart", "stop", "benchmark", "deep_verification", "cleanup"]) {
+     for (const name of ["platform", "registration", "probe", "runtime_identity", "config_selection", "model_validation", "restart", "stop", "benchmark", "cleanup"]) {
        if (checks[name]?.status === "unrun") {
          setCheck(checks, name, name === "platform" ? "pass" : "unrun", name === "platform" ? "synthetic host check" : "needs a real engine; not attempted synthetically", { evidenceNote });
        }
@@ -1189,7 +1190,6 @@ export function sanitizeResultForFile(result) {
            setCheck(checks, name, "unrun", "not attempted: incomplete snapshot refused at launch", {});
          }
          setCheck(checks, "benchmark", "unrun", "not attempted: incomplete snapshot refused at launch", {});
-         setCheck(checks, "deep_verification", "unrun", "not attempted: incomplete snapshot refused at launch", {});
          result.summary = summarize(checks);
          return /** @type {CompletedProviderResult} */ (result);
        }
@@ -1545,10 +1545,9 @@ export function sanitizeResultForFile(result) {
        }
      }
 
-     // 17. Benchmarking needs the desktop cold-cache flow; numerical reference
-     // comparison is developer-only. Record both as unrun, never an estimate.
+     // 17. Benchmarking needs the desktop cold-cache flow. Record it as unrun,
+     // never an estimate.
      setCheck(checks, "benchmark", "unrun", "run the desktop PerformanceBench cold-cache flow against this server for PP/TG, worker RSS and CSV/XLSX export; see docs/reference/benchmarks.md", {});
-     setCheck(checks, "deep_verification", "unrun", "developer-only native verify_model_deeply/verify_cancel for this engine/runtime/model/options; no desktop verification screen; see docs/reference/inference-runtimes.md#benchmarks-and-verification for scope and limits", {});
 
      // 18. Stop: reclaim the app-owned server process. serverRunning tracks
      // whether the process is still running: true only while state is

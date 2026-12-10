@@ -55,8 +55,6 @@ pub use bundles::import_bundle;
 pub use cleanup::sweep_orphaned_work;
 pub use dependencies::annotate_backend_prerequisites;
 pub use dependencies::repair_runtime_dependencies;
-pub use download::download_verified;
-pub use download::file_sha256;
 pub use environment::child_environment;
 pub use environment::child_environment_for_runtime;
 pub use environment::is_host_passthrough;
@@ -82,7 +80,6 @@ pub use pending::PendingRuntimeFile;
 pub use probe::probe;
 pub use probe::probe_cancellable;
 pub(crate) use probe::probe_for_launch;
-pub use probe::run_runtime_tool;
 pub use toolchain::source_build_preflight;
 pub use toolchain::validate_source_build_backend;
 pub use toolchain::SOURCE_BUILD_BACKENDS;
@@ -573,18 +570,6 @@ pub fn bench_bin_for(backend: &str, build: &str) -> Result<PathBuf, AppError> {
     Ok(runtime_dir(backend, build)?.join(bench_executable_name()))
 }
 
-pub fn perplexity_executable_name() -> &'static str {
-    if cfg!(windows) {
-        "llama-perplexity.exe"
-    } else {
-        "llama-perplexity"
-    }
-}
-
-pub fn perplexity_bin_for(backend: &str, build: &str) -> Result<PathBuf, AppError> {
-    Ok(runtime_dir(backend, build)?.join(perplexity_executable_name()))
-}
-
 /// Metadata consumed by provider discovery, without a filesystem size total.
 pub(crate) struct InstalledRuntimeMetadata {
     pub build: String,
@@ -706,7 +691,7 @@ pub type ProgressSink<'a> = &'a (dyn Fn(&str, f64, f64) + Send + Sync);
 /// Track local runtime replacement even when the llama.cpp build tag stays the
 /// same. File metadata keeps launch-time work bounded for multi-GB GPU bundles;
 /// archive integrity is checked separately when importing/installing a bundle.
-pub fn verification_identity(backend: &str, build: &str) -> String {
+pub(crate) fn verification_identity(backend: &str, build: &str) -> String {
     runtime_dir(backend, build)
         .map(|root| runtime_file_identity(&root))
         .unwrap_or_default()

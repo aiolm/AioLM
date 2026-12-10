@@ -65,7 +65,7 @@ export interface ProviderOption {
 export interface ProviderDescription {
   id: ProviderId; engine: string; server: string; managed_version?: string;
   managed_variant?: string | null;
-  kind?: 'external-process'; capabilities?: { benchmark: string; deep_verification: string; portable: string };
+  kind?: 'external-process'; capabilities?: { benchmark: string; portable: string };
   availability: { supported: boolean; reason?: string; detail: string }; options: ProviderOption[];
 }
 /** The request field a runtime declares to force exactly `max_tokens` output
@@ -137,7 +137,6 @@ export const modelArtifact = (path: string) => invoke<ModelArtifact>('model_arti
 export interface SnapshotDisplayName { name: string; selected: boolean }
 /** Snapshot labels read only naming metadata, never every weight header. */
 export const snapshotModelName = (path: string) => invoke<SnapshotDisplayName | null>('snapshot_model_name', { path });
-export const modelCompatibility = (cfg: AppConfig) => invoke<ModelCompatibility>('model_compatibility', { cfg });
 /** `argv` is what AioLM runs; `engine_argv` the engine's own command when AioLM
  * starts the engine through a helper; `launch_blocked` says why launch would
  * still refuse the shown command. */

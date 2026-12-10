@@ -214,36 +214,6 @@ pub(crate) async fn set_api_key(
     save_key(&state, &next, configured_port).await
 }
 
-/// Legacy alias: the Anthropic endpoint of the unified listener.
-fn legacy_messages_url(status: &ApiServerStatus) -> Option<String> {
-    status.url.as_ref().map(|url| format!("{url}/messages"))
-}
-
-#[tauri::command]
-pub(crate) async fn start_anthropic_gateway(
-    state: State<'_, AppState>,
-) -> Result<String, AppError> {
-    let status = start_api(&state, config::load_result()?.port).await?;
-    legacy_messages_url(&status)
-        .ok_or_else(|| AppError::unavailable("the API listener did not start"))
-}
-
-#[tauri::command]
-pub(crate) async fn stop_anthropic_gateway(state: State<'_, AppState>) -> Result<(), AppError> {
-    stop_api(&state).await
-}
-
-#[tauri::command]
-pub(crate) fn anthropic_gateway_status(
-    state: State<'_, AppState>,
-) -> Result<serde_json::Value, AppError> {
-    let status = status_of(&state, configured_port)?;
-    Ok(serde_json::json!({
-        "running": status.running,
-        "url": legacy_messages_url(&status),
-    }))
-}
-
 /// Tear the listener down without waiting, for the process-exit path. Model
 /// processes are stopped separately.
 pub(crate) fn abort_gateway_now(state: &AppState) {
@@ -592,27 +562,6 @@ mod tests {
         .await
         .unwrap();
         drop(listener);
-    }
-
-    #[test]
-    fn the_legacy_gateway_url_is_the_messages_route_of_the_unified_listener() {
-        let running = ApiServerStatus {
-            running: true,
-            url: Some("http://127.0.0.1:8080/v1".into()),
-            api_key: Some("k".into()),
-            port: 8080,
-        };
-        assert_eq!(
-            legacy_messages_url(&running).as_deref(),
-            Some("http://127.0.0.1:8080/v1/messages")
-        );
-        let stopped = ApiServerStatus {
-            running: false,
-            url: None,
-            api_key: None,
-            port: 8080,
-        };
-        assert_eq!(legacy_messages_url(&stopped), None);
     }
 
     #[test]

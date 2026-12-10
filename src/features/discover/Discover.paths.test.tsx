@@ -5,7 +5,8 @@ import { IpcError } from "../../shared/api/ipcError";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import { createTestStore } from "../../testing/appStore";
 import { defined } from "../../testing/assertDefined";
-import { PanelFeedbackActivity, PanelFeedbackIndicator, PanelFeedbackOutlet, PanelFeedbackProvider } from "../../shared/ui/PanelFeedback";
+import { PanelFeedbackOutlet, PanelFeedbackProvider } from "../../shared/ui/PanelFeedback";
+import ActivityCenter from "../../shared/ui/centers/ActivityCenter";
 import { getTaskSnapshot, removeTask } from "../../shared/state/taskRegistry";
 import { resetPendingDownloadsStoreForTests } from "../../shared/state/pendingDownloadsStore";
 import DownloadsCenter from "../../shared/ui/DownloadsCenter";
@@ -102,12 +103,9 @@ describe("Discover path presentation", () => {
     render(
       <I18nProvider initialLocale="en">
         <PanelFeedbackProvider>
-          <PanelFeedbackActivity hasActivity={false}>
-            <summary>
-              <PanelFeedbackIndicator message="Error" globalError={false} />
-            </summary>
+          <ActivityCenter hasActivity={false} title="Activity" attentionMessage="Error" globalError={false}>
             <PanelFeedbackOutlet />
-          </PanelFeedbackActivity>
+          </ActivityCenter>
           <DiscoverPanel store={store} />
         </PanelFeedbackProvider>
       </I18nProvider>
@@ -121,7 +119,7 @@ describe("Discover path presentation", () => {
     const progressBar = screen.getByRole("progressbar", { name: "Download progress" });
     expect(progressBar).toBeVisible();
     expect(progressBar.closest(".app-panel-notices")).toBeNull();
-    expect(screen.queryByText(/notices/)).not.toBeInTheDocument();
+    expect(screen.getByTestId("activity-center-trigger")).toHaveAccessibleName("Activity");
     expect(getTaskSnapshot().some((t) => t.kind === "model-download" && t.state === "running")).toBe(true);
 
     resolveDownload!({ path: "models/model.gguf", repo_id: "owner/model", file_path: "model.gguf", size_bytes: 1000 });

@@ -4,7 +4,7 @@ import type { ChatTextKey } from '../../shared/i18n/chatI18n';
 import { isLifecycleCancellation } from '../../shared/lib/serverLifecycle';
 import { notifySessionStatusChanged } from '../../shared/runtime/sessionUtils';
 import { sessionHasActivity } from '../../shared/state/sessionActivity';
-import { finishTask, getTaskSnapshot, registerTask, updateTask } from '../../shared/state/taskRegistry';
+import { finishTask, getTask, registerTask, updateTask } from '../../shared/state/taskRegistry';
 import { prepareSessionProfile } from '../model-settings/profiles/prepareSessionProfile';
 import type { ChatSessionOptions } from './useChatSession';
 
@@ -63,7 +63,7 @@ export function useChatSessionLoad({ store, modelSettings, t, selectedSessionId,
       const definition = latest.sessions?.find((item) => item.id === sessionId) ?? selectedDefinition;
       if (!definition) throw new Error(ct('saveSessionBeforeStart'));
       const prepared = await prepareSessionProfile(store, definition);
-      if (operation.cancelled || getTaskSnapshot().find(task => task.id === taskId)?.state !== 'running') {
+      if (operation.cancelled || getTask(taskId)?.state !== 'running') {
         finishTask(taskId, 'cancelled');
         setSessionLoadNotice(true);
         return;
@@ -96,7 +96,7 @@ export function useChatSessionLoad({ store, modelSettings, t, selectedSessionId,
     const operation = currentSessionLoad.current;
     if (!operation) return;
     const taskId = `session-load-${operation.id}`;
-    const task = getTaskSnapshot().find(item => item.id === taskId);
+    const task = getTask(taskId);
     if (task?.state !== 'running') return;
     try { await task.cancel?.(); }
     catch (caught) {

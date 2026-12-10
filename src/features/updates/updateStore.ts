@@ -1,6 +1,6 @@
 import type { AppUpdateInfo, AppUpdateProgress } from '../../shared/api/appUpdates';
 import { appendDownloadSample, estimateDownloadSpeed, type DownloadSample } from '../../shared/lib/transfer';
-import { finishTask, getTaskSnapshot, registerTask, updateTask } from '../../shared/state/taskRegistry';
+import { finishTask, getTask, registerTask, updateTask } from '../../shared/state/taskRegistry';
 
 export const APP_UPDATE_TASK_ID = "app-update-download";
 
@@ -112,7 +112,7 @@ export function createUpdateStore(client: UpdateClient) {
           }
           if (progress.phase === "downloading") {
             samples = appendDownloadSample(samples, progress.downloaded, Date.now());
-            const currentTask = getTaskSnapshot().find((task) => task.id === APP_UPDATE_TASK_ID);
+            const currentTask = getTask(APP_UPDATE_TASK_ID);
             const estimatedSpeed = estimateDownloadSpeed(samples);
             const speedBps = estimatedSpeed ?? (currentTask?.phase === "downloading" ? currentTask.speedBps : undefined);
             updateTask(APP_UPDATE_TASK_ID, {

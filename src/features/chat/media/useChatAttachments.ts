@@ -80,7 +80,7 @@ export function useChatAttachments({ visionReady, modalities, setError, audioPre
       const key = mediaKey(application.value);
       accepted = attachments.some(item => mediaKey(item) === key);
     }
-    // Project bindings may occupy a slot before the queued append commits.
+    // Another update may occupy a slot before the queued append commits.
     // Confirm the result after rendering without side effects inside its updater.
     setAttachmentStatus(accepted ? 'ready' : 'failed');
     setError(accepted ? null : translate(locale, "chat.attachmentError", { error: translate(locale, application.kind === 'document' ? "chat.attachmentDocumentLimit" : "chat.attachmentMediaLimit") }));
@@ -157,8 +157,8 @@ export function useChatAttachments({ visionReady, modalities, setError, audioPre
     }
   };
 
-  // The next claim must wait for the previous append to render: a project
-  // binding can fill the last slot while its file is being read.
+  // The next claim must wait for the previous append to render: another
+  // update can fill the last slot while its file is being read.
   useLayoutEffect(() => {
     advanceDrop.current = async () => {
       const drop = pendingDrop.current;

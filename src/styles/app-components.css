@@ -1289,23 +1289,6 @@
     color: var(--ui-accent);
   }
 
-  .app-link-button {
-    display: inline;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: var(--ui-accent);
-    font: inherit;
-    font-weight: 500;
-    text-decoration: underline;
-    text-decoration-thickness: 1px;
-    text-underline-offset: 2px;
-  }
-
-  .app-link-button:hover {
-    text-decoration-thickness: 2px;
-  }
-
   .tuning-default-field {
     container: tuning-field / inline-size;
   }
@@ -1359,7 +1342,6 @@
 
   .tuning-slider-field__header,
   .tuning-slider-field__label-wrap,
-  .tuning-slider-field__value-wrap,
   .tuning-option-row__header {
     display: flex;
     align-items: center;
@@ -1503,8 +1485,7 @@
     transition: transform 150ms var(--ui-ease), background-color var(--ui-duration-fast) var(--ui-ease);
   }
 
-  .app-button:is(summary)::after,
-  .chat-mcp-tools > summary::after {
+  .app-button:is(summary)::after {
     margin-inline-start: 0;
   }
 
@@ -1591,7 +1572,7 @@
 
 /* Coarse pointers keep real 44px targets. */
 @media (pointer: coarse) {
-  :root:root:root :is(.app-button, .app-icon-button, .app-custom-select-trigger, .app-list-row__action, .app-tab, .app-nav-item, .app-custom-dropdown-item, .app-activity > summary, .app-input:not([type="checkbox"], [type="radio"], [type="range"])) {
+  :root:root:root :is(.app-button, .app-icon-button, .app-custom-select-trigger, .app-list-row__action, .app-tab, .app-nav-item, .app-custom-dropdown-item, .app-input:not([type="checkbox"], [type="radio"], [type="range"])) {
     min-height: 44px;
   }
 

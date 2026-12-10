@@ -5,7 +5,7 @@ import { appendDownloadSample, estimateDownloadSpeed, type DownloadSample } from
 import {
   finishTask,
   getModelDownloadSnapshot,
-  getTaskSnapshot,
+  getTask,
   registerTask,
   subscribeTasks,
   updateTask,
@@ -25,24 +25,13 @@ export function createDownloadId(): string {
   return `dl-${Date.now()}-${downloadCounter}`;
 }
 
-export function modelDownloadTaskId(downloadId: string): string {
-  const trimmed = downloadId.trim();
+export function modelDownloadTaskId(downloadId?: string): string {
+  const trimmed = downloadId?.trim();
   return trimmed ? `${MODEL_DOWNLOAD_PREFIX}${trimmed}` : MODEL_DOWNLOAD_TASK_ID;
-}
-
-export function downloadIdFromTaskId(taskId: string): string | undefined {
-  return taskId.startsWith(MODEL_DOWNLOAD_PREFIX)
-    ? taskId.slice(MODEL_DOWNLOAD_PREFIX.length) || undefined
-    : undefined;
 }
 
 export function isDownloadTaskActive(task: Pick<AppTask, "state">): boolean {
   return task.state === "running" || task.state === "cancelling";
-}
-
-export function resolveDownloadTaskId(downloadId?: string): string {
-  const trimmed = downloadId?.trim();
-  return trimmed ? modelDownloadTaskId(trimmed) : MODEL_DOWNLOAD_TASK_ID;
 }
 
 /** Turn one progress event into the fields the task row shows. */
@@ -79,7 +68,7 @@ export function useModelDownloadTask(): void {
       .onModelDownloadProgress((next) => {
         if (disposed) return;
         const rawId = next.download_id?.trim() || undefined;
-        const taskId = resolveDownloadTaskId(rawId);
+        const taskId = modelDownloadTaskId(rawId);
         if (next.phase === "complete" || next.phase === "cancelled") {
           samplesByTask.delete(taskId);
           finishTask(taskId, next.phase === "complete" ? "completed" : "cancelled");
@@ -95,7 +84,7 @@ export function useModelDownloadTask(): void {
         } else {
           samplesByTask.delete(taskId);
         }
-        const current = getTaskSnapshot().find((task) => task.id === taskId);
+        const current = getTask(taskId);
         const patch = downloadTaskPatch(next, samples, current);
         if (current) {
           updateTask(taskId, {
@@ -129,20 +118,6 @@ export function useModelDownloadTask(): void {
   }, []);
 }
 
-export function getModelDownloadTasks(): AppTask[] {
-  return getModelDownloadSnapshot();
-}
-
-export function hasActiveModelDownload(): boolean {
-  return getModelDownloadSnapshot().some(isDownloadTaskActive);
-}
-
 export function useModelDownloads(): AppTask[] {
   return useSyncExternalStore(subscribeTasks, getModelDownloadSnapshot, getModelDownloadSnapshot);
-}
-
-/** First active download (or most recent download task) for single-slot callers. */
-export function useModelDownload(): AppTask | undefined {
-  const downloads = useModelDownloads();
-  return downloads.find(isDownloadTaskActive) ?? downloads[0];
 }

@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import * as api from "../api/index";
 import { appendDownloadSample, estimateDownloadSpeed, type DownloadSample } from "../lib/transfer";
 import { isRuntimeDownloadPhase } from "../runtime/runtimeUtils";
-import { getTaskSnapshot, updateTask } from "./taskRegistry";
+import { getTask, updateTask } from "./taskRegistry";
 
 export const RUNTIME_OPERATION_TASK_ID = "runtime-operation";
 
@@ -38,7 +38,7 @@ function handleRuntimeProgress(progress: api.DownloadProgress): void {
     samples = [];
     sampleStreamKey = "";
   }
-  const currentTask = getTaskSnapshot().find((task) => task.id === RUNTIME_OPERATION_TASK_ID);
+  const currentTask = getTask(RUNTIME_OPERATION_TASK_ID);
   const estimatedSpeed = isDownloadPhase ? estimateDownloadSpeed(samples) : null;
   const speedBps = isDownloadPhase
     ? (estimatedSpeed ?? (currentTask?.phase === progress.phase ? currentTask.speedBps : undefined))

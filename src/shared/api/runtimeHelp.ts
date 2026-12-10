@@ -4,19 +4,6 @@ import type { RecordedSetting } from '@aiolm/benchmark-contracts';
 
 export type HelpEncoding = 'auto' | 'utf8' | 'utf16_le' | 'utf16_be' | 'utf16le' | 'utf16be' | 'cp949' | 'cp932' | 'windows-1252';
 
-export interface HelpCommand {
-  program: string;
-  args: string[];
-  environment: Record<string, string>;
-  working_directory?: string | null;
-  artifacts: string[];
-  runtime_version: string;
-  scope: string[];
-  encoding: HelpEncoding;
-  timeout_ms: number;
-  output_limit: number;
-}
-
 export interface HelpTextOutput {
   raw_bytes_base64?: string | null;
   text: string;
@@ -168,11 +155,6 @@ export interface RuntimeDescriptor {
   metadata?: MetadataView | null;
 }
 
-export interface HelpSnapshot {
-  report: HelpReport;
-  schema: OptionSchema;
-}
-
 export interface ResolvedOptions {
   argv: string[];
   request: Record<string, unknown>;
@@ -183,49 +165,12 @@ export interface OptionIssue {
   message: string;
 }
 
-/** Explicit discovery: runs the owned help child once. Never call on render. */
-export const runtimeHelpDiscover = (
-  owner: string,
-  engine: string,
-  runtime: string,
-  command: HelpCommand,
-  savedKeys: string[] = [],
-): Promise<[HelpReport, RuntimeDescriptor]> =>
-  invoke<[HelpReport, RuntimeDescriptor]>('runtime_help_discover', {
-    owner, engine, runtime, command, savedKeys,
-  });
-
-/** Cached display path: never spawns a child. */
-export const runtimeHelpCached = (
-  engine: string,
-  runtime: string,
-  fingerprint: string,
-): Promise<HelpSnapshot | null> =>
-  invoke<HelpSnapshot | null>('runtime_help_cached', { engine, runtime, fingerprint });
-
-export const runtimeHelpCancelOwner = (owner: string): Promise<boolean> =>
-  invoke<boolean>('runtime_help_cancel_owner', { owner });
-
 export const runtimeHelpResolve = (
   schema: OptionSchema,
   scope: string[],
   stored: Record<string, unknown>,
 ): Promise<ResolvedOptions> =>
   invoke<ResolvedOptions>('runtime_help_resolve', { schema, scope, stored });
-
-export const runtimeHelpDiff = (
-  old: OptionSchema,
-  next: OptionSchema,
-  savedKeys: string[] = [],
-): Promise<SchemaDiff> =>
-  invoke<SchemaDiff>('runtime_help_diff', { old, new: next, savedKeys });
-
-export const runtimeHelpParse = (
-  report: HelpReport,
-  engine: string,
-  runtime: string,
-): Promise<OptionSchema> =>
-  invoke<OptionSchema>('runtime_help_parse', { report, engine, runtime });
 
 export interface PlannedOccurrence {
   key: string;

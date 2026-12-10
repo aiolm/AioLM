@@ -4,7 +4,7 @@ import { useI18n } from "../../i18n/i18n";
 import { formatModelLabel, normalizeDisplayText } from "../../lib/displayPaths";
 import {
   dismissTask,
-  getTaskSnapshot,
+  getTask,
   updateTask,
   useTasks,
   type AppTask,
@@ -16,6 +16,7 @@ import FeedbackBanner from "../FeedbackBanner";
 import ProgressBar from "../ProgressBar";
 import StableLabel from "../StableLabel";
 import { useLocalTaskCancellationIds } from "../TaskCancellation";
+import VerificationOverride from "../VerificationOverride";
 import { headerPopoverStyle, useExclusiveHeaderPopover, useHeaderPopoverPosition } from "./useHeaderPopoverPosition";
 
 function launchStatusLabel(task: AppTask, t: ReturnType<typeof useI18n>["t"]): string {
@@ -129,7 +130,7 @@ export default function LaunchStatusCenter({
       await task.cancel();
     } catch (error) {
       const message = errorMessage(error);
-      if (getTaskSnapshot().find((item) => item.id === task.id)?.state === "cancelling") {
+      if (getTask(task.id)?.state === "cancelling") {
         updateTask(task.id, { state: "running" });
       }
       setCancelError(message);
@@ -294,6 +295,7 @@ export default function LaunchStatusCenter({
                           {detail}
                         </p>
                       ))}
+                    {isFailure && task.detail && <VerificationOverride message={task.detail} />}
                   </div>
                 );
               })

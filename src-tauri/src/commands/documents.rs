@@ -54,44 +54,6 @@ impl Write for LimitedWriter {
     }
 }
 
-fn image_mime_type(path: &Path) -> Option<&'static str> {
-    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
-        "png" => Some("image/png"),
-        "jpg" | "jpeg" => Some("image/jpeg"),
-        "webp" => Some("image/webp"),
-        _ => None,
-    }
-}
-
-fn select_picked_image(state: &AppState, path: PathBuf) -> Result<String, AppError> {
-    let canonical = path
-        .canonicalize()
-        .map_err(|error| AppError::io("cannot select image", &error))?;
-    if image_mime_type(&canonical).is_none() {
-        return Err(AppError::validation(
-            "unsupported image type; choose PNG, JPEG, or WebP",
-        ));
-    }
-    let mut selected = state
-        .selected_image
-        .lock()
-        .map_err(|_| AppError::internal("image selection state was poisoned"))?;
-    *selected = Some(canonical.clone());
-    Ok(canonical.to_string_lossy().into_owned())
-}
-
-#[tauri::command]
-pub(crate) async fn pick_image(state: State<'_, AppState>) -> Result<Option<String>, AppError> {
-    let path = rfd::AsyncFileDialog::new()
-        .set_title("Choose an image for vision chat")
-        .add_filter("Images", IMAGE_EXTENSIONS)
-        .pick_file()
-        .await
-        .map(|handle| handle.path().to_path_buf());
-    path.map(|chosen| select_picked_image(&state, chosen))
-        .transpose()
-}
-
 fn document_extension(path: &Path) -> bool {
     path.extension()
         .and_then(|value| value.to_str())
@@ -406,46 +368,6 @@ fn extract_document_text(path: &Path, bytes: Vec<u8>) -> Result<String, AppError
     }
 }
 
-fn select_picked_document(
-    state: &AppState,
-    path: PathBuf,
-    grant: impl FnOnce(&Path) -> Result<(), AppError>,
-) -> Result<String, AppError> {
-    let canonical = path
-        .canonicalize()
-        .map_err(|error| AppError::io("cannot select document", &error))?;
-    if !document_extension(&canonical) {
-        return Err(AppError::validation(
-            "unsupported document type; choose a text, DOCX, or PDF document",
-        ));
-    }
-    grant(&canonical)?;
-    let mut selected = state
-        .selected_document
-        .lock()
-        .map_err(|_| AppError::internal("document selection state was poisoned"))?;
-    *selected = Some(canonical.clone());
-    Ok(canonical.to_string_lossy().into_owned())
-}
-
-#[tauri::command]
-pub(crate) async fn pick_document(state: State<'_, AppState>) -> Result<Option<String>, AppError> {
-    let path = rfd::AsyncFileDialog::new()
-        .set_title("Choose a document for offline chat")
-        .add_filter("Documents", DOCUMENT_EXTENSIONS)
-        .pick_file()
-        .await
-        .map(|handle| handle.path().to_path_buf());
-    let chosen = path
-        .map(|chosen| {
-            select_picked_document(&state, chosen, |path| {
-                grants::document_grants()?.grant(path)
-            })
-        })
-        .transpose()?;
-    persist_selected_document(chosen)
-}
-
 fn ensure_selected_document_path(
     selected: Option<&Path>,
     requested: &Path,
@@ -556,45 +478,6 @@ fn ensure_selected_image_path(
 }
 
 #[tauri::command]
-pub(crate) async fn read_image_data(
-    state: State<'_, AppState>,
-    path: String,
-) -> Result<String, AppError> {
-    let canonical = {
-        let mut selected = state
-            .selected_image
-            .lock()
-            .map_err(|_| "image selection state was poisoned".to_string())?;
-        let canonical = ensure_selected_image_path(selected.as_deref(), Path::new(path.trim()))?;
-        *selected = None;
-        canonical
-    };
-    tokio::task::spawn_blocking(move || {
-        let mime = image_mime_type(&canonical).ok_or_else(|| {
-            AppError::validation("unsupported image type; use PNG, JPEG, or WebP")
-        })?;
-        let file = open_verified_file(&canonical, &canonical, "image")?;
-        let metadata = file
-            .metadata()
-            .map_err(|error| AppError::io("cannot inspect image", &error))?;
-        const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
-        if metadata.len() > MAX_IMAGE_BYTES {
-            return Err(AppError::validation("image exceeds the 20 MiB limit"));
-        }
-        let mut bytes = Vec::new();
-        file.take(MAX_IMAGE_BYTES + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|error| AppError::io("cannot read image", &error))?;
-        if bytes.len() as u64 > MAX_IMAGE_BYTES {
-            return Err(AppError::validation("image exceeds the 20 MiB limit"));
-        }
-        Ok(format!("data:{mime};base64,{}", BASE64.encode(bytes)))
-    })
-    .await
-    .map_err(|error| format!("image read task failed: {error}"))?
-}
-
-#[tauri::command]
 pub(crate) async fn import_media(
     state: State<'_, AppState>,
     path: String,
@@ -700,14 +583,6 @@ pub(crate) async fn extract_video_frames(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn image_mime_type_accepts_supported_formats_only() {
-        assert_eq!(image_mime_type(Path::new("photo.PNG")), Some("image/png"));
-        assert_eq!(image_mime_type(Path::new("photo.jpeg")), Some("image/jpeg"));
-        assert_eq!(image_mime_type(Path::new("photo.webp")), Some("image/webp"));
-        assert_eq!(image_mime_type(Path::new("photo.svg")), None);
-    }
 
     #[test]
     fn text_detection_accepts_utf8_without_nul_and_rejects_binary() {
@@ -1222,56 +1097,5 @@ mod tests {
         let error = super::extract_docx_text(&bytes).expect_err("oversized XML must be rejected");
         assert!(error.message.contains("8 MiB"));
         let _ = fs::remove_file(path);
-    }
-
-    #[test]
-    fn select_picked_files_reject_unsupported_types_without_clearing_prior_selection() {
-        let root =
-            std::env::temp_dir().join(format!("aiolm-pick-preserve-{}", uuid::Uuid::new_v4()));
-        fs::create_dir_all(&root).unwrap();
-        let valid_doc = root.join("notes.md");
-        let bad_doc = root.join("binary.exe");
-        let valid_img = root.join("photo.png");
-        let bad_img = root.join("clip.txt");
-        for path in [&valid_doc, &bad_doc, &valid_img, &bad_img] {
-            fs::write(path, b"synthetic").unwrap();
-        }
-        let state = AppState::default();
-        let doc_grants = grants::DocumentGrants::new(root.join("doc-grants.json"));
-        let grant = |path: &Path| doc_grants.grant(path);
-        let selected_doc = select_picked_document(&state, valid_doc, grant).unwrap();
-        assert_eq!(
-            select_picked_document(&state, bad_doc, grant)
-                .unwrap_err()
-                .kind,
-            crate::error::ErrorKind::Validation
-        );
-        assert_eq!(
-            state
-                .selected_document
-                .lock()
-                .unwrap()
-                .as_ref()
-                .map(|p| p.to_string_lossy().into_owned())
-                .as_deref(),
-            Some(selected_doc.as_str())
-        );
-
-        let selected_img = select_picked_image(&state, valid_img.clone()).unwrap();
-        assert_eq!(
-            select_picked_image(&state, bad_img).unwrap_err().kind,
-            crate::error::ErrorKind::Validation
-        );
-        assert_eq!(
-            state
-                .selected_image
-                .lock()
-                .unwrap()
-                .as_ref()
-                .map(|p| p.to_string_lossy().into_owned())
-                .as_deref(),
-            Some(selected_img.as_str())
-        );
-        let _ = fs::remove_dir_all(root);
     }
 }

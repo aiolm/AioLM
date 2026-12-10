@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '../../shared/api/index';
 import { IpcError } from '../../shared/api/ipcError';
@@ -248,10 +248,11 @@ describe('model deletion and current saved selection', () => {
     await waitFor(() => expect(remove).toBeEnabled());
     fireEvent.click(remove);
     // Releasing saved settings is confirmed even with confirmations turned off.
-    expect(await screen.findByText('Release the selection and delete?')).toBeVisible();
-    expect(screen.getByText('The default model selection is cleared.')).toBeVisible();
+    const dialog = await screen.findByRole('dialog', { name: 'Release the selection and delete?' });
+    await waitFor(() => expect(dialog).toBeVisible());
+    expect(within(dialog).getByText('The default model selection is cleared.')).toBeVisible();
     expect(api.deleteModel).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Release and delete' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Release and delete' }));
     await waitFor(() => expect(api.deleteModel).toHaveBeenCalledOnce());
     const released = { ...f.initial, active_model: '' };
     expect(f.writes).toEqual([released]);

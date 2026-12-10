@@ -24,8 +24,10 @@ export default function ActivityCenter({
 }) {
   const { locale } = useI18n();
   const copy = activityCenterCopy(locale);
-  const tasks = useTasks().filter(
-    (task) => task.kind !== "model-launch" && !isDownloadCenterTask(task),
+  const allTasks = useTasks();
+  const tasks = useMemo(
+    () => allTasks.filter((task) => task.kind !== "model-launch" && !isDownloadCenterTask(task)),
+    [allTasks],
   );
   const failures = useMemo(
     () => tasks.filter((task) => task.state === "failed" || task.state === "crashed"),

@@ -16,7 +16,8 @@ AioLM keeps its data in one folder: `.aiolm` in your home folder (`%USERPROFILE%
 | `runtimes` | Managed runtimes |
 | `runtimes/providers` | Python runtime registrations and isolated environments |
 | `media` | Imported image, audio and video files referenced by chat history |
-| `verification.json`, `verification` | Numerical verification records and overrides, the canary model and its baseline |
+| `verification.json` | Stored numerical verification results and user overrides from earlier releases. Matching failures continue to affect launch. |
+| `verification` | Old verification inputs and intermediate files |
 | `benchmarks` | Benchmark history, model identities and download receipts |
 | `cli` | CLI server state and log |
 | `conversations` | Conversations: one folder each, with `thread.json` and its images in `attachments` |
@@ -25,7 +26,7 @@ AioLM keeps its data in one folder: `.aiolm` in your home folder (`%USERPROFILE%
 Some data lives outside this folder:
 
 - **Models you added from elsewhere** stay where they are. AioLM records their location and never moves or copies them, including during upgrades.
-- **Interface data** such as interface preferences, projects and the document embedding cache is kept in the application's WebView profile (on Windows, `%LOCALAPPDATA%\com.aiolm.desktop\EBWebView`).
+- **Interface data** such as interface preferences and the document embedding cache is kept in the application's WebView profile (on Windows, `%LOCALAPPDATA%\com.aiolm.desktop\EBWebView`).
 - **Credentials**, including endpoint credentials and benchmark owner keys, are kept in your operating system's credential store.
 
 Conversations are kept with the existing limits: the newest 100 conversations, each with its last 100 messages. Message text, reasoning and system prompts are cut at 16 KiB, and an image whose data URL exceeds 512 KiB is not kept. A conversation past the limit is removed from the data folder.
@@ -112,7 +113,7 @@ On first launch, AioLM copies these folders when their AioLM counterparts do not
 | --- | --- | --- |
 | `%APPDATA%\llama-board` | `%APPDATA%\aiolm` | Configuration and managed runtimes |
 | `%LOCALAPPDATA%\llama-board` | `%LOCALAPPDATA%\aiolm` | CLI storage |
-| `%LOCALAPPDATA%\com.llamaboard.desktop\EBWebView` | `%LOCALAPPDATA%\com.aiolm.desktop\EBWebView` | Interface preferences, projects, conversations and other browser storage |
+| `%LOCALAPPDATA%\com.llamaboard.desktop\EBWebView` | `%LOCALAPPDATA%\com.aiolm.desktop\EBWebView` | Interface preferences, conversations and other browser storage, including legacy project data |
 
 Paths to the copied runtimes and data are updated to the new locations; external model and document paths remain unchanged. Running-process state, transient downloads and caches are not copied, so a runtime whose download had not finished in the previous application may need to be installed again. MCP servers from the previous application are brought into the data folder in the next step, unless AioLM already has its own.
 
@@ -126,11 +127,11 @@ Earlier AioLM releases kept their data in `%APPDATA%\aiolm`, `%APPDATA%\com.aiol
 | --- | --- | --- |
 | `%APPDATA%\aiolm\config.json` | `config.json` | Copied |
 | `%APPDATA%\com.aiolm.desktop\mcp-servers.json` | `mcp-servers.json` | Copied; the previous application's file is used when AioLM has none |
-| `%APPDATA%\aiolm\verification.json` and `verification` | Same names | Copied |
+| `%APPDATA%\aiolm\verification.json` | `verification.json` | Copied |
 | `%APPDATA%\com.aiolm.desktop\benchmarks` | `benchmarks` | Copied |
 | `%APPDATA%\aiolm\runtimes` | `runtimes` | Moved |
 
-Copies leave their originals in place. Runtimes can take gigabytes, so they are moved instead, keeping each file's modification time so existing verification records still apply. When the data folder is on another drive, runtimes are copied and the original folder is removed afterwards. A server running from the earlier runtime folder blocks the move: stop it, including one started with `aiolm-cli server start`, and restart AioLM to retry. Models are never moved, not even a model folder inside `%APPDATA%\aiolm`; the configuration keeps pointing at it.
+Copies leave their originals in place. Runtimes can take gigabytes, so they are moved instead. When the data folder is on another drive, runtimes are copied and the original folder is removed afterwards. A server running from the earlier runtime folder blocks the move: stop it, including one started with `aiolm-cli server start`, and restart AioLM to retry. Models are never moved, not even a model folder inside `%APPDATA%\aiolm`; the configuration keeps pointing at it.
 
 Transient downloads and CLI process state are not carried over. `aiolm-cli` still finds, reports and stops a server started before the upgrade; its log is shown again once the server is restarted.
 
@@ -139,5 +140,5 @@ Transient downloads and CLI process state are not carried over. `aiolm-cli` stil
 Names from the previous application remain accepted so that upgrading does not strand earlier installations or data:
 
 - Environment variables use the `AIOLM_` prefix. The previous `LLAMA_BOARD_` names are still accepted; when both are set, the `AIOLM_` name wins.
-- Project exports use `aiolm.project.v1`, and runtime manifests are named `aiolm-runtime*.json`. Project files and `llama-board-runtime*.json` manifests from the previous application remain readable.
+- Runtime manifests are named `aiolm-runtime*.json`. The app can also read `llama-board-runtime*.json` manifests from the previous application.
 - Windows installers include `aiolm.exe` and `aiolm-cli.exe`.

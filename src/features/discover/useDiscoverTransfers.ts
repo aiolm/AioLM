@@ -12,7 +12,7 @@ import {
   refreshPendingDownloads,
 } from '../../shared/state/pendingDownloadsStore';
 import type { AppStore } from '../../shared/state/store';
-import { getTaskSnapshot, registerTask, subscribeTasks, updateTask } from '../../shared/state/taskRegistry';
+import { getTask, getTaskSnapshot, registerTask, subscribeTasks, updateTask } from '../../shared/state/taskRegistry';
 import { useI18n } from '../../shared/i18n/i18n';
 import { useDraftGuard } from '../../shared/state/draftGuard';
 import { useModelSettings } from '../model-settings/ModelSettingsProvider';
@@ -35,7 +35,6 @@ import {
   type TransferOrigin,
 } from './discoverControllerTypes';
 import {
-  findDownloadTask,
   finishTransferTask,
   hasActiveDownloadMatching,
   ownsTransferTask,
@@ -118,7 +117,7 @@ export function useDiscoverTransfers({
     activeOriginsRef.current.get(origin.taskId) === origin;
 
   const ownsTransferOrigin = (origin: TransferOrigin) => {
-    const task = findDownloadTask(origin.taskId);
+    const task = getTask(origin.taskId);
     return (
       canUpdateTransferPanel(origin) &&
       origin.taskCancel !== null &&
@@ -395,7 +394,7 @@ export function useDiscoverTransfers({
   };
 
   const cancel = async (taskId: string) => {
-    const task = findDownloadTask(taskId);
+    const task = getTask(taskId);
     if (!task || !isDownloadTaskActive(task)) return;
     const cancelToken = task.cancel;
     if (!cancelToken) return;

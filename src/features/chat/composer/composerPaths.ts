@@ -17,7 +17,7 @@ export interface ComposerPathQuery {
  * An `@` query is a path only when it starts at a known root: a drive (`C:\`,
  * `C:/`), a filesystem root or UNC prefix (`/`, `\`), or the home folder
  * (`~`, `~/`, `~\`). Relative paths have no obvious base folder in a chat, so
- * they stay project-document searches.
+ * they stay searches of the context entries.
  */
 const PATH_ROOT_RE = /^(?:[A-Za-z]:[\\/]|[\\/]|~(?:[\\/]|$))/;
 const WORD_BOUNDARY_PREV_RE = /[-_.\s([{/\\]/;

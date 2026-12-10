@@ -1,4 +1,4 @@
-//! Native-selected document paths and shared approval for restored bindings.
+//! Native-selected document paths and shared approval for typed attachments.
 use crate::error::AppError;
 use std::collections::{HashMap, VecDeque};
 use std::fs;
@@ -146,7 +146,7 @@ impl DocumentGrants {
                 return Ok(());
             }
             if !confirm().await.map_err(AppError::unavailable)? {
-                return Err(AppError::denied("project document access was not approved"));
+                return Err(AppError::denied("attachment access was not approved"));
             }
             self.grant(canonical)
         }
@@ -208,7 +208,7 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(denied.kind, crate::error::ErrorKind::Denied);
-        assert_eq!(denied.message, "project document access was not approved");
+        assert_eq!(denied.message, "attachment access was not approved");
         assert!(!restored.contains(&other).unwrap());
         let restarted = DocumentGrants::new(home.0.join("document-grants.json"));
         assert!(restarted.contains(&selected).unwrap());

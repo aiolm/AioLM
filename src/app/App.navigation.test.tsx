@@ -175,7 +175,6 @@ describe("Workspace navigation", () => {
   it("opens global errors in the header activity popover and preserves dismissal", async () => {
     store.actionError = "The model could not be started.";
     mount();
-    expect(document.querySelector("details.app-activity")).toBeNull();
     const popover = screen.getByTestId("activity-center-popover");
     await waitFor(() => expect(popover).not.toHaveAttribute("hidden"));
     const error = screen.getByRole("alert");

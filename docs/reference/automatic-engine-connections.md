@@ -309,7 +309,7 @@ or the helper, remove the registration and register again.
 
 ### Limits
 
-A registered engine is used for chat, projects, document search, MCP tools and
+A registered engine is used for chat, document search, MCP tools and
 the API server to the extent its probe reports. The catalog advertises common
 `openai-chat-serving@5` capability regardless of optional usage declarations.
 Read-only benchmark admission checks the selected model's actual streaming

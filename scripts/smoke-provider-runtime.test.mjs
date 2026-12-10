@@ -12,6 +12,7 @@ import { readRuntimeAdapterStream, validateRuntimeAdapterCompletion, validateRun
   DEFAULT_RUNTIME_ADAPTER_REQUEST_TIMEOUT_MS, validateRuntimeAdapterRequestTimeout, withRuntimeAdapterRequestDeadline } from "./runtime-adapter-stream.mjs";
 import {
   CHECKS,
+  RESULT_SCHEMA,
   STATUSES,
   assertEmbeddingsPresent,
   assertModelsAlias,
@@ -397,6 +398,13 @@ test("a recorded failure is never downgraded to unrun or blocked", () => {
   assert.equal(checks.server_launch.status, "fail");
   setCheck(checks, "server_launch", "blocked", "later gate", {});
   assert.equal(checks.server_launch.status, "fail");
+});
+
+test("result schema 1 still includes retired numerical verification as unrun", () => {
+  assert.equal(RESULT_SCHEMA, 1);
+  const checks = newChecks();
+  assert.equal(checks.deep_verification.status, "unrun");
+  assert.equal(summarize(checks).unrun, 20);
 });
 
 test("summary keeps fail over blocked and blocked over pass", () => {

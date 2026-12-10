@@ -2,7 +2,8 @@ import { StrictMode } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../../shared/i18n/i18n";
-import { PanelFeedbackActivity, PanelFeedbackIndicator, PanelFeedbackOutlet, PanelFeedbackProvider } from "../../shared/ui/PanelFeedback";
+import { PanelFeedbackOutlet, PanelFeedbackProvider } from "../../shared/ui/PanelFeedback";
+import ActivityCenter from "../../shared/ui/centers/ActivityCenter";
 import { AppUpdateCancelled, createUpdateStore } from "./updateStore";
 import type { AppUpdateInfo, AppUpdateProgress } from "../../shared/api/appUpdates";
 import AppUpdateNotice from "./AppUpdateNotice";
@@ -28,33 +29,31 @@ describe("application update surfaces", () => {
     const open = vi.fn();
     render(<StrictMode><I18nProvider initialLocale="en"><PanelFeedbackProvider>
       <div data-testid="startup-notice"><AppUpdateNotice updater={updater} onOpenSettings={open} /></div>
-      <PanelFeedbackActivity hasActivity={false}>
-        <summary>Activity<PanelFeedbackIndicator message="Check notices" globalError={false} /></summary>
+      <ActivityCenter hasActivity={false} title="Activity" attentionMessage="Check notices" globalError={false}>
         <PanelFeedbackOutlet />
-      </PanelFeedbackActivity>
+      </ActivityCenter>
     </PanelFeedbackProvider></I18nProvider></StrictMode>);
-    const summary = screen.getByText("Activity");
-    const drawer = summary.closest("details")!;
-    expect(drawer).toHaveAttribute("data-empty");
+    const trigger = screen.getByRole("button", { name: "Activity" });
+    const drawer = screen.getByTestId("activity-center-popover");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
     await waitFor(() => expect(within(drawer).getByText("A new AioLM version is available")).toBeVisible());
     expect(screen.getByTestId("startup-notice")).toBeEmptyDOMElement();
-    expect(drawer).not.toHaveAttribute("data-empty");
-    expect(drawer).toHaveProperty("open", true);
-    expect(summary).toHaveTextContent("1 notices");
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    expect(trigger).toHaveAccessibleName("Activity (1)");
     expect(within(drawer).getByText("1.0.0 → 1.1.0")).toBeVisible();
     expect(check).toHaveBeenCalledTimes(1); expect(install).not.toHaveBeenCalled();
-    fireEvent.click(summary);
-    expect(drawer).toHaveProperty("open", false);
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
     await act(() => updater.check());
-    expect(drawer).toHaveProperty("open", false);
-    fireEvent.click(summary);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(trigger);
     expect(within(drawer).getByText("A new AioLM version is available")).toBeVisible();
     fireEvent.click(within(drawer).getByRole("button", { name: "View update" }));
     expect(open).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByText("A new AioLM version is available")).not.toBeInTheDocument();
-    expect(drawer).toHaveAttribute("data-empty");
-    expect(summary).not.toHaveTextContent("1 notices");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).toHaveAccessibleName("Activity");
     await act(() => updater.check());
     expect(screen.queryByText("A new AioLM version is available")).not.toBeInTheDocument();
   });

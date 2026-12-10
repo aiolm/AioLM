@@ -51,8 +51,8 @@ export type NormalizedStreamEvent =
   | { type: "stats"; usage?: StreamUsage; timings?: StreamTimings; metrics?: StreamMetrics }
   | { type: "completed"; finishReason?: string | null; usage?: StreamUsage; timings?: StreamTimings; metrics?: StreamMetrics };
 
-export const MAX_SSE_FRAME_CHARS = 4 * 1024 * 1024;
-export const MAX_STREAM_RESULT_CHARS = 16 * 1024 * 1024;
+const MAX_SSE_FRAME_CHARS = 4 * 1024 * 1024;
+const MAX_STREAM_RESULT_CHARS = 16 * 1024 * 1024;
 
 type JsonRecord = Record<string, unknown>;
 

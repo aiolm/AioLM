@@ -1,6 +1,5 @@
 /* Static presentation extracted into semantic classes; live dimensions stay in React. */
 @layer components {
-.ui-font-size-12px { font-size: var(--ui-text-support); }
 .ui-transform-translateY-100 { transform: translateY(-100%); }
 .ui-border-color-border { border-color: var(--ui-border); }
 .ui-color-muted { color: var(--ui-muted); }
@@ -9,12 +8,7 @@
 .ui-color-danger { color: var(--ui-danger); }
 .ui-color-warning-ink { color: var(--tone-warning-ink); }
 .ui-color-ink { color: var(--ui-ink); }
-.ui-background-mono-bg { background: var(--ui-mono-bg); }
-.ui-color-mono-ink { color: var(--ui-mono-ink); }
 .ui-background-surface-muted { background: var(--ui-surface-muted); }
-.ui-background-rgb-0-0-0-18 { background: var(--ui-mono-bg); }
-.ui-color-inherit { color: inherit; }
 .ui-color-accent { color: var(--ui-accent); }
 .ui-min-width-120px { min-width: 120px; }
-.ui-background-panel-raised { background: var(--ui-panel-raised); }
 }

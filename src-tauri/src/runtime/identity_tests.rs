@@ -120,27 +120,6 @@ fn runtime_identifiers_reject_traversal_and_invalid_values() {
 }
 
 #[test]
-fn verification_identity_changes_when_vendor_code_or_kernel_data_changes() {
-    let root = test_directory("runtime-identity");
-    fs::create_dir_all(root.join(".kpack")).unwrap();
-    fs::write(root.join("llama-server.exe"), b"same engine").unwrap();
-    fs::write(root.join("amdhip64_7.dll"), b"old HIP").unwrap();
-    let before = runtime_file_identity(&root);
-    assert_eq!(before, runtime_file_identity(&root));
-    fs::write(root.join("amdhip64_7.dll"), b"fixed HIP runtime").unwrap();
-    let fixed = runtime_file_identity(&root);
-    assert_ne!(before, fixed);
-    fs::write(root.join("diagnostic.log"), b"irrelevant").unwrap();
-    assert_eq!(fixed, runtime_file_identity(&root));
-    fs::write(root.join(".kpack/blas.kpack"), b"new kernels").unwrap();
-    let kernels = runtime_file_identity(&root);
-    assert_ne!(fixed, kernels);
-    fs::remove_file(root.join("amdhip64_7.dll")).unwrap();
-    assert_ne!(kernels, runtime_file_identity(&root));
-    fs::remove_dir_all(root).unwrap();
-}
-
-#[test]
 fn runtime_version_is_parsed_from_the_llama_server_banner() {
     let parsed = parse_runtime_version(
         "version: 0.3.0-dev (build 10638, commit bf9421646)\nbuilt with Clang 20.1.8",

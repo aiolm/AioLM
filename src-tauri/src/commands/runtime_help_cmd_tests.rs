@@ -86,6 +86,35 @@ async fn cancelled<T: std::fmt::Debug>(
     );
 }
 
+/// Run an arbitrary help command through the same owner ticket and approval
+/// boundary as the IPC routes, so tests can vary environment and entry points
+/// that the selected-runtime route derives for itself.
+async fn discover_command(
+    owner: &str,
+    engine: &str,
+    runtime: &str,
+    command: HelpCommand,
+) -> Result<(HelpReport, RuntimeDescriptor), crate::error::AppError> {
+    let pending = PendingDiscovery(service().begin(owner)?);
+    let command = authorize_execution(command, &pending.0).await?;
+    let ticket = pending.0.clone();
+    let (root, engine, runtime) = (adapters_root(), engine.to_owned(), runtime.to_owned());
+    tokio::task::spawn_blocking(move || {
+        runtime_help_store::discover_with_ticket(
+            service(),
+            &root,
+            ticket,
+            &engine,
+            &runtime,
+            &command,
+            &[],
+            runtime_help_store::Baseline::Latest,
+        )
+    })
+    .await
+    .map_err(crate::error::AppError::from)?
+}
+
 #[test]
 fn ipc_help_approvals_cover_registered_commands() {
     let home =
@@ -164,10 +193,8 @@ fn approval_journey_child() {
         let command = runtime_schema::help_command(&cfg, &request).unwrap();
 
         // Registration, including a valid prefix and environment, cannot bypass
-        // approval through either the raw or selected-runtime IPC route.
-        denied(answer(&[false], runtime_help_discover(
-            "raw-denied".into(), engine.into(), runtime.into(), command.clone(), vec![]
-        )).await);
+        // approval through either a direct command or the selected-runtime route.
+        denied(answer(&[false], discover_command("raw-denied", engine, runtime, command.clone())).await);
         denied(answer(&[false], runtime_help_discover_selected(cfg.clone(), request.clone())).await);
         assert!(!marker.exists(), "a denied discovery executed its child");
 
@@ -192,14 +219,10 @@ fn approval_journey_child() {
         cancelled(pending, late_answer).await;
         denied(answer(&[false], runtime_help_discover_selected(cfg.clone(), request.clone())).await);
 
-        let (pending, late_answer) = pending_answer(runtime_help_discover(
-            "waiting-raw".into(), engine.into(), runtime.into(), command.clone(), vec![]
-        )).await;
-        assert!(runtime_help_cancel_owner("waiting-raw".into()).await.unwrap());
+        let (pending, late_answer) = pending_answer(discover_command("waiting-raw", engine, runtime, command.clone())).await;
+        assert!(service().cancel_owner("waiting-raw").unwrap());
         cancelled(pending, late_answer).await;
-        denied(answer(&[false], runtime_help_discover(
-            "waiting-raw".into(), engine.into(), runtime.into(), command.clone(), vec![]
-        )).await);
+        denied(answer(&[false], discover_command("waiting-raw", engine, runtime, command.clone())).await);
 
         let (pending, late_answer) = pending_answer(entrypoint_help_discover(
             entry.clone(), request.clone(), Some(cfg.clone())
@@ -229,9 +252,7 @@ fn approval_journey_child() {
 
         // The exact approved command runs, and its persisted approval is shared
         // by the selected-runtime route without asking again.
-        let (report, _) = answer(&[true], runtime_help_discover(
-            "raw-approved".into(), engine.into(), runtime.into(), command.clone(), vec![]
-        )).await.unwrap();
+        let (report, _) = answer(&[true], discover_command("raw-approved", engine, runtime, command.clone())).await.unwrap();
         assert!(report.complete(), "{report:?}");
         assert_eq!(fs::read_to_string(&marker).unwrap(), "executed\n");
         let (report, _) = answer(&[], runtime_help_discover_selected(cfg.clone(), request.clone())).await.unwrap();
@@ -248,9 +269,7 @@ fn approval_journey_child() {
         denied(answer(&[false], runtime_help_discover_selected(cfg, changed_directory)).await);
         let mut changed_environment = command;
         changed_environment.environment.insert("SYNTHETIC_EXECUTION_CONTEXT".into(), "changed".into());
-        denied(answer(&[false], runtime_help_discover(
-            "changed-environment".into(), engine.into(), runtime.into(), changed_environment, vec![]
-        )).await);
+        denied(answer(&[false], discover_command("changed-environment", engine, runtime, changed_environment)).await);
         assert_eq!(fs::read_to_string(&marker).unwrap(), "executed\nexecuted\n");
 
         // A fixed -m entry point is not safe just because it is installed:
@@ -277,9 +296,7 @@ fn approval_journey_child() {
             };
             let selected = crate::providers::adapter::help::Selected::python(&external).unwrap();
             let command = crate::providers::adapter::help::help_command(&cfg, &selected, &request).unwrap();
-            denied(answer(&[false], runtime_help_discover(
-                "external-denied".into(), provider.as_str().into(), external.id.clone(), command, vec![]
-            )).await);
+            denied(answer(&[false], discover_command("external-denied", provider.as_str(), &external.id, command)).await);
             // The selected route also enforces host compatibility before the
             // approval boundary. Exercise it where these engine kinds run.
             if (provider == ProviderId::Vllm && cfg!(target_os = "linux"))

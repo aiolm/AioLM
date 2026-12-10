@@ -149,7 +149,7 @@ describe('MCP catalog refresh selection', () => {
     expect(result.current.mcpDefinitions.map(definition => definition.function.name)).toEqual(['catalog__lookup']);
   });
 
-  it.each([{ selected: ['catalog:lookup'] }, { selected: [] }])('honors explicit project selection $selected before the first catalog load', async ({ selected }) => {
+  it.each([{ selected: ['catalog:lookup'] }, { selected: [] }])('honors an explicit selection $selected before the first catalog load', async ({ selected }) => {
     const { result } = setup();
     act(() => result.current.setSelectedMcpTools(selected));
     await act(async () => { await result.current.refreshMcpTools(); });

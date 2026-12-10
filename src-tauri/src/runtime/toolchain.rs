@@ -628,8 +628,7 @@ pub(super) fn cmake_not_found_error() -> AppError {
 
 /// The oldest CMake that can run the command lines in this file.
 ///
-/// Not llama.cpp's own floor - that is lower - but ours: `-S`/`-B` needs 3.13,
-/// `--target a b` (llama-server *and* llama-perplexity in one build) needs 3.15,
+/// Not llama.cpp's own floor - that is lower - but ours: `-S`/`-B` needs 3.13
 /// and `CMAKE_CUDA_ARCHITECTURES` needs 3.18. A PR whose own
 /// `cmake_minimum_required` is higher still fails at configure, and
 /// `build_failure_hint` explains that case separately.

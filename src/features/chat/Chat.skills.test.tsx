@@ -15,7 +15,6 @@ vi.mock("../model-settings/ModelSettingsProvider", () => ({ useModelSettings: vi
 vi.mock("../../shared/api/index", () => ({
   pickAttachment: vi.fn(),
   readDocumentText: vi.fn(),
-  readImageData: vi.fn(),
   embedText: vi.fn(),
   chatStream: vi.fn(),
   serverActivity: vi.fn(async () => undefined),

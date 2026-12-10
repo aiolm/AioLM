@@ -8,7 +8,7 @@ choices, preserving the previous behavior.
 
 Only selected instruction files are read for a new turn. When both are enabled,
 the shared file is applied first and the AioLM-specific file takes precedence
-over conflicting shared guidance. The conversation or project's existing system
+over conflicting shared guidance. The conversation's existing system
 prompt remains the more specific context. When `AIOLM_HOME` is set, its directory
 replaces `~/.aiolm`, following the app's existing home policy. The shared `.agents`
 directory stays under the operating system's user home.
@@ -79,7 +79,7 @@ preference exports.
 
 ## Selected MCP tools
 
-Stored project tool choices are not proof that a tool is ready. Undiscovered
+Stored conversation tool choices are not proof that a tool is ready. Undiscovered
 choices show **Not loaded**; choices absent after discovery show **Unavailable**.
 Load tools from the selection row, or open **MCP tools** for server/recovery
 guidance and the catalog. Unavailable choices remain selected until explicitly

@@ -108,7 +108,7 @@ Use the Node, npm and Rust versions pinned in the repository; see [build require
 
 Vitest coverage includes frontend sources exercised by both DOM and pure-module suites. Source-text CSS/JSX assertions are not layout evidence; use an actual rendered application to evaluate layout.
 
-Local native UI checks must isolate both application data and webview storage. Use a disposable `HOME`/`AIOLM_HOME` and a smoke-only window override with `incognito: true`; changing `HOME` alone does not isolate macOS WKWebView storage. Verify that preferences, projects and conversations are fresh before seeding synthetic fixtures, and never run a smoke against a production webview profile.
+Local native UI checks must isolate both application data and webview storage. Use a disposable `HOME`/`AIOLM_HOME` and a smoke-only window override with `incognito: true`; changing `HOME` alone does not isolate macOS WKWebView storage. Verify that preferences and conversations are fresh before seeding synthetic fixtures, and never run a smoke against a production webview profile.
 
 Desktop window chrome uses one theme-aware title strip above startup, setup and the workspace. macOS retains its native traffic lights over the strip; Windows/Linux draw caption buttons only when native frame removal succeeds. The strip stays interactive inside modal settings, nested confirmations and the navigation drawer, with space reserved above their content. The frame follows Light, Dark and System without pinning System to the last resolved color; Linux delegates System to the desktop portal and GTK session policy. Closing still follows the native close request and close-to-tray setting. Browser previews do not display window controls.
 

@@ -14,7 +14,6 @@ pub(crate) struct PreflightHandoff {
     pub execution: crate::config::execution::ExecutionSettings,
     pub gpu: crate::gpu::ResolvedGpu,
     pub capabilities: Option<crate::runtime::RuntimeCapabilities>,
-    pub hardware_fingerprint: Option<String>,
     pub completed_at: Instant,
     /// Keeps the target reported as starting until its start command takes
     /// the handoff. Dropping the handoff (taken, cancelled, replaced or
@@ -353,7 +352,6 @@ mod tests {
             execution: crate::config::execution::snapshot(&crate::config::AppConfig::default()),
             gpu: crate::gpu::ResolvedGpu::default(),
             capabilities: None,
-            hardware_fingerprint: None,
             completed_at: Instant::now() - age,
             lease: None,
         }
