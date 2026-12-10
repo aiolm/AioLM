@@ -16,23 +16,47 @@ export interface TerminalLine {
   text: string;
 }
 
+/**
+ * What a GPU's own memory region is, as far as its source shows:
+ * discrete VRAM, reserved system memory, a driver-reported dedicated region,
+ * shared memory only, or capacities that cannot be paired with usage.
+ */
+export type LocalMemoryKind = "dedicated" | "reserved" | "reported" | "none" | "unknown";
+
+/**
+ * Live readings for one GPU. A missing reading is `null`; a measured zero
+ * stays `0`.
+ */
 export interface GpuTelemetry {
+  /** Identifies the device for the session; selection and history follow it. */
+  deviceKey: string;
+  /** Display order. */
   index: number;
   name: string;
   vendor: string;
-  vramUsedBytes?: number | null;
-  vramTotalBytes?: number | null;
+  localMemoryKind: LocalMemoryKind;
+  /** Usage of the local region; reported only when it counts that same region. */
+  localUsedBytes?: number | null;
+  localTotalBytes?: number | null;
+  /** System capacity assigned to the GPU alongside a separate video capacity. */
+  additionalDedicatedSystemBytes?: number | null;
+  sharedUsedBytes?: number | null;
+  /** The source's shared-memory limit for this GPU; never summed across GPUs. */
+  sharedLimitBytes?: number | null;
+  /** Metal's recommended working set: a recommendation, not a capacity. */
+  recommendedWorkingSetBytes?: number | null;
   utilizationPercent?: number | null;
   temperatureC?: number | null;
   powerWatts?: number | null;
   powerLimitWatts?: number | null;
 }
 
-/** One GPU's share of a resource sample; recorded only on multi-GPU hosts. */
+/** One GPU's share of a resource sample, recorded for every reported GPU. */
 export interface GpuHistoryPoint {
-  index: number;
-  vramUsedBytes?: number | null;
-  vramTotalBytes?: number | null;
+  deviceKey: string;
+  localUsedBytes?: number | null;
+  localTotalBytes?: number | null;
+  sharedUsedBytes?: number | null;
   utilizationPercent?: number | null;
 }
 
@@ -43,11 +67,10 @@ export interface ResourcePoint {
   cpuPercent?: number | null;
   ramUsedBytes?: number | null;
   ramTotalBytes?: number | null;
-  vramUsedBytes?: number | null;
-  vramTotalBytes?: number | null;
   gpuUtilizationPercent?: number | null;
   gpuTemperatureC?: number | null;
   gpuPowerWatts?: number | null;
+  /** Per-GPU values; GPU memory is charted only from these, never summed. */
   gpus?: GpuHistoryPoint[];
 }
 

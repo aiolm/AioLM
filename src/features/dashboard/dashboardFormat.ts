@@ -183,17 +183,7 @@ export function formatGibPair(
 ): GibPairDisplay {
   const used = formatGibNumber(usedBytes);
   const total = formatGibNumber(totalBytes);
-  const percent =
-    usedBytes !== null &&
-    usedBytes !== undefined &&
-    totalBytes !== null &&
-    totalBytes !== undefined &&
-    Number.isFinite(usedBytes) &&
-    Number.isFinite(totalBytes) &&
-    totalBytes > 0
-      ? Math.min(100, Math.max(0, (usedBytes / totalBytes) * 100))
-      : null;
-  return { used, total, percent };
+  return { used, total, percent: usagePercent(usedBytes, totalBytes) };
 }
 
 export function formatCpuFrequency(mhz: number | null | undefined): string | null {
@@ -213,15 +203,16 @@ export function formatRamSpeed(speedMts: number | null | undefined): string | nu
   return `${Math.round(speedMts)} MT/s`;
 }
 
+/**
+ * The RAM card's spec line. Unified memory is named by the card title, so
+ * only its type remains here; its speed is not reported.
+ */
 export function formatRamSpec(
   system: Pick<SystemStatus, "ramType" | "ramSpeedMts" | "ramUnified"> | null | undefined,
-  unifiedLabel: string,
 ): string | null {
   if (!system) return null;
   const ramType = system.ramType?.trim() || null;
-  if (system.ramUnified) {
-    return [unifiedLabel, ramType].filter(Boolean).join(" · ");
-  }
+  if (system.ramUnified) return ramType;
   const speed = formatRamSpeed(system.ramSpeedMts);
   const parts = [ramType, speed].filter((part): part is string => Boolean(part));
   return parts.length > 0 ? parts.join(" · ") : null;
@@ -572,19 +563,53 @@ function usagePercent(
 ): number | null {
   const usedValue = used !== null && used !== undefined && Number.isFinite(used) ? used : null;
   const totalValue = finitePositive(total);
-  if (usedValue === null || totalValue === null) return null;
-  return Math.min(100, Math.max(0, (usedValue / totalValue) * 100));
+  if (usedValue === null || totalValue === null || usedValue < 0 || usedValue > totalValue) {
+    return null;
+  }
+  return (usedValue / totalValue) * 100;
+}
+
+const MIB_BYTES = 1024 ** 2;
+
+/**
+ * A memory size with its unit: MiB below 1 GiB (a small firmware reservation
+ * such as 512 MiB), GiB otherwise.
+ */
+export function formatMemorySize(bytes: number | null | undefined): string | null {
+  if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes < 0) return null;
+  if (bytes > 0 && bytes < GIB_BYTES) return `${Math.round(bytes / MIB_BYTES)} MiB`;
+  return `${formatGibNumber(bytes)} GiB`;
 }
 
 /**
- * The GPU doing the work: the one holding the most VRAM, then the busiest,
- * then the first reported. Returns `null` when no GPU is reported.
+ * Whether the memory card charts this GPU's local memory as VRAM: discrete
+ * VRAM, or a reserved or driver-reported dedicated region of at least 1 GiB.
  */
-export function pickActiveGpuIndex(gpus: readonly GpuTelemetry[]): number | null {
+export function hasVramCardMemory(gpu: GpuTelemetry): boolean {
+  const total = finitePositive(gpu.localTotalBytes);
+  if (total === null) return false;
+  if (gpu.localMemoryKind === "dedicated") return true;
+  return (gpu.localMemoryKind === "reserved" || gpu.localMemoryKind === "reported") && total >= GIB_BYTES;
+}
+
+/**
+ * The memory reading that shows how much a GPU holds: its local usage for
+ * dedicated or reserved memory, otherwise its shared usage.
+ */
+export function representativeMemoryBytes(gpu: GpuTelemetry): number | null {
+  const local = gpu.localMemoryKind === "dedicated" || gpu.localMemoryKind === "reserved" || gpu.localMemoryKind === "reported";
+  return finitePositive(local ? gpu.localUsedBytes : gpu.sharedUsedBytes);
+}
+
+/**
+ * The GPU doing the work: the one holding the most memory, then the
+ * busiest, then the first reported. Returns `null` when no GPU is reported.
+ */
+export function pickActiveGpuKey(gpus: readonly GpuTelemetry[]): string | null {
   if (gpus.length === 0) return null;
   let best = gpus[0]!;
   for (const gpu of gpus.slice(1)) {
-    const usedDelta = (finitePositive(gpu.vramUsedBytes) ?? 0) - (finitePositive(best.vramUsedBytes) ?? 0);
+    const usedDelta = (representativeMemoryBytes(gpu) ?? 0) - (representativeMemoryBytes(best) ?? 0);
     if (usedDelta > 0) {
       best = gpu;
     } else if (usedDelta === 0) {
@@ -593,46 +618,82 @@ export function pickActiveGpuIndex(gpus: readonly GpuTelemetry[]): number | null
       if (utilDelta > 0) best = gpu;
     }
   }
-  return best.index;
+  return best.deviceKey;
 }
 
-/** Keep the user's GPU choice while that GPU is still reported, otherwise follow the active one. */
-export function resolveGpuIndex(
+/** Keep the user's GPU choice while that GPU is still listed, otherwise follow the active one. */
+export function resolveGpuKey(
   gpus: readonly GpuTelemetry[],
-  chosenIndex: number | null,
-): number | null {
-  if (chosenIndex !== null && gpus.some((gpu) => gpu.index === chosenIndex)) {
-    return chosenIndex;
+  chosenKey: string | null,
+): string | null {
+  if (chosenKey !== null && gpus.some((gpu) => gpu.deviceKey === chosenKey)) {
+    return chosenKey;
   }
-  return pickActiveGpuIndex(gpus);
+  return pickActiveGpuKey(gpus);
 }
 
 export interface GpuSeries {
-  vramPercent: (number | null)[];
+  /** Local usage in bytes, validated against the capacity in each sample. */
+  localBytes: (number | null)[];
+  /** Shared-memory usage in bytes. */
+  sharedBytes: (number | null)[];
   utilization: (number | null)[];
 }
 
 /**
- * VRAM-usage and compute-load chart series for one GPU. Multi-GPU samples
- * carry per-GPU values; single-GPU samples only the host totals, which then
- * belong to that GPU.
+ * Local-memory and compute-load chart series for one GPU, read from each
+ * sample's per-GPU values by device key. A sample without that GPU leaves a
+ * gap rather than borrowing another device's or a host total.
  */
 export function gpuHistorySeries(
   history: readonly ResourcePoint[],
-  gpuIndex: number | null,
+  deviceKey: string | null,
 ): GpuSeries {
-  const vramPercent: (number | null)[] = [];
+  const localBytes: (number | null)[] = [];
+  const sharedBytes: (number | null)[] = [];
   const utilization: (number | null)[] = [];
   for (const point of history) {
-    const perGpu = point.gpus && point.gpus.length > 0 ? point.gpus : null;
-    if (perGpu && gpuIndex !== null) {
-      const entry = perGpu.find((gpu) => gpu.index === gpuIndex);
-      vramPercent.push(usagePercent(entry?.vramUsedBytes, entry?.vramTotalBytes));
-      utilization.push(entry?.utilizationPercent ?? null);
-    } else {
-      vramPercent.push(usagePercent(point.vramUsedBytes, point.vramTotalBytes));
-      utilization.push(point.gpuUtilizationPercent ?? null);
-    }
+    const entry =
+      deviceKey === null ? undefined : point.gpus?.find((gpu) => gpu.deviceKey === deviceKey);
+    const local = entry?.localUsedBytes;
+    localBytes.push(usagePercent(local, entry?.localTotalBytes) === null ? null : local ?? null);
+    const shared = entry?.sharedUsedBytes;
+    sharedBytes.push(shared !== null && shared !== undefined && Number.isFinite(shared) && shared >= 0 ? shared : null);
+    utilization.push(entry?.utilizationPercent ?? null);
   }
-  return { vramPercent, utilization };
+  return { localBytes, sharedBytes, utilization };
+}
+
+export interface MemoryChart {
+  values: (number | null)[];
+  yMax: number;
+  maxLabel: string;
+  midLabel: string;
+  minLabel: string;
+}
+
+/**
+ * Usage in GiB. A dedicated region uses its capacity as the chart ceiling;
+ * shared usage scales to the visible samples.
+ */
+export function memoryUsageChart(
+  usedBytes: readonly (number | null)[],
+  capacityBytes?: number | null,
+): MemoryChart {
+  const capacity = finitePositive(capacityBytes);
+  const values = usedBytes.map((bytes) => (
+    bytes === null || (capacity !== null && bytes > capacity) ? null : bytes / GIB_BYTES
+  ));
+  let yMax = capacity === null ? 1 : capacity / GIB_BYTES;
+  if (capacity === null) {
+    const peak = Math.max(0, ...values.filter((value): value is number => value !== null));
+    while (yMax < peak * 1.1) yMax *= 2;
+  }
+  return {
+    values,
+    yMax,
+    maxLabel: `${Number(yMax.toFixed(2))} GiB`,
+    midLabel: `${Number((yMax / 2).toFixed(2))} GiB`,
+    minLabel: "0",
+  };
 }

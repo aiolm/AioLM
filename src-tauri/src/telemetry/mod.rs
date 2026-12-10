@@ -1,5 +1,7 @@
 //! Live telemetry hub aggregating host CPU/RAM/GPU metrics, per-session RSS
 //! & throughput rates, structured event logs, and raw process terminals.
+#[cfg(any(target_os = "linux", test))]
+mod intel_drm;
 pub mod logs;
 pub(crate) mod macos_sensors;
 pub(crate) mod ram_info;

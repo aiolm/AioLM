@@ -8,6 +8,7 @@ import {
   formatDeltaPercent,
   formatDurationMs,
   formatGibPair,
+  formatMemorySize,
   formatPercent,
   formatRamSpec,
   formatRamSpeed,
@@ -16,11 +17,13 @@ import {
   formatTpsTick,
   formatUptime,
   gpuHistorySeries,
+  hasVramCardMemory,
+  memoryUsageChart,
   readableRuntimeId,
   normalizeModelKey,
-  pickActiveGpuIndex,
+  pickActiveGpuKey,
   pickDefaultSessionId,
-  resolveGpuIndex,
+  resolveGpuKey,
   sessionDisplayState,
 } from "./dashboardFormat";
 
@@ -111,21 +114,14 @@ describe("dashboard formatting helpers", () => {
     expect(formatRamSpeed(0)).toBeNull();
     expect(formatRamSpeed(5600)).toBe("5600 MT/s");
 
-    expect(
-      formatRamSpec({ ramType: "DDR5", ramSpeedMts: 5600, ramUnified: false }, "Unified memory"),
-    ).toBe("DDR5 · 5600 MT/s");
-    expect(
-      formatRamSpec({ ramType: null, ramSpeedMts: 4800 }, "Unified memory"),
-    ).toBe("4800 MT/s");
-    expect(
-      formatRamSpec({ ramType: "LPDDR5", ramSpeedMts: null, ramUnified: true }, "Unified memory"),
-    ).toBe("Unified memory · LPDDR5");
-    expect(
-      formatRamSpec({ ramType: null, ramSpeedMts: null, ramUnified: true }, "Unified memory"),
-    ).toBe("Unified memory");
-    expect(
-      formatRamSpec({ ramType: null, ramSpeedMts: null, ramUnified: false }, "Unified memory"),
-    ).toBeNull();
+    expect(formatRamSpec({ ramType: "DDR5", ramSpeedMts: 5600, ramUnified: false })).toBe(
+      "DDR5 · 5600 MT/s",
+    );
+    expect(formatRamSpec({ ramType: null, ramSpeedMts: 4800 })).toBe("4800 MT/s");
+    // Unified memory is named by the card title; only its type stays here.
+    expect(formatRamSpec({ ramType: "LPDDR5", ramSpeedMts: null, ramUnified: true })).toBe("LPDDR5");
+    expect(formatRamSpec({ ramType: null, ramSpeedMts: null, ramUnified: true })).toBeNull();
+    expect(formatRamSpec({ ramType: null, ramSpeedMts: null, ramUnified: false })).toBeNull();
   });
 
   it("places samples by time on a fixed window and drops older ones", () => {
@@ -171,6 +167,7 @@ describe("dashboard formatting helpers", () => {
       percent: (18.4 / 24) * 100,
     });
     expect(formatGibPair(null, 16 * gib)).toEqual({ used: "—", total: "16.0", percent: null });
+    expect(formatGibPair(17 * gib, 16 * gib).percent).toBeNull();
 
     const s1 = session({
       id: "default",
@@ -312,49 +309,122 @@ describe("dashboard formatting helpers", () => {
 
 describe("dashboard GPU selection", () => {
   const GIB = 1024 ** 3;
-  function gpu(index: number, overrides: Partial<GpuTelemetry> = {}): GpuTelemetry {
-    return { index, name: `Synthetic GPU ${index}`, vendor: "amd", ...overrides };
+  function gpu(key: string, overrides: Partial<GpuTelemetry> = {}): GpuTelemetry {
+    return {
+      deviceKey: key,
+      index: 0,
+      name: `Synthetic GPU ${key}`,
+      vendor: "amd",
+      localMemoryKind: "dedicated",
+      ...overrides,
+    };
   }
 
-  it("follows the GPU holding the most VRAM, then the busiest, then the first", () => {
-    expect(pickActiveGpuIndex([])).toBeNull();
-    expect(pickActiveGpuIndex([gpu(0)])).toBe(0);
+  it("follows the GPU holding the most memory of its kind, then the busiest, then the first", () => {
+    expect(pickActiveGpuKey([])).toBeNull();
+    expect(pickActiveGpuKey([gpu("a")])).toBe("a");
     expect(
-      pickActiveGpuIndex([gpu(0, { vramUsedBytes: 2 * GIB }), gpu(1, { vramUsedBytes: 9 * GIB })]),
-    ).toBe(1);
+      pickActiveGpuKey([gpu("a", { localUsedBytes: 2 * GIB }), gpu("b", { localUsedBytes: 9 * GIB })]),
+    ).toBe("b");
+    // A shared-memory GPU is weighed by its shared usage, not its local size.
     expect(
-      pickActiveGpuIndex([gpu(0, { utilizationPercent: 3 }), gpu(1, { utilizationPercent: 40 })]),
-    ).toBe(1);
-    expect(pickActiveGpuIndex([gpu(0), gpu(1)])).toBe(0);
+      pickActiveGpuKey([
+        gpu("dgpu", { localUsedBytes: 2 * GIB, sharedUsedBytes: 20 * GIB }),
+        gpu("igpu", { localMemoryKind: "none", sharedUsedBytes: 3 * GIB }),
+      ]),
+    ).toBe("igpu");
+    expect(
+      pickActiveGpuKey([gpu("a", { utilizationPercent: 3 }), gpu("b", { utilizationPercent: 40 })]),
+    ).toBe("b");
+    expect(pickActiveGpuKey([gpu("a"), gpu("b")])).toBe("a");
   });
 
-  it("keeps a chosen GPU only while it is still reported", () => {
-    const gpus = [gpu(0, { vramUsedBytes: GIB }), gpu(1, { vramUsedBytes: 4 * GIB })];
-    expect(resolveGpuIndex(gpus, null)).toBe(1);
-    expect(resolveGpuIndex(gpus, 0)).toBe(0);
-    expect(resolveGpuIndex(gpus, 7)).toBe(1);
+  it("keeps a chosen GPU only while it is still listed", () => {
+    const gpus = [gpu("a", { localUsedBytes: GIB }), gpu("b", { localUsedBytes: 4 * GIB })];
+    expect(resolveGpuKey(gpus, null)).toBe("b");
+    expect(resolveGpuKey(gpus, "a")).toBe("a");
+    expect(resolveGpuKey(gpus, "gone")).toBe("b");
   });
 
-  it("charts per-GPU values on multi-GPU samples and host totals otherwise", () => {
+  it("charts dedicated VRAM and reservations of at least 1 GiB as VRAM", () => {
+    expect(hasVramCardMemory(gpu("a", { localTotalBytes: 8 * GIB }))).toBe(true);
+    expect(hasVramCardMemory(gpu("a"))).toBe(false);
+    expect(
+      hasVramCardMemory(gpu("a", { localMemoryKind: "reserved", localTotalBytes: GIB })),
+    ).toBe(true);
+    expect(
+      hasVramCardMemory(gpu("a", { localMemoryKind: "reserved", localTotalBytes: 512 * 1024 ** 2 })),
+    ).toBe(false);
+    expect(
+      hasVramCardMemory(gpu("a", { localMemoryKind: "unknown", localTotalBytes: 32 * GIB })),
+    ).toBe(false);
+    expect(hasVramCardMemory(gpu("a", { localMemoryKind: "reported", localTotalBytes: 32 * GIB }))).toBe(true);
+    expect(hasVramCardMemory(gpu("a", { localMemoryKind: "reported", localTotalBytes: GIB / 2 }))).toBe(false);
+    expect(hasVramCardMemory(gpu("a", { localMemoryKind: "none" }))).toBe(false);
+  });
+
+  it("formats memory sizes in MiB below 1 GiB", () => {
+    expect(formatMemorySize(null)).toBeNull();
+    expect(formatMemorySize(0)).toBe("0.00 GiB");
+    expect(formatMemorySize(512 * 1024 ** 2)).toBe("512 MiB");
+    expect(formatMemorySize(32 * GIB)).toBe("32.0 GiB");
+  });
+
+  it("charts one GPU by device key and leaves gaps where a sample misses it", () => {
     const history = [
       {
         timestampMs: 1,
-        vramUsedBytes: 6 * GIB,
-        vramTotalBytes: 16 * GIB,
         gpuUtilizationPercent: 30,
         gpus: [
-          { index: 0, vramUsedBytes: 2 * GIB, vramTotalBytes: 8 * GIB, utilizationPercent: 10 },
-          { index: 1, vramUsedBytes: 4 * GIB, vramTotalBytes: 8 * GIB, utilizationPercent: 50 },
+          { deviceKey: "a", localUsedBytes: 2 * GIB, localTotalBytes: 8 * GIB, utilizationPercent: 10 },
+          { deviceKey: "b", localUsedBytes: 4 * GIB, localTotalBytes: 8 * GIB, sharedUsedBytes: GIB, utilizationPercent: 50 },
         ],
       },
-      { timestampMs: 2, vramUsedBytes: 4 * GIB, vramTotalBytes: 8 * GIB, gpuUtilizationPercent: 20 },
+      {
+        timestampMs: 2,
+        gpuUtilizationPercent: 20,
+        gpus: [
+          { deviceKey: "a", localUsedBytes: 0, localTotalBytes: 8 * GIB, sharedUsedBytes: 0, utilizationPercent: 0 },
+          { deviceKey: "b", localUsedBytes: 9 * GIB, localTotalBytes: 8 * GIB },
+        ],
+      },
     ];
-    expect(gpuHistorySeries(history, 1)).toEqual({ vramPercent: [50, 50], utilization: [50, 20] });
-    expect(gpuHistorySeries(history, 0)).toEqual({ vramPercent: [25, 50], utilization: [10, 20] });
-    expect(gpuHistorySeries(history, null)).toEqual({ vramPercent: [37.5, 50], utilization: [30, 20] });
-    expect(gpuHistorySeries([{ timestampMs: 3, vramUsedBytes: GIB }], null)).toEqual({
-      vramPercent: [null],
-      utilization: [null],
+    expect(gpuHistorySeries(history, "b")).toEqual({
+      localBytes: [4 * GIB, null],
+      sharedBytes: [GIB, null],
+      utilization: [50, null],
+    });
+    expect(gpuHistorySeries(history, "a")).toEqual({
+      localBytes: [2 * GIB, 0],
+      sharedBytes: [null, 0],
+      utilization: [10, 0],
+    });
+    expect(gpuHistorySeries(history, null)).toEqual({
+      localBytes: [null, null],
+      sharedBytes: [null, null],
+      utilization: [null, null],
+    });
+  });
+
+  it("charts shared system memory amounts in GiB, including zero and missing readings", () => {
+    expect(memoryUsageChart([2 * GIB, 3 * GIB, 0, null])).toEqual({
+      values: [2, 3, 0, null],
+      yMax: 4,
+      maxLabel: "4 GiB",
+      midLabel: "2 GiB",
+      minLabel: "0",
+    });
+    expect(memoryUsageChart([null]).yMax).toBe(1);
+  });
+
+  it("uses the reported dedicated capacity as the GiB ceiling at every load", () => {
+    const capacity = 32 * GIB - 5 * 1024 ** 2;
+    expect(memoryUsageChart([GIB, 8 * GIB, 33 * GIB, null], capacity)).toEqual({
+      values: [1, 8, null, null],
+      yMax: capacity / GIB,
+      maxLabel: "32 GiB",
+      midLabel: "16 GiB",
+      minLabel: "0",
     });
   });
 });

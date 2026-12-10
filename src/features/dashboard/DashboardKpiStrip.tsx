@@ -1,17 +1,23 @@
 import { useId, useState, type ReactNode } from "react";
-import type { DashboardSnapshot } from "../../shared/api/telemetry";
+import type { DashboardSnapshot, GpuTelemetry } from "../../shared/api/telemetry";
 import type { DashboardCopy } from "../../shared/i18n/dashboardCopy";
 import { CustomSelect } from "../../shared/ui/CustomSelect";
+import Tooltip from "../../shared/ui/Tooltip";
 import DashboardLineChart from "./DashboardLineChart";
 import {
   CHART_WINDOW_MS,
   chartWindow,
   formatCpuFrequency,
+  formatGibNumber,
   formatGibPair,
+  formatMemorySize,
   formatPercent,
   formatRamSpec,
   gpuHistorySeries,
-  resolveGpuIndex,
+  hasVramCardMemory,
+  memoryUsageChart,
+  resolveGpuKey,
+  type MemoryChart,
 } from "./dashboardFormat";
 
 interface DashboardKpiStripProps {
@@ -28,7 +34,10 @@ interface HardwareCardProps {
   amount: ReactNode;
   /** Second detail line; the line keeps its height when this is empty. */
   sub: ReactNode;
+  help?: ReactNode;
   meterPercent: number | null | undefined;
+  /** Chart scale; a 0–100% scale when omitted. */
+  scale?: Omit<MemoryChart, "values">;
   values: (number | null)[];
   xFractions: readonly number[];
   emptyText: string;
@@ -41,7 +50,9 @@ function HardwareCard({
   percentLabel,
   amount,
   sub,
+  help,
   meterPercent,
+  scale,
   values,
   xFractions,
   emptyText,
@@ -49,13 +60,17 @@ function HardwareCard({
 }: HardwareCardProps) {
   const windowSeconds = Math.round(CHART_WINDOW_MS / 1000);
   return (
-    <article className="dashboard-hw-card">
+    <article className={`dashboard-hw-card dashboard-hw-card--${tone}`}>
       <div className="dashboard-hw-head">
         <div className="dashboard-hw-title-group">
           <span className={`dashboard-hw-dot dashboard-hw-dot--${tone}`} aria-hidden="true" />
           <h2 className="dashboard-hw-title">{title}</h2>
         </div>
-        <strong className="dashboard-hw-pct app-mono">{percentLabel}</strong>
+        {help ? (
+          <div className="dashboard-hw-help">{help}</div>
+        ) : (
+          <strong className="dashboard-hw-pct app-mono">{percentLabel}</strong>
+        )}
       </div>
       <div className="dashboard-hw-detail">
         <span className="dashboard-hw-amount app-mono">{amount}</span>
@@ -72,10 +87,10 @@ function HardwareCard({
         rightMeta={percentLabel}
         series={[{ id: tone, label: title, color: `var(--dash-${tone})`, values, fill: true }]}
         xFractions={xFractions}
-        yMax={100}
-        yMaxLabel="100%"
-        yMidLabel="50%"
-        yMinLabel="0%"
+        yMax={scale?.yMax ?? 100}
+        yMaxLabel={scale?.maxLabel ?? "100%"}
+        yMidLabel={scale?.midLabel ?? "50%"}
+        yMinLabel={scale?.minLabel ?? "0%"}
         xStartLabel={copy.windowStartSeconds.replace("{seconds}", String(windowSeconds))}
         xMidLabel={copy.windowMidSeconds.replace("{seconds}", String(windowSeconds / 2))}
         xEndLabel={copy.nowLabel}
@@ -87,29 +102,44 @@ function HardwareCard({
   );
 }
 
+function gpuLabel(gpu: GpuTelemetry, copy: DashboardCopy["hardware"]): string {
+  return copy.gpuOptionLabel.replace("{index}", String(gpu.index)).replace("{name}", gpu.name);
+}
+
+/** Local memory the memory card notes when it does not chart it as VRAM. */
+function localMemoryNote(gpu: GpuTelemetry | undefined, copy: DashboardCopy["hardware"]): string | null {
+  const size = formatMemorySize(gpu?.localTotalBytes);
+  if (!gpu || !size) return null;
+  if (gpu.localMemoryKind === "reserved") return copy.reservedFromSystem.replace("{value}", size);
+  if (gpu.localMemoryKind === "unknown" || gpu.localMemoryKind === "reported") {
+    return copy.driverReportedMemory.replace("{value}", size);
+  }
+  return null;
+}
+
 export default function DashboardKpiStrip({
   snapshot,
   copy,
 }: DashboardKpiStripProps) {
   const gpuSelectId = useId();
-  // `null` follows the active GPU; a pick sticks while that GPU is reported.
-  const [chosenGpuIndex, setChosenGpuIndex] = useState<number | null>(null);
+  const gpuMemoryHelpId = useId();
+  // `null` follows the active GPU; a pick sticks while that GPU is listed.
+  const [chosenGpuKey, setChosenGpuKey] = useState<string | null>(null);
   const system = snapshot?.system;
   const gpus = system?.gpus ?? [];
-  const gpuIndex = resolveGpuIndex(gpus, chosenGpuIndex);
-  const primaryGpu = gpus.find((gpu) => gpu.index === gpuIndex);
+  const gpuKey = resolveGpuKey(gpus, chosenGpuKey);
+  const selectedGpu = gpus.find((gpu) => gpu.deviceKey === gpuKey);
   const resourceHistory = system?.history ?? [];
   const windowed = chartWindow(resourceHistory, snapshot?.timestampMs);
   const windowPoints = windowed.points;
 
-  const vramPair = formatGibPair(primaryGpu?.vramUsedBytes, primaryGpu?.vramTotalBytes);
   const ramPair = formatGibPair(system?.ramUsedBytes, system?.ramTotalBytes);
 
-  const gpuUtilPct = primaryGpu?.utilizationPercent ?? null;
+  const gpuUtilPct = selectedGpu?.utilizationPercent ?? null;
   const cpuPct = system?.cpuPercent ?? null;
   const ramPct = system?.ramPercent ?? ramPair.percent;
 
-  const gpuSeries = gpuHistorySeries(windowPoints, gpus.length > 1 ? gpuIndex : null);
+  const gpuSeries = gpuHistorySeries(windowPoints, gpuKey);
 
   const ramPercentSeries = windowPoints.map((point) => {
     if (
@@ -131,12 +161,54 @@ export default function DashboardKpiStrip({
   const hostEmptyText = historySettled ? copy.hostSensorUnavailable : copy.collectingSamples;
 
   const gpuSensorParts: string[] = [];
-  if (primaryGpu?.temperatureC !== null && primaryGpu?.temperatureC !== undefined) {
-    gpuSensorParts.push(`${Math.round(primaryGpu.temperatureC)}°C`);
+  if (selectedGpu?.temperatureC !== null && selectedGpu?.temperatureC !== undefined) {
+    gpuSensorParts.push(`${Math.round(selectedGpu.temperatureC)}°C`);
   }
-  if (primaryGpu?.powerWatts !== null && primaryGpu?.powerWatts !== undefined) {
-    gpuSensorParts.push(`${Math.round(primaryGpu.powerWatts)} W`);
+  if (selectedGpu?.powerWatts !== null && selectedGpu?.powerWatts !== undefined) {
+    gpuSensorParts.push(`${Math.round(selectedGpu.powerWatts)} W`);
   }
+
+  // The memory card charts the selected GPU's VRAM when it has some, and its
+  // shared memory only when it has none. Shared memory is part of RAM, so a
+  // GPU with VRAM never lists it beside its VRAM.
+  const selectedHasVram = selectedGpu !== undefined && hasVramCardMemory(selectedGpu);
+  const localPair = formatGibPair(selectedGpu?.localUsedBytes, selectedGpu?.localTotalBytes);
+  const memoryChart = selectedHasVram
+    ? memoryUsageChart(gpuSeries.localBytes, selectedGpu.localTotalBytes)
+    : memoryUsageChart(gpuSeries.sharedBytes);
+  const sharedLimit = formatMemorySize(selectedGpu?.sharedLimitBytes);
+  const sharedLimitNote = sharedLimit ? copy.sharedMemoryLimit.replace("{value}", sharedLimit) : null;
+  const additionalDedicatedSystem = formatMemorySize(selectedGpu?.additionalDedicatedSystemBytes);
+  const additionalDedicatedSystemNote = additionalDedicatedSystem
+    ? copy.reservedFromSystem.replace("{value}", additionalDedicatedSystem)
+    : null;
+  let memoryAmount: string = copy.unavailable;
+  if (selectedHasVram) {
+    memoryAmount = localPair.percent === null
+      ? `${localPair.total} GiB`
+      : `${localPair.used} / ${localPair.total} GiB`;
+  } else if (selectedGpu) {
+    memoryAmount =
+      selectedGpu.sharedUsedBytes !== null && selectedGpu.sharedUsedBytes !== undefined
+        ? `${formatGibNumber(selectedGpu.sharedUsedBytes)} GiB`
+        : copy.notMeasured;
+  }
+  const memoryKindLabel = selectedHasVram
+    ? selectedGpu.localMemoryKind === "reserved"
+      ? copy.reservedMemory
+      : copy.dedicatedMemory
+    : copy.sharedMemory;
+  const memoryPercent = selectedHasVram ? localPair.percent : null;
+  const recommendedText = selectedGpu?.recommendedWorkingSetBytes
+    ? copy.recommendedWorkingSet.replace(
+        "{value}",
+        formatMemorySize(selectedGpu.recommendedWorkingSetBytes) ?? "",
+      )
+    : null;
+  const memoryDetails = selectedHasVram
+    ? ""
+    : [localMemoryNote(selectedGpu, copy), additionalDedicatedSystemNote, sharedLimitNote, recommendedText]
+        .filter(Boolean).join(" · ");
 
   const logicalCores = system?.logicalCores;
   const physicalCores = system?.physicalCores;
@@ -149,7 +221,7 @@ export default function DashboardKpiStrip({
       : copy.threadsCount.replace("{count}", String(logicalCores));
   const cpuFreqLabel = formatCpuFrequency(system?.cpuFrequencyMhz);
   const cpuAmount = [cpuCoresLabel, cpuFreqLabel].filter(Boolean).join(" · ") || copy.unavailable;
-  const ramSpecLabel = formatRamSpec(system, copy.unifiedMemory);
+  const ramSpecLabel = formatRamSpec(system);
 
   return (
     <section
@@ -176,7 +248,7 @@ export default function DashboardKpiStrip({
 
       <HardwareCard
         tone="ram"
-        title={copy.ramTitle}
+        title={system?.ramUnified ? copy.unifiedMemory : copy.ramTitle}
         percentLabel={formatPercent(ramPct, 1)}
         amount={`${ramPair.used} / ${ramPair.total} GiB`}
         sub={
@@ -197,11 +269,21 @@ export default function DashboardKpiStrip({
         percentLabel={formatPercent(gpuUtilPct, 0)}
         amount={gpuSensorParts.length > 0 ? gpuSensorParts.join(" · ") : copy.unavailable}
         sub={
-          <span className="dashboard-hw-sub">
-            {primaryGpu?.vendor
-              ? `${gpus.length > 1 ? `GPU ${primaryGpu.index} · ` : ""}${primaryGpu.vendor.toUpperCase()}`
-              : null}
-          </span>
+          gpus.length > 1 && gpuKey !== null ? (
+            <CustomSelect
+              id={gpuSelectId}
+              size="sm"
+              className="dashboard-gpu-select"
+              ariaLabel={copy.gpuSelectLabel}
+              value={gpuKey}
+              options={gpus.map((gpu) => ({ value: gpu.deviceKey, label: gpuLabel(gpu, copy) }))}
+              onChange={setChosenGpuKey}
+            />
+          ) : (
+            <span className="dashboard-hw-sub" title={selectedGpu?.name}>
+              {selectedGpu?.name}
+            </span>
+          )
         }
         meterPercent={gpuUtilPct}
         values={gpuSeries.utilization}
@@ -212,33 +294,14 @@ export default function DashboardKpiStrip({
 
       <HardwareCard
         tone="vram"
-        title={copy.vramTitle}
-        percentLabel={formatPercent(vramPair.percent, 1)}
-        amount={`${vramPair.used} / ${vramPair.total} GiB`}
-        sub={
-          gpus.length > 1 && gpuIndex !== null ? (
-            <CustomSelect
-              id={gpuSelectId}
-              size="sm"
-              className="dashboard-gpu-select"
-              ariaLabel={copy.gpuSelectLabel}
-              value={gpuIndex}
-              options={gpus.map((gpu) => ({
-                value: gpu.index,
-                label: copy.gpuOptionLabel
-                  .replace("{index}", String(gpu.index))
-                  .replace("{name}", gpu.name),
-              }))}
-              onChange={setChosenGpuIndex}
-            />
-          ) : (
-            <span className="dashboard-hw-sub" title={primaryGpu?.name}>
-              {primaryGpu?.name}
-            </span>
-          )
-        }
-        meterPercent={vramPair.percent}
-        values={gpuSeries.vramPercent}
+        title={selectedHasVram ? copy.vramTitle : copy.gpuMemoryTitle}
+        percentLabel={selectedHasVram ? formatPercent(memoryPercent, 1) : ""}
+        amount={memoryAmount}
+        sub={<span className="dashboard-hw-memory-label">{selectedGpu ? memoryKindLabel : null}</span>}
+        help={memoryDetails ? <Tooltip id={gpuMemoryHelpId} label={copy.memoryDetails} content={memoryDetails} /> : null}
+        meterPercent={memoryPercent}
+        scale={memoryChart}
+        values={memoryChart.values}
         xFractions={windowed.xFractions}
         emptyText={gpuEmptyText}
         copy={copy}

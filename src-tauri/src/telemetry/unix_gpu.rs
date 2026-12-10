@@ -1,4 +1,4 @@
-//! Live GPU sensors for Linux (DRM sysfs) and macOS (IOAccelerator
+//! Live GPU sensors for Linux (DRM) and macOS (IOAccelerator
 //! performance statistics via `ioreg`).
 //!
 //! Only values the OS actually reports are returned; anything a driver does
@@ -33,13 +33,17 @@ fn claim_profile_gpu<'a>(
 // ---------------------------------------------------------------------------
 
 #[cfg(any(target_os = "linux", test))]
-pub(crate) type DrmEnergyCache = std::collections::HashMap<usize, (u64, std::time::Instant)>;
+#[derive(Default)]
+pub(crate) struct DrmCache {
+    energy: std::collections::HashMap<usize, (u64, std::time::Instant)>,
+    intel_vram: std::collections::HashMap<String, u64>,
+}
 
 #[cfg(any(target_os = "linux", test))]
 mod linux {
     use super::*;
     use crate::hardware::GpuVendor;
-    use crate::telemetry::system::GpuTelemetry;
+    use crate::telemetry::system::{pci_device_key, GpuTelemetry, LocalMemoryKind};
     use std::path::Path;
     use std::time::Instant;
 
@@ -109,14 +113,27 @@ mod linux {
     /// readings.
     #[cfg(test)]
     pub(crate) fn read_drm_cards(drm_root: &Path, profile: &[GpuDevice]) -> Vec<GpuTelemetry> {
-        let mut cache = DrmEnergyCache::new();
-        read_drm_cards_with_energy(drm_root, profile, &mut cache, Instant::now())
+        read_drm_cards_with_cache(drm_root, profile, &mut DrmCache::default(), Instant::now())
     }
 
-    pub(crate) fn read_drm_cards_with_energy(
+    fn intel_vram_capacity(cache: &mut DrmCache, device_key: &str, _device: &Path) -> Option<u64> {
+        if let Some(&capacity) = cache.intel_vram.get(device_key) {
+            return Some(capacity);
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let capacity = crate::telemetry::intel_drm::vram_capacity(_device)?;
+            cache.intel_vram.insert(device_key.to_owned(), capacity);
+            Some(capacity)
+        }
+        #[cfg(not(target_os = "linux"))]
+        None
+    }
+
+    pub(crate) fn read_drm_cards_with_cache(
         drm_root: &Path,
         profile: &[GpuDevice],
-        energy_cache: &mut DrmEnergyCache,
+        cache: &mut DrmCache,
         now: Instant,
     ) -> Vec<GpuTelemetry> {
         let Ok(entries) = std::fs::read_dir(drm_root) else {
@@ -168,7 +185,7 @@ mod linux {
             let power_watts = if hwmon.power_watts.is_some() {
                 hwmon.power_watts
             } else if let Some(uj) = hwmon.energy_uj {
-                if let Some((prev_uj, prev_at)) = energy_cache.insert(card_index, (uj, now)) {
+                if let Some((prev_uj, prev_at)) = cache.energy.insert(card_index, (uj, now)) {
                     let elapsed = now.saturating_duration_since(prev_at).as_secs_f64();
                     uj.checked_sub(prev_uj)
                         .filter(|_| elapsed > 0.0)
@@ -185,26 +202,62 @@ mod linux {
                 .map(|gpu| gpu.name.clone())
                 .or_else(|| read_trimmed(&device.join("product_name")))
                 .unwrap_or_else(|| format!("GPU {card_index}"));
-            out.push(GpuTelemetry {
-                index: card_index,
-                name,
-                vendor: vendor.as_str().to_owned(),
-                vram_used_bytes: read_bytes(&device.join("mem_info_vram_used")),
-                vram_total_bytes: read_bytes(&device.join("mem_info_vram_total"))
-                    .or_else(|| matched.and_then(profile_vram_bytes)),
-                utilization_percent: read_number(&device.join("gpu_busy_percent"))
-                    .map(|pct| pct.min(100.0)),
-                temperature_c: hwmon.temperature_c,
-                power_watts,
-                power_limit_watts: hwmon.power_limit_watts,
-            });
+            let device_key = bus_address
+                .as_deref()
+                .and_then(pci_device_key)
+                .unwrap_or_else(|| format!("drm:card{card_index}"));
+            let mut gpu = GpuTelemetry::new(device_key, card_index, name, vendor.as_str());
+            let vram_total = read_bytes(&device.join("mem_info_vram_total"));
+            if vram_total.is_some() {
+                // amdgpu's VRAM domain is the card's own memory on a discrete
+                // part and the firmware carve-out on an APU; used and total
+                // count the same domain.
+                gpu.local_memory_kind = match matched {
+                    Some(profile_gpu) if profile_gpu.integrated => LocalMemoryKind::Reserved,
+                    Some(_) => LocalMemoryKind::Dedicated,
+                    None => LocalMemoryKind::Unknown,
+                };
+                gpu.local_used_bytes = read_bytes(&device.join("mem_info_vram_used"));
+                gpu.local_total_bytes = vram_total;
+            } else if let Some(capacity) = (vendor == GpuVendor::Intel)
+                .then(|| intel_vram_capacity(cache, &gpu.device_key, &device))
+                .flatten()
+            {
+                if capacity > 0 {
+                    gpu.local_memory_kind = LocalMemoryKind::Dedicated;
+                    gpu.local_total_bytes = Some(capacity);
+                } else {
+                    gpu.local_memory_kind = LocalMemoryKind::None;
+                }
+            } else if let Some(profile_gpu) = matched {
+                // Only the profile's capacity is known; usage stays missing.
+                gpu.local_memory_kind = if profile_gpu.integrated {
+                    LocalMemoryKind::Unknown
+                } else {
+                    LocalMemoryKind::Dedicated
+                };
+                gpu.local_total_bytes = profile_vram_bytes(profile_gpu);
+            }
+            // amdgpu's GTT domain: system memory the driver maps for the GPU.
+            gpu.shared_used_bytes = read_bytes(&device.join("mem_info_gtt_used"));
+            gpu.shared_limit_bytes = read_bytes(&device.join("mem_info_gtt_total"));
+            gpu.utilization_percent =
+                read_number(&device.join("gpu_busy_percent")).map(|pct| pct.min(100.0));
+            gpu.temperature_c = hwmon.temperature_c;
+            gpu.power_watts = power_watts;
+            gpu.power_limit_watts = hwmon.power_limit_watts;
+            out.push(gpu);
         }
+        cache.intel_vram.retain(|key, _| {
+            out.iter()
+                .any(|gpu| gpu.device_key == *key && gpu.vendor == "intel")
+        });
         out
     }
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) use linux::read_drm_cards_with_energy;
+pub(crate) use linux::read_drm_cards_with_cache;
 
 // ---------------------------------------------------------------------------
 // macOS: `ioreg -r -d 1 -w 0 -c IOAccelerator`
@@ -214,12 +267,14 @@ pub(crate) use linux::read_drm_cards_with_energy;
 mod macos {
     use super::*;
     use crate::hardware::GpuVendor;
-    use crate::telemetry::system::GpuTelemetry;
+    use crate::telemetry::system::{GpuTelemetry, LocalMemoryKind};
 
     /// One IOAccelerator entry's identity and `PerformanceStatistics`.
     #[derive(Clone, Debug, Default, PartialEq)]
     pub(crate) struct AcceleratorStats {
         pub class_name: String,
+        /// The IORegistry entry id from the header (`id 0x…`), lower-case.
+        pub registry_id: Option<String>,
         pub model: Option<String>,
         pub utilization_percent: Option<f64>,
         /// Dedicated VRAM in use (discrete AMD GPUs on Intel Macs).
@@ -320,7 +375,7 @@ mod macos {
     /// `+-o <Name>  <class <Class>, …>` and carry a property block in which
     /// `"PerformanceStatistics" = {"Key"=value,…}` holds the live counters.
     pub(crate) fn parse_ioreg_accelerators(text: &str) -> Vec<AcceleratorStats> {
-        let mut entries: Vec<(String, Vec<&str>)> = Vec::new();
+        let mut entries: Vec<(String, Option<String>, Vec<&str>)> = Vec::new();
         for line in text.lines() {
             let trimmed = line.trim_start_matches([' ', '|']);
             if let Some(header) = trimmed.strip_prefix("+-o ") {
@@ -335,17 +390,27 @@ mod macos {
                             .unwrap_or_default()
                             .to_owned()
                     });
-                entries.push((class_name, Vec::new()));
-            } else if let Some((_, lines)) = entries.last_mut() {
+                let registry_id = header
+                    .split_once("<class ")
+                    .and_then(|(_, rest)| {
+                        split_top_level(rest.trim_end_matches('>'), ',')
+                            .into_iter()
+                            .find_map(|part| part.trim().strip_prefix("id 0x"))
+                    })
+                    .filter(|hex| !hex.is_empty() && hex.chars().all(|ch| ch.is_ascii_hexdigit()))
+                    .map(|hex| format!("0x{}", hex.to_ascii_lowercase()));
+                entries.push((class_name, registry_id, Vec::new()));
+            } else if let Some((_, _, lines)) = entries.last_mut() {
                 lines.push(line);
             }
         }
 
         entries
             .into_iter()
-            .map(|(class_name, lines)| {
+            .map(|(class_name, registry_id, lines)| {
                 let mut stats = AcceleratorStats {
                     class_name,
+                    registry_id,
                     ..AcceleratorStats::default()
                 };
                 for line in lines {
@@ -387,47 +452,80 @@ mod macos {
             .collect()
     }
 
-    /// Map IOAccelerator readings onto the hardware profile's GPUs (matched by
-    /// vendor, in order) for names and dedicated VRAM size. Unified-memory GPUs
-    /// report the memory they hold, but no fixed total, so their total stays
-    /// `None` rather than being guessed from host RAM.
+    /// Use the hardware profile for names and capacity when the vendor and
+    /// model identify one adapter, or both sources list one GPU for the vendor.
+    ///
+    /// - Apple silicon GPUs use unified memory and have no local region; the
+    ///   driver's `In use system memory` is their shared usage, and the host
+    ///   RAM is not guessed as a limit.
+    /// - Discrete GPUs report their VRAM as used plus free, or the profile's
+    ///   size when the adapter can be matched unambiguously.
+    /// - Other GPUs (Intel integrated graphics) report shared usage only.
     pub(crate) fn accelerators_to_telemetry(
-        accelerators: Vec<AcceleratorStats>,
+        accelerators: &[AcceleratorStats],
         profile: &[GpuDevice],
     ) -> Vec<GpuTelemetry> {
-        let mut used = vec![false; profile.len()];
         accelerators
-            .into_iter()
+            .iter()
             .enumerate()
             .map(|(index, stats)| {
                 let vendor = stats.vendor();
-                let matched = claim_profile_gpu(profile, &mut used, |gpu| gpu.vendor == vendor);
+                let same_vendor = accelerators.iter().filter(|other| other.vendor() == vendor);
+                let candidates = profile.iter().filter(|gpu| gpu.vendor == vendor);
+                let by_model = stats.model.as_deref().and_then(|model| {
+                    let live_matches = same_vendor.clone().filter(|other| {
+                        other
+                            .model
+                            .as_deref()
+                            .is_some_and(|name| name.eq_ignore_ascii_case(model))
+                    });
+                    only_item(live_matches)?;
+                    only_item(
+                        candidates
+                            .clone()
+                            .filter(|gpu| gpu.name.eq_ignore_ascii_case(model)),
+                    )
+                });
+                let matched = by_model.or_else(|| {
+                    only_item(same_vendor)?;
+                    only_item(candidates)
+                });
+                let name = stats
+                    .model
+                    .clone()
+                    .or_else(|| matched.map(|gpu| gpu.name.clone()))
+                    .unwrap_or_else(|| stats.class_name.clone());
+                let device_key = stats
+                    .registry_id
+                    .as_deref()
+                    .map_or_else(|| format!("ioreg:#{index}"), |id| format!("ioreg:{id}"));
+                let mut gpu = GpuTelemetry::new(device_key, index, name, vendor.as_str());
                 let dedicated_total = match (stats.vram_used_bytes, stats.vram_free_bytes) {
                     (Some(used), Some(free)) => used.checked_add(free),
                     _ => None,
                 };
-                let vram_total_bytes = dedicated_total.or_else(|| {
-                    matched
-                        .filter(|gpu| !gpu.integrated)
-                        .and_then(profile_vram_bytes)
-                });
-                GpuTelemetry {
-                    index,
-                    name: stats
-                        .model
-                        .clone()
-                        .or_else(|| matched.map(|gpu| gpu.name.clone()))
-                        .unwrap_or_else(|| stats.class_name.clone()),
-                    vendor: vendor.as_str().to_owned(),
-                    vram_used_bytes: stats.vram_used_bytes.or(stats.in_use_system_memory),
-                    vram_total_bytes,
-                    utilization_percent: stats.utilization_percent,
-                    temperature_c: stats.temperature_c,
-                    power_watts: None,
-                    power_limit_watts: None,
+                if vendor == GpuVendor::Apple {
+                    gpu.local_memory_kind = LocalMemoryKind::None;
+                } else if dedicated_total.is_some() {
+                    gpu.local_memory_kind = LocalMemoryKind::Dedicated;
+                    gpu.local_used_bytes = stats.vram_used_bytes;
+                    gpu.local_total_bytes = dedicated_total;
+                } else if let Some(discrete) = matched.filter(|gpu| !gpu.integrated) {
+                    gpu.local_memory_kind = LocalMemoryKind::Dedicated;
+                    gpu.local_used_bytes = stats.vram_used_bytes;
+                    gpu.local_total_bytes = profile_vram_bytes(discrete);
                 }
+                gpu.shared_used_bytes = stats.in_use_system_memory;
+                gpu.utilization_percent = stats.utilization_percent;
+                gpu.temperature_c = stats.temperature_c;
+                gpu
             })
             .collect()
+    }
+
+    fn only_item<T>(mut items: impl Iterator<Item = T>) -> Option<T> {
+        let item = items.next()?;
+        items.next().is_none().then_some(item)
     }
 
     /// Query IOKit accelerator statistics. Returns the parsed entries and whether
@@ -460,6 +558,7 @@ mod tests {
     use super::macos::{accelerators_to_telemetry, parse_ioreg_accelerators};
     use super::*;
     use crate::hardware::GpuVendor;
+    use crate::telemetry::system::LocalMemoryKind;
     use std::path::{Path, PathBuf};
 
     struct TempDir(PathBuf);
@@ -510,6 +609,8 @@ mod tests {
         write(&amd.join("device"), "0x744c\n");
         write(&amd.join("mem_info_vram_used"), "4294967296\n");
         write(&amd.join("mem_info_vram_total"), "25753026560\n");
+        write(&amd.join("mem_info_gtt_used"), "0\n");
+        write(&amd.join("mem_info_gtt_total"), "33554432000\n");
         write(&amd.join("gpu_busy_percent"), "37\n");
         write(
             &amd.join("hwmon").join("hwmon4").join("temp1_input"),
@@ -556,16 +657,25 @@ mod tests {
         assert_eq!(gpus[0].index, 0);
         assert_eq!(gpus[0].name, "Synthetic Iris Xe");
         assert_eq!(gpus[0].vendor, "intel");
-        assert_eq!(gpus[0].vram_used_bytes, None);
-        assert_eq!(gpus[0].vram_total_bytes, None);
+        assert_eq!(gpus[0].device_key, "drm:card0");
+        // No usage counter for the whole device: shared usage stays missing.
+        assert_eq!(gpus[0].local_memory_kind, LocalMemoryKind::Unknown);
+        assert_eq!(gpus[0].local_used_bytes, None);
+        assert_eq!(gpus[0].local_total_bytes, None);
+        assert_eq!(gpus[0].shared_used_bytes, None);
         assert_eq!(gpus[0].utilization_percent, None);
         assert_eq!(gpus[0].power_watts, None);
 
         assert_eq!(gpus[1].index, 1);
         assert_eq!(gpus[1].name, "Synthetic Radeon 24G");
         assert_eq!(gpus[1].vendor, "amd");
-        assert_eq!(gpus[1].vram_used_bytes, Some(4_294_967_296));
-        assert_eq!(gpus[1].vram_total_bytes, Some(25_753_026_560));
+        assert_eq!(gpus[1].device_key, "drm:card1");
+        assert_eq!(gpus[1].local_memory_kind, LocalMemoryKind::Dedicated);
+        assert_eq!(gpus[1].local_used_bytes, Some(4_294_967_296));
+        assert_eq!(gpus[1].local_total_bytes, Some(25_753_026_560));
+        // A measured zero in the GTT domain stays a reading.
+        assert_eq!(gpus[1].shared_used_bytes, Some(0));
+        assert_eq!(gpus[1].shared_limit_bytes, Some(33_554_432_000));
         assert_eq!(gpus[1].utilization_percent, Some(37.0));
         assert_eq!(gpus[1].temperature_c, Some(61.0));
         assert_eq!(gpus[1].power_watts, Some(212.0));
@@ -593,13 +703,51 @@ mod tests {
         assert_eq!(gpus.len(), 2);
         assert_eq!(gpus[0].name, "Synthetic GeForce");
         assert_eq!(gpus[0].vendor, "nvidia");
-        assert_eq!(gpus[0].vram_total_bytes, Some(24_564 * 1024 * 1024));
-        assert_eq!(gpus[0].vram_used_bytes, None);
+        assert_eq!(gpus[0].local_memory_kind, LocalMemoryKind::Dedicated);
+        assert_eq!(gpus[0].local_total_bytes, Some(24_564 * 1024 * 1024));
+        assert_eq!(gpus[0].local_used_bytes, None);
         assert_eq!(gpus[1].index, 3);
         assert_eq!(gpus[1].name, "Synthetic Virtual GPU");
         assert_eq!(gpus[1].vendor, "unknown");
+        assert_eq!(gpus[1].local_memory_kind, LocalMemoryKind::Unknown);
+        assert_eq!(gpus[1].local_total_bytes, None);
 
         assert!(read_drm_cards(&root.0.join("missing"), &profile).is_empty());
+    }
+
+    #[test]
+    fn amd_apu_vram_domain_reads_as_reserved_and_unmatched_cards_stay_unknown() {
+        let root = TempDir::new();
+        let apu = root.0.join("card0").join("device");
+        write(&apu.join("vendor"), "0x1002\n");
+        write(&apu.join("device"), "0x1586\n");
+        write(&apu.join("mem_info_vram_used"), "1073741824\n");
+        write(&apu.join("mem_info_vram_total"), "34359738368\n");
+        write(&apu.join("mem_info_gtt_used"), "2147483648\n");
+        write(&apu.join("mem_info_gtt_total"), "51539607552\n");
+        let other = root.0.join("card1").join("device");
+        write(&other.join("vendor"), "0x1002\n");
+        write(&other.join("device"), "0x7480\n");
+        write(&other.join("mem_info_vram_used"), "0\n");
+        write(&other.join("mem_info_vram_total"), "8589934592\n");
+
+        let profile = vec![profile_gpu(
+            GpuVendor::Amd,
+            "Synthetic Radeon APU",
+            "1002:1586",
+            Some(32_768),
+            true,
+        )];
+        let gpus = read_drm_cards(&root.0, &profile);
+        assert_eq!(gpus[0].local_memory_kind, LocalMemoryKind::Reserved);
+        assert_eq!(gpus[0].local_used_bytes, Some(1 << 30));
+        assert_eq!(gpus[0].local_total_bytes, Some(32 << 30));
+        assert_eq!(gpus[0].shared_used_bytes, Some(2 << 30));
+        assert_eq!(gpus[0].shared_limit_bytes, Some(48 << 30));
+        // Without a profile match the region's kind is not established.
+        assert_eq!(gpus[1].local_memory_kind, LocalMemoryKind::Unknown);
+        assert_eq!(gpus[1].local_total_bytes, Some(8 << 30));
+        assert_eq!(gpus[1].shared_used_bytes, None);
     }
 
     const APPLE_SILICON_IOREG: &str = r#"+-o AGXAcceleratorG14X  <class AGXAcceleratorG14X, id 0x100000abc, registered, matched, active, busy 0 (0 ms), retain 92>
@@ -630,6 +778,7 @@ mod tests {
         let accelerators = parse_ioreg_accelerators(APPLE_SILICON_IOREG);
         assert_eq!(accelerators.len(), 1);
         assert_eq!(accelerators[0].class_name, "AGXAcceleratorG14X");
+        assert_eq!(accelerators[0].registry_id.as_deref(), Some("0x100000abc"));
         assert_eq!(accelerators[0].model.as_deref(), Some("Apple M2"));
         assert_eq!(accelerators[0].utilization_percent, Some(12.0));
         assert_eq!(accelerators[0].in_use_system_memory, Some(1_610_612_736));
@@ -643,12 +792,15 @@ mod tests {
             integrated: true,
             stable_id: "apple-gpu-0".into(),
         }];
-        let gpus = accelerators_to_telemetry(accelerators, &profile);
+        let gpus = accelerators_to_telemetry(&accelerators, &profile);
         assert_eq!(gpus.len(), 1);
         assert_eq!(gpus[0].vendor, "apple");
         assert_eq!(gpus[0].name, "Apple M2");
-        assert_eq!(gpus[0].vram_used_bytes, Some(1_610_612_736));
-        assert_eq!(gpus[0].vram_total_bytes, None);
+        assert_eq!(gpus[0].device_key, "ioreg:0x100000abc");
+        assert_eq!(gpus[0].local_memory_kind, LocalMemoryKind::None);
+        assert_eq!(gpus[0].local_total_bytes, None);
+        assert_eq!(gpus[0].shared_used_bytes, Some(1_610_612_736));
+        assert_eq!(gpus[0].shared_limit_bytes, None);
         assert_eq!(gpus[0].utilization_percent, Some(12.0));
         assert_eq!(gpus[0].temperature_c, None);
         assert_eq!(gpus[0].power_watts, None);
@@ -675,21 +827,90 @@ mod tests {
                 true,
             ),
         ];
-        let gpus = accelerators_to_telemetry(accelerators, &profile);
+        let gpus = accelerators_to_telemetry(&accelerators, &profile);
         assert_eq!(gpus[0].index, 0);
         assert_eq!(gpus[0].vendor, "intel");
         assert_eq!(gpus[0].name, "Synthetic UHD 630");
-        assert_eq!(gpus[0].vram_used_bytes, Some(402_653_184));
-        assert_eq!(gpus[0].vram_total_bytes, None);
+        assert_eq!(gpus[0].device_key, "ioreg:0x100000101");
+        assert_eq!(gpus[0].local_memory_kind, LocalMemoryKind::Unknown);
+        assert_eq!(gpus[0].local_total_bytes, None);
+        assert_eq!(gpus[0].shared_used_bytes, Some(402_653_184));
         assert_eq!(gpus[0].utilization_percent, Some(3.0));
 
         assert_eq!(gpus[1].index, 1);
         assert_eq!(gpus[1].vendor, "amd");
         assert_eq!(gpus[1].name, "AMD Radeon Pro 5500M");
-        assert_eq!(gpus[1].vram_used_bytes, Some(1_073_741_824));
-        assert_eq!(gpus[1].vram_total_bytes, Some(4_294_967_296));
+        assert_eq!(gpus[1].device_key, "ioreg:0x100000202");
+        assert_eq!(gpus[1].local_memory_kind, LocalMemoryKind::Dedicated);
+        assert_eq!(gpus[1].local_used_bytes, Some(1_073_741_824));
+        assert_eq!(gpus[1].local_total_bytes, Some(4_294_967_296));
+        assert_eq!(gpus[1].shared_used_bytes, None);
         assert_eq!(gpus[1].utilization_percent, Some(41.0));
         assert_eq!(gpus[1].temperature_c, Some(55.0));
+    }
+
+    #[test]
+    fn matches_macos_vram_capacity_by_unique_model_when_same_vendor_devices_are_reordered() {
+        let profile = [
+            profile_gpu(
+                GpuVendor::Amd,
+                "Radeon Test 4G",
+                "1002:0001",
+                Some(4096),
+                false,
+            ),
+            profile_gpu(
+                GpuVendor::Amd,
+                "Radeon Test 8G",
+                "1002:0002",
+                Some(8192),
+                false,
+            ),
+        ];
+        let accelerator = |model: Option<&str>| super::macos::AcceleratorStats {
+            class_name: "AMDRadeonAccelerator".into(),
+            model: model.map(str::to_owned),
+            vram_used_bytes: Some(1 << 30),
+            ..Default::default()
+        };
+        let live = [
+            accelerator(Some("radeon test 8g")),
+            accelerator(Some("Radeon Test 4G")),
+        ];
+        let gpus = accelerators_to_telemetry(&live, &profile);
+        assert_eq!(gpus[0].local_total_bytes, Some(8 << 30));
+        assert_eq!(gpus[1].local_total_bytes, Some(4 << 30));
+        assert!(gpus.iter().all(|gpu| gpu.local_used_bytes == Some(1 << 30)));
+
+        let live = [accelerator(None), accelerator(Some("Radeon Test 4G"))];
+        let gpus = accelerators_to_telemetry(&live, &profile);
+        assert_eq!(gpus[0].local_total_bytes, None);
+        assert_eq!(gpus[1].local_total_bytes, Some(4 << 30));
+
+        let live = [
+            accelerator(Some("Radeon Test 4G")),
+            accelerator(Some("Radeon Test 4G")),
+        ];
+        let gpus = accelerators_to_telemetry(&live, &profile);
+        assert!(gpus.iter().all(|gpu| gpu.local_total_bytes.is_none()));
+    }
+
+    #[test]
+    fn uses_intel_drm_device_capacity_without_inventing_usage() {
+        let root = TempDir::new();
+        for card in ["card0", "card1"] {
+            write(&root.0.join(card).join("device").join("vendor"), "0x8086\n");
+        }
+        let mut cache = DrmCache::default();
+        cache.intel_vram.insert("drm:card0".into(), 16 << 30);
+        cache.intel_vram.insert("drm:card1".into(), 0);
+        let gpus =
+            linux::read_drm_cards_with_cache(&root.0, &[], &mut cache, std::time::Instant::now());
+        assert_eq!(gpus[0].local_memory_kind, LocalMemoryKind::Dedicated);
+        assert_eq!(gpus[0].local_total_bytes, Some(16 << 30));
+        assert_eq!(gpus[0].local_used_bytes, None);
+        assert_eq!(gpus[1].local_memory_kind, LocalMemoryKind::None);
+        assert_eq!(gpus[1].local_total_bytes, None);
     }
 
     #[test]
@@ -714,9 +935,9 @@ mod tests {
             Some(16_384),
             false,
         )];
-        let mut cache = DrmEnergyCache::new();
+        let mut cache = DrmCache::default();
         let t0 = std::time::Instant::now();
-        let first = linux::read_drm_cards_with_energy(&root.0, &profile, &mut cache, t0);
+        let first = linux::read_drm_cards_with_cache(&root.0, &profile, &mut cache, t0);
         assert_eq!(first[0].temperature_c, Some(58.0));
         assert_eq!(first[0].power_watts, None);
 
@@ -726,7 +947,7 @@ mod tests {
             "1120000000\n",
         );
         let t1 = t0 + std::time::Duration::from_secs(1);
-        let second = linux::read_drm_cards_with_energy(&root.0, &profile, &mut cache, t1);
+        let second = linux::read_drm_cards_with_cache(&root.0, &profile, &mut cache, t1);
         assert!((second[0].power_watts.unwrap() - 120.0).abs() < 1e-6);
     }
 
@@ -737,6 +958,7 @@ mod tests {
             "+-o IOAcceleratorStub  <class IOAcceleratorStub, id 0x1>\n  {\n  }\n",
         );
         assert_eq!(bare.len(), 1);
+        assert_eq!(bare[0].registry_id.as_deref(), Some("0x1"));
         assert_eq!(bare[0].utilization_percent, None);
         assert_eq!(bare[0].in_use_system_memory, None);
     }

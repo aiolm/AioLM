@@ -12,6 +12,16 @@ export interface DashboardCopy {
     threadsCount: string;
     coresThreadsCount: string;
     unifiedMemory: string;
+    gpuMemoryTitle: string;
+    memoryDetails: string;
+    sharedMemory: string;
+    sharedMemoryLimit: string;
+    notMeasured: string;
+    driverReportedMemory: string;
+    reservedFromSystem: string;
+    dedicatedMemory: string;
+    reservedMemory: string;
+    recommendedWorkingSet: string;
     gpuSensorUnavailable: string;
     hostSensorUnavailable: string;
     collectingSamples: string;
@@ -103,6 +113,16 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       threadsCount: "{count} threads",
       coresThreadsCount: "{cores} cores · {threads} threads",
       unifiedMemory: "Unified memory",
+      gpuMemoryTitle: "GPU memory",
+      memoryDetails: "GPU memory details",
+      sharedMemory: "Shared RAM",
+      sharedMemoryLimit: "Shared limit {value}",
+      notMeasured: "not measured",
+      driverReportedMemory: "Reported capacity {value}",
+      reservedFromSystem: "Reserved from system memory {value}",
+      dedicatedMemory: "Dedicated memory",
+      reservedMemory: "Reserved RAM",
+      recommendedWorkingSet: "Metal recommended working set {value}",
       gpuSensorUnavailable: "Live GPU sensors unavailable",
       hostSensorUnavailable: "Live host sensors unavailable",
       collectingSamples: "Collecting resource samples…",
@@ -192,6 +212,16 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       threadsCount: "{count} 스레드",
       coresThreadsCount: "{cores} 코어 · {threads} 스레드",
       unifiedMemory: "통합 메모리",
+      gpuMemoryTitle: "GPU 메모리",
+      memoryDetails: "GPU 메모리 세부 정보",
+      sharedMemory: "RAM 공유",
+      sharedMemoryLimit: "공유 한도 {value}",
+      notMeasured: "측정 불가",
+      driverReportedMemory: "보고 용량 {value}",
+      reservedFromSystem: "시스템 메모리에서 예약 {value}",
+      dedicatedMemory: "전용 메모리",
+      reservedMemory: "시스템 예약",
+      recommendedWorkingSet: "메탈 권장 작업 집합 {value}",
       gpuSensorUnavailable: "실시간 GPU 센서 미지원",
       hostSensorUnavailable: "실시간 시스템 센서 미지원",
       collectingSamples: "리소스 샘플 수집 중…",
@@ -281,6 +311,16 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       threadsCount: "{count} スレッド",
       coresThreadsCount: "{cores} コア · {threads} スレッド",
       unifiedMemory: "ユニファイドメモリ",
+      gpuMemoryTitle: "GPU メモリ",
+      memoryDetails: "GPU メモリの詳細",
+      sharedMemory: "共有 RAM",
+      sharedMemoryLimit: "共有上限 {value}",
+      notMeasured: "測定不可",
+      driverReportedMemory: "報告容量 {value}",
+      reservedFromSystem: "システムメモリから予約 {value}",
+      dedicatedMemory: "専用メモリ",
+      reservedMemory: "予約済み RAM",
+      recommendedWorkingSet: "Metal 推奨ワーキングセット {value}",
       gpuSensorUnavailable: "ライブ GPU センサー未対応",
       hostSensorUnavailable: "ライブシステムセンサー未取得",
       collectingSamples: "リソースサンプル収集中…",
@@ -370,6 +410,16 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       threadsCount: "{count} 线程",
       coresThreadsCount: "{cores} 核 · {threads} 线程",
       unifiedMemory: "统一内存",
+      gpuMemoryTitle: "GPU 内存",
+      memoryDetails: "GPU 内存详情",
+      sharedMemory: "共享内存",
+      sharedMemoryLimit: "共享上限 {value}",
+      notMeasured: "无法测量",
+      driverReportedMemory: "报告容量 {value}",
+      reservedFromSystem: "从系统内存预留 {value}",
+      dedicatedMemory: "专用显存",
+      reservedMemory: "预留内存",
+      recommendedWorkingSet: "Metal 推荐工作集 {value}",
       gpuSensorUnavailable: "实时 GPU 传感器不可用",
       hostSensorUnavailable: "实时系统传感器不可用",
       collectingSamples: "正在采集资源样本…",

@@ -7,9 +7,8 @@
 
 #[cfg(any(windows, test))]
 use super::system::GpuTelemetry;
+use super::system::LocalMemoryKind;
 use std::collections::HashMap;
-
-const DEDICATED_CARVEOUT_THRESHOLD_BYTES: u64 = 512 * 1024 * 1024;
 
 pub(crate) fn parse_pdh_luid(instance: &str) -> Option<(u32, u32)> {
     let lower = instance.to_ascii_lowercase();
@@ -81,29 +80,86 @@ pub(crate) fn aggregate_pdh_utilization(samples: &[(&str, f64)]) -> HashMap<(u32
     by_adapter
 }
 
-pub(crate) fn select_vram_totals(
-    dedicated_total: u64,
-    shared_total: u64,
-    pdh_dedicated: Option<u64>,
-    pdh_shared: Option<u64>,
-) -> (Option<u64>, Option<u64>) {
-    if dedicated_total >= DEDICATED_CARVEOUT_THRESHOLD_BYTES {
-        return (pdh_dedicated, Some(dedicated_total));
+/// One adapter's memory as Windows reports it: the DXGI adapter description,
+/// DXCore's integrated flag, and the PDH `GPU Adapter Memory` usage counters
+/// for the adapter's LUID.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct AdapterMemoryReport {
+    /// DXCore `IsIntegrated`; `None` when DXCore does not answer for the LUID.
+    pub integrated: Option<bool>,
+    /// `DXGI_ADAPTER_DESC1::DedicatedVideoMemory`.
+    pub dedicated_video_memory: u64,
+    /// `DXGI_ADAPTER_DESC1::DedicatedSystemMemory`.
+    pub dedicated_system_memory: u64,
+    /// `DXGI_ADAPTER_DESC1::SharedSystemMemory`: the adapter's shared limit.
+    pub shared_system_memory: u64,
+    /// PDH `Dedicated Usage`; `None` when the adapter has no counter instance.
+    pub dedicated_usage: Option<u64>,
+    /// PDH `Shared Usage`; `None` when the adapter has no counter instance.
+    pub shared_usage: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct AdapterMemoryReading {
+    pub kind: LocalMemoryKind,
+    pub local_used_bytes: Option<u64>,
+    pub local_total_bytes: Option<u64>,
+    pub additional_dedicated_system_bytes: Option<u64>,
+    pub shared_used_bytes: Option<u64>,
+    pub shared_limit_bytes: Option<u64>,
+}
+
+/// Keep the adapter's two size fields separate. Dedicated system memory is
+/// assigned to this adapter at boot. An integrated adapter's video memory
+/// field alone leaves the backing memory unknown. A host-wide difference
+/// between installed and visible RAM cannot identify either region.
+///
+/// The adapter-wide dedicated counter and a single reported dedicated capacity
+/// describe the same scope. That pairing does not identify the physical backing.
+pub(crate) fn classify_adapter_memory(
+    vendor: &str,
+    report: AdapterMemoryReport,
+) -> AdapterMemoryReading {
+    const INTEL_COMPATIBILITY_VIDEO_BYTES: u64 = 128 * 1024 * 1024;
+    let intel_compatibility_size = vendor == "intel"
+        && report.integrated == Some(true)
+        && report.dedicated_video_memory == INTEL_COMPATIBILITY_VIDEO_BYTES;
+    let video = (report.dedicated_video_memory > 0 && !intel_compatibility_size)
+        .then_some(report.dedicated_video_memory);
+    let system = (report.dedicated_system_memory > 0).then_some(report.dedicated_system_memory);
+    let (kind, local_total_bytes, additional_dedicated_system_bytes) = match (video, system) {
+        (Some(video), Some(system)) => (LocalMemoryKind::Unknown, Some(video), Some(system)),
+        (Some(video), None) if report.integrated == Some(false) => {
+            (LocalMemoryKind::Dedicated, Some(video), None)
+        }
+        (Some(video), None) => (LocalMemoryKind::Reported, Some(video), None),
+        (None, Some(system)) => (LocalMemoryKind::Reserved, Some(system), None),
+        (None, None) if report.integrated == Some(true) => (LocalMemoryKind::None, None, None),
+        (None, None) => (LocalMemoryKind::Unknown, None, None),
+    };
+    let local_used_bytes = match (kind, local_total_bytes) {
+        (
+            LocalMemoryKind::Dedicated | LocalMemoryKind::Reserved | LocalMemoryKind::Reported,
+            Some(total),
+        ) if report.dedicated_video_memory == 0 || report.dedicated_system_memory == 0 => {
+            report.dedicated_usage.filter(|&used| used <= total)
+        }
+        _ => None,
+    };
+    AdapterMemoryReading {
+        kind,
+        local_used_bytes,
+        local_total_bytes,
+        additional_dedicated_system_bytes,
+        shared_used_bytes: report.shared_usage,
+        shared_limit_bytes: (report.shared_system_memory > 0)
+            .then_some(report.shared_system_memory),
     }
-    if shared_total > 0 {
-        let combined_used = match (pdh_dedicated, pdh_shared) {
-            (Some(d), Some(s)) => Some(d.saturating_add(s)),
-            (Some(d), None) => Some(d),
-            (None, Some(s)) => Some(s),
-            (None, None) => None,
-        };
-        let combined_total = dedicated_total.saturating_add(shared_total);
-        return (combined_used, Some(combined_total));
-    }
-    (
-        pdh_dedicated.or(pdh_shared),
-        (dedicated_total > 0).then_some(dedicated_total),
-    )
+}
+
+/// The session key for a Windows adapter: its LUID, stable until reboot.
+pub(crate) fn luid_device_key(luid: (u32, u32)) -> String {
+    format!("luid:{:08x}_{:08x}", luid.0, luid.1)
 }
 
 #[cfg(any(windows, test))]
@@ -264,7 +320,103 @@ mod win {
         device_id: u32,
         sub_sys_id: u32,
         dedicated_video_memory: u64,
+        dedicated_system_memory: u64,
         shared_system_memory: u64,
+        /// DXCore `IsIntegrated` for this LUID, when DXCore answers.
+        integrated: Option<bool>,
+    }
+
+    const IID_IDXCORE_ADAPTER_FACTORY: GUID = GUID {
+        data1: 0x78ee_5945,
+        data2: 0xc36e,
+        data3: 0x4b13,
+        data4: [0xa6, 0x69, 0x00, 0x5d, 0xd1, 0x1c, 0x0f, 0x06],
+    };
+    const IID_IDXCORE_ADAPTER: GUID = GUID {
+        data1: 0xf0db_4c7f,
+        data2: 0xfe5a,
+        data3: 0x42a2,
+        data4: [0xbd, 0x62, 0xf2, 0xa6, 0xcf, 0x6f, 0xc8, 0x3e],
+    };
+    /// `DXCoreAdapterProperty::IsIntegrated`.
+    const DXCORE_PROPERTY_IS_INTEGRATED: u32 = 12;
+
+    /// DXCore's `IsIntegrated` flag for each LUID, `None` where DXCore is
+    /// unavailable (before Windows 10 1903) or does not know the adapter.
+    fn query_dxcore_integrated(luids: &[(u32, u32)]) -> Vec<Option<bool>> {
+        let unknown = vec![None; luids.len()];
+        let dll = wide_z("dxcore.dll");
+        // SAFETY: nul-terminated static library name. The module stays
+        // loaded for the process lifetime: DXCore may keep internal state
+        // past the factory's release, so it is not unloaded under it.
+        let module = unsafe { LoadLibraryW(dll.as_ptr()) };
+        if module.is_null() {
+            return unknown;
+        }
+        // SAFETY: `module` is loaded; symbol name is nul-terminated ASCII.
+        let Some(proc_fn) =
+            (unsafe { GetProcAddress(module, c"DXCoreCreateAdapterFactory".as_ptr().cast()) })
+        else {
+            return unknown;
+        };
+        // SAFETY: `DXCoreCreateAdapterFactory` has `HRESULT (WINAPI *)(REFIID, void**)`.
+        let create_factory: unsafe extern "system" fn(*const GUID, *mut *mut c_void) -> i32 =
+            unsafe { std::mem::transmute(proc_fn) };
+        let mut factory_ptr: *mut c_void = std::ptr::null_mut();
+        let hr = unsafe { create_factory(&IID_IDXCORE_ADAPTER_FACTORY, &mut factory_ptr) };
+        if hr < 0 || factory_ptr.is_null() {
+            return unknown;
+        }
+        let factory = ComGuard(factory_ptr);
+
+        luids
+            .iter()
+            .map(|&(high, low)| {
+                let luid = Luid {
+                    low_part: low,
+                    high_part: high as i32,
+                };
+                let mut adapter_ptr: *mut c_void = std::ptr::null_mut();
+                // SAFETY: slot 4 on `IDXCoreAdapterFactory` is `GetAdapterByLuid`.
+                let hr = unsafe {
+                    let get_by_luid: unsafe extern "system" fn(
+                        *mut c_void,
+                        *const Luid,
+                        *const GUID,
+                        *mut *mut c_void,
+                    ) -> i32 = vtable_fn(factory.0, 4);
+                    get_by_luid(factory.0, &luid, &IID_IDXCORE_ADAPTER, &mut adapter_ptr)
+                };
+                if hr < 0 || adapter_ptr.is_null() {
+                    return None;
+                }
+                let adapter = ComGuard(adapter_ptr);
+                // SAFETY: slots 5 and 6 on `IDXCoreAdapter` are
+                // `IsPropertySupported` and `GetProperty`; `IsIntegrated` is a
+                // one-byte bool.
+                unsafe {
+                    let is_supported: unsafe extern "system" fn(*mut c_void, u32) -> bool =
+                        vtable_fn(adapter.0, 5);
+                    if !is_supported(adapter.0, DXCORE_PROPERTY_IS_INTEGRATED) {
+                        return None;
+                    }
+                    let get_property: unsafe extern "system" fn(
+                        *mut c_void,
+                        u32,
+                        usize,
+                        *mut c_void,
+                    ) -> i32 = vtable_fn(adapter.0, 6);
+                    let mut value = 0_u8;
+                    let hr = get_property(
+                        adapter.0,
+                        DXCORE_PROPERTY_IS_INTEGRATED,
+                        1,
+                        (&mut value as *mut u8).cast(),
+                    );
+                    (hr >= 0).then_some(value != 0)
+                }
+            })
+            .collect()
     }
 
     struct LibraryGuard(HMODULE);
@@ -395,8 +547,14 @@ mod win {
                 device_id: desc.device_id,
                 sub_sys_id: desc.sub_sys_id,
                 dedicated_video_memory: desc.dedicated_video_memory as u64,
+                dedicated_system_memory: desc.dedicated_system_memory as u64,
                 shared_system_memory: desc.shared_system_memory as u64,
+                integrated: None,
             });
+        }
+        let luids: Vec<(u32, u32)> = adapters.iter().map(|adapter| adapter.luid).collect();
+        for (adapter, integrated) in adapters.iter_mut().zip(query_dxcore_integrated(&luids)) {
+            adapter.integrated = integrated;
         }
         adapters
     }
@@ -1348,11 +1506,16 @@ mod win {
                 .iter()
                 .enumerate()
                 .map(|(index, adapter)| {
-                    let (vram_used_bytes, vram_total_bytes) = select_vram_totals(
-                        adapter.dedicated_video_memory,
-                        adapter.shared_system_memory,
-                        dedicated_by_luid.get(&adapter.luid).copied(),
-                        shared_by_luid.get(&adapter.luid).copied(),
+                    let memory = classify_adapter_memory(
+                        &adapter.vendor,
+                        AdapterMemoryReport {
+                            integrated: adapter.integrated,
+                            dedicated_video_memory: adapter.dedicated_video_memory,
+                            dedicated_system_memory: adapter.dedicated_system_memory,
+                            shared_system_memory: adapter.shared_system_memory,
+                            dedicated_usage: dedicated_by_luid.get(&adapter.luid).copied(),
+                            shared_usage: shared_by_luid.get(&adapter.luid).copied(),
+                        },
                     );
 
                     let sensor = match adapter.vendor.as_str() {
@@ -1387,17 +1550,24 @@ mod win {
                         _ => None,
                     };
 
-                    GpuTelemetry {
+                    let mut gpu = GpuTelemetry::new(
+                        luid_device_key(adapter.luid),
                         index,
-                        name: adapter.name.clone(),
-                        vendor: adapter.vendor.clone(),
-                        vram_used_bytes,
-                        vram_total_bytes,
-                        utilization_percent: util_by_luid.get(&adapter.luid).copied(),
-                        temperature_c: sensor.and_then(|s| s.temperature_c),
-                        power_watts: sensor.and_then(|s| s.power_watts),
-                        power_limit_watts: sensor.and_then(|s| s.power_limit_watts),
-                    }
+                        adapter.name.clone(),
+                        adapter.vendor.clone(),
+                    );
+                    gpu.local_memory_kind = memory.kind;
+                    gpu.local_used_bytes = memory.local_used_bytes;
+                    gpu.local_total_bytes = memory.local_total_bytes;
+                    gpu.additional_dedicated_system_bytes =
+                        memory.additional_dedicated_system_bytes;
+                    gpu.shared_used_bytes = memory.shared_used_bytes;
+                    gpu.shared_limit_bytes = memory.shared_limit_bytes;
+                    gpu.utilization_percent = util_by_luid.get(&adapter.luid).copied();
+                    gpu.temperature_c = sensor.and_then(|s| s.temperature_c);
+                    gpu.power_watts = sensor.and_then(|s| s.power_watts);
+                    gpu.power_limit_watts = sensor.and_then(|s| s.power_limit_watts);
+                    gpu
                 })
                 .collect()
         }
@@ -1410,7 +1580,6 @@ pub(crate) use win::{WindowsCpuClockMonitor, WindowsGpuMonitor};
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::telemetry::system::merge_gpu_telemetry;
 
     #[test]
     fn parses_pdh_luids_and_engine_keys() {
@@ -1470,66 +1639,148 @@ mod tests {
     }
 
     #[test]
-    fn selects_dedicated_or_combined_vram_totals_and_merges_hybrids() {
-        let gib = 1024 * 1024 * 1024;
-        assert_eq!(
-            select_vram_totals(96 * gib, 32 * gib, Some(75 * gib), Some(8 * gib)),
-            (Some(75 * gib), Some(96 * gib))
-        );
-        assert_eq!(
-            select_vram_totals(
-                128 * 1024 * 1024,
-                16 * gib,
-                Some(64 * 1024 * 1024),
-                Some(2 * gib)
-            ),
-            (
-                Some(2 * gib + 64 * 1024 * 1024),
-                Some(16 * gib + 128 * 1024 * 1024)
-            )
-        );
+    fn classifies_adapter_memory_only_on_os_and_vendor_evidence() {
+        let gib = 1024 * 1024 * 1024_u64;
+        let mib = 1024 * 1024_u64;
 
-        let merged = merge_gpu_telemetry(
-            vec![GpuTelemetry {
-                index: 0,
-                name: "RTX".into(),
-                vendor: "nvidia".into(),
-                vram_used_bytes: Some(1000),
-                vram_total_bytes: Some(2000),
-                utilization_percent: Some(50.0),
-                temperature_c: Some(60.0),
-                power_watts: Some(200.0),
-                power_limit_watts: None,
-            }],
-            vec![
-                GpuTelemetry {
-                    index: 0,
-                    name: "RTX DXGI".into(),
-                    vendor: "nvidia".into(),
-                    vram_used_bytes: Some(900),
-                    vram_total_bytes: Some(2000),
-                    utilization_percent: Some(45.0),
-                    temperature_c: None,
-                    power_watts: None,
-                    power_limit_watts: None,
-                },
-                GpuTelemetry {
-                    index: 1,
-                    name: "Radeon iGPU".into(),
-                    vendor: "amd".into(),
-                    vram_used_bytes: Some(400),
-                    vram_total_bytes: Some(800),
-                    utilization_percent: Some(10.0),
-                    temperature_c: None,
-                    power_watts: None,
-                    power_limit_watts: None,
-                },
-            ],
+        // Discrete: the dedicated counter and size count the card's own VRAM.
+        let discrete = classify_adapter_memory(
+            "amd",
+            AdapterMemoryReport {
+                integrated: Some(false),
+                dedicated_video_memory: 16 * gib,
+                shared_system_memory: 32 * gib,
+                dedicated_usage: Some(5 * gib),
+                shared_usage: Some(0),
+                ..AdapterMemoryReport::default()
+            },
         );
-        assert_eq!(merged.len(), 2);
-        assert_eq!(merged[0].name, "RTX");
-        assert_eq!(merged[1].index, 1);
-        assert_eq!(merged[1].name, "Radeon iGPU");
+        assert_eq!(discrete.kind, LocalMemoryKind::Dedicated);
+        assert_eq!(discrete.local_used_bytes, Some(5 * gib));
+        assert_eq!(discrete.local_total_bytes, Some(16 * gib));
+        assert_eq!(discrete.shared_used_bytes, Some(0));
+        assert_eq!(discrete.shared_limit_bytes, Some(32 * gib));
+
+        // Intel integrated: the 128 MiB dedicated size is a compatibility
+        // value, so neither it nor the dedicated counter is shown, and the
+        // shared counter is never added to anything.
+        let intel = classify_adapter_memory(
+            "intel",
+            AdapterMemoryReport {
+                integrated: Some(true),
+                dedicated_video_memory: 128 * mib,
+                shared_system_memory: 8 * gib,
+                dedicated_usage: Some(64 * mib),
+                shared_usage: Some(2 * gib),
+                ..AdapterMemoryReport::default()
+            },
+        );
+        assert_eq!(intel.kind, LocalMemoryKind::None);
+        assert_eq!(intel.local_used_bytes, None);
+        assert_eq!(intel.local_total_bytes, None);
+        assert_eq!(intel.shared_used_bytes, Some(2 * gib));
+        assert_eq!(intel.shared_limit_bytes, Some(8 * gib));
+
+        // A single reported dedicated region can be paired per adapter even
+        // when the driver does not identify its backing memory.
+        for video in [512 * mib, 5 * gib, 6 * gib, 32 * gib] {
+            let integrated = classify_adapter_memory(
+                "amd",
+                AdapterMemoryReport {
+                    integrated: Some(true),
+                    dedicated_video_memory: video,
+                    dedicated_usage: Some(256 * mib),
+                    shared_usage: Some(gib),
+                    ..AdapterMemoryReport::default()
+                },
+            );
+            assert_eq!(integrated.kind, LocalMemoryKind::Reported);
+            assert_eq!(integrated.local_used_bytes, Some(256 * mib));
+            assert_eq!(integrated.local_total_bytes, Some(video));
+            assert_eq!(integrated.shared_used_bytes, Some(gib));
+        }
+
+        // The dedicated system field identifies an allocation for this adapter.
+        let system_only = classify_adapter_memory(
+            "amd",
+            AdapterMemoryReport {
+                dedicated_system_memory: 512 * mib,
+                dedicated_usage: Some(0),
+                ..AdapterMemoryReport::default()
+            },
+        );
+        assert_eq!(system_only.kind, LocalMemoryKind::Reserved);
+        assert_eq!(system_only.local_total_bytes, Some(512 * mib));
+        assert_eq!(system_only.local_used_bytes, Some(0));
+        assert_eq!(system_only.shared_limit_bytes, None);
+
+        // Without DXCore the size remains driver-reported and missing usage stays missing.
+        let no_dxcore = classify_adapter_memory(
+            "nvidia",
+            AdapterMemoryReport {
+                integrated: None,
+                dedicated_video_memory: 8 * gib,
+                ..AdapterMemoryReport::default()
+            },
+        );
+        assert_eq!(no_dxcore.kind, LocalMemoryKind::Reported);
+        assert_eq!(no_dxcore.local_total_bytes, Some(8 * gib));
+        assert_eq!(no_dxcore.local_used_bytes, None);
+        assert_eq!(no_dxcore.shared_used_bytes, None);
+
+        assert_eq!(luid_device_key((0, 0x1_2345)), "luid:00000000_00012345");
+    }
+
+    #[test]
+    fn reported_capacities_survive_when_dedicated_usage_cannot_be_paired() {
+        let gib = 1_u64 << 30;
+        let mib = 1_u64 << 20;
+        let mixed = AdapterMemoryReport {
+            integrated: Some(false),
+            dedicated_video_memory: 8 * gib,
+            dedicated_system_memory: 2 * gib,
+            dedicated_usage: Some(3 * gib),
+            ..AdapterMemoryReport::default()
+        };
+        for integrated in [Some(false), Some(true), None] {
+            let reading = classify_adapter_memory(
+                "amd",
+                AdapterMemoryReport {
+                    integrated,
+                    ..mixed
+                },
+            );
+            assert_eq!(reading.kind, LocalMemoryKind::Unknown);
+            assert_eq!(reading.local_total_bytes, Some(8 * gib));
+            assert_eq!(reading.additional_dedicated_system_bytes, Some(2 * gib));
+            assert_eq!(reading.local_used_bytes, None);
+        }
+
+        let intel = classify_adapter_memory(
+            "intel",
+            AdapterMemoryReport {
+                integrated: Some(true),
+                dedicated_video_memory: 128 * mib,
+                dedicated_system_memory: gib,
+                dedicated_usage: Some(256 * mib),
+                ..AdapterMemoryReport::default()
+            },
+        );
+        assert_eq!(intel.kind, LocalMemoryKind::Reserved);
+        assert_eq!(intel.local_total_bytes, Some(gib));
+        assert_eq!(intel.local_used_bytes, None);
+
+        let out_of_range = classify_adapter_memory(
+            "amd",
+            AdapterMemoryReport {
+                dedicated_system_memory: 0,
+                dedicated_usage: Some(9 * gib),
+                ..mixed
+            },
+        );
+        assert_eq!(out_of_range.kind, LocalMemoryKind::Dedicated);
+        assert_eq!(out_of_range.local_total_bytes, Some(8 * gib));
+        assert_eq!(out_of_range.local_used_bytes, None);
     }
 
     #[cfg(windows)]
@@ -1541,7 +1792,7 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(50));
         let gpus = monitor.sample();
         if !gpus.is_empty() {
-            assert!(gpus.iter().any(|gpu| gpu.vram_total_bytes.is_some()));
+            assert!(gpus.iter().all(|gpu| gpu.device_key.starts_with("luid:")));
         }
     }
 

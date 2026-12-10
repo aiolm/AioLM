@@ -8,17 +8,27 @@ import type {
 
 export const GIB = 1024 ** 3;
 
+/** The synthetic snapshot's single GPU. */
+export const SYNTHETIC_GPU_KEY = "luid:00000000_0000a001";
+
 export function buildHistoryPoints(count: number, gpuNull = false) {
   return Array.from({ length: count }, (_, idx) => ({
     timestampMs: 1_699_999_990_000 + idx * 1000,
     cpuPercent: 18 + idx * 2,
     ramUsedBytes: (22 + idx) * GIB,
     ramTotalBytes: 64 * GIB,
-    vramUsedBytes: gpuNull ? null : (10 + idx) * GIB,
-    vramTotalBytes: 24 * GIB,
     gpuUtilizationPercent: gpuNull ? null : 45 + idx * 5,
     gpuTemperatureC: gpuNull ? null : 58 + idx,
     gpuPowerWatts: gpuNull ? null : 180 + idx * 10,
+    gpus: [
+      {
+        deviceKey: SYNTHETIC_GPU_KEY,
+        localUsedBytes: gpuNull ? null : (10 + idx) * GIB,
+        localTotalBytes: 24 * GIB,
+        sharedUsedBytes: gpuNull ? null : GIB,
+        utilizationPercent: gpuNull ? null : 45 + idx * 5,
+      },
+    ],
   }));
 }
 
@@ -43,11 +53,15 @@ export function buildSyntheticSnapshot(): DashboardSnapshot {
       ramSpeedMts: 5600,
       gpus: [
         {
+          deviceKey: SYNTHETIC_GPU_KEY,
           index: 0,
           name: "Synthetic GPU 24G",
           vendor: "amd",
-          vramUsedBytes: 12 * GIB,
-          vramTotalBytes: 24 * GIB,
+          localMemoryKind: "dedicated",
+          localUsedBytes: 12 * GIB,
+          localTotalBytes: 24 * GIB,
+          sharedUsedBytes: GIB,
+          sharedLimitBytes: 32 * GIB,
           utilizationPercent: 64,
           temperatureC: 62,
           powerWatts: 210,

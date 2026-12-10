@@ -10,28 +10,115 @@ const MAX_RESOURCE_HISTORY: usize = 120;
 const MIN_SAMPLE_INTERVAL: Duration = Duration::from_millis(750);
 const GPU_QUERY_TIMEOUT: Duration = Duration::from_millis(1500);
 
+/// What a GPU's own (local) memory region is, as far as its source shows.
+///
+/// A region is classified from what is reported about it: the OS's
+/// integrated flag (Windows DXCore), a vendor's documented meaning for a
+/// value (nvidia-smi framebuffer, Intel's compatibility size, Apple unified
+/// memory), or, for a driver domain whose meaning depends on it (amdgpu
+/// VRAM) and for the static profile, the hardware profile's integrated flag.
+/// Anything else stays `Unknown`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LocalMemoryKind {
+    /// Discrete VRAM of the GPU's own.
+    Dedicated,
+    /// System memory set aside for the GPU at boot. Linux reads it from the
+    /// amdgpu VRAM domain of an integrated part, and Windows from the adapter's
+    /// dedicated system memory field.
+    Reserved,
+    /// Dedicated capacity reported by the driver, with unestablished backing.
+    Reported,
+    /// The GPU is known to have no local region; it uses shared system memory.
+    None,
+    /// The source reports a local capacity whose kind is not established.
+    Unknown,
+}
+
+/// Live readings for one GPU. Every value is reported by the OS or driver and
+/// stays `None` when unavailable, so a measured zero (`Some(0)`) and a missing
+/// reading are told apart.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GpuTelemetry {
+    /// Identifies the device for this session (an adapter LUID, PCI bus
+    /// address or IORegistry entry id), so its selection and chart history
+    /// survive reordering. Display order lives in `index`.
+    pub device_key: String,
     pub index: usize,
     pub name: String,
     pub vendor: String,
-    pub vram_used_bytes: Option<u64>,
-    pub vram_total_bytes: Option<u64>,
+    pub local_memory_kind: LocalMemoryKind,
+    /// Usage of the local region. Filled only when the source counts the
+    /// same region that `local_total_bytes` sizes.
+    pub local_used_bytes: Option<u64>,
+    pub local_total_bytes: Option<u64>,
+    /// Dedicated system capacity reported alongside a separate video capacity.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub additional_dedicated_system_bytes: Option<u64>,
+    /// System memory the GPU holds through the OS's shared pool.
+    pub shared_used_bytes: Option<u64>,
+    /// The most shared system memory the source lets this GPU use. Several
+    /// adapters can report the same host pool, so limits are not summed.
+    pub shared_limit_bytes: Option<u64>,
+    /// Metal's `recommendedMaxWorkingSetSize`: a recommendation, not a capacity.
+    pub recommended_working_set_bytes: Option<u64>,
     pub utilization_percent: Option<f64>,
     pub temperature_c: Option<f64>,
     pub power_watts: Option<f64>,
     pub power_limit_watts: Option<f64>,
 }
 
-/// One GPU's share of a [`ResourcePoint`], recorded only on multi-GPU hosts so
-/// the Dashboard can chart the GPU the user selects.
+impl GpuTelemetry {
+    /// A device with no readings yet.
+    pub(crate) fn new(
+        device_key: impl Into<String>,
+        index: usize,
+        name: impl Into<String>,
+        vendor: impl Into<String>,
+    ) -> Self {
+        Self {
+            device_key: device_key.into(),
+            index,
+            name: name.into(),
+            vendor: vendor.into(),
+            local_memory_kind: LocalMemoryKind::Unknown,
+            local_used_bytes: None,
+            local_total_bytes: None,
+            additional_dedicated_system_bytes: None,
+            shared_used_bytes: None,
+            shared_limit_bytes: None,
+            recommended_working_set_bytes: None,
+            utilization_percent: None,
+            temperature_c: None,
+            power_watts: None,
+            power_limit_watts: None,
+        }
+    }
+
+    /// The same device with its live readings cleared and its identity,
+    /// memory kind and reported sizes kept.
+    fn without_live_readings(&self) -> Self {
+        Self {
+            local_used_bytes: None,
+            shared_used_bytes: None,
+            utilization_percent: None,
+            temperature_c: None,
+            power_watts: None,
+            ..self.clone()
+        }
+    }
+}
+
+/// One GPU's share of a [`ResourcePoint`], keyed by device so the Dashboard
+/// charts the GPU the user selects even when the device list reorders.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GpuHistoryPoint {
-    pub index: usize,
-    pub vram_used_bytes: Option<u64>,
-    pub vram_total_bytes: Option<u64>,
+    pub device_key: String,
+    pub local_used_bytes: Option<u64>,
+    pub local_total_bytes: Option<u64>,
+    pub shared_used_bytes: Option<u64>,
     pub utilization_percent: Option<f64>,
 }
 
@@ -44,12 +131,12 @@ pub struct ResourcePoint {
     pub cpu_percent: Option<f64>,
     pub ram_used_bytes: Option<u64>,
     pub ram_total_bytes: Option<u64>,
-    pub vram_used_bytes: Option<u64>,
-    pub vram_total_bytes: Option<u64>,
     pub gpu_utilization_percent: Option<f64>,
     pub gpu_temperature_c: Option<f64>,
     pub gpu_power_watts: Option<f64>,
-    /// Per-GPU values; empty (and omitted) when fewer than two GPUs report.
+    /// Per-GPU values, recorded for every reported GPU (one included). GPU
+    /// memory is charted only from these: memory of different devices and
+    /// kinds is never summed into one host value.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub gpus: Vec<GpuHistoryPoint>,
 }
@@ -101,6 +188,11 @@ struct CachedSample {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct GpuProbeFlags {
     nvidia_smi_missing: bool,
+    /// `nvidia-smi` has returned rows this session. From then on its rows are
+    /// the only source for NVIDIA cards, so a failed query leaves the known
+    /// NVIDIA devices without readings instead of swapping in the platform's
+    /// row for the same card under another device key.
+    nvidia_smi_seen: bool,
     ioreg_missing: bool,
 }
 
@@ -113,6 +205,10 @@ struct SamplerState {
     next_point_seq: u64,
     history: VecDeque<ResourcePoint>,
     last_sample: Option<CachedSample>,
+    /// GPUs reported this session, in first-seen order. Devices stay listed
+    /// when a sample misses them. The first nvidia-smi result retires
+    /// unmatched NVIDIA entries from the platform fallback.
+    known_gpus: Vec<GpuTelemetry>,
 }
 
 impl SamplerState {
@@ -126,6 +222,7 @@ impl SamplerState {
             next_point_seq: 0,
             history: VecDeque::with_capacity(MAX_RESOURCE_HISTORY),
             last_sample: None,
+            known_gpus: Vec::new(),
         }
     }
 
@@ -155,7 +252,7 @@ pub struct SystemSampler {
     #[cfg(windows)]
     windows_cpu_clock: Mutex<Option<Option<super::windows_gpu::WindowsCpuClockMonitor>>>,
     #[cfg(target_os = "linux")]
-    linux_drm_energy: Mutex<super::unix_gpu::DrmEnergyCache>,
+    linux_drm_cache: Mutex<super::unix_gpu::DrmCache>,
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     macos_silicon: Mutex<Option<Option<super::macos_sensors::MacosAppleSiliconMonitor>>>,
 }
@@ -175,7 +272,7 @@ impl SystemSampler {
             #[cfg(windows)]
             windows_cpu_clock: Mutex::new(None),
             #[cfg(target_os = "linux")]
-            linux_drm_energy: Mutex::new(super::unix_gpu::DrmEnergyCache::new()),
+            linux_drm_cache: Mutex::default(),
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
             macos_silicon: Mutex::new(None),
         }
@@ -246,17 +343,29 @@ impl SystemSampler {
             (Some(used), Some(total)) if total > 0 => Some((used as f64) / (total as f64) * 100.0),
             _ => None,
         };
-        let (gpus, probes_after) = sample_gpus(
+        let (live_gpus, probes_after) = sample_gpus(
             &hardware,
             probes,
             #[cfg(windows)]
             &self.windows_gpu,
             #[cfg(target_os = "linux")]
-            &self.linux_drm_energy,
+            &self.linux_drm_cache,
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
             apple_silicon_sample,
         );
 
+        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.probes.nvidia_smi_seen && !probes_after.nvidia_smi_seen {
+            // This sample started before another caller switched to nvidia-smi.
+            return guard;
+        }
+        let nvidia_smi_started = probes_after.nvidia_smi_seen && !guard.probes.nvidia_smi_seen;
+        let gpus = reconcile_gpus(
+            &mut guard.known_gpus,
+            live_gpus,
+            &hardware,
+            nvidia_smi_started,
+        );
         let mut point = build_resource_point(
             now_epoch_ms(),
             cpu_percent,
@@ -264,12 +373,11 @@ impl SystemSampler {
             ram_total_bytes,
             &gpus,
         );
-
-        let mut guard = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(times) = next_cpu_times {
             guard.last_cpu_times = Some(times);
         }
         guard.probes.nvidia_smi_missing |= probes_after.nvidia_smi_missing;
+        guard.probes.nvidia_smi_seen |= probes_after.nvidia_smi_seen;
         guard.probes.ioreg_missing |= probes_after.ioreg_missing;
         guard.next_point_seq = guard.next_point_seq.saturating_add(1);
         point.seq = guard.next_point_seq;
@@ -290,6 +398,52 @@ impl SystemSampler {
     }
 }
 
+/// Merge this sample's live GPUs into the session's device list.
+///
+/// - A known device the sample reports takes the new readings.
+/// - A known device the sample misses stays listed with its live readings
+///   cleared, so a failed query blanks its chart instead of dropping the card
+///   or the user's selection.
+/// - A new device is appended.
+/// - Once nvidia-smi becomes available, unmatched NVIDIA fallback rows are retired.
+///
+/// Until any live source has reported a device, the hardware profile stands
+/// in; profile entries are never remembered as known devices.
+fn reconcile_gpus(
+    known: &mut Vec<GpuTelemetry>,
+    live: Vec<GpuTelemetry>,
+    hardware: &crate::hardware::DeviceProfile,
+    nvidia_smi_started: bool,
+) -> Vec<GpuTelemetry> {
+    if live.is_empty() && known.is_empty() {
+        return static_gpu_fallback(hardware);
+    }
+    if nvidia_smi_started {
+        known.retain(|gpu| {
+            gpu.vendor != "nvidia" || live.iter().any(|row| row.device_key == gpu.device_key)
+        });
+    }
+    let mut live = live;
+    let mut merged: Vec<GpuTelemetry> = known
+        .iter()
+        .map(|device| {
+            match live
+                .iter()
+                .position(|gpu| gpu.device_key == device.device_key)
+            {
+                Some(position) => live.remove(position),
+                None => device.without_live_readings(),
+            }
+        })
+        .collect();
+    merged.extend(live);
+    for (index, gpu) in merged.iter_mut().enumerate() {
+        gpu.index = index;
+    }
+    known.clone_from(&merged);
+    merged
+}
+
 fn build_resource_point(
     timestamp_ms: u64,
     cpu_percent: Option<f64>,
@@ -297,10 +451,6 @@ fn build_resource_point(
     ram_total_bytes: Option<u64>,
     gpus: &[GpuTelemetry],
 ) -> ResourcePoint {
-    let mut vram_used_sum = 0_u64;
-    let mut has_vram_used = false;
-    let mut vram_total_sum = 0_u64;
-    let mut has_vram_total = false;
     let mut util_sum = 0.0_f64;
     let mut util_count = 0_usize;
     let mut max_temp: Option<f64> = None;
@@ -308,14 +458,6 @@ fn build_resource_point(
     let mut has_power = false;
 
     for gpu in gpus {
-        if let Some(used) = gpu.vram_used_bytes {
-            vram_used_sum = vram_used_sum.saturating_add(used);
-            has_vram_used = true;
-        }
-        if let Some(total) = gpu.vram_total_bytes {
-            vram_total_sum = vram_total_sum.saturating_add(total);
-            has_vram_total = true;
-        }
         if let Some(util) = gpu.utilization_percent {
             util_sum += util;
             util_count += 1;
@@ -329,18 +471,16 @@ fn build_resource_point(
         }
     }
 
-    let per_gpu = if gpus.len() > 1 {
-        gpus.iter()
-            .map(|gpu| GpuHistoryPoint {
-                index: gpu.index,
-                vram_used_bytes: gpu.vram_used_bytes,
-                vram_total_bytes: gpu.vram_total_bytes,
-                utilization_percent: gpu.utilization_percent,
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let per_gpu = gpus
+        .iter()
+        .map(|gpu| GpuHistoryPoint {
+            device_key: gpu.device_key.clone(),
+            local_used_bytes: gpu.local_used_bytes,
+            local_total_bytes: gpu.local_total_bytes,
+            shared_used_bytes: gpu.shared_used_bytes,
+            utilization_percent: gpu.utilization_percent,
+        })
+        .collect();
 
     ResourcePoint {
         // Assigned when the point is committed to the sampler history.
@@ -349,8 +489,6 @@ fn build_resource_point(
         cpu_percent,
         ram_used_bytes,
         ram_total_bytes,
-        vram_used_bytes: has_vram_used.then_some(vram_used_sum),
-        vram_total_bytes: has_vram_total.then_some(vram_total_sum),
         gpu_utilization_percent: (util_count > 0).then(|| util_sum / (util_count as f64)),
         gpu_temperature_c: max_temp,
         gpu_power_watts: has_power.then_some(power_sum),
@@ -591,6 +729,19 @@ fn parse_mib_bytes(raw: &str) -> Option<u64> {
     Some((mib * 1024.0 * 1024.0).round() as u64)
 }
 
+/// NVIDIA prints a wider PCI domain than Linux DRM for the same address.
+pub(crate) fn pci_device_key(address: &str) -> Option<String> {
+    let (domain, rest) = address.trim().split_once(':')?;
+    let (bus, rest) = rest.split_once(':')?;
+    let (device, function) = rest.split_once('.')?;
+    let domain = u32::from_str_radix(domain, 16).ok()?;
+    let bus = u8::from_str_radix(bus, 16).ok()?;
+    let device = u8::from_str_radix(device, 16).ok()?;
+    let function = u8::from_str_radix(function, 16).ok()?;
+    (device < 32 && function < 8)
+        .then(|| format!("pci:{domain:04x}:{bus:02x}:{device:02x}.{function:x}"))
+}
+
 pub(crate) fn parse_nvidia_smi_csv(stdout: &str) -> Vec<GpuTelemetry> {
     let mut gpus = Vec::new();
     for line in stdout.lines() {
@@ -605,17 +756,23 @@ pub(crate) fn parse_nvidia_smi_csv(stdout: &str) -> Vec<GpuTelemetry> {
         let Ok(index) = parts[0].trim().parse::<usize>() else {
             continue;
         };
-        gpus.push(GpuTelemetry {
-            index,
-            name: parts[1].trim().to_owned(),
-            vendor: "nvidia".to_owned(),
-            vram_used_bytes: parse_mib_bytes(parts[2]),
-            vram_total_bytes: parse_mib_bytes(parts[3]),
-            utilization_percent: parse_optional_f64(parts[4]),
-            temperature_c: parse_optional_f64(parts[5]),
-            power_watts: parse_optional_f64(parts[6]),
-            power_limit_watts: parse_optional_f64(parts[7]),
-        });
+        // The PCI bus id identifies the card for the session; the index
+        // stands in only when the driver does not report one.
+        let device_key = parts
+            .get(8)
+            .and_then(|address| pci_device_key(address))
+            .unwrap_or_else(|| format!("nvidia-smi:{index}"));
+        let mut gpu = GpuTelemetry::new(device_key, index, parts[1].trim(), "nvidia");
+        // nvidia-smi documents memory.used/memory.total as the card's own
+        // framebuffer, so they form one pair. It reports no shared usage.
+        gpu.local_memory_kind = LocalMemoryKind::Dedicated;
+        gpu.local_used_bytes = parse_mib_bytes(parts[2]);
+        gpu.local_total_bytes = parse_mib_bytes(parts[3]);
+        gpu.utilization_percent = parse_optional_f64(parts[4]);
+        gpu.temperature_c = parse_optional_f64(parts[5]);
+        gpu.power_watts = parse_optional_f64(parts[6]);
+        gpu.power_limit_watts = parse_optional_f64(parts[7]);
+        gpus.push(gpu);
     }
     gpus
 }
@@ -623,7 +780,7 @@ pub(crate) fn parse_nvidia_smi_csv(stdout: &str) -> Vec<GpuTelemetry> {
 fn query_nvidia_smi() -> (Vec<GpuTelemetry>, bool) {
     let mut command = crate::procutil::std_command("nvidia-smi");
     command.args([
-        "--query-gpu=index,name,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw,power.limit",
+        "--query-gpu=index,name,memory.used,memory.total,utilization.gpu,temperature.gpu,power.draw,power.limit,pci.bus_id",
         "--format=csv,noheader,nounits",
     ]);
     match crate::procutil::capture_stdout_cancellable(
@@ -642,21 +799,28 @@ fn query_nvidia_smi() -> (Vec<GpuTelemetry>, bool) {
     }
 }
 
+/// The hardware profile's GPUs, shown before any live source has reported.
+/// The profile's memory size is a driver-reported capacity without usage; it
+/// counts as discrete VRAM only for a part the profile lists as discrete.
 fn static_gpu_fallback(hardware: &crate::hardware::DeviceProfile) -> Vec<GpuTelemetry> {
     hardware
         .gpus
         .iter()
         .enumerate()
-        .map(|(index, gpu)| GpuTelemetry {
-            index,
-            name: gpu.name.clone(),
-            vendor: gpu.vendor.as_str().to_owned(),
-            vram_used_bytes: None,
-            vram_total_bytes: gpu.vram_mb.and_then(|mb| mb.checked_mul(1024 * 1024)),
-            utilization_percent: None,
-            temperature_c: None,
-            power_watts: None,
-            power_limit_watts: None,
+        .map(|(index, device)| {
+            let key = if device.stable_id.is_empty() {
+                format!("profile:{index}")
+            } else {
+                format!("profile:{}", device.stable_id)
+            };
+            let mut gpu = GpuTelemetry::new(key, index, &device.name, device.vendor.as_str());
+            gpu.local_memory_kind = if device.integrated {
+                LocalMemoryKind::Unknown
+            } else {
+                LocalMemoryKind::Dedicated
+            };
+            gpu.local_total_bytes = device.vram_mb.and_then(|mb| mb.checked_mul(1024 * 1024));
+            gpu
         })
         .collect()
 }
@@ -665,7 +829,7 @@ fn sample_gpus(
     hardware: &crate::hardware::DeviceProfile,
     mut probes: GpuProbeFlags,
     #[cfg(windows)] windows_gpu: &Mutex<Option<Option<super::windows_gpu::WindowsGpuMonitor>>>,
-    #[cfg(target_os = "linux")] linux_drm_energy: &Mutex<super::unix_gpu::DrmEnergyCache>,
+    #[cfg(target_os = "linux")] linux_drm_cache: &Mutex<super::unix_gpu::DrmCache>,
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))] apple_silicon: Option<
         super::macos_sensors::AppleSiliconSample,
     >,
@@ -678,6 +842,7 @@ fn sample_gpus(
     if !probes.nvidia_smi_missing && (has_nvidia || hardware.gpus.is_empty()) {
         let (rows, missing) = query_nvidia_smi();
         probes.nvidia_smi_missing |= missing;
+        probes.nvidia_smi_seen |= !rows.is_empty();
         nvidia = rows;
     }
     let live = platform_gpus(
@@ -687,55 +852,47 @@ fn sample_gpus(
         #[cfg(windows)]
         windows_gpu,
         #[cfg(target_os = "linux")]
-        linux_drm_energy,
+        linux_drm_cache,
         #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
         apple_silicon,
     );
-    if live.is_empty() {
-        (static_gpu_fallback(hardware), probes)
-    } else {
-        (live, probes)
-    }
+    (live, probes)
 }
 
 /// Windows: DXGI adapters with PDH engine/memory counters, merged after the
 /// richer nvidia-smi rows.
 #[cfg(windows)]
 fn platform_gpus(
-    hardware: &crate::hardware::DeviceProfile,
+    _hardware: &crate::hardware::DeviceProfile,
     nvidia: Vec<GpuTelemetry>,
-    _probes: &mut GpuProbeFlags,
+    probes: &mut GpuProbeFlags,
     windows_gpu: &Mutex<Option<Option<super::windows_gpu::WindowsGpuMonitor>>>,
 ) -> Vec<GpuTelemetry> {
-    let needs_windows_gpus = nvidia.is_empty() || hardware.gpus.len() > nvidia.len();
-    if !needs_windows_gpus {
-        return nvidia;
-    }
     let mut guard = windows_gpu.lock().unwrap_or_else(|e| e.into_inner());
     let monitor = guard.get_or_insert_with(super::windows_gpu::WindowsGpuMonitor::new);
     match monitor.as_mut() {
-        Some(monitor) => merge_gpu_telemetry(nvidia, monitor.sample()),
+        Some(monitor) => merge_gpu_telemetry(nvidia, monitor.sample(), probes.nvidia_smi_seen),
         None => nvidia,
     }
 }
 
 /// Combine nvidia-smi rows with a platform source (Windows DXGI/PDH, Linux DRM).
-/// NVIDIA cards keep their nvidia-smi rows, which carry temperature and power;
-/// the platform source adds every other vendor's card. Indexes are renumbered.
+///
+/// NVIDIA cards keep their nvidia-smi rows, which carry temperature, power and
+/// the card's own memory pair; the platform source adds every other vendor's
+/// card. The platform's NVIDIA rows stand in only while nvidia-smi has never
+/// reported this session (it is missing or fails from the start), so a later
+/// failed query does not list the same card twice under two device keys.
+/// Indexes are renumbered.
 #[cfg(any(windows, target_os = "linux", test))]
 pub(crate) fn merge_gpu_telemetry(
     mut primary: Vec<GpuTelemetry>,
     fallback: Vec<GpuTelemetry>,
+    nvidia_smi_seen: bool,
 ) -> Vec<GpuTelemetry> {
-    if primary.is_empty() {
-        let mut out = fallback;
-        for (index, gpu) in out.iter_mut().enumerate() {
-            gpu.index = index;
-        }
-        return out;
-    }
+    let keep_fallback_nvidia = primary.is_empty() && !nvidia_smi_seen;
     for gpu in fallback {
-        if gpu.vendor != "nvidia" {
+        if keep_fallback_nvidia || gpu.vendor != "nvidia" {
             primary.push(gpu);
         }
     }
@@ -751,17 +908,17 @@ pub(crate) fn merge_gpu_telemetry(
 fn platform_gpus(
     hardware: &crate::hardware::DeviceProfile,
     nvidia: Vec<GpuTelemetry>,
-    _probes: &mut GpuProbeFlags,
-    linux_drm_energy: &Mutex<super::unix_gpu::DrmEnergyCache>,
+    probes: &mut GpuProbeFlags,
+    linux_drm_cache: &Mutex<super::unix_gpu::DrmCache>,
 ) -> Vec<GpuTelemetry> {
-    let mut cache = linux_drm_energy.lock().unwrap_or_else(|e| e.into_inner());
-    let drm = super::unix_gpu::read_drm_cards_with_energy(
+    let mut cache = linux_drm_cache.lock().unwrap_or_else(|e| e.into_inner());
+    let drm = super::unix_gpu::read_drm_cards_with_cache(
         std::path::Path::new("/sys/class/drm"),
         &hardware.gpus,
         &mut cache,
         Instant::now(),
     );
-    merge_gpu_telemetry(nvidia, drm)
+    merge_gpu_telemetry(nvidia, drm, probes.nvidia_smi_seen)
 }
 
 /// macOS: IOAccelerator performance statistics (utilization, GPU-held memory,
@@ -778,13 +935,15 @@ fn platform_gpus(
     } else {
         let (accelerators, missing) = super::unix_gpu::query_ioreg_accelerators(GPU_QUERY_TIMEOUT);
         probes.ioreg_missing |= missing;
-        super::unix_gpu::accelerators_to_telemetry(accelerators, &hardware.gpus)
+        super::unix_gpu::accelerators_to_telemetry(&accelerators, &hardware.gpus)
     };
 
     for gpu in &mut gpus {
         if gpu.vendor == "apple" {
-            if gpu.vram_total_bytes.is_none() {
-                gpu.vram_total_bytes =
+            // Metal's working-set size is a recommendation for one process,
+            // not a memory capacity, so it stays apart from the limits.
+            if gpu.recommended_working_set_bytes.is_none() {
+                gpu.recommended_working_set_bytes =
                     super::macos_sensors::metal_recommended_max_working_set_bytes();
             }
             #[cfg(target_arch = "aarch64")]
@@ -815,22 +974,191 @@ mod tests {
 
     #[test]
     fn parses_nvidia_smi_csv_rows_and_na_fields() {
-        let csv = "0, NVIDIA GeForce RTX 4090, 4096, 24564, 72, 63, 215.50, 450.00\n\
-                   1, NVIDIA Integrated, [N/A], 4096, 5, [Not Supported], N/A, N/A\n";
+        let csv =
+            "0, NVIDIA GeForce RTX 4090, 4096, 24564, 72, 63, 215.50, 450.00, 00000000:01:00.0\n\
+                   1, NVIDIA Integrated, [N/A], 4096, 5, [Not Supported], N/A, N/A, [N/A]\n\
+                   2, NVIDIA Older Driver, 0, 8192, 0, 40, N/A, N/A\n";
         let gpus = parse_nvidia_smi_csv(csv);
-        assert_eq!(gpus.len(), 2);
+        assert_eq!(gpus.len(), 3);
         assert_eq!(gpus[0].index, 0);
+        assert_eq!(gpus[0].device_key, "pci:0000:01:00.0");
         assert_eq!(gpus[0].name, "NVIDIA GeForce RTX 4090");
-        assert_eq!(gpus[0].vram_used_bytes, Some(4096 * 1024 * 1024));
-        assert_eq!(gpus[0].vram_total_bytes, Some(24564 * 1024 * 1024));
+        assert_eq!(gpus[0].local_memory_kind, LocalMemoryKind::Dedicated);
+        assert_eq!(gpus[0].local_used_bytes, Some(4096 * 1024 * 1024));
+        assert_eq!(gpus[0].local_total_bytes, Some(24564 * 1024 * 1024));
+        assert_eq!(gpus[0].shared_used_bytes, None);
         assert_eq!(gpus[0].utilization_percent, Some(72.0));
         assert_eq!(gpus[0].temperature_c, Some(63.0));
         assert_eq!(gpus[0].power_watts, Some(215.5));
         assert_eq!(gpus[0].power_limit_watts, Some(450.0));
 
-        assert_eq!(gpus[1].vram_used_bytes, None);
+        assert_eq!(gpus[1].device_key, "nvidia-smi:1");
+        assert_eq!(gpus[1].local_used_bytes, None);
         assert_eq!(gpus[1].temperature_c, None);
         assert_eq!(gpus[1].power_watts, None);
+
+        // A measured zero stays a reading; only N/A fields are missing.
+        assert_eq!(gpus[2].device_key, "nvidia-smi:2");
+        assert_eq!(gpus[2].local_used_bytes, Some(0));
+    }
+
+    fn profile_gpu(
+        vendor: crate::hardware::GpuVendor,
+        name: &str,
+        integrated: bool,
+    ) -> crate::hardware::GpuDevice {
+        crate::hardware::GpuDevice {
+            vendor,
+            name: name.into(),
+            vram_mb: Some(if integrated { 512 } else { 16384 }),
+            driver: None,
+            pci_id: None,
+            integrated,
+            stable_id: format!("test-{name}"),
+        }
+    }
+
+    fn profile(gpus: Vec<crate::hardware::GpuDevice>) -> crate::hardware::DeviceProfile {
+        crate::hardware::DeviceProfile {
+            schema_version: crate::hardware::DEVICE_PROFILE_SCHEMA,
+            os: "test".into(),
+            arch: "x86_64".into(),
+            cpu: crate::hardware::CpuInfo {
+                name: "Synthetic CPU".into(),
+                logical_cores: 16,
+                physical_cores: Some(8),
+            },
+            gpus,
+            detection: "test".into(),
+            fingerprint: "test".into(),
+        }
+    }
+
+    #[test]
+    fn static_fallback_reports_profile_capacity_without_usage_or_kind_guesses() {
+        use crate::hardware::GpuVendor;
+        let hardware = profile(vec![
+            profile_gpu(GpuVendor::Intel, "Synthetic iGPU", true),
+            profile_gpu(GpuVendor::Amd, "Synthetic dGPU", false),
+        ]);
+        let gpus = static_gpu_fallback(&hardware);
+        assert_eq!(gpus[0].device_key, "profile:test-Synthetic iGPU");
+        assert_eq!(gpus[0].local_memory_kind, LocalMemoryKind::Unknown);
+        assert_eq!(gpus[0].local_total_bytes, Some(512 << 20));
+        assert_eq!(gpus[1].local_memory_kind, LocalMemoryKind::Dedicated);
+        assert_eq!(gpus[1].local_total_bytes, Some(16384 << 20));
+        assert!(gpus.iter().all(|gpu| gpu.local_used_bytes.is_none()));
+    }
+
+    fn keyed_gpu(key: &str, used_gib: u64, util: f64) -> GpuTelemetry {
+        let mut gpu = GpuTelemetry::new(key, 0, format!("Synthetic {key}"), "amd");
+        gpu.local_memory_kind = LocalMemoryKind::Dedicated;
+        gpu.local_used_bytes = Some(used_gib << 30);
+        gpu.local_total_bytes = Some(16 << 30);
+        gpu.utilization_percent = Some(util);
+        gpu
+    }
+
+    #[test]
+    fn reconciling_keeps_known_gpus_when_a_sample_misses_them() {
+        use crate::hardware::GpuVendor;
+        let hardware = profile(vec![profile_gpu(GpuVendor::Amd, "Synthetic dGPU", false)]);
+        let mut known = Vec::new();
+
+        // Before any live report the profile stands in and is not remembered.
+        let first = reconcile_gpus(&mut known, Vec::new(), &hardware, false);
+        assert_eq!(first[0].device_key, "profile:test-Synthetic dGPU");
+        assert!(known.is_empty());
+
+        let live = reconcile_gpus(
+            &mut known,
+            vec![keyed_gpu("luid:a", 4, 50.0), keyed_gpu("luid:b", 8, 10.0)],
+            &hardware,
+            false,
+        );
+        assert_eq!(live.iter().map(|gpu| gpu.index).collect::<Vec<_>>(), [0, 1]);
+
+        // A failed query keeps both devices, blanks their readings and keeps
+        // their kind and size.
+        let failed = reconcile_gpus(&mut known, Vec::new(), &hardware, false);
+        assert_eq!(failed.len(), 2);
+        assert_eq!(failed[1].device_key, "luid:b");
+        assert_eq!(failed[1].local_used_bytes, None);
+        assert_eq!(failed[1].utilization_percent, None);
+        assert_eq!(failed[1].local_memory_kind, LocalMemoryKind::Dedicated);
+        assert_eq!(failed[1].local_total_bytes, Some(16 << 30));
+
+        // Reordered or partial reports keep first-seen order; new devices append.
+        let partial = reconcile_gpus(
+            &mut known,
+            vec![keyed_gpu("luid:c", 1, 5.0), keyed_gpu("luid:b", 9, 90.0)],
+            &hardware,
+            false,
+        );
+        let keys: Vec<_> = partial.iter().map(|gpu| gpu.device_key.as_str()).collect();
+        assert_eq!(keys, ["luid:a", "luid:b", "luid:c"]);
+        assert_eq!(partial[0].local_used_bytes, None);
+        assert_eq!(partial[1].local_used_bytes, Some(9 << 30));
+        assert_eq!(partial[2].index, 2);
+    }
+
+    #[test]
+    fn platform_nvidia_rows_stand_in_only_until_nvidia_smi_reports() {
+        let mut dxgi_nvidia = GpuTelemetry::new("luid:n", 0, "NVIDIA GeForce", "nvidia");
+        dxgi_nvidia.local_total_bytes = Some(8 << 30);
+        let dxgi_amd = GpuTelemetry::new("luid:a", 1, "Synthetic iGPU", "amd");
+        let smi = parse_nvidia_smi_csv(
+            "0, NVIDIA GeForce, 1024, 8192, 10, 50, 30, 100, 00000000:01:00.0\n",
+        );
+
+        // nvidia-smi missing or empty from the start: DXGI rows survive.
+        let fallback = merge_gpu_telemetry(
+            Vec::new(),
+            vec![dxgi_nvidia.clone(), dxgi_amd.clone()],
+            false,
+        );
+        let keys: Vec<_> = fallback.iter().map(|gpu| gpu.device_key.as_str()).collect();
+        assert_eq!(keys, ["luid:n", "luid:a"]);
+
+        // nvidia-smi rows replace the platform's NVIDIA row.
+        let merged = merge_gpu_telemetry(smi, vec![dxgi_nvidia.clone(), dxgi_amd.clone()], true);
+        let keys: Vec<_> = merged.iter().map(|gpu| gpu.device_key.as_str()).collect();
+        assert_eq!(keys, ["pci:0000:01:00.0", "luid:a"]);
+        assert_eq!(merged[1].index, 1);
+        let hardware = profile(Vec::new());
+        let mut known = fallback;
+        let recovered = reconcile_gpus(&mut known, merged, &hardware, true);
+        let keys: Vec<_> = recovered
+            .iter()
+            .map(|gpu| gpu.device_key.as_str())
+            .collect();
+        assert_eq!(keys, ["luid:a", "pci:0000:01:00.0"]);
+        assert_eq!(recovered[1].local_used_bytes, Some(1 << 30));
+
+        // A later failed query does not bring the same card back as a second device.
+        let after_failure = merge_gpu_telemetry(Vec::new(), vec![dxgi_nvidia, dxgi_amd], true);
+        let after_failure = reconcile_gpus(&mut known, after_failure, &hardware, false);
+        assert_eq!(after_failure.len(), 2);
+        assert_eq!(after_failure[1].device_key, "pci:0000:01:00.0");
+        assert_eq!(after_failure[1].local_total_bytes, Some(8 << 30));
+        assert_eq!(after_failure[1].local_used_bytes, None);
+    }
+
+    #[test]
+    fn linux_drm_and_nvidia_smi_keep_the_same_device_when_their_pci_domains_differ_in_width() {
+        let drm_key = pci_device_key("0000:01:00.0").unwrap();
+        let mut known = vec![
+            GpuTelemetry::new(&drm_key, 0, "Synthetic GeForce", "nvidia"),
+            keyed_gpu("pci:0000:02:00.0", 4, 15.0),
+        ];
+        let live = parse_nvidia_smi_csv(
+            "0, Synthetic GeForce, 1024, 8192, 10, 50, 30, 100, 00000000:01:00.0\n",
+        );
+        let gpus = reconcile_gpus(&mut known, live, &profile(Vec::new()), true);
+        assert_eq!(gpus.len(), 2);
+        assert_eq!(gpus[0].device_key, drm_key);
+        assert_eq!(gpus[0].local_used_bytes, Some(1 << 30));
+        assert_eq!(gpus[1].device_key, "pci:0000:02:00.0");
     }
 
     #[test]
@@ -884,26 +1212,22 @@ mod tests {
     }
 
     fn synthetic_gpu(index: usize, used_gib: u64, util: f64) -> GpuTelemetry {
-        GpuTelemetry {
-            index,
-            name: format!("Synthetic GPU {index}"),
-            vendor: "amd".into(),
-            vram_used_bytes: Some(used_gib << 30),
-            vram_total_bytes: Some(16 << 30),
-            utilization_percent: Some(util),
-            temperature_c: Some(50.0 + index as f64),
-            power_watts: Some(100.0),
-            power_limit_watts: None,
-        }
+        let mut gpu = keyed_gpu(&format!("luid:{index}"), used_gib, util);
+        gpu.index = index;
+        gpu.temperature_c = Some(50.0 + index as f64);
+        gpu.power_watts = Some(100.0);
+        gpu
     }
 
     #[test]
-    fn resource_points_keep_per_gpu_values_only_on_multi_gpu_hosts() {
+    fn resource_points_record_every_gpu_by_device_without_summing_memory() {
         let single = build_resource_point(1, Some(10.0), None, None, &[synthetic_gpu(0, 4, 50.0)]);
-        assert!(single.gpus.is_empty());
-        assert_eq!(single.vram_used_bytes, Some(4 << 30));
+        assert_eq!(single.gpus.len(), 1);
+        assert_eq!(single.gpus[0].device_key, "luid:0");
+        assert_eq!(single.gpus[0].local_used_bytes, Some(4 << 30));
         let json = serde_json::to_value(&single).unwrap();
-        assert!(json.get("gpus").is_none());
+        assert!(json.get("vramUsedBytes").is_none());
+        assert_eq!(json["gpus"][0]["deviceKey"], "luid:0");
 
         let multi = build_resource_point(
             2,
@@ -912,14 +1236,26 @@ mod tests {
             None,
             &[synthetic_gpu(0, 4, 50.0), synthetic_gpu(1, 8, 10.0)],
         );
-        assert_eq!(multi.vram_used_bytes, Some(12 << 30));
-        assert_eq!(multi.vram_total_bytes, Some(32 << 30));
         assert_eq!(multi.gpu_utilization_percent, Some(30.0));
         assert_eq!(multi.gpu_temperature_c, Some(51.0));
         assert_eq!(multi.gpus.len(), 2);
-        assert_eq!(multi.gpus[1].index, 1);
-        assert_eq!(multi.gpus[1].vram_used_bytes, Some(8 << 30));
+        assert_eq!(multi.gpus[1].device_key, "luid:1");
+        assert_eq!(multi.gpus[1].local_used_bytes, Some(8 << 30));
         assert_eq!(multi.gpus[1].utilization_percent, Some(10.0));
+
+        let none = build_resource_point(3, None, None, None, &[]);
+        assert!(serde_json::to_value(&none).unwrap().get("gpus").is_none());
+    }
+
+    #[test]
+    fn gpu_telemetry_serializes_memory_kind_and_keeps_measured_zero() {
+        let mut gpu = GpuTelemetry::new("luid:0", 0, "Synthetic iGPU", "intel");
+        gpu.local_memory_kind = LocalMemoryKind::None;
+        gpu.shared_used_bytes = Some(0);
+        let json = serde_json::to_value(&gpu).unwrap();
+        assert_eq!(json["localMemoryKind"], "none");
+        assert_eq!(json["sharedUsedBytes"], 0);
+        assert!(json["sharedLimitBytes"].is_null());
     }
 
     #[test]
