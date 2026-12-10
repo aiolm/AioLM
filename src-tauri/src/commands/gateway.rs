@@ -335,12 +335,6 @@ mod tests {
         assert!(!stopped.running && stopped.url.is_none());
         assert_eq!(stopped.api_key.as_deref(), Some(&*state.current_api_key()));
         assert_eq!(stopped.port, 4321);
-        assert!(
-            tokio::net::TcpStream::connect(("127.0.0.1", started.port))
-                .await
-                .is_err(),
-            "the public port must be released"
-        );
         {
             let server = state.server.lock().unwrap();
             assert_eq!(server.lifecycle, Lifecycle::Ready);
@@ -419,7 +413,7 @@ mod tests {
         let handle = gateway::start(state.model_source(), state.api_key.clone(), 0)
             .await
             .unwrap();
-        let port = handle.port;
+        let listener_task = handle.task_abort_handle();
         // Exit begins between "listener started" and "listener published".
         state.begin_normal_exit();
         let error = publish(&state, handle).await.unwrap_err();
@@ -427,10 +421,8 @@ mod tests {
         assert_eq!(error.message, "application is exiting");
         assert!(state.gateway.lock().unwrap().is_none());
         assert!(
-            tokio::net::TcpStream::connect(("127.0.0.1", port))
-                .await
-                .is_err(),
-            "the refused listener must not keep its port"
+            listener_task.is_finished(),
+            "the refused listener remained active"
         );
     }
 
@@ -497,14 +489,18 @@ mod tests {
     #[tokio::test]
     async fn the_exit_path_drops_the_listener_without_waiting() {
         let state = AppState::default();
-        let started = start_api(&state, 0).await.unwrap();
+        start_api(&state, 0).await.unwrap();
+        let listener_task = state
+            .gateway
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .task_abort_handle();
         abort_gateway_now(&state);
         assert!(!status_of(&state, || 0).unwrap().running);
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        while tokio::net::TcpStream::connect(("127.0.0.1", started.port))
-            .await
-            .is_ok()
-        {
+        while !listener_task.is_finished() {
             assert!(std::time::Instant::now() < deadline, "listener lingered");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }

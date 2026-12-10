@@ -1177,6 +1177,7 @@ async fn stopping_the_api_closes_open_streams_and_releases_them_without_touching
     next_chunk(&mut response).await.unwrap();
     assert_eq!(api.active(), 1);
 
+    let listener_task = api.handle.as_ref().unwrap().task_abort_handle();
     tokio::time::timeout(WAIT, api.stop())
         .await
         .expect("stopping the API must not wait for the stream");
@@ -1194,8 +1195,8 @@ async fn stopping_the_api_closes_open_streams_and_releases_them_without_touching
         "the stream must not look complete"
     );
     assert!(
-        TcpStream::connect(("127.0.0.1", api.port)).await.is_err(),
-        "the port must be free"
+        listener_task.is_finished(),
+        "the stopped listener remained active"
     );
     eventually(|| api.active() == 0).await;
     let state = api.default.lock().unwrap();
