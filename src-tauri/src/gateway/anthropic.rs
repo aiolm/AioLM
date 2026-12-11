@@ -579,6 +579,12 @@ fn split_anthropic_blocks(value: &Value) -> Result<(Value, String), String> {
                 } else {
                     return Err("Anthropic image block requires source.data or source.url".into());
                 };
+                // Text read so far stays ahead of this image: vision models
+                // read parts in order, so moving a question in front of the
+                // image it follows changes the answer.
+                if !text.is_empty() {
+                    output.push(json!({"type":"text","text":std::mem::take(&mut text)}));
+                }
                 output.push(json!({"type":"image_url","image_url":{"url":url}}));
             }
             // These blocks are translated to separate OpenAI tool messages above.
@@ -590,7 +596,7 @@ fn split_anthropic_blocks(value: &Value) -> Result<(Value, String), String> {
         Value::String(text)
     } else {
         if !text.is_empty() {
-            output.insert(0, json!({"type":"text","text":text}));
+            output.push(json!({"type":"text","text":text}));
         }
         Value::Array(output)
     };

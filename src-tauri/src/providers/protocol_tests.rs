@@ -310,6 +310,37 @@ fn aliases_resolve_to_upstream_ids_and_defaults_fill_absent_fields() {
 }
 
 #[test]
+fn mlx_refuses_text_completions_it_does_not_serve_and_points_to_chat() {
+    // mlx-vlm v0.7.6 registers /chat/completions, /responses and /messages
+    // but no /completions; forwarding gave clients a bare `{"detail":"Not Found"}`.
+    let engine = info(ProviderId::MlxVlm, Modalities::text_only());
+    let mut completion = json!({"model":"x","prompt":"Once upon a time"});
+    let error = adapt_request(
+        &engine,
+        "completions",
+        &mut completion,
+        RequestDefaultsPolicy::Apply,
+    )
+    .unwrap_err();
+    assert_eq!(error.code, "unsupported_endpoint");
+    assert!(
+        error.message.contains("/v1/chat/completions"),
+        "{}",
+        error.message
+    );
+    for provider in [ProviderId::Vllm, ProviderId::Llama] {
+        let mut completion = json!({"model":"x","prompt":"Once upon a time"});
+        adapt_request(
+            &info(provider, Modalities::text_only()),
+            "completions",
+            &mut completion,
+            RequestDefaultsPolicy::Apply,
+        )
+        .unwrap();
+    }
+}
+
+#[test]
 fn clients_cannot_load_other_files_through_mlx_request_fields() {
     let mut body = json!({"model":"x","adapter_path":"/etc","model_dir":["/"],"messages":[]});
     adapt_request(

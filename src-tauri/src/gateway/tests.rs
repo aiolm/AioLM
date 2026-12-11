@@ -561,6 +561,40 @@ fn translates_anthropic_text_and_tools_to_openai() {
 }
 
 #[test]
+fn anthropic_image_and_text_blocks_keep_their_order() {
+    // Vision models read parts in sequence: SmolVLM on mlx-vlm answered an
+    // image-then-question message correctly but returned "1" once the adapter
+    // moved the question ahead of the image.
+    let image = json!({"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgo="}});
+    let output = content_blocks_to_openai(&json!([
+        image,
+        {"type":"text","text":"What color"},
+        {"type":"text","text":"is the shape?"},
+        image,
+        {"type":"text","text":"And this one?"}
+    ]))
+    .unwrap();
+    let kinds: Vec<_> = output
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|part| part["type"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["image_url", "text", "image_url", "text"]);
+    assert_eq!(
+        output[0]["image_url"]["url"],
+        "data:image/png;base64,iVBORw0KGgo="
+    );
+    assert_eq!(output[1]["text"], "What color\nis the shape?");
+    assert_eq!(output[3]["text"], "And this one?");
+
+    let text_first =
+        content_blocks_to_openai(&json!([{"type":"text","text":"Describe"}, image])).unwrap();
+    assert_eq!(text_first[0]["type"], "text");
+    assert_eq!(text_first[1]["type"], "image_url");
+}
+
+#[test]
 fn wire_adapters_refuse_unrepresentable_media_instead_of_dropping_it() {
     for kind in ["input_audio", "input_video", "future_media"] {
         let content = json!([{"type":"text","text":"describe"},{"type":kind}]);

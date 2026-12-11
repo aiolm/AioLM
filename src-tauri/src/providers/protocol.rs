@@ -947,6 +947,14 @@ pub fn adapt_request(
     if endpoint != "embeddings" && !info.tasks.iter().any(|task| task == "generate") {
         return Err(adapt_error("unsupported_task", task_refusal(info, "chat")));
     }
+    // mlx-vlm v0.7.6 registers chat, Responses and Messages routes but no
+    // `/completions`; forwarding would return a bare 404 from the engine.
+    if endpoint == "completions" && info.provider == ProviderId::MlxVlm {
+        return Err(adapt_error(
+            "unsupported_endpoint",
+            "mlx-vlm does not serve text completions; send the prompt as a user message to /v1/chat/completions.",
+        ));
+    }
     if endpoint == "chat/completions" && info.chat_supported == Some(false) {
         return Err(adapt_error(
             "chat_template_required",
