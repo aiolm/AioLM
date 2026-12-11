@@ -6,53 +6,18 @@ use crate::error::AppError;
 use crate::state::AppState;
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use std::fs;
-use std::io::{self, Cursor, Read, Write};
+use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 use tauri::{Manager, State};
 use zip::ZipArchive;
 
-const MAX_DOCUMENT_BYTES: u64 = 8 * 1024 * 1024;
-const MAX_EXTRACTED_DOCUMENT_BYTES: usize = 16 * 1024 * 1024;
+// Documents and their extracted text have no size ceiling: what fits in a
+// model's context is decided when the chat selects passages, not here.
 const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "webp"];
 const DOCUMENT_EXTENSIONS: &[&str] = &[
     "txt", "md", "markdown", "csv", "json", "log", "xml", "html", "htm", "yaml", "yml", "toml",
     "ini", "py", "rs", "ts", "tsx", "js", "jsx", "css", "sql", "sh", "ps1", "docx", "pdf",
 ];
-
-struct LimitedWriter {
-    bytes: Vec<u8>,
-    limit: usize,
-    exceeded: bool,
-}
-
-impl LimitedWriter {
-    fn new(limit: usize) -> Self {
-        Self {
-            bytes: Vec::with_capacity(limit.min(64 * 1024)),
-            limit,
-            exceeded: false,
-        }
-    }
-}
-
-impl Write for LimitedWriter {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        let remaining = self.limit.saturating_sub(self.bytes.len());
-        if bytes.len() > remaining {
-            self.bytes.extend_from_slice(&bytes[..remaining]);
-            self.exceeded = true;
-            return Err(io::Error::other(
-                "extracted document text exceeds the safety limit",
-            ));
-        }
-        self.bytes.extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
 
 fn document_extension(path: &Path) -> bool {
     path.extension()
@@ -295,24 +260,13 @@ fn xml_text(value: &str) -> String {
 fn extract_docx_text(bytes: &[u8]) -> Result<String, AppError> {
     let mut archive = ZipArchive::new(Cursor::new(bytes))
         .map_err(|error| AppError::validation(format!("cannot read DOCX archive: {error}")))?;
-    let document = archive
+    let mut document = archive
         .by_name("word/document.xml")
         .map_err(|error| AppError::validation(format!("DOCX document.xml is missing: {error}")))?;
-    if document.size() > MAX_DOCUMENT_BYTES {
-        return Err(AppError::validation(
-            "DOCX document.xml exceeds the 8 MiB safety limit",
-        ));
-    }
     let mut xml = String::new();
     document
-        .take(MAX_DOCUMENT_BYTES + 1)
         .read_to_string(&mut xml)
         .map_err(|error| AppError::validation(format!("cannot read DOCX XML: {error}")))?;
-    if xml.len() as u64 > MAX_DOCUMENT_BYTES {
-        return Err(AppError::validation(
-            "DOCX document.xml exceeds the 8 MiB safety limit",
-        ));
-    }
     Ok(xml_text(&xml))
 }
 
@@ -324,22 +278,17 @@ fn extract_pdf_text(bytes: &[u8]) -> Result<String, AppError> {
             AppError::validation(format!("cannot decrypt PDF without a password: {error}"))
         })?;
     }
-    let mut writer = LimitedWriter::new(MAX_EXTRACTED_DOCUMENT_BYTES);
+    let mut text = Vec::new();
     let extraction = {
-        let mut output = pdf_extract::PlainTextOutput::new(&mut writer as &mut dyn Write);
+        let mut output = pdf_extract::PlainTextOutput::new(&mut text as &mut dyn Write);
         pdf_extract::output_doc(&document, &mut output)
     };
-    if writer.exceeded {
-        return Err(AppError::validation(
-            "extracted PDF text exceeds the 16 MiB safety limit",
-        ));
-    }
     extraction.map_err(|error| {
         AppError::validation(format!(
             "PDF text extraction failed; scanned/image-only PDFs need OCR: {error}"
         ))
     })?;
-    Ok(match String::from_utf8(writer.bytes) {
+    Ok(match String::from_utf8(text) {
         Ok(text) => text,
         Err(error) => String::from_utf8_lossy(error.as_bytes()).into_owned(),
     })
@@ -414,31 +363,20 @@ fn ensure_document_binding_path(requested: &Path) -> Result<PathBuf, AppError> {
 
 async fn read_document_path(canonical: PathBuf) -> Result<String, AppError> {
     tokio::task::spawn_blocking(move || {
-        let file = open_verified_file(&canonical, &canonical, "document")?;
+        let mut file = open_verified_file(&canonical, &canonical, "document")?;
         let metadata = file
             .metadata()
             .map_err(|error| AppError::io("cannot inspect document", &error))?;
-        if metadata.len() > MAX_DOCUMENT_BYTES {
-            return Err(AppError::validation("document exceeds the 8 MiB limit"));
-        }
-        let mut bytes = Vec::new();
-        file.take(MAX_DOCUMENT_BYTES + 1)
-            .read_to_end(&mut bytes)
+        let mut bytes = Vec::with_capacity(usize::try_from(metadata.len()).unwrap_or(0));
+        file.read_to_end(&mut bytes)
             .map_err(|error| AppError::io("cannot read document", &error))?;
-        if bytes.len() as u64 > MAX_DOCUMENT_BYTES {
-            return Err(AppError::validation("document exceeds the 8 MiB limit"));
-        }
         let text = extract_document_text(&canonical, bytes)?;
         if text.trim().is_empty() {
             return Err(AppError::validation(
                 "document has no extractable text; scanned/image-only PDFs need OCR",
             ));
         }
-        if text.len() > MAX_EXTRACTED_DOCUMENT_BYTES {
-            return Err(AppError::validation(
-                "extracted document text exceeds the 16 MiB safety limit",
-            ));
-        }
+
         Ok(text)
     })
     .await
@@ -997,14 +935,14 @@ mod tests {
                 expected
             );
         }
-        fs::write(&selected, vec![b'x'; MAX_DOCUMENT_BYTES as usize + 1])
-            .expect("write oversized document");
+        // Past the former 8 MiB ceiling, a document is read whole.
+        let large = "x".repeat(9 * 1024 * 1024);
+        fs::write(&selected, &large).expect("write large document");
         assert_eq!(
             read_document_path(canonical.clone())
                 .await
-                .expect_err("reject oversized document")
-                .message,
-            "document exceeds the 8 MiB limit"
+                .expect("read large document"),
+            large
         );
 
         let docx = root.join("manual.docx");
@@ -1071,15 +1009,7 @@ mod tests {
     }
 
     #[test]
-    fn limited_document_writer_stops_before_unbounded_growth() {
-        let mut writer = LimitedWriter::new(4);
-        assert!(writer.write_all(b"12345").is_err());
-        assert_eq!(writer.bytes, b"1234");
-        assert!(writer.exceeded);
-    }
-
-    #[test]
-    fn docx_declared_uncompressed_xml_size_is_bounded() {
+    fn docx_xml_past_the_former_8_mib_ceiling_is_extracted() {
         let path =
             std::env::temp_dir().join(format!("aiolm-docx-bomb-{}.docx", uuid::Uuid::new_v4()));
         let file = fs::File::create(&path).expect("create DOCX fixture");
@@ -1089,13 +1019,14 @@ mod tests {
         archive
             .start_file("word/document.xml", options)
             .expect("start document.xml");
+        let text = "x".repeat(9 * 1024 * 1024);
         archive
-            .write_all(&vec![b'x'; MAX_DOCUMENT_BYTES as usize + 1])
-            .expect("write oversized XML");
+            .write_all(format!("<w:p><w:t>{text}</w:t></w:p>").as_bytes())
+            .expect("write large XML");
         archive.finish().expect("finish DOCX fixture");
         let bytes = fs::read(&path).expect("read DOCX fixture");
-        let error = super::extract_docx_text(&bytes).expect_err("oversized XML must be rejected");
-        assert!(error.message.contains("8 MiB"));
+        let extracted = super::extract_docx_text(&bytes).expect("large XML is extracted");
+        assert_eq!(extracted, format!("{text}\n"));
         let _ = fs::remove_file(path);
     }
 }

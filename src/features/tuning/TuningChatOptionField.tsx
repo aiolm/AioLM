@@ -123,6 +123,7 @@ export default function TuningChatOptionField({
           min={field.min}
           minExclusive={field.minExclusive}
           max={field.max}
+          sliderMax={field.sliderMax}
           step={field.step}
           hint={description}
           value={draft}

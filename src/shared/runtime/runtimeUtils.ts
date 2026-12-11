@@ -79,7 +79,7 @@ function validLoadingProfile(value: unknown): value is LoadingProfile {
     && typeof profile.ctx_size === "number"
     && Number.isInteger(profile.ctx_size)
     && profile.ctx_size >= 256
-    && profile.ctx_size <= 1_048_576
+    && profile.ctx_size <= 4_294_967_295
     && typeof profile.ngl === "number"
     && Number.isInteger(profile.ngl)
     && profile.ngl >= -1
@@ -87,7 +87,7 @@ function validLoadingProfile(value: unknown): value is LoadingProfile {
     && typeof profile.threads === "number"
     && Number.isInteger(profile.threads)
     && profile.threads >= 0
-    && profile.threads <= 4096
+    && profile.threads <= 4_294_967_295
     && profileString(profile.flash_attn, 32);
 }
 

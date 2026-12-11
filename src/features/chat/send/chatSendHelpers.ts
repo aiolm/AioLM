@@ -1,7 +1,7 @@
 import * as api from "../../../shared/api/index";
 import {
   buildDocumentContext, buildMultimodalContent, buildVectorDocumentRetrieval,
-  documentChunksExceedSearchLimit, MAX_SEARCHABLE_DOCUMENT_CHUNKS, splitDocumentChunks,
+  splitDocumentChunks,
 } from "../chatUtils";
 import type { ChatHistoryMessage } from "../../../shared/api/conversationTypes";
 import type { ChatCitation, DocumentAttachment, ImageAttachment } from "../../../shared/api/mediaTypes";
@@ -56,7 +56,6 @@ export interface RetrievalResult {
   documentContext: string | null;
   retrievalSources: string[];
   retrievalCitations: ChatCitation[];
-  documentChunksTruncated: boolean;
 }
 
 /** Vector-ranks attached documents against `text`, falling back to lexical order when embeddings are unavailable. */
@@ -65,11 +64,9 @@ export async function retrieveDocumentContext(pendingDocuments: DocumentAttachme
   let documentContext: string | null = null;
   let retrievalSources = pendingDocuments.map((document) => `${document.name} (lexical fallback)`);
   let retrievalCitations: ChatCitation[] = pendingDocuments.map((document) => ({ name: document.name, path: document.path, offset: 0 }));
-  let documentChunksTruncated = false;
   if (pendingDocuments.length > 0 && text && model) {
     try {
-      documentChunksTruncated = documentChunksExceedSearchLimit(pendingDocuments);
-      const chunks = splitDocumentChunks(pendingDocuments, undefined, MAX_SEARCHABLE_DOCUMENT_CHUNKS);
+      const chunks = splitDocumentChunks(pendingDocuments);
       const cachedVectors = await loadDocumentVectors(model, chunks, namespace);
       signal?.throwIfAborted();
       let chunkVectors: number[][];
@@ -101,7 +98,7 @@ export async function retrieveDocumentContext(pendingDocuments: DocumentAttachme
   // vector retrieval cannot provide context.
   signal?.throwIfAborted();
   documentContext ??= buildDocumentContext(pendingDocuments, 12_000, text);
-  return { documentContext, retrievalSources, retrievalCitations, documentChunksTruncated };
+  return { documentContext, retrievalSources, retrievalCitations };
 }
 
 export interface StreamAccumulator {

@@ -46,20 +46,6 @@ export function splitDocumentChunks(documents: DocumentAttachment[], size = DOCU
   return chunks;
 }
 
-/** Vector retrieval only searches the first N chunks per request; anything beyond
- * this is silently excluded from the model's context. Callers should warn the
- * user when {@link documentChunksExceedSearchLimit} is true. */
-export const MAX_SEARCHABLE_DOCUMENT_CHUNKS = 64;
-
-export function documentChunksExceedSearchLimit(documents: DocumentAttachment[]): boolean {
-  let count = 0;
-  for (const document of documents) {
-    count += Math.ceil(document.text.length / DOCUMENT_CHUNK_SIZE);
-    if (count > MAX_SEARCHABLE_DOCUMENT_CHUNKS) return true;
-  }
-  return false;
-}
-
 export function buildVectorDocumentContext(
   chunks: DocumentChunk[],
   vectors: number[][],

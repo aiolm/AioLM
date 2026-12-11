@@ -81,32 +81,28 @@ describe('composer attachment ownership', () => {
     expect(result.current.attachmentStatus).toBe('ready');
   });
 
-  it('keeps four committed documents and discards the remaining native batch at capacity', async () => {
+  it('commits every document of a native batch past the former four-document limit', async () => {
     vi.mocked(api.claimAttachmentDrop).mockImplementation(async () => `/synthetic/file-${vi.mocked(api.claimAttachmentDrop).mock.calls.length}.md`);
     vi.mocked(api.readDocumentText).mockResolvedValue('Document');
     const { result, setError } = setup();
     act(() => result.current.addDroppedAttachments('six-documents', 6));
-    await waitFor(() => expect(result.current.attachmentStatus).toBe('failed'));
-    expect(result.current.documents).toHaveLength(4);
-    expect(api.claimAttachmentDrop).toHaveBeenCalledTimes(5);
-    expect(api.readDocumentText).toHaveBeenCalledTimes(4);
-    expect(api.discardAttachmentDrop).toHaveBeenCalledWith('six-documents');
-    expect(setError).toHaveBeenLastCalledWith(expect.stringContaining('up to 4 documents'));
+    await waitFor(() => expect(result.current.documents).toHaveLength(6));
+    await waitFor(() => expect(result.current.attachmentStatus).toBe('ready'));
+    expect(api.readDocumentText).toHaveBeenCalledTimes(6);
+    expect(setError).not.toHaveBeenCalledWith(expect.stringContaining('could not be added'));
   });
 
-  it('stops a native batch when another update fills the last document slot during its read', async () => {
+  it('commits a native document read while another update adds documents', async () => {
     const read = deferred<string>();
     vi.mocked(api.claimAttachmentDrop).mockResolvedValue('/synthetic/new.md');
     vi.mocked(api.readDocumentText).mockReturnValue(read.promise);
     const { result } = setup();
-    act(() => result.current.addDroppedAttachments('slot-race', 2));
+    act(() => result.current.addDroppedAttachments('concurrent-update', 1));
     await waitFor(() => expect(api.readDocumentText).toHaveBeenCalledOnce());
     const existing = Array.from({ length: 4 }, (_, i) => ({ name: `existing-${i}`, path: `/synthetic/existing-${i}.md`, text: 'Existing' }));
     await act(async () => { result.current.setDocuments(existing); read.resolve('New'); });
-    await waitFor(() => expect(api.discardAttachmentDrop).toHaveBeenCalledWith('slot-race'));
-    expect(result.current.documents).toEqual(existing);
-    expect(result.current.attachmentStatus).toBe('failed');
-    expect(api.claimAttachmentDrop).toHaveBeenCalledOnce();
+    await waitFor(() => expect(result.current.attachmentStatus).toBe('ready'));
+    expect(result.current.documents).toEqual([...existing, { name: 'new.md', path: '/synthetic/new.md', text: 'New' }]);
   });
 
   it('refuses unsupported dropped media before import and preserves existing documents', async () => {
@@ -158,7 +154,7 @@ describe('composer attachment ownership', () => {
     }
   });
 
-  it.each(['document', 'media'] as const)('reports capacity when a delayed %s import loses its slot to another update', async kind => {
+  it.each(['document', 'media'] as const)('keeps a delayed %s import alongside attachments another update added', async kind => {
     const text = deferred<string>();
     const media = deferred<ImageAttachment>();
     vi.mocked(api.pickAttachment).mockResolvedValue(`/attachments/requested.${kind === 'document' ? 'md' : 'png'}`);
@@ -170,21 +166,15 @@ describe('composer attachment ownership', () => {
     await waitFor(() => expect(kind === 'document' ? api.readDocumentText : api.importMedia).toHaveBeenCalledOnce());
     const existingDocuments = Array.from({ length: 4 }, (_, index) => ({ name: `existing-${index}.md`, path: `/synthetic/existing-${index}.md`, text: `Existing document ${index}` }));
     const existingMedia = Array.from({ length: 4 }, (_, index) => ({ name: `existing-${index}.png`, ref: `existing-media-${index}`, dataUrl: '', kind: 'image' as const }));
-    // Another update can fill the slots in the same batch that the manual read finishes.
+    // Another update can add attachments in the same batch that the manual read finishes.
     await act(async () => {
       if (kind === 'document') { result.current.setDocuments(existingDocuments); text.resolve('Requested document'); }
       else { result.current.setAttachments(existingMedia); media.resolve({ name: 'requested.png', ref: 'requested-media', dataUrl: '', kind: 'image' }); }
       await adding;
     });
-    expect(kind === 'document' ? result.current.documents : result.current.attachments).toEqual(kind === 'document' ? existingDocuments : existingMedia);
-    expect(result.current.attachmentStatus).toBe('failed');
-    expect(setError).toHaveBeenLastCalledWith(expect.stringContaining(`up to 4 ${kind === 'document' ? 'documents' : 'media files'}`));
-    act(() => {
-      if (kind === 'document') result.current.setDocuments([]);
-      else result.current.setAttachments([]);
-    });
-    await act(async () => { await result.current.addAttachment(); });
-    expect(kind === 'document' ? result.current.documents : result.current.attachments).toHaveLength(1);
+    expect(kind === 'document' ? result.current.documents : result.current.attachments).toEqual(kind === 'document'
+      ? [...existingDocuments, { name: 'requested.md', path: '/attachments/requested.md', text: 'Requested document' }]
+      : [...existingMedia, { name: 'requested.png', ref: 'requested-media', dataUrl: '', kind: 'image' }]);
     expect(result.current.attachmentStatus).toBe('ready');
     expect(setError).toHaveBeenLastCalledWith(null);
   });

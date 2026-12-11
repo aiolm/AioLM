@@ -1314,10 +1314,10 @@ async fn loopback_hosts_with_and_without_ports_are_accepted() {
 }
 
 #[tokio::test]
-async fn connections_beyond_the_active_limit_are_closed() {
+async fn connections_past_the_former_64_connection_limit_are_still_served() {
     let api = TestApi::start().await;
     let mut held = Vec::new();
-    for _ in 0..MAX_CONNECTIONS {
+    for _ in 0..65 {
         let mut socket = TcpStream::connect(("127.0.0.1", api.port)).await.unwrap();
         socket
             .write_all(
@@ -1336,13 +1336,6 @@ async fn connections_beyond_the_active_limit_are_closed() {
         assert_eq!(&interim, b"HTTP/1.1 100 Continue\r\n\r\n");
         held.push(socket);
     }
-    let mut overflow = TcpStream::connect(("127.0.0.1", api.port)).await.unwrap();
-    let mut byte = [0];
-    let count = tokio::time::timeout(WAIT, overflow.read(&mut byte))
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(count, 0, "an excess connection must not retain a handler");
     drop(held);
 }
 
@@ -1418,15 +1411,15 @@ async fn malformed_requests_are_refused_with_a_status_before_they_reach_a_model(
 }
 
 #[tokio::test]
-async fn oversized_or_malformed_bodies_receive_a_structured_error() {
+async fn malformed_bodies_receive_a_structured_error() {
     let api = TestApi::start().await;
     for (head, expected) in [
         (
             format!(
-                "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {EXTERNAL_KEY}\r\nContent-Length: {}\r\n\r\n",
-                http::MAX_BODY + 1
+                "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {EXTERNAL_KEY}\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n",
+                usize::MAX
             ),
-            "413",
+            "400",
         ),
         (
             format!(
@@ -1700,33 +1693,38 @@ async fn anthropic_stream_parser_preserves_crlf_chunk_boundaries_and_done_leftov
 }
 
 #[tokio::test]
-async fn oversized_sse_lines_close_streams_without_completing_them() {
+async fn sse_lines_past_the_former_4_mib_limit_are_translated_whole() {
+    // A single delta (for example one large tool-call argument) once closed
+    // the stream when its line passed 4 MiB.
+    const LONG: usize = 5 * 1024 * 1024;
     for route in ["messages", "responses"] {
         let api = TestApi::start().await;
-        let upstream = Upstream::spawn(|_| {
-            Reply::sse(vec![Chunk::Data(format!(
-                "data: {}",
-                "x".repeat(MAX_STREAM_PENDING_BYTES + 1)
-            ))])
-        })
-        .await;
+        let upstream =
+            Upstream::spawn(|_| Reply::sse(vec![delta(&"x".repeat(LONG)), finish(), done()])).await;
         api.load_default(&upstream, "worker", "m.gguf");
 
         let mut response = request_for(&api, route, true).send().await.unwrap();
         assert_eq!(response.status(), 200, "{route}");
         let body = drain(&mut response).await;
+        let events = sse_events(&body);
+        let text: usize = events
+            .iter()
+            .filter_map(|(_, value)| {
+                value
+                    .pointer("/delta/text")
+                    .or_else(|| value.get("delta"))
+                    .and_then(Value::as_str)
+            })
+            .map(str::len)
+            .sum();
+        assert_eq!(text, LONG, "{route}");
         assert!(
             body.contains(if route == "messages" {
-                "event: message_start"
+                "event: message_stop"
             } else {
-                "event: response.created"
+                "event: response.completed"
             }),
-            "{route}: {body}"
-        );
-        assert!(!body.contains("event: message_stop"), "{route}: {body}");
-        assert!(
-            !body.contains("event: response.completed"),
-            "{route}: {body}"
+            "{route}"
         );
         eventually(|| api.active() == 0).await;
     }
@@ -3157,7 +3155,7 @@ async fn native_transcribe_cancellation_while_upstream_pending_releases_lease() 
 }
 
 #[tokio::test]
-async fn native_transcribe_reports_failed_oversize_and_empty_transcripts() {
+async fn native_transcribe_reports_failed_and_empty_transcripts_and_keeps_long_ones() {
     async fn failed_with(api: &TestApi, session: &str) -> crate::error::AppError {
         let models = native_models(api);
         super::transcribe_audio(
@@ -3186,7 +3184,6 @@ async fn native_transcribe_reports_failed_oversize_and_empty_transcripts() {
         ("empty", json!({"text": ""})),
         ("whitespace", json!({"text": "   "})),
         ("missing-text", json!({"no_text": 1})),
-        ("oversize", json!({"text": "x".repeat(70 * 1024)})),
     ] {
         let api = TestApi::start().await;
         let upstream = Upstream::json(200, body).await;
@@ -3195,12 +3192,29 @@ async fn native_transcribe_reports_failed_oversize_and_empty_transcripts() {
         let error = failed_with(&api, "default").await;
         assert_eq!(error.kind, crate::error::ErrorKind::Unavailable);
         assert!(
-            error.message.contains("empty or oversized"),
+            error.message.contains("returned empty text"),
             "{label}: {error}"
         );
         assert_eq!(upstream.count(), 1, "{label}");
         assert_eq!(api.active(), 0, "{label}");
     }
+
+    // A transcript past the former 64 KiB ceiling is returned whole.
+    let long = "x".repeat(70 * 1024);
+    let api = TestApi::start().await;
+    let upstream = Upstream::json(200, json!({ "text": long })).await;
+    api.load_default(&upstream, "worker", "/m/stt.gguf");
+    install_stt_engine(&api.default, &["transcription", "translate"], "private");
+    let transcription = super::transcribe_audio(
+        native_models(&api),
+        "default".to_string(),
+        synthetic_audio(b"RIFF case"),
+        Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(transcription.text, long);
+    assert_eq!(api.active(), 0);
 
     let api = TestApi::start().await;
     let invalid = Upstream::spawn(|_| Reply {

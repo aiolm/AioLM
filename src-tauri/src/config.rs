@@ -15,10 +15,7 @@ static MIGRATION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 const MAX_SERVER_ARGS: usize = 512;
 const MAX_SERVER_ARG_LENGTH: usize = 32_768;
 const MAX_SERVER_ARGS_BYTES: usize = 131_072;
-/// Context beyond which an entry is a typo rather than an intent. llama.cpp has
-/// no such ceiling of its own; this is only here so a mistyped number is caught
-/// before a launch tries to allocate for it. The editor uses the same figure.
-const MAX_CONTEXT: u32 = 4_194_304;
+
 /// Offloading "all layers" is written as a number past the layer count, and 999
 /// is the form model cards hand out. Clamping to a plausible layer count turned
 /// that idiom into a partial offload without saying so.
@@ -606,10 +603,13 @@ impl AppConfig {
             self.port = 8080;
         }
         self.ngl = self.ngl.min(MAX_GPU_LAYERS);
+        // Tuning values keep only the bounds that make them meaningful; how
+        // large a context, batch, thread count or sampling value may be is
+        // the runtime's to accept or refuse, not this app's.
         if self.ctx_size != 0 {
-            self.ctx_size = self.ctx_size.clamp(512, MAX_CONTEXT);
+            self.ctx_size = self.ctx_size.max(512);
         }
-        self.batch_size = self.batch_size.clamp(1, 131_072);
+        self.batch_size = self.batch_size.max(1);
         // An omitted batch or microbatch is resolved by the runtime, not by
         // stale raw values retained behind an inheritance marker.
         let ubatch_max = if self
@@ -617,22 +617,20 @@ impl AppConfig {
             .iter()
             .any(|key| key == "batch_size" || key == "ubatch_size")
         {
-            131_072
+            u32::MAX
         } else {
             self.batch_size
         };
         self.ubatch_size = self.ubatch_size.clamp(1, ubatch_max);
-        self.keep = self.keep.clamp(-1, 131_072);
+        self.keep = self.keep.max(-1);
         if !CACHE_TYPES.contains(&self.cache_type_k.as_str()) {
             self.cache_type_k = default_cache_type();
         }
         if !CACHE_TYPES.contains(&self.cache_type_v.as_str()) {
             self.cache_type_v = default_cache_type();
         }
-        self.n_cpu_moe = self.n_cpu_moe.min(64);
-        self.threads = self.threads.min(64);
         self.temperature = if self.temperature.is_finite() {
-            self.temperature.clamp(0.0, 2.0)
+            self.temperature.max(0.0)
         } else {
             1.0
         };
@@ -641,14 +639,11 @@ impl AppConfig {
         } else {
             0.95
         };
-        self.top_k = self.top_k.min(200);
         self.spec_type = if self.spec_type.trim().is_empty() {
             "none".into()
         } else {
             self.spec_type.trim().into()
         };
-        self.spec_draft_n_max = self.spec_draft_n_max.min(64);
-        self.spec_draft_n_min = self.spec_draft_n_min.min(64);
         self.spec_draft_p_min = if self.spec_draft_p_min.is_finite() {
             self.spec_draft_p_min.clamp(0.0, 1.0)
         } else {
@@ -680,25 +675,23 @@ impl AppConfig {
         ) {
             self.reasoning_effort = "default".into();
         }
-        self.reasoning_budget = self.reasoning_budget.clamp(-1, 1_048_576);
+        self.reasoning_budget = self.reasoning_budget.max(-1);
         if !matches!(self.reasoning_preserve.as_str(), "auto" | "on" | "off") {
             self.reasoning_preserve = "auto".into();
         }
         self.iters = self.iters.clamp(1, 100);
-        self.parallel = self.parallel.min(128);
         self.request_timeout_seconds = self.request_timeout_seconds.clamp(1, 86_400);
         self.sleep_idle_seconds = self.sleep_idle_seconds.clamp(-1, 604_800);
         for adapter in &mut self.lora_adapters {
             adapter.path = adapter.path.trim().into();
             adapter.scale = if adapter.scale.is_finite() {
-                adapter.scale.clamp(0.0, 4.0)
+                adapter.scale
             } else {
                 1.0
             };
         }
         self.lora_adapters
             .retain(|adapter| !adapter.path.is_empty());
-        self.lora_adapters.truncate(32);
         if !matches!(self.flash_attn.as_str(), "auto" | "on" | "off") {
             self.flash_attn = "auto".into();
         }

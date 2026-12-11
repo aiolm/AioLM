@@ -1076,14 +1076,11 @@ export default {
   chat: {
     ...english.chat,
     "unsupportedAttachment": "実行中のモデルは添付された入力形式の 1 つに対応していません。",
-    "documentChunksLimited": "先頭 {count} 件のドキュメントチャンクのみを検索しました。添付ドキュメントの残りの部分は含まれていません。",
     "historyTrimmed": "設定されたコンテキストウィンドウ内に収めるため、過去のメッセージをこのリクエストから除外しました。",
-    "mcpLoopLimit": "MCP ツールの呼び出し回数上限（1 応答あたり 4 回）に達しました。",
     "mcpCallFailed": "MCP ツール呼び出しに失敗しました: {error}",
     "mcpCallRejected": "ユーザーにより MCP ツール呼び出しが拒否されました。",
     "attachmentError": "ファイルの添付に失敗しました: {error}",
-    "attachmentDocumentLimit": "1 件のメッセージに添付できるドキュメントは最大 4 つです。",
-    "attachmentMediaLimit": "1 件のメッセージに添付できるメディアファイルは最大 4 つです。",
+    "attachmentNotAdded": "添付を追加できませんでした。",
     "attachmentAudioUnsupported": "実行中のモデルは音声入力に対応していません。ラベル付きテキストとして文字起こし結果を挿入するには、ローカルの文字起こしセッションを選択してください。",
     "attachmentVideoUnsupported": "実行中のモデルは動画入力に対応していません。抽出したフレームを送信するには画像対応モデルを使用してください。",
     "attachmentImageUnsupported": "実行中のモデルは画像入力に対応していません。",
@@ -1199,7 +1196,7 @@ export default {
     "noMcpToolMatches": "検索に一致するMCPツールがありません。",
     "selectAll": "すべて選択",
     "clearAll": "すべて解除",
-    "attachmentPasteTooLarge": "貼り付ける画像は 20 MiB 以下にしてください。",
+    "attachmentPasteEmpty": "貼り付けた画像が空です。",
     "attachmentPasteUnsupported": "貼り付けできるのは PNG、JPEG、WebP 画像のみです。",
     "generating": "生成中"
   }

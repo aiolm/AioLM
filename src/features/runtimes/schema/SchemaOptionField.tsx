@@ -6,6 +6,7 @@ import { runtimeOptionsCopy } from '../../../shared/i18n/runtimeOptionsCopy';
 import { readStored, writeStored } from './optionOrder';
 import { display, supported } from './optionPresentation';
 import { isSwitch, optionName, textual, ValueInput } from './SchemaOptionValueInput';
+import { TYPE_BOUND_FROM } from '../../tuning/acceptedRange';
 
 type Copy = (typeof runtimeOptionsCopy)['en'];
 
@@ -41,7 +42,8 @@ export const SchemaOptionField = memo(function SchemaOptionField({ option, store
   // Literal bounds can disclose a secret just as its documented default can.
   const range = supported(option.sensitive) === true ? undefined : supported(option.range);
   const minimum = typeof range?.min === 'number' && Number.isFinite(range.min) ? range.min : undefined;
-  const maximum = typeof range?.max === 'number' && Number.isFinite(range.max) ? range.max : undefined;
+  // A type-bound maximum is not a limit to report.
+  const maximum = typeof range?.max === 'number' && Number.isFinite(range.max) && range.max < TYPE_BOUND_FROM ? range.max : undefined;
   const interval = minimum !== undefined && maximum !== undefined
     ? (range?.min_exclusive || range?.max_exclusive
       ? `${range.min_exclusive ? '(' : '['}${minimum}, ${maximum}${range.max_exclusive ? ')' : ']'}`

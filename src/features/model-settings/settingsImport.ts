@@ -55,9 +55,9 @@ const EXTRA_TARGETS: Record<string, Target> = {
   '--model': { kind: 'text', key: 'active_model', label: 'Model' },
   '-m': { kind: 'text', key: 'active_model', label: 'Model' },
   '--min-p': { kind: 'chat', key: 'min_p', label: 'Min-p', min: 0, max: 1 },
-  '--predict': { kind: 'chat', key: 'max_tokens', label: 'Max tokens', min: -1, max: 1_048_576, integer: true },
-  '--n-predict': { kind: 'chat', key: 'max_tokens', label: 'Max tokens', min: -1, max: 1_048_576, integer: true },
-  '-n': { kind: 'chat', key: 'max_tokens', label: 'Max tokens', min: -1, max: 1_048_576, integer: true },
+  '--predict': { kind: 'chat', key: 'max_tokens', label: 'Max tokens', min: -1, max: 2_147_483_647, integer: true },
+  '--n-predict': { kind: 'chat', key: 'max_tokens', label: 'Max tokens', min: -1, max: 2_147_483_647, integer: true },
+  '-n': { kind: 'chat', key: 'max_tokens', label: 'Max tokens', min: -1, max: 2_147_483_647, integer: true },
 };
 
 function buildTargets(): Map<string, Target> {
@@ -203,7 +203,7 @@ export function parseSettingsText(text: string, options: readonly ServerOption[]
   }
   const microbatch = patch.ubatch_size ?? (base.runtime_defaults?.includes('ubatch_size') ? undefined : base.ubatch_size);
   if (patch.batch_size !== undefined && microbatch !== undefined && patch.batch_size < microbatch) {
-    rejectBatchSetting('batch_size', { min: microbatch, max: 131072 });
+    rejectBatchSetting('batch_size', { min: microbatch, max: 4_294_967_295 });
   }
 
   if (Object.keys(chat).length > 0) {

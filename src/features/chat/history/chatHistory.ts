@@ -344,7 +344,7 @@ async function saveNativeWorkspace(workspace: ChatWorkspace): Promise<ChatPersis
         await conversationSave(thread);
         nativeWritten.set(thread.id, written);
       }
-      // Deleted conversations, and the oldest ones past the kept limit.
+      // Conversations deleted in the app.
       const kept = new Set(threads.map((thread) => thread.id));
       for (const id of [...nativeWritten.keys()]) {
         if (kept.has(id)) continue;

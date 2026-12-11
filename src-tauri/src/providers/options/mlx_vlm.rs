@@ -42,7 +42,7 @@ pub const MLX_VLM_OPTIONS: &[OptionSpec] = &[
         "--prefill-step-size",
         OptionKind::Integer {
             min: 1,
-            max: 1_048_576,
+            max: I32,
             choices: None,
             sentinel_values: None,
         },
@@ -75,7 +75,7 @@ pub const MLX_VLM_OPTIONS: &[OptionSpec] = &[
         "--kv-group-size",
         OptionKind::Integer {
             min: 1,
-            max: 4096,
+            max: I32,
             choices: None,
             sentinel_values: None,
         },
@@ -99,7 +99,7 @@ pub const MLX_VLM_OPTIONS: &[OptionSpec] = &[
         "--vision-cache-size",
         OptionKind::Integer {
             min: 0,
-            max: 10_000,
+            max: I32,
             choices: None,
             sentinel_values: None,
         },
@@ -111,7 +111,7 @@ pub const MLX_VLM_OPTIONS: &[OptionSpec] = &[
         "--max-num-seqs",
         OptionKind::Integer {
             min: 1,
-            max: 65_536,
+            max: I32,
             choices: None,
             sentinel_values: None,
         },
@@ -151,7 +151,7 @@ pub const MLX_VLM_OPTIONS: &[OptionSpec] = &[
         "--draft-block-size",
         OptionKind::Integer {
             min: 1,
-            max: 4096,
+            max: I32,
             choices: None,
             sentinel_values: None,
         },
@@ -162,7 +162,7 @@ pub const MLX_VLM_OPTIONS: &[OptionSpec] = &[
         "temperature",
         OptionKind::Number {
             min: 0.0,
-            max: 100.0,
+            max: f64::MAX,
             min_exclusive: false,
             max_exclusive: false,
         },
@@ -206,7 +206,7 @@ pub const MLX_VLM_OPTIONS: &[OptionSpec] = &[
         "repetition_penalty",
         OptionKind::Number {
             min: 0.0,
-            max: 100.0,
+            max: f64::MAX,
             min_exclusive: false,
             max_exclusive: false,
         },

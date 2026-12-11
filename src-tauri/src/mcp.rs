@@ -16,12 +16,8 @@ use tokio::time::timeout;
 const MCP_FILE: &str = "mcp-servers.json";
 const LAUNCH_APPROVAL_FILE: &str = "mcp-launch-approvals.json";
 const RPC_TIMEOUT: Duration = Duration::from_secs(15);
-const MAX_RPC_LINE: usize = 1024 * 1024;
-// Pagination shares the per-response byte budget rather than multiplying it.
-const MAX_TOOL_LIST_BYTES: usize = MAX_RPC_LINE;
-const MAX_TOOL_LIST_PAGES: usize = 64;
-const MAX_LISTED_TOOLS: usize = 4096;
-const MAX_TOOL_ARGUMENT_BYTES: usize = 256 * 1024;
+// MCP responses, tool lists and tool arguments carry no size or count
+// ceiling: a tool's output and a model's arguments are passed through whole.
 const MAX_APPROVAL_DESCRIPTION_BYTES: usize = 4096;
 const APPROVAL_TRUNCATION_SUFFIX: &str = "\n…";
 const PROTOCOL_VERSION: &str = "2024-11-05";
@@ -221,16 +217,6 @@ async fn save_servers_to_path(servers: &[McpServer], path: PathBuf) -> Result<()
 
 fn config_lock() -> &'static tokio::sync::Mutex<()> {
     CONFIG_LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
-}
-
-fn append_bounded_line(target: &mut Vec<u8>, bytes: &[u8]) -> Result<(), AppError> {
-    if target.len().saturating_add(bytes.len()) > MAX_RPC_LINE {
-        return Err(AppError::validation(
-            "MCP response exceeded the 1 MiB safety limit",
-        ));
-    }
-    target.extend_from_slice(bytes);
-    Ok(())
 }
 
 fn inherited_environment() -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
@@ -567,9 +553,7 @@ async fn write_line(stdin: &mut ChildStdin, message: Value) -> Result<(), AppErr
     .map_err(|_| AppError::timeout("MCP request write timed out after 15 seconds"))?
 }
 
-async fn read_bounded_line(
-    reader: &mut BufReader<ChildStdout>,
-) -> Result<Option<String>, AppError> {
+async fn read_line(reader: &mut BufReader<ChildStdout>) -> Result<Option<String>, AppError> {
     let mut bytes = Vec::new();
     loop {
         let buffer = reader
@@ -586,7 +570,7 @@ async fn read_bounded_line(
         }
         let newline = buffer.iter().position(|byte| *byte == b'\n');
         let take = newline.map_or(buffer.len(), |index| index + 1);
-        append_bounded_line(&mut bytes, &buffer[..take])?;
+        bytes.extend_from_slice(&buffer[..take]);
         reader.consume(take);
         if newline.is_some() {
             return String::from_utf8(bytes).map(Some).map_err(|error| {
@@ -596,44 +580,39 @@ async fn read_bounded_line(
     }
 }
 
+/// Read the response to a handshake or listing request, which a working
+/// server answers promptly.
 async fn read_response(reader: &mut BufReader<ChildStdout>, id: u64) -> Result<Value, AppError> {
-    read_response_with_size(reader, id)
+    timeout(RPC_TIMEOUT, read_response_unbounded(reader, id))
         .await
-        .map(|(result, _)| result)
+        .map_err(|_| AppError::timeout("MCP request timed out after 15 seconds"))?
 }
 
-async fn read_response_with_size(
+/// Read a response with no deadline. A tool runs for as long as its work
+/// takes; the caller stops it through cancellation.
+async fn read_response_unbounded(
     reader: &mut BufReader<ChildStdout>,
     id: u64,
-) -> Result<(Value, usize), AppError> {
-    let read = timeout(RPC_TIMEOUT, async {
-        loop {
-            let Some(line) = read_bounded_line(reader).await? else {
-                return Err(AppError::unavailable(
-                    "MCP server closed stdout before responding",
-                ));
-            };
-            let mut message: Value = serde_json::from_str(&line).map_err(|error| {
-                AppError::validation(format!("MCP returned invalid JSON: {error}"))
-            })?;
-            if message.get("id").and_then(Value::as_u64) != Some(id) {
-                continue;
-            }
-            if let Some(error) = message.get("error") {
-                return Err(AppError::internal(format!("MCP request failed: {error}")));
-            }
-            return Ok((
-                message
-                    .as_object_mut()
-                    .and_then(|object| object.remove("result"))
-                    .unwrap_or(Value::Null),
-                line.len(),
+) -> Result<Value, AppError> {
+    loop {
+        let Some(line) = read_line(reader).await? else {
+            return Err(AppError::unavailable(
+                "MCP server closed stdout before responding",
             ));
+        };
+        let mut message: Value = serde_json::from_str(&line)
+            .map_err(|error| AppError::validation(format!("MCP returned invalid JSON: {error}")))?;
+        if message.get("id").and_then(Value::as_u64) != Some(id) {
+            continue;
         }
-    })
-    .await
-    .map_err(|_| AppError::timeout("MCP request timed out after 15 seconds"))?;
-    read
+        if let Some(error) = message.get("error") {
+            return Err(AppError::internal(format!("MCP request failed: {error}")));
+        }
+        return Ok(message
+            .as_object_mut()
+            .and_then(|object| object.remove("result"))
+            .unwrap_or(Value::Null));
+    }
 }
 
 async fn close_session(mut session: McpSession) {
@@ -715,20 +694,13 @@ async fn send_tools_request(session: &mut McpSession) -> Result<Vec<Value>, AppE
     let mut tools = Vec::new();
     let mut cursor = None;
     let mut seen_cursors = BTreeSet::new();
-    let mut bytes = 0_usize;
-    for _ in 0..MAX_TOOL_LIST_PAGES {
+    loop {
         let id = session.next_request_id();
         let params = cursor
             .as_ref()
             .map_or_else(|| json!({}), |cursor| json!({"cursor": cursor}));
         send_message(&mut session.stdin, id, "tools/list", params).await?;
-        let (mut result, response_bytes) = read_response_with_size(&mut session.stdout, id).await?;
-        bytes = bytes.saturating_add(response_bytes);
-        if bytes > MAX_TOOL_LIST_BYTES {
-            return Err(AppError::validation(
-                "MCP tools/list exceeded the 1 MiB aggregate safety limit",
-            ));
-        }
+        let mut result = read_response(&mut session.stdout, id).await?;
         let page = result
             .as_object_mut()
             .and_then(|object| object.remove("tools"))
@@ -737,11 +709,6 @@ async fn send_tools_request(session: &mut McpSession) -> Result<Vec<Value>, AppE
                 _ => None,
             })
             .ok_or_else(|| AppError::validation("MCP tools/list returned no tools array"))?;
-        if tools.len().saturating_add(page.len()) > MAX_LISTED_TOOLS {
-            return Err(AppError::validation(
-                "MCP tools/list exceeded the 4096 tool safety limit",
-            ));
-        }
         tools.extend(page);
         match result.get("nextCursor") {
             None | Some(Value::Null) => return Ok(tools),
@@ -760,9 +727,6 @@ async fn send_tools_request(session: &mut McpSession) -> Result<Vec<Value>, AppE
             }
         }
     }
-    Err(AppError::validation(
-        "MCP tools/list exceeded the 64 page safety limit",
-    ))
 }
 
 fn validate_tool_arguments(schema: &Value, arguments: &Value) -> Result<(), AppError> {
@@ -898,11 +862,7 @@ pub async fn call_tool_with_id(
     let serialized_arguments = serde_json::to_string(&arguments).map_err(|error| {
         AppError::internal(format!("cannot encode MCP tool arguments: {error}"))
     })?;
-    if serialized_arguments.len() > MAX_TOOL_ARGUMENT_BYTES {
-        return Err(AppError::validation(
-            "MCP tool arguments exceed the 256 KiB safety limit",
-        ));
-    }
+
     let server = cancel
         .guard(load_servers())
         .await??
@@ -966,7 +926,7 @@ where
             json!({"name": name, "arguments": arguments}),
         )
         .await?;
-        read_response(&mut session.stdout, request_id).await
+        read_response_unbounded(&mut session.stdout, request_id).await
     };
     let result = cancel.guard(work).await.and_then(|result| result);
     close_session(session).await;
@@ -983,7 +943,6 @@ enum CallSlot {
 
 const CANCELLED_CALL_RETENTION: Duration = Duration::from_secs(60);
 const MAX_CANCELLED_CALLS: usize = 256;
-const MAX_ACTIVE_CALLS: usize = 32;
 
 fn tool_calls() -> &'static std::sync::Mutex<HashMap<String, CallSlot>> {
     static CALLS: OnceLock<std::sync::Mutex<HashMap<String, CallSlot>>> = OnceLock::new();
@@ -1094,16 +1053,6 @@ fn admit_call(
             Err(AppError::cancelled(TOOL_CALL_CANCELLED))
         }
         None => {
-            let active = calls
-                .values()
-                .filter(|slot| matches!(slot, CallSlot::Active(_)))
-                .count();
-            // Each running call owns an MCP server process.
-            if active >= MAX_ACTIVE_CALLS {
-                return Err(AppError::busy(
-                    "too many MCP tool calls are already running",
-                ));
-            }
             let (sender, receiver) = tokio::sync::watch::channel(false);
             calls.insert(call_id.to_string(), CallSlot::Active(sender));
             Ok(receiver)

@@ -51,8 +51,8 @@ export type NormalizedStreamEvent =
   | { type: "stats"; usage?: StreamUsage; timings?: StreamTimings; metrics?: StreamMetrics }
   | { type: "completed"; finishReason?: string | null; usage?: StreamUsage; timings?: StreamTimings; metrics?: StreamMetrics };
 
-const MAX_SSE_FRAME_CHARS = 4 * 1024 * 1024;
-const MAX_STREAM_RESULT_CHARS = 16 * 1024 * 1024;
+// Neither one SSE frame nor the whole streamed answer is capped: a model's
+// output and its tool-call arguments are read whole.
 
 type JsonRecord = Record<string, unknown>;
 
@@ -87,9 +87,6 @@ export class SseParser {
 
   push(chunk: string): boolean {
     if (this.finished) return true;
-    if (this.buffer.length + chunk.length > MAX_SSE_FRAME_CHARS) {
-      throw new Error("SSE frame exceeds the configured size limit.");
-    }
     this.buffer += chunk;
     const lines = this.buffer.split("\n");
     this.buffer = lines.pop() ?? "";
@@ -160,9 +157,6 @@ export class SseParser {
       ? json.timings as StreamTimings : undefined;
     const metrics = json.metrics && typeof json.metrics === "object" && !Array.isArray(json.metrics)
       ? json.metrics as StreamMetrics : undefined;
-    if (this.result.length + content.length > MAX_STREAM_RESULT_CHARS) {
-      throw new Error("The streamed response exceeds the configured size limit.");
-    }
     if (reasoning || content || toolCalls.length || finishReason !== undefined || usage || timings || metrics) {
       this.onDelta({
         id: typeof json?.id === "string" ? json.id : undefined,

@@ -352,7 +352,7 @@ export default function ChatComposer({
   const hasUnresolvedTools = selectedTools.some(tool => !tool.resolved);
   // Attaching only edits the draft, which stays editable without a running
   // model; media that the model cannot take is refused with its own message.
-  const attachBlocked = controlsLocked || attachmentStatus === "reading" || (documents.length >= 4 && attachments.length >= 4);
+  const attachBlocked = controlsLocked || attachmentStatus === "reading";
 
   const buildMcpPalette = (filterQuery: string, inline: boolean): PaletteDescriptor => {
     const needle = filterQuery.trim().toLowerCase();

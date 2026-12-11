@@ -368,7 +368,6 @@ if (message.method === 'initialize') result = {};
 else if (message.method === 'tools/list') {
     const cursor = message.params.cursor;
     if (mode === 'repeated-cursor') result = { tools: [], nextCursor: 'same' };
-    else if (mode === 'page-limit') result = { tools: [], nextCursor: String(Number(cursor ?? 0) + 1) };
     else if (mode === 'tool-limit') result = { tools: Array.from({ length: 4097 }, (_, i) => ({ name: `tool-${i}` })) };
     else if (mode === 'byte-limit') result = { tools: [{ name: 'large', description: 'x'.repeat(600000) }], ...(cursor === undefined ? { nextCursor: 'second' } : {}) };
     else if (cursor === undefined) result = { tools: [{ name: 'first' }], nextCursor: 'second' };
@@ -383,28 +382,18 @@ if (result !== undefined) process.stdout.write(JSON.stringify({ jsonrpc: '2.0', 
 
 #[cfg(any(windows, unix))]
 #[tokio::test]
-async fn paginated_tools_reject_repeated_cursors_and_bound_aggregate_work() {
-    for (mode, message, list_requests) in [
+async fn paginated_tools_reject_repeated_cursors_but_not_large_listings() {
+    // Listings past the former 4096-tool and 1 MiB ceilings are read to the
+    // end; the call then fails only because the requested tool is absent.
+    let absent = "MCP tool 'second' is not declared by the server";
+    for (mode, error, list_requests) in [
         (
             "repeated-cursor",
-            "MCP tools/list repeated a pagination cursor",
+            AppError::validation("MCP tools/list repeated a pagination cursor"),
             2,
         ),
-        (
-            "page-limit",
-            "MCP tools/list exceeded the 64 page safety limit",
-            64,
-        ),
-        (
-            "tool-limit",
-            "MCP tools/list exceeded the 4096 tool safety limit",
-            1,
-        ),
-        (
-            "byte-limit",
-            "MCP tools/list exceeded the 1 MiB aggregate safety limit",
-            2,
-        ),
+        ("tool-limit", AppError::not_found(absent), 1),
+        ("byte-limit", AppError::not_found(absent), 2),
     ] {
         let fixture = LifecycleFixture::new();
         let candidate = paginated_tools_fixture(&fixture.0, mode);
@@ -417,7 +406,7 @@ async fn paginated_tools_reject_repeated_cursors_and_bound_aggregate_work() {
             Duration::from_secs(60),
         )
         .await;
-        assert_eq!(result, Err(AppError::validation(message)), "{mode}");
+        assert_eq!(result, Err(error), "{mode}");
         let requests = recorded_requests(&fixture.0);
         assert_eq!(
             requests
@@ -465,7 +454,7 @@ fn handshake_requests() -> [Value; 3] {
 
 #[cfg(any(windows, unix))]
 #[tokio::test]
-async fn responses_keep_numeric_id_error_precedence_null_and_line_limits() {
+async fn responses_keep_numeric_id_error_precedence_null_and_long_lines() {
     let ok = |result: Value| Ok::<Value, AppError>(result);
     let string_line = |padding: usize| {
         let mut line = br#"{"id":2,"result":""#.to_vec();
@@ -551,14 +540,9 @@ async fn responses_keep_numeric_id_error_precedence_null_and_line_limits() {
             ok(json!("no newline")),
         ),
         (
-            "exactly 1 MiB including LF",
-            string_line(MAX_RPC_LINE - framing),
-            ok(Value::String("x".repeat(MAX_RPC_LINE - framing))),
-        ),
-        (
-            "one byte over 1 MiB",
-            string_line(MAX_RPC_LINE - framing + 1),
-            Err(AppError::validation("MCP response exceeded the 1 MiB safety limit")),
+            "past the former 1 MiB line limit",
+            string_line(2 * 1024 * 1024 - framing),
+            ok(Value::String("x".repeat(2 * 1024 * 1024 - framing))),
         ),
         (
             "invalid UTF-8",
@@ -940,24 +924,20 @@ async fn stop_closes_the_native_approval_dialog_and_never_sends_tools_call() {
 }
 
 #[test]
-fn running_calls_and_cancel_records_stay_bounded() {
+fn cancel_records_stay_bounded_while_running_calls_are_not_capped() {
     let mut calls = HashMap::new();
     for index in 0..MAX_CANCELLED_CALLS + 5 {
         record_cancel(&mut calls, &format!("stopped-{index}"));
         assert!(calls.len() <= MAX_CANCELLED_CALLS);
     }
     assert!(calls.contains_key(&format!("stopped-{}", MAX_CANCELLED_CALLS + 4)));
+    // Running calls are not capped: past the former limit of 32 each one is
+    // still admitted.
     let mut receivers = Vec::new();
-    for index in 0..MAX_ACTIVE_CALLS {
+    for index in 0..33 {
         receivers.push(admit_call(&mut calls, &format!("running-{index}")).unwrap());
     }
-    assert_eq!(
-        admit_call(&mut calls, "one-too-many").err(),
-        Some(AppError::busy(
-            "too many MCP tool calls are already running"
-        ))
-    );
-    // A cancel recorded for a waiting call is still honoured at the limit.
+    // A cancel recorded for a waiting call is still honoured.
     assert_eq!(
         admit_call(&mut calls, &format!("stopped-{}", MAX_CANCELLED_CALLS + 4)).err(),
         Some(AppError::cancelled(TOOL_CALL_CANCELLED))
@@ -1510,13 +1490,6 @@ fn inherited_environment_excludes_common_secret_names() {
     assert!(!names.iter().any(|name| name.contains("TOKEN")));
     assert!(!names.iter().any(|name| name.contains("API_KEY")));
     assert!(!names.iter().any(|name| name.contains("PASSWORD")));
-}
-
-#[test]
-fn bounded_line_accumulator_rejects_over_limit_payloads() {
-    let mut line = vec![b'x'; MAX_RPC_LINE - 1];
-    assert!(append_bounded_line(&mut line, b"\n").is_ok());
-    assert!(append_bounded_line(&mut line, b"x").is_err());
 }
 
 #[test]

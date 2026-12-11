@@ -1074,14 +1074,11 @@ export default {
   chat: {
     ...english.chat,
     "unsupportedAttachment": "실행 중인 모델이 첨부된 입력 중 하나를 지원하지 않습니다.",
-    "documentChunksLimited": "처음 {count}개 문서 청크만 검색했으며 첨부 문서의 나머지 부분은 포함하지 않았습니다.",
     "historyTrimmed": "설정된 컨텍스트 범위를 지키기 위해 이전 메시지를 이번 요청에서 제외했습니다.",
-    "mcpLoopLimit": "MCP 도구 반복 한도에 도달했습니다(응답당 4회).",
     "mcpCallFailed": "MCP 도구 호출 실패: {error}",
     "mcpCallRejected": "사용자가 MCP 도구 호출을 거부했습니다.",
     "attachmentError": "파일 첨부 실패: {error}",
-    "attachmentDocumentLimit": "메시지당 문서는 최대 4개까지 첨부할 수 있습니다.",
-    "attachmentMediaLimit": "메시지당 미디어 파일은 최대 4개까지 첨부할 수 있습니다.",
+    "attachmentNotAdded": "첨부를 추가하지 못했습니다.",
     "attachmentAudioUnsupported": "실행 중인 모델은 오디오 입력을 지원하지 않습니다. 로컬 음성 전사 세션을 선택하면 출처가 표시된 텍스트로 전사 내용을 삽입합니다.",
     "attachmentVideoUnsupported": "실행 중인 모델은 비디오 입력을 지원하지 않습니다. 이미지 지원 모델을 사용하면 추출한 프레임을 보낼 수 있습니다.",
     "attachmentImageUnsupported": "실행 중인 모델은 이미지 입력을 지원하지 않습니다.",
@@ -1197,7 +1194,7 @@ export default {
     "noMcpToolMatches": "검색어와 일치하는 MCP 도구가 없습니다.",
     "selectAll": "모두 선택",
     "clearAll": "모두 해제",
-    "attachmentPasteTooLarge": "붙여넣은 이미지는 20 MiB 이하여야 합니다.",
+    "attachmentPasteEmpty": "붙여넣은 이미지가 비어 있습니다.",
     "attachmentPasteUnsupported": "PNG, JPEG, WebP 이미지만 붙여넣을 수 있습니다.",
     "generating": "생성 중"
   }

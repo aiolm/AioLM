@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { buildDocumentContext, buildVectorDocumentContext, documentChunksExceedSearchLimit, estimateTextTokens, MAX_SEARCHABLE_DOCUMENT_CHUNKS, rankDocumentChunks, splitDocumentChunks } from "../../src/features/chat/chatUtils.ts";
+import { buildDocumentContext, buildVectorDocumentContext, estimateTextTokens, rankDocumentChunks, splitDocumentChunks } from "../../src/features/chat/chatUtils.ts";
 import type { DocumentAttachment } from "../../src/shared/api/mediaTypes.ts";
 import { defined } from "../../src/testing/assertDefined.ts";
 
@@ -50,11 +50,10 @@ test("document context contracts", async () => {
   }
   assert.equal(estimateTextTokens('A'.repeat(4) + 'é'.repeat(5) + '한'.repeat(9) + '😀'.repeat(5)), 10);
 
-  // A document past the 64-chunk (~115KB at the default 1800-char chunk size)
-  // vector-search limit must be flagged so the UI can warn the user instead of
-  // silently dropping the tail of the document from retrieval.
-  const oversizedDocument: DocumentAttachment = { name: "big.md", path: "C:/safe/big.md", text: "x".repeat(200_000) };
-  assert.equal(splitDocumentChunks([oversizedDocument]).length > MAX_SEARCHABLE_DOCUMENT_CHUNKS, true);
-  assert.equal(documentChunksExceedSearchLimit([oversizedDocument]), true);
-  assert.equal(documentChunksExceedSearchLimit([document]), false);
+  // Vector search covers every chunk, so a document past the former 64-chunk
+  // limit is split whole and its tail stays searchable.
+  const largeDocument: DocumentAttachment = { name: "big.md", path: "C:/safe/big.md", text: "x".repeat(200_000) };
+  const largeChunks = splitDocumentChunks([largeDocument]);
+  assert.equal(largeChunks.length, Math.ceil(200_000 / 1800));
+  assert.equal(largeChunks.at(-1)?.offset, (largeChunks.length - 1) * 1800);
 });

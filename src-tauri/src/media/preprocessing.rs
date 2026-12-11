@@ -21,15 +21,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Highest sampled stills per video (matches the four-media-parts chat bound).
+/// Sampled stills per video: the sampling density of the preprocessing
+/// route, not a bound on how many media parts a message may carry.
 pub const MAX_VIDEO_FRAMES: usize = 4;
 /// Minimum source seconds between selected frames.
 pub const FRAME_INTERVAL_SECS: f64 = 5.0;
 /// Longest `ffmpeg` frame extraction may run before it is killed.
 pub const FFMPEG_TIMEOUT_SECS: u64 = 120;
-/// Largest single extracted frame image (10 MiB keeps four frames well under
-/// the 128 MiB decoded-media message bound even after base64 expansion).
-pub const MAX_FRAME_BYTES: u64 = 10 * 1024 * 1024;
 
 #[derive(serde::Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -84,7 +82,7 @@ pub fn resolve_owned_video(reference: &str) -> Result<PathBuf, AppError> {
 
 /// Validate one extracted frame before it is imported as an image part:
 /// it must be a nonempty regular file inside `temp_dir` with an image
-/// extension and within `MAX_FRAME_BYTES`.
+/// extension.
 pub fn validate_frame_output(path: &Path, temp_dir: &Path) -> Result<u64, AppError> {
     let metadata = std::fs::symlink_metadata(path)
         .map_err(|error| AppError::io("sampled frame is missing", &error))?;
@@ -117,15 +115,8 @@ pub fn validate_frame_output(path: &Path, temp_dir: &Path) -> Result<u64, AppErr
     if metadata.file_type().is_symlink() || !metadata.is_file() {
         return Err(AppError::validation("sampled frame was replaced by a link"));
     }
-    if metadata.len() == 0 || metadata.len() > MAX_FRAME_BYTES {
-        return Err(AppError::validation(
-            "sampled frame must be nonempty and at most 10 MiB",
-        ));
-    }
-    if metadata.len() > super::MAX_MEDIA_BYTES {
-        return Err(AppError::validation(
-            "sampled frame exceeds the media store limit",
-        ));
+    if metadata.len() == 0 {
+        return Err(AppError::validation("sampled frame is empty"));
     }
     Ok(metadata.len())
 }
@@ -328,14 +319,13 @@ fn extract_inner(
         std::fs::File::create(&snapshot).map_err(|error| AppError::from_io(&error))?;
     let mut hasher = Sha256::new();
     let mut file = std::fs::File::open(&source).map_err(|error| AppError::from_io(&error))?;
-    let mut bounded = (&mut file).take(super::MAX_MEDIA_BYTES + 1);
     let mut checked: u64 = 0;
     let mut chunk = [0u8; 64 * 1024];
     loop {
         if cancel.load(Ordering::Acquire) {
             return Err(AppError::cancelled("video frame extraction cancelled"));
         }
-        let read = bounded
+        let read = file
             .read(&mut chunk)
             .map_err(|error| AppError::from_io(&error))?;
         if read == 0 {
@@ -347,10 +337,8 @@ fn extract_inner(
             .map_err(|error| AppError::from_io(&error))?;
         hasher.update(&chunk[..read]);
     }
-    if checked == 0 || checked > super::MAX_MEDIA_BYTES {
-        return Err(AppError::validation(
-            "stored media must be nonempty and at most 64 MiB",
-        ));
+    if checked == 0 {
+        return Err(AppError::validation("stored media is empty"));
     }
     if format!("{:x}", hasher.finalize()) != expected.to_ascii_lowercase() {
         return Err(AppError::validation(
@@ -611,10 +599,8 @@ mod tests {
         fn import(&self) -> impl Fn(&Path) -> Result<String, AppError> + '_ {
             |path: &Path| {
                 let bytes = std::fs::read(path).map_err(|error| AppError::from_io(&error))?;
-                if bytes.is_empty() || bytes.len() as u64 > MAX_FRAME_BYTES {
-                    return Err(AppError::validation(
-                        "sampled frame must be nonempty and at most 10 MiB",
-                    ));
+                if bytes.is_empty() {
+                    return Err(AppError::validation("sampled frame is empty"));
                 }
                 Ok(format!("{:x}.jpg", Sha256::digest(&bytes)))
             }
@@ -1054,10 +1040,7 @@ mod tests {
         std::fs::write(&empty, b"").unwrap();
         let error = validate_frame_output(&empty, &root).unwrap_err();
         assert_eq!(error.kind, ErrorKind::Validation);
-        assert_eq!(
-            error.message,
-            "sampled frame must be nonempty and at most 10 MiB"
-        );
+        assert_eq!(error.message, "sampled frame is empty");
         let error = validate_frame_output(&root.join("missing.jpg"), &root).unwrap_err();
         assert_eq!(error.kind, ErrorKind::NotFound);
         assert!(error.message.starts_with("sampled frame is missing: "));

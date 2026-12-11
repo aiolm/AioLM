@@ -45,8 +45,11 @@ test("chat stream contracts", async () => {
   await assert.rejects(() => consumeChatStream(failedStream, () => undefined));
   assert.equal(failedStream.locked, false, "failed chat releases its stream reader");
 
-  const oversizedFrame = `data: ${"x".repeat(5 * 1024 * 1024)}`;
-  assert.throws(() => new SseParser(() => undefined).push(oversizedFrame), /SSE frame exceeds/);
+  // A frame past the former 4M-character limit is read whole.
+  const longContent = "x".repeat(5 * 1024 * 1024);
+  const longParser = new SseParser(() => undefined);
+  longParser.push(frame(longContent));
+  assert.equal(longParser.value(), longContent);
 
   const oversizedErrorBody = new ReadableStream<Uint8Array>({
     start(controller) {

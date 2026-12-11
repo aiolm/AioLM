@@ -457,18 +457,16 @@ fn media_references_must_be_matching_data_uris_or_remote_urls() {
         )
         .unwrap_or_else(|error| panic!("{part}: {error:?}"));
     }
-    let five = json!({"messages":[{"role":"user","content":(0..5).map(|_| json!({"type":"image_url","image_url":{"url":"https://example.com/a.png"}})).collect::<Vec<_>>()}]});
-    assert_eq!(
-        adapt_request(
-            &engine,
-            "chat/completions",
-            &mut five.clone(),
-            RequestDefaultsPolicy::Apply
-        )
-        .unwrap_err()
-        .code,
-        "media_limit"
-    );
+    // A compacted history can fold many earlier screenshots into one message;
+    // the media count alone never rejects it.
+    let mut many = json!({"messages":[{"role":"user","content":(0..8).map(|_| json!({"type":"image_url","image_url":{"url":"data:image/png;base64,AA=="}})).collect::<Vec<_>>()}]});
+    adapt_request(
+        &engine,
+        "chat/completions",
+        &mut many,
+        RequestDefaultsPolicy::Apply,
+    )
+    .unwrap();
 }
 
 #[test]
@@ -667,7 +665,7 @@ fn tasks_route_chat_and_embeddings_to_the_session_that_serves_them() {
 }
 
 #[test]
-fn embedding_media_share_one_budget_while_chat_messages_have_separate_budgets() {
+fn embedding_inputs_and_chat_messages_carry_any_number_of_media_parts() {
     let engine = info(ProviderId::Vllm, all_inputs());
     let image = json!({"type":"image_url","image_url":{"url":"https://example.com/a.png"}});
     let mut single = json!({"input":image.clone()});
@@ -704,24 +702,17 @@ fn embedding_media_share_one_budget_while_chat_messages_have_separate_budgets() 
 
     let mut five = input.clone();
     five.as_array_mut().unwrap().push(image.clone());
-    let mut embedding = json!({"input":five});
-    let before = embedding.clone();
-    assert_eq!(
-        adapt_request(
-            &engine,
-            "embeddings",
-            &mut embedding,
-            RequestDefaultsPolicy::Apply
-        )
-        .unwrap_err(),
-        adapt_error(
-            "media_limit",
-            "Each message accepts up to four media files and 128 MiB of decoded media."
-        )
-    );
-    assert_eq!(embedding, before);
+    let mut embedding = json!({"input":five.clone()});
+    adapt_request(
+        &engine,
+        "embeddings",
+        &mut embedding,
+        RequestDefaultsPolicy::Apply,
+    )
+    .unwrap();
+    assert_eq!(embedding["input"], five);
 
-    let parts = vec![image; 4];
+    let parts = vec![image; 6];
     let mut chat = json!({"messages":[
         {"role":"user","content":parts.clone()},
         {"role":"user","content":parts.clone()}
@@ -1192,8 +1183,7 @@ fn normalizes_output_text_and_refusal_parts_and_tolerates_whitespace_unpadded_ba
             &mut empty_media,
             RequestDefaultsPolicy::Apply,
         )
-        .unwrap_err()
-        .code,
-        "media_limit"
+        .unwrap_err(),
+        adapt_error("invalid_media", "Media data is empty.")
     );
 }

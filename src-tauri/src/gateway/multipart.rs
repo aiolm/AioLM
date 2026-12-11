@@ -4,9 +4,7 @@ use serde_json::{Map, Value};
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-const MAX_PARTS: usize = 32;
 const MAX_PART_HEADERS: usize = 8192;
-const MAX_TEXT_BYTES: usize = 64 * 1024;
 
 pub(super) struct AudioForm {
     boundary: String,
@@ -113,8 +111,7 @@ impl AudioForm {
         let mut names = BTreeSet::new();
         let mut file = None;
         let mut file_headers = None;
-        let mut ended = false;
-        for _ in 0..MAX_PARTS {
+        loop {
             let header_end = find(&bytes[cursor..], b"\r\n\r\n")
                 .filter(|length| *length <= MAX_PART_HEADERS)
                 .ok_or("multipart part headers are missing or too large")?;
@@ -169,8 +166,8 @@ impl AudioForm {
                 file = Some(value.to_vec());
                 file_headers = Some(headers.to_vec());
             } else {
-                if parameter(&disposition, "filename")?.is_some() || value.len() > MAX_TEXT_BYTES {
-                    return Err("audio form text field is a file or exceeds its size limit".into());
+                if parameter(&disposition, "filename")?.is_some() {
+                    return Err("audio form text field is a file".into());
                 }
                 let text =
                     std::str::from_utf8(value).map_err(|_| "audio form field is not UTF-8")?;
@@ -196,13 +193,9 @@ impl AudioForm {
                 if !tail.is_empty() && tail != b"\r\n" {
                     return Err("unexpected data after multipart closing boundary".into());
                 }
-                ended = true;
                 break;
             }
             cursor += 2;
-        }
-        if !ended {
-            return Err("audio form has too many parts".into());
         }
         Ok(Self {
             boundary,

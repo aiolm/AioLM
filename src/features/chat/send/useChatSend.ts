@@ -14,7 +14,7 @@ import { registerSessionActivityCancel, setSessionActivity, trackSessionActivity
 import { notifyCompletion } from "../../../shared/lib/notifications";
 import { chatPersonalizationText, type ChatPersonalizationTextKey } from "../../../shared/i18n/chatPersonalizationText";
 import { translate } from "../../../shared/i18n/i18nUnified";
-import { answerSkillToolCall, hasPersonalization, MAX_SKILL_READS_PER_RESPONSE, SKILL_TOOL_NAME } from "../context/chatPersonalization";
+import { answerSkillToolCall, hasPersonalization, SKILL_TOOL_NAME } from "../context/chatPersonalization";
 import { canPrepareAttachment } from '../media/mediaPreprocessing';
 import { useChatToolApproval } from "./useChatToolApproval";
 import { useChatStreamingDraft } from "./useChatStreamingDraft";
@@ -85,8 +85,6 @@ export function useChatSend({
   const ctrlRef = useRef<AbortController | null>(null);
   const turnGeneration = useRef(0);
   const { failedRef, lastMessage, supersededRef, saved, retryToolMatch, retryToolsMissing, canRetry, retryUnavailable } = useChatRetryState(msgs, mcpDefinitions, mcpEntryByFunctionName);
-  const toolRoundsRef = useRef(0);
-  const skillReadsRef = useRef(0);
   const historyConversionCacheRef = useRef<HistoryConversionCache | null>(null);
   if (historyConversionCacheRef.current === null) historyConversionCacheRef.current = createHistoryConversionCache();
   const turnRef = useRef<ChatTurnSnapshot | null>(null);
@@ -103,7 +101,7 @@ export function useChatSend({
     if (activity.started) endNativeActivity(activity.sessionId);
   };
   const { pendingToolCall, setPendingToolCall, toolCallInProgress, setToolCallInProgress, approvePendingTool, rejectPendingTool } = useChatToolApproval({
-    phase, ctrlRef, turnGeneration, failedRef, turnRef, toolRoundsRef, skillReadsRef,
+    phase, ctrlRef, turnGeneration, failedRef, turnRef,
     releaseActivity, setAborting, setPhase, setMsgs, setError, locale,
     sendFollowup: history => send(false, history),
   });
@@ -118,8 +116,6 @@ export function useChatSend({
     setPendingToolCall(null);
     turnRef.current = null;
     failedRef.current = null;
-    toolRoundsRef.current = 0;
-    skillReadsRef.current = 0;
     setMsgs((current) => {
       const last = current[current.length - 1];
       if (last?.role !== "assistant") return current;
@@ -134,7 +130,6 @@ export function useChatSend({
   // MCP follow-up sends carry no documents of their own, so this tracks whether the
   // turn's original message hit the search limit and keeps that warning visible
   // across follow-up rounds until a new user message (or thread switch) resets it.
-  const documentTruncationRef = useRef(false);
 
   useEffect(() => {
     const releaseOnTearDown = () => {
@@ -166,7 +161,6 @@ export function useChatSend({
     failedRef.current = null;
     supersededRef.current = null;
     setError(null);
-    documentTruncationRef.current = false;
     setContextWarning(null);
     setPersonalizationWarnings([]);
     setContextSources([]);
@@ -199,9 +193,6 @@ export function useChatSend({
       supersededRef.current = null;
       streamRef.current = { assistant: "", reasoning: "", toolCalls: [] };
       metricsRef.current = { preparationStartedAt: 0 };
-      toolRoundsRef.current = 0;
-      skillReadsRef.current = 0;
-      documentTruncationRef.current = false;
       setPendingToolCall(null);
       setToolCallInProgress(false);
       setStreamingDraft(null);
@@ -295,9 +286,6 @@ export function useChatSend({
       // this session only: until the new request is issued nothing replaces it,
       // so the saved copy stays for a later restart or conversation switch.
       if (!retry) supersededRef.current = lastMessage ?? null;
-      toolRoundsRef.current = 0;
-      skillReadsRef.current = 0;
-      documentTruncationRef.current = false;
       const config = structuredClone(effectiveConfig ?? store.cfg);
       const profile = modelProfile !== undefined ? modelProfile : config ? requestProfileFromApplication(appliedProfile(config, sessionId)) : null;
       turnRef.current = {
@@ -359,16 +347,15 @@ export function useChatSend({
         images = await prepareTurnMedia(turn, images, controller.signal);
         await prepareTurnSkills(turn, skillIds, retry, failed, controller.signal, locale);
       }
-      const { documentContext, retrievalSources, retrievalCitations, documentChunksTruncated } = await retrieveTurnDocuments(turn, pendingDocuments, text, controller.signal);
+      const { documentContext, retrievalSources, retrievalCitations } = await retrieveTurnDocuments(turn, pendingDocuments, text, controller.signal);
       controller.signal.throwIfAborted();
-      if (documentChunksTruncated) documentTruncationRef.current = true;
       setContextSources(retrievalSources);
       const historySourceMsgs = regenerate ? msgs.slice(0, -2) : msgs;
       const { bounded, runtimeContext, maxContextTokens, warnings, personalizationWarnings: turnPersonalizationWarnings, sampling } = buildTurnRequest({
         turn, text, images, documentContext,
         suppliedHistory: historyOverride ?? (retry && failed ? failed.history : undefined),
         msgs: historySourceMsgs, cache: historyConversionCacheRef.current!, toolFollowup,
-        documentChunksTruncated: documentTruncationRef.current, locale,
+        locale,
       });
       setContextWarning(warnings.length > 0 ? warnings.join(" ") : null);
       setPersonalizationWarnings(turnPersonalizationWarnings);
@@ -448,8 +435,6 @@ export function useChatSend({
         setStreamingDraft(null);
         if (toolCall.function.name === SKILL_TOOL_NAME && turn.personalization?.catalog.length && !turn.toolEntries.has(SKILL_TOOL_NAME)) {
           // Reading a listed SKILL.md is read-only, so it runs without the MCP approval step.
-          skillReadsRef.current += 1;
-          if (skillReadsRef.current > MAX_SKILL_READS_PER_RESPONSE) throw new Error(pt("skillReadLimit", { limit: MAX_SKILL_READS_PER_RESPONSE }));
           setPhase("preparing");
           const answer = await answerSkillToolCall(toolCall, turn.personalization);
           controller.signal.throwIfAborted();
@@ -464,8 +449,6 @@ export function useChatSend({
           awaitingTool = true;
           return;
         }
-        toolRoundsRef.current += 1;
-        if (toolRoundsRef.current > 4) throw new Error(translate(locale, "chat.mcpLoopLimit"));
         setPendingToolCall(resolveDetectedToolCall(toolCall, turn.toolEntries));
         awaitingTool = true;
         setPhase("idle");
@@ -493,8 +476,6 @@ export function useChatSend({
       setStreamingDraft(null);
       setError(null);
       failedRef.current = null;
-      toolRoundsRef.current = 0;
-      skillReadsRef.current = 0;
       setPhase("idle");
       // Only the turn's final answer is announced - after any MCP follow-up,
       // never for a tool request, a token limit, an error, a stop or an unmount.
@@ -529,8 +510,6 @@ export function useChatSend({
         setStreamingDraft(null);
       }
       if (isAbort) {
-        toolRoundsRef.current = 0;
-        skillReadsRef.current = 0;
         setPhase("idle");
       } else {
         setError(caught instanceof Error ? caught.message : String(caught));

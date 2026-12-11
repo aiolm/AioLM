@@ -16,25 +16,21 @@ import type { useServerOptions } from '../../tuning/useServerOptions';
 import { OptionFilterContext } from '../../tuning/OptionFilterContext';
 
 /**
- * Context beyond which an entry is a typo rather than an intent.
- *
- * Far past what any hardware can hold, so it never stands between a user and a
- * configuration llama.cpp would accept; it exists only so a pasted phone number
- * is caught here instead of at launch.
+ * The largest context the saved setting can hold (an unsigned 32-bit field).
+ * The model's trained length is not a ceiling: rope scaling runs a model past
+ * it, and what fits in memory is for the runtime to report at launch.
  */
-const CONTEXT_SANITY_MAX = 4_194_304;
+const CONTEXT_FIELD_MAX = 4_294_967_295;
 
 export type DraftPatch = (patch: Partial<AppConfig>) => void;
 
 /** All handlers edit an in-memory draft. Persistence belongs to the dialog's caller. */
 export default function DraftTuningEditor({
-  cfg, section = 'all', disabled, benchmark = false, runtime, contextLimit, onChange, onInvalid,
+  cfg, section = 'all', disabled, benchmark = false, runtime, onChange, onInvalid,
   systemPromptSlot, adaptersSlot, draftModelSlot, sectionLabels, extraSamplingMatch = false, extraAdaptersMatch = false,
   moreSamplingOpen, onMoreSamplingOpenChange,
 }: {
   cfg: AppConfig; section?: string; disabled: boolean; benchmark?: boolean;
-  /** Context the selected model was trained for, when its header states one. */
-  contextLimit?: number;
   runtime: ReturnType<typeof useServerOptions>; onChange: DraftPatch;
   onInvalid: (key: string, invalid: boolean) => void;
   systemPromptSlot?: ReactNode;
@@ -124,18 +120,12 @@ export default function DraftTuningEditor({
     ? 1 : Math.max(1, pairCandidate('ubatch_size', drafts) ?? display.ubatch_size);
   const effectiveBatch = pairCandidate('batch_size', numbers) ?? display.batch_size;
   /**
-   * The largest value a control accepts.
-   *
-   * Context is the one bound this app does not get to decide on its own. When
-   * the model's header states what it was trained for, that is the bound. When
-   * it does not — an unreadable header, a model not scanned yet — the app has no
-   * basis for a limit, and the catalogue's 131072 was a guess that refused
-   * perfectly loadable configurations; `CONTEXT_SANITY_MAX` only catches input
-   * that is garbage rather than large. A value already configured always
-   * qualifies: rejecting a setting for having been made is not validation.
+   * The largest value a control accepts. Context is bounded only by the
+   * field's type, never by the model's trained length or a guess at what is
+   * sensible.
    */
   const ceilingOf = (field: { key: string; max: number }) => {
-    if (field.key === 'ctx_size') return Math.max(contextLimit ?? CONTEXT_SANITY_MAX, Number(cfg.ctx_size) || 0);
+    if (field.key === 'ctx_size') return CONTEXT_FIELD_MAX;
     if (field.key === 'ubatch_size') return Math.min(field.max, effectiveBatch);
     return field.max;
   };

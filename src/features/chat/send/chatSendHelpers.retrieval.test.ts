@@ -2,8 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defined } from "../../../testing/assertDefined";
 import * as documentUtils from "../chatUtils";
 import {
-  buildDocumentContext, buildVectorDocumentRetrieval, documentChunksExceedSearchLimit,
-  MAX_SEARCHABLE_DOCUMENT_CHUNKS, rankVectorDocumentChunks, splitDocumentChunks,
+  buildDocumentContext, buildVectorDocumentRetrieval, rankVectorDocumentChunks, splitDocumentChunks,
 } from "../chatUtils";
 import { retrieveDocumentContext } from "./chatSendHelpers";
 import { embedText } from "../../../shared/api/index";
@@ -32,16 +31,6 @@ describe("bounded document chunking", () => {
     ];
     expect(splitDocumentChunks(documents, 2, 2).map((chunk) => chunk.text)).toEqual(["ab", "cd"]);
     expect(unreadText).not.toHaveBeenCalled();
-  });
-
-  it("counts partially filled chunks in each document at the search limit", () => {
-    const full = { name: "full.md", path: "/documents/full.md", text: "x".repeat(1800 * 63) };
-    const partial = { name: "partial.md", path: "/documents/partial.md", text: "x" };
-    expect(documentChunksExceedSearchLimit([full, partial])).toBe(false);
-    expect(documentChunksExceedSearchLimit([full, partial, partial])).toBe(true);
-    expect(documentChunksExceedSearchLimit([{ ...full, text: "x".repeat(1800 * 64) }])).toBe(false);
-    expect(documentChunksExceedSearchLimit([{ ...full, text: "x".repeat(1800 * 64 + 1) }])).toBe(true);
-    expect(documentChunksExceedSearchLimit([])).toBe(false);
   });
 });
 
@@ -109,8 +98,9 @@ describe("shared vector ranking", () => {
       retrievalCitations: [{ name: "notes.md", path: "/documents/notes.md", offset: 6, score: 0.7071 }],
     });
 
+    const costChunkCount = 64;
     const costChunks = splitDocumentChunks([
-      { name: "cost.md", path: "/documents/cost.md", text: "x".repeat(MAX_SEARCHABLE_DOCUMENT_CHUNKS) },
+      { name: "cost.md", path: "/documents/cost.md", text: "x".repeat(costChunkCount) },
     ], 1);
     const costVectors = costChunks.map(() => [1, 0, 0, 0]);
     const costBefore = structuredClone(costVectors);
@@ -132,7 +122,7 @@ describe("shared vector ranking", () => {
     expect(costVectors).toEqual(costBefore);
     expect(queryValues).toEqual([1, 0, 0, 0]);
     // Each chunk reads the query for its dot product; its shared norm is read once.
-    expect(queryReads).toBe((MAX_SEARCHABLE_DOCUMENT_CHUNKS + 1) * queryValues.length);
+    expect(queryReads).toBe((costChunkCount + 1) * queryValues.length);
   });
 
   it("preserves empty results when query vectors are unavailable", () => {
@@ -148,17 +138,17 @@ describe("document retrieval", () => {
     vi.mocked(saveDocumentVectors).mockResolvedValue(undefined);
   });
 
-  it("embeds and persists only the searchable prefix while keeping the truncation warning", async () => {
+  it("embeds and persists every chunk of a document past the former 64-chunk search limit", async () => {
     const document = { name: "large.md", path: "/documents/large.md", text: "x".repeat(200_000) };
+    const chunkCount = Math.ceil(200_000 / 1800);
     vi.mocked(embedText).mockImplementation(async (_url, _key, _model, texts) => texts.map(() => [1, 0]));
 
     const result = await retrieveDocumentContext([document], "question", "model", "test-key", "http://127.0.0.1:8080");
     const embeddedTexts = defined(vi.mocked(embedText).mock.calls[0])[3];
-    expect(embeddedTexts).toHaveLength(MAX_SEARCHABLE_DOCUMENT_CHUNKS + 1);
+    expect(embeddedTexts).toHaveLength(chunkCount + 1);
     expect(embeddedTexts[embeddedTexts.length - 1]).toBe("question");
-    expect(defined(vi.mocked(loadDocumentVectors).mock.calls[0])[1]).toHaveLength(MAX_SEARCHABLE_DOCUMENT_CHUNKS);
-    expect(defined(vi.mocked(saveDocumentVectors).mock.calls[0])[1]).toHaveLength(MAX_SEARCHABLE_DOCUMENT_CHUNKS);
-    expect(result.documentChunksTruncated).toBe(true);
+    expect(defined(vi.mocked(loadDocumentVectors).mock.calls[0])[1]).toHaveLength(chunkCount);
+    expect(defined(vi.mocked(saveDocumentVectors).mock.calls[0])[1]).toHaveLength(chunkCount);
     expect(result.retrievalCitations.map((citation) => citation.offset)).toEqual([0, 1800, 3600, 5400]);
   });
 
@@ -174,7 +164,6 @@ describe("document retrieval", () => {
     expect(lexicalContext).not.toHaveBeenCalled();
     expect(result.retrievalSources[0]).toBe("notes.md @ 1800 (1.00)");
     expect(result.documentContext?.indexOf("second")).toBeLessThan(result.documentContext!.indexOf("xxx"));
-    expect(result.documentChunksTruncated).toBe(false);
   });
 
   it("retains lexical context and citations when the embeddings endpoint fails", async () => {
@@ -185,7 +174,6 @@ describe("document retrieval", () => {
       documentContext: buildDocumentContext([document], 12_000, "question"),
       retrievalSources: ["notes.md (lexical fallback)"],
       retrievalCitations: [{ name: "notes.md", path: "/documents/notes.md", offset: 0 }],
-      documentChunksTruncated: false,
     });
   });
 

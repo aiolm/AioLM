@@ -8,14 +8,12 @@ import type { ChatTurnSnapshot } from "./chatSendOptions";
 import type { ChatPhase, FailedRequest, PendingToolCall } from "./chatSendTypes";
 import { serializeMcpToolResult } from "./mcpToolResult";
 
-export function useChatToolApproval({ phase, ctrlRef, turnGeneration, failedRef, turnRef, toolRoundsRef, skillReadsRef, releaseActivity, setAborting, setPhase, setMsgs, setError, sendFollowup, locale }: {
+export function useChatToolApproval({ phase, ctrlRef, turnGeneration, failedRef, turnRef, releaseActivity, setAborting, setPhase, setMsgs, setError, sendFollowup, locale }: {
   phase: ChatPhase;
   ctrlRef: MutableRefObject<AbortController | null>;
   turnGeneration: MutableRefObject<number>;
   failedRef: MutableRefObject<FailedRequest | null>;
   turnRef: MutableRefObject<ChatTurnSnapshot | null>;
-  toolRoundsRef: MutableRefObject<number>;
-  skillReadsRef: MutableRefObject<number>;
   releaseActivity: () => void;
   setAborting: Dispatch<SetStateAction<boolean>>;
   setPhase: Dispatch<SetStateAction<ChatPhase>>;
@@ -81,8 +79,6 @@ export function useChatToolApproval({ phase, ctrlRef, turnGeneration, failedRef,
     turnRef.current = null;
     setPendingToolCall(null);
     failedRef.current = null;
-    toolRoundsRef.current = 0;
-    skillReadsRef.current = 0;
     setMsgs((current) => current[current.length - 1]?.role === "assistant" ? current.slice(0, -1) : current);
     setError(translate(locale, "chat.mcpCallRejected"));
     setPhase("idle");

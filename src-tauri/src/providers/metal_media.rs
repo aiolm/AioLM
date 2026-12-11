@@ -16,9 +16,9 @@
 use super::artifacts::Modalities;
 use super::catalog_data;
 
-/// Highest sampled stills one video preprocessing may attach. Matches the
-/// chat media bound (four media parts per message) so a preprocessed video
-/// can travel as ordinary image parts to an image-capable answering model.
+/// Sampled stills per preprocessed video, which travel as ordinary image parts
+/// to an image-capable answering model. This is the sampling density the app
+/// chat uses for each video, not a bound on the media parts in one message.
 pub const MAX_VIDEO_FRAMES: usize = 4;
 
 /// Note appended to every video preprocessing so the answering model cannot

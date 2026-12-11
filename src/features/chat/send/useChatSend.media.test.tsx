@@ -62,12 +62,12 @@ describe('chat preprocessing on the selected answering session', () => {
     expect(api.transcribeMedia).toHaveBeenCalledTimes(1);
     expect(api.chatStream).toHaveBeenCalledTimes(2);
   });
-  it('shares the four-part budget between multiple videos', async () => {
+  it('samples each of several videos at the full per-video density', async () => {
     const clips = [video, { ...video, ref: `${'d'.repeat(64)}.mp4` }, { ...video, ref: `${'e'.repeat(64)}.mp4` }, { ...video, ref: `${'f'.repeat(64)}.mp4` }];
     const { result } = setup(clips);
     await act(async () => { await result.current.send(); });
     expect(api.extractVideoFrames).toHaveBeenCalledTimes(4);
-    expect(vi.mocked(api.extractVideoFrames).mock.calls.map(call => call[2])).toEqual([1, 1, 1, 1]);
+    expect(vi.mocked(api.extractVideoFrames).mock.calls.map(call => call[2])).toEqual([4, 4, 4, 4]);
     expect(api.chatStream).toHaveBeenCalledTimes(1);
   });
   it('stops during preparation before recording a transcript or sending chat', async () => {

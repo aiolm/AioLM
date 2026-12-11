@@ -330,7 +330,7 @@ describe('Chat UX improvements', () => {
     expect(composer).toHaveFocus();
   });
 
-  it('pastes valid images via native importPastedImage and rejects unsupported or oversized images', async () => {
+  it('pastes valid images via native importPastedImage and rejects unsupported or empty images', async () => {
     vi.mocked(api.isNativeRuntimeAvailable).mockReturnValue(true);
     vi.mocked(transport.isNativeRuntimeAvailable).mockReturnValue(true);
     vi.mocked(api.importPastedImage).mockResolvedValue({
@@ -348,10 +348,9 @@ describe('Chat UX improvements', () => {
     fireEvent.paste(composer, { clipboardData: { items: [], files: [gif] } });
     expect(await screen.findByText(/Only PNG, JPEG, and WebP images can be pasted\./)).toBeVisible();
 
-    const oversized = new File([new Uint8Array([137, 80, 78, 71])], 'huge.png', { type: 'image/png' });
-    Object.defineProperty(oversized, 'size', { value: 21 * 1024 * 1024 });
-    fireEvent.paste(composer, { clipboardData: { items: [], files: [oversized] } });
-    expect(await screen.findByText(/Pasted images must be 20 MiB or smaller\./)).toBeVisible();
+    const empty = new File([], 'empty.png', { type: 'image/png' });
+    fireEvent.paste(composer, { clipboardData: { items: [], files: [empty] } });
+    expect(await screen.findByText(/The pasted image is empty\./)).toBeVisible();
 
     const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
     const validPng = new File([pngBytes], 'clip.png', { type: 'image/png' });
@@ -361,6 +360,16 @@ describe('Chat UX improvements', () => {
     });
     await waitFor(() => expect(api.importPastedImage).toHaveBeenCalledWith(expect.any(String), 'image/png', 'clip.png'));
     expect(await screen.findByRole('img', { name: 'clip.png' })).toBeInTheDocument();
+
+    // A screenshot past the former 20 MiB paste limit is imported, not refused.
+    vi.mocked(api.importPastedImage).mockClear();
+    const largePng = new File([pngBytes], 'large.png', { type: 'image/png' });
+    Object.defineProperty(largePng, 'size', { value: 21 * 1024 * 1024 });
+    Object.assign(largePng, { arrayBuffer: async () => pngBytes.buffer });
+    await act(async () => {
+      fireEvent.paste(composer, { clipboardData: { items: [], files: [largePng] } });
+    });
+    await waitFor(() => expect(api.importPastedImage).toHaveBeenCalledWith(expect.any(String), 'image/png', 'large.png'));
   });
 
   it('supports Ctrl+Enter sending when Enter-to-send is off and global Escape to abort active streaming', async () => {

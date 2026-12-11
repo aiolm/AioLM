@@ -14,8 +14,6 @@ import type { ChatPersonalizationTextKey } from "../../../shared/i18n/chatPerson
 
 /** Read-only tool the model calls to load one SKILL.md from this turn's catalog. MCP function names always contain `__`, so this cannot collide with them. */
 export const SKILL_TOOL_NAME = "aiolm_read_skill";
-/** Automatic skill reads per response, counted separately from the MCP limit. */
-export const MAX_SKILL_READS_PER_RESPONSE = 4;
 const CATALOG_DESCRIPTION_LIMIT = 300;
 const SKILL_ID_LIMIT = 200;
 const SOURCE_ORDER: Record<PersonalizationSource, number> = { agents: 0, aiolm: 1 };

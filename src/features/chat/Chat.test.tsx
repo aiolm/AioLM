@@ -151,9 +151,10 @@ function namedSessionStore() {
   return { panelStore, selected, defaultApplication };
 }
 
-/** 200KB of attached text: ~112 chunks at the 1800-char chunk size, well past the 64-chunk search limit. */
+/** 200KB of attached text: 112 chunks at the 1800-char chunk size, past the former 64-chunk search limit. */
 const OVERSIZED_DOCUMENT = "x".repeat(200_000);
-/** A few chunks, safely under the 64-chunk search limit. */
+const OVERSIZED_DOCUMENT_CHUNKS = Math.ceil(200_000 / 1800);
+/** A few chunks. */
 const SMALL_DOCUMENT = "y".repeat(3_000);
 
 async function attachDocument(name: string, text: string) {
@@ -186,10 +187,10 @@ async function sendMessage(text: string) {
   fireEvent.click(screen.getByRole("button", { name: "Send message" }));
 }
 
-async function findTruncationWarning() {
-  const warning = await screen.findByRole("status", { name: "Context warning" });
-  expect(warning.textContent ?? "").toMatch(/first 64 document chunks/i);
-  return warning;
+/** Vector search embeds every chunk of the large document with the question, and nothing is reported as left out. */
+async function expectWholeDocumentSearched() {
+  await waitFor(() => expect(mocked.embedText.mock.calls.some((call) => (call[3] as string[]).length === OVERSIZED_DOCUMENT_CHUNKS + 1)).toBe(true));
+  expect(screen.queryByRole("status", { name: "Context warning" })).not.toBeInTheDocument();
 }
 
 describe("ChatPanel unified attachments", () => {
@@ -369,19 +370,13 @@ describe("ChatPanel unified attachments", () => {
     expect(screen.getByText("notes.txt")).toBeInTheDocument();
   });
 
-  it("keeps image slots available when four documents are attached and enforces both limits", async () => {
+  it("keeps attaching documents and images past the former four-per-kind limit", async () => {
     renderPanel(visionStore);
-    for (let index = 0; index < 4; index++) await attachDocument(`notes-${index}.txt`, SMALL_DOCUMENT);
+    for (let index = 0; index < 5; index++) await attachDocument(`notes-${index}.txt`, SMALL_DOCUMENT);
+    expect(mocked.readDocumentText).toHaveBeenCalledTimes(5);
     const composer = screen.getByLabelText("Chat message");
-    fireEvent.change(composer, { target: { value: "@" } });
-    expect(await screen.findByRole("option", { name: "@file…" })).not.toHaveAttribute("aria-disabled", "true");
 
-    mocked.pickAttachment.mockResolvedValue("C:/docs/extra.txt");
-    fireEvent.click(screen.getByRole("option", { name: "@file…" }));
-    await waitFor(() => expect(mocked.readDocumentText).toHaveBeenCalledTimes(4));
-    expect(screen.queryByText("extra.txt")).not.toBeInTheDocument();
-
-    for (let index = 0; index < 4; index++) {
+    for (let index = 0; index < 5; index++) {
       mocked.pickAttachment.mockResolvedValue(`C:/images/photo-${index}.png`);
       mocked.importMedia.mockResolvedValue({ name: `photo-${index}.png`, kind: "image", dataUrl: `data:image/png;base64,${btoa(`photo-${index}`)}` });
       fireEvent.change(composer, { target: { value: "@" } });
@@ -390,15 +385,7 @@ describe("ChatPanel unified attachments", () => {
       await screen.findByText("Attachment ready");
     }
     fireEvent.change(composer, { target: { value: "@" } });
-    expect(await screen.findByRole("option", { name: "@file…" })).toHaveAttribute("aria-disabled", "true");
-    fireEvent.change(composer, { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: "Remove attachment: notes-0.txt" }));
-    fireEvent.change(composer, { target: { value: "@" } });
     expect(await screen.findByRole("option", { name: "@file…" })).not.toHaveAttribute("aria-disabled", "true");
-    fireEvent.change(composer, { target: { value: "" } });
-    await attachDocument("replacement.txt", SMALL_DOCUMENT);
-    fireEvent.change(composer, { target: { value: "@" } });
-    expect(await screen.findByRole("option", { name: "@file…" })).toHaveAttribute("aria-disabled", "true");
   });
 });
 
@@ -757,7 +744,7 @@ describe("ChatPanel document context warning", () => {
     const log = () => within(screen.getByRole("log", { name: "Conversation" }));
     await sendMessage("Question");
     await waitFor(() => expect(log().getByText(answer)).toBeInTheDocument());
-    await findTruncationWarning();
+    await expectWholeDocumentSearched();
 
     fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
     fireEvent.click(screen.getByRole("button", { name: "New chat" }));
@@ -772,7 +759,7 @@ describe("ChatPanel document context warning", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Return to ongoing conversation" }));
     expect(log().getByText(answer)).toBeInTheDocument();
-    await findTruncationWarning();
+    await expectWholeDocumentSearched();
     expect(screen.getByRole("button", { name: "Stop generation" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
     fireEvent.click(screen.getByRole("button", { name: "New chat" }));
@@ -947,35 +934,35 @@ describe("ChatPanel document context warning", () => {
     }
   });
 
-  it("warns in the DOM when an attached document exceeds the 64-chunk search limit", async () => {
+  it("searches every chunk of a document past the former 64-chunk search limit", async () => {
     renderPanel();
     await attachDocument("big.txt", OVERSIZED_DOCUMENT);
     respondWithText("Here is what I found.");
     await sendMessage("Summarize the attached document.");
 
     await screen.findByText("Here is what I found.");
-    await findTruncationWarning();
+    await expectWholeDocumentSearched();
   });
 
-  it("assembles a response streamed across multiple deltas and still shows the truncation warning", async () => {
+  it("assembles a response streamed across multiple deltas while searching the whole document", async () => {
     renderPanel();
     await attachDocument("big.txt", OVERSIZED_DOCUMENT);
     respondWithDeltas(["Here ", "is what ", "I found, ", "in full."]);
     await sendMessage("Summarize the attached document.");
 
     await screen.findByText("Here is what I found, in full.");
-    await findTruncationWarning();
+    await expectWholeDocumentSearched();
     expect(mocked.chatStream).toHaveBeenCalledTimes(1);
   });
 
-  it("shows no truncation warning when the document stays within the 64-chunk search limit", async () => {
+  it("shows no context warning for a small attached document", async () => {
     renderPanel();
     await attachDocument("small.txt", SMALL_DOCUMENT);
     respondWithText("Sure, here is a summary.");
     await sendMessage("Summarize the attached document.");
 
     await screen.findByText("Sure, here is a summary.");
-    expect(screen.queryByText(/first 64 document chunks/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Context warning" })).not.toBeInTheDocument();
   });
 
   it("keeps earlier answers in a multi-turn conversation and its saved history", async () => {
@@ -1012,7 +999,7 @@ describe("ChatPanel document context warning", () => {
     expect(mocked.mcpListTools).toHaveBeenCalledWith("srv1");
   });
 
-  it("keeps the truncation warning visible through an approved MCP tool follow-up", async () => {
+  it("searches the whole document through an approved MCP tool follow-up", async () => {
     mocked.mcpListServers.mockResolvedValue([{ id: "srv1", name: "Test Server", command: "node", args: [], enabled: true }]);
     mocked.mcpListTools.mockResolvedValue([{ name: "test_tool", description: "A test tool.", input_schema: { type: "object", properties: {} } }]);
     mocked.mcpCallTool.mockResolvedValue({ ok: true });
@@ -1032,7 +1019,7 @@ describe("ChatPanel document context warning", () => {
       return "";
     });
     await sendMessage("Use the tool on the attached document.");
-    await findTruncationWarning();
+    await expectWholeDocumentSearched();
     expect(sessionHasActivity("default")).toBe(true);
     expect(screen.getByLabelText("Loaded sessions")).toBeDisabled();
     expect(mocked.serverActivity).toHaveBeenCalledTimes(1);
@@ -1044,7 +1031,7 @@ describe("ChatPanel document context warning", () => {
 
     await screen.findByText("Final answer after the tool call.");
     await waitFor(() => expect(mocked.mcpCallTool).toHaveBeenCalledTimes(1));
-    await findTruncationWarning();
+    await expectWholeDocumentSearched();
     expect(defined(mocked.chatStream.mock.calls[1])[4]).toMatchObject({ temperature: 0.7, options: { max_tokens: 512 } });
     expect(sessionHasActivity("default")).toBe(false);
     expect(mocked.serverActivity).toHaveBeenLastCalledWith("end", "default");

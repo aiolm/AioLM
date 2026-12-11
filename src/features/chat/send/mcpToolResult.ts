@@ -2,7 +2,6 @@
 export function serializeMcpToolResult(result: unknown): string {
   const serialized = JSON.stringify(result);
   if (serialized === undefined) throw new Error("MCP tool returned no JSON result.");
-  if (serialized.length > 256_000) throw new Error("MCP tool result exceeds the 256 KiB chat safety limit.");
   if (!result || typeof result !== "object" || Array.isArray(result)) return serialized;
   const record = result as Record<string, unknown>;
   if (Object.keys(record).some(key => key !== "content" && key !== "isError")) return serialized;

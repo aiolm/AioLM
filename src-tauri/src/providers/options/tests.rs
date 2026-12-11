@@ -234,15 +234,16 @@ fn context_auto_sentinel_imports_and_launches_without_admitting_zero() {
 fn provider_sampling_boundaries_preserve_engine_specific_disabled_values() {
     for disabled in [-1, 0] {
         let values = map(json!({
-            "temperature": 1.5, "top_k": disabled, "top_p": 0.000001,
-            "min_p": 0, "repetition_penalty": 0.000001, "max_tokens": 1,
+            "temperature": 25, "top_k": disabled, "top_p": 0.000001,
+            "min_p": 0, "repetition_penalty": 40, "max_tokens": 1,
             "presence_penalty": -2, "frequency_penalty": 2,
         }));
         assert!(validate(ProviderId::Vllm, &values).is_empty());
         assert_eq!(request_fields(ProviderId::Vllm, &values), values);
     }
+    // vLLM refuses only a negative temperature; the app no longer adds a ceiling.
     for (key, value) in [
-        ("temperature", json!(2.01)),
+        ("temperature", json!(-0.01)),
         ("top_p", json!(0)),
         ("repetition_penalty", json!(0)),
         ("top_k", json!(-2)),

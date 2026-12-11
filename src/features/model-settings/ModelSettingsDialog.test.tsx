@@ -356,10 +356,10 @@ describe('context size bounds', () => {
     expect(numeric('ctx_size')).toHaveValue(262144);
   });
 
-  it('still refuses an entry that is garbage rather than large and names the field in plain language', async () => {
+  it('still refuses an entry below the context floor and names the field in plain language', async () => {
     mount({ initialSection: 'tuning' });
     await waitFor(() => expect(numeric('ctx_size')).toBeInTheDocument());
-    fireEvent.change(numeric('ctx_size'), { target: { value: '99999999' } });
+    fireEvent.change(numeric('ctx_size'), { target: { value: '256' } });
     await waitFor(() => expect(screen.getByText('Correct invalid fields before applying. (Context size)')).toBeVisible());
     expect(screen.queryByText(/ctx_size/)).not.toBeInTheDocument();
   });
@@ -394,18 +394,17 @@ describe('context size bounds', () => {
     expect(screen.queryByText('unknown', { exact: true })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '실행 옵션 조정' }));
     await waitFor(() => expect(numeric('ctx_size')).toBeInTheDocument());
-    fireEvent.change(numeric('ctx_size'), { target: { value: '99999999' } });
+    fireEvent.change(numeric('ctx_size'), { target: { value: '256' } });
     await waitFor(() => expect(screen.getByText('잘못 입력된 항목을 수정한 뒤 적용하세요. (컨텍스트 크기)')).toBeVisible());
   });
 
-  it('bounds the control at what the model states it was trained for', async () => {
+  it('accepts a context past what the model states it was trained for, as rope scaling extends it', async () => {
     vi.mocked(api.modelMetadata).mockResolvedValue({ context_length: 8192 });
     mount({ initialSection: 'tuning' });
     await waitFor(() => expect(api.modelMetadata).toHaveBeenCalled());
-    fireEvent.change(numeric('ctx_size'), { target: { value: '16384' } });
-    await waitFor(() => expect(screen.getByText(/Correct invalid fields/)).toBeVisible());
-    fireEvent.change(numeric('ctx_size'), { target: { value: '8192' } });
-    await waitFor(() => expect(screen.queryByText(/Correct invalid fields/)).not.toBeInTheDocument());
+    fireEvent.change(numeric('ctx_size'), { target: { value: '99999999' } });
+    expect(screen.queryByText(/Correct invalid fields/)).not.toBeInTheDocument();
+    expect(numeric('ctx_size')).toHaveValue(99999999);
   });
 
   it('lists all execution sections without tabs, collapses advanced by default, and filters options inline', () => {

@@ -303,30 +303,17 @@ fn starts_with_ignore_ascii_case(value: &str, prefix: &str) -> bool {
     strip_prefix_ignore_ascii_case(value, prefix).is_some()
 }
 
-fn decoded_len(data: &str) -> Result<usize, AdaptError> {
-    let max_encoded = (crate::media::MAX_MEDIA_BYTES as usize).div_ceil(3) * 4;
+/// Check that inline media is nonempty, well-formed base64. Its size is the
+/// engine's concern: the gateway sets no ceiling of its own.
+fn check_base64(data: &str) -> Result<(), AdaptError> {
     let cleaned: std::borrow::Cow<'_, [u8]> = if data.bytes().any(|byte| byte.is_ascii_whitespace())
     {
-        let mut stripped = Vec::with_capacity(data.len().min(max_encoded));
-        for byte in data.bytes() {
-            if !byte.is_ascii_whitespace() {
-                if stripped.len() >= max_encoded {
-                    return Err(adapt_error(
-                        "media_limit",
-                        "Each media file must be at most 64 MiB.",
-                    ));
-                }
-                stripped.push(byte);
-            }
-        }
-        std::borrow::Cow::Owned(stripped)
+        std::borrow::Cow::Owned(
+            data.bytes()
+                .filter(|byte| !byte.is_ascii_whitespace())
+                .collect(),
+        )
     } else {
-        if data.len() > max_encoded {
-            return Err(adapt_error(
-                "media_limit",
-                "Each media file must be at most 64 MiB.",
-            ));
-        }
         std::borrow::Cow::Borrowed(data.as_bytes())
     };
     let decoded = match STANDARD.decode(cleaned.as_ref()) {
@@ -341,21 +328,18 @@ fn decoded_len(data: &str) -> Result<usize, AdaptError> {
             ))
         }
     };
-    if decoded.is_empty() || decoded.len() > crate::media::MAX_MEDIA_BYTES as usize {
-        return Err(adapt_error(
-            "media_limit",
-            "Each media file must be nonempty and at most 64 MiB.",
-        ));
+    if decoded.is_empty() {
+        return Err(adapt_error("invalid_media", "Media data is empty."));
     }
-    Ok(decoded.len())
+    Ok(())
 }
 
-/// Validate where a media part's bytes come from and return how many bytes it
-/// carries inline. Accepted: base64 data URIs whose media type matches the
-/// part, bare base64 where the format defines it, HTTP(S) URLs the engine
-/// fetches itself, and, for mlx-vlm video only, files in AioLM's own media
-/// store. Local paths and `file://` URLs are refused for every provider.
-fn media_bytes(provider: ProviderId, modality: &str, part: &Value) -> Result<u64, AdaptError> {
+/// Validate where a media part's bytes come from. Accepted: base64 data URIs
+/// whose media type matches the part, bare base64 where the format defines
+/// it, HTTP(S) URLs the engine fetches itself, and, for mlx-vlm video only,
+/// files in AioLM's own media store. Local paths and `file://` URLs are
+/// refused for every provider.
+fn check_media(provider: ProviderId, modality: &str, part: &Value) -> Result<(), AdaptError> {
     let Some((reference, bare_allowed)) = media_reference(part) else {
         return Err(adapt_error(
             "invalid_media",
@@ -386,18 +370,19 @@ fn media_bytes(provider: ProviderId, modality: &str, part: &Value) -> Result<u64
                 "mlx-vlm reads video from a file path or URL; base64 data URLs are not accepted",
             ));
         }
-        return decoded_len(data).map(|len| len as u64);
+        return check_base64(data);
     }
     if remote(reference) {
-        return Ok(0);
+        return Ok(());
     }
-    if provider == ProviderId::MlxVlm && modality == "video" {
-        if let Some(size) = crate::media::owned_file_size(reference) {
-            return Ok(size);
-        }
+    if provider == ProviderId::MlxVlm
+        && modality == "video"
+        && crate::media::is_owned_file(reference)
+    {
+        return Ok(());
     }
     if bare_allowed {
-        return decoded_len(reference).map(|len| len as u64);
+        return check_base64(reference);
     }
     Err(adapt_error(
         "untrusted_media_path",
@@ -409,8 +394,9 @@ fn check_content_parts<'a>(
     info: &EngineInfo,
     parts: impl IntoIterator<Item = &'a Value>,
 ) -> Result<(), AdaptError> {
-    let mut media_count = 0;
-    let mut decoded_bytes = 0u64;
+    // Neither the number nor the size of media parts is capped here: clients
+    // that compact history fold many earlier attachments into one message,
+    // and what a model accepts is for its engine to decide.
     for part in parts {
         let kind = part
             .get("type")
@@ -437,15 +423,7 @@ fn check_content_parts<'a>(
             ));
         }
         if modality != "text" {
-            media_count += 1;
-            decoded_bytes =
-                decoded_bytes.saturating_add(media_bytes(info.provider, modality, part)?);
-            if media_count > 4 || decoded_bytes > 128 * 1024 * 1024 {
-                return Err(adapt_error(
-                    "media_limit",
-                    "Each message accepts up to four media files and 128 MiB of decoded media.",
-                ));
-            }
+            check_media(info.provider, modality, part)?;
         }
     }
     Ok(())

@@ -22,7 +22,7 @@ import SettingsPasteBox from '../SettingsPasteBox';
 import type { ModelSettingsDialogController } from '../useModelSettingsDialogController';
 
 export default function ModelSettingsEditors({ controller }: { controller: ModelSettingsDialogController }) {
-  const { t, locale, onManageRuntimes, copy, help, profileCopy, id, cfg, provider, llama, external, latest, initialFocusSection, setError, setProviderOptionsPending, editorRevision, resourceError, setResourceRevision, runtime, catalog, contextLimit, disabled, benchmark, profiles, manageRuntimes, setFieldInvalid, change, device, editorKey } = controller;
+  const { t, locale, onManageRuntimes, copy, help, profileCopy, id, cfg, provider, llama, external, latest, initialFocusSection, setError, setProviderOptionsPending, editorRevision, resourceError, setResourceRevision, runtime, catalog, disabled, benchmark, profiles, manageRuntimes, setFieldInvalid, change, device, editorKey } = controller;
   const [optionQuery, setOptionQuery] = useState('');
   const [moreSamplingOpen, setMoreSamplingOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(() => initialFocusSection === 'advanced');
@@ -236,7 +236,6 @@ export default function ModelSettingsEditors({ controller }: { controller: Model
           disabled={disabled}
           benchmark={benchmark}
           runtime={runtime}
-          contextLimit={contextLimit}
           onChange={change}
           onInvalid={setFieldInvalid}
           sectionLabels={{ tuning: copy.tuning, sampling: copy.sampling, reasoning: copy.reasoning, adapters: copy.adapters }}

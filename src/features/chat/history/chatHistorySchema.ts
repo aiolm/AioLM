@@ -14,6 +14,21 @@ const PERSISTED_THREADS_LIMIT = 100;
 const PERSISTED_SESSION_ID_LIMIT = 128;
 const PERSISTED_RAW_LIMIT = 4 * 1024 * 1024;
 
+/**
+ * The limits above keep the browser build inside localStorage. The desktop app
+ * writes each conversation to its own file, so it keeps answers, reasoning,
+ * messages, attachments and conversations whole.
+ */
+interface PersistLimits { text: number; reasoning: number; messages: number; attachments: number; document: number; citations: number }
+const BROWSER_PERSIST_LIMITS: PersistLimits = {
+  text: PERSISTED_TEXT_LIMIT, reasoning: PERSISTED_REASONING_LIMIT, messages: PERSISTED_MESSAGES_LIMIT,
+  attachments: 4, document: LOCAL_DOCUMENT_LIMIT, citations: 64,
+};
+const NATIVE_PERSIST_LIMITS: PersistLimits = {
+  text: Infinity, reasoning: Infinity, messages: Infinity, attachments: Infinity, document: Infinity, citations: Infinity,
+};
+const persistLimits = (nativeRuntime: boolean) => nativeRuntime ? NATIVE_PERSIST_LIMITS : BROWSER_PERSIST_LIMITS;
+
 function sanitizeSessionId(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
@@ -156,21 +171,22 @@ export function parseWorkspace(raw: string | null): ChatWorkspace | null {
 export function safeThread(thread: ChatThread, nativeRuntime: boolean): ChatThread {
   const { sessionId: rawSessionId, ...rest } = thread;
   const sessionId = sanitizeSessionId(rawSessionId);
+  const limits = persistLimits(nativeRuntime);
   return {
     ...rest,
     ...(sessionId ? { sessionId } : {}),
-    systemPrompt: thread.systemPrompt.slice(0, PERSISTED_TEXT_LIMIT),
-    messages: thread.messages.slice(-PERSISTED_MESSAGES_LIMIT).map((message, index, kept) => {
+    systemPrompt: thread.systemPrompt.slice(0, limits.text),
+    messages: thread.messages.slice(-limits.messages).map((message, index, kept) => {
       const safeMessage: ChatHistoryMessage = {
         role: message.role,
-        content: message.content.slice(0, PERSISTED_TEXT_LIMIT),
+        content: message.content.slice(0, limits.text),
       };
       // An unreadable time is dropped rather than rejecting the conversation.
       if (validMessageTime(message.createdAt)) safeMessage.createdAt = message.createdAt;
       if (message.role === "assistant" && typeof message.model === "string" && message.model.trim()) {
         safeMessage.model = message.model.trim().slice(0, 4096);
       }
-      if (message.reasoning !== undefined) safeMessage.reasoning = message.reasoning.slice(0, PERSISTED_REASONING_LIMIT);
+      if (message.reasoning !== undefined) safeMessage.reasoning = message.reasoning.slice(0, limits.reasoning);
       if (message.interrupted) safeMessage.interrupted = true;
       if (message.failed) safeMessage.failed = true;
       if (message.role === 'assistant' && typeof message.finishReason === 'string' && message.finishReason) {
@@ -178,7 +194,7 @@ export function safeThread(thread: ChatThread, nativeRuntime: boolean): ChatThre
       }
       if (message.role === 'assistant' && validToolRound(message.toolRound)) safeMessage.toolRound = message.toolRound;
       if (message.images !== undefined) {
-        safeMessage.images = message.images.slice(0, 4).map((image) => ({
+        safeMessage.images = message.images.slice(0, limits.attachments).map((image) => ({
           name: image.name,
           ...(image.ref ? { ref: image.ref, kind: image.kind ?? 'image', mime: image.mime, sizeBytes: image.sizeBytes } : {}),
           ...(image.preparation && validMediaPreparation(image.preparation, image) ? { preparation: copyMediaPreparation(image.preparation) } : {}),
@@ -186,12 +202,12 @@ export function safeThread(thread: ChatThread, nativeRuntime: boolean): ChatThre
         }));
       }
       if (message.documents !== undefined) {
-        safeMessage.documents = message.documents.slice(0, 4).map((document) => ({
+        safeMessage.documents = message.documents.slice(0, limits.attachments).map((document) => ({
           ...document,
-          text: document.text.slice(0, LOCAL_DOCUMENT_LIMIT),
+          text: document.text.slice(0, limits.document),
         }));
       }
-      if (message.citations !== undefined) safeMessage.citations = message.citations.slice(0, 64);
+      if (message.citations !== undefined) safeMessage.citations = message.citations.slice(0, limits.citations);
       const metrics = sanitizeResponseMetrics(message.metrics);
       if (metrics) safeMessage.metrics = metrics;
       // Only the last reply can be retried; an earlier snapshot is superseded.
@@ -208,7 +224,7 @@ function localSafeWorkspace(workspace: ChatWorkspace, nativeRuntime: boolean): C
     : workspace.threads;
   return {
     ...workspace,
-    threads: orderedThreads.slice(0, PERSISTED_THREADS_LIMIT).map((thread) => safeThread(thread, nativeRuntime)),
+    threads: (nativeRuntime ? orderedThreads : orderedThreads.slice(0, PERSISTED_THREADS_LIMIT)).map((thread) => safeThread(thread, nativeRuntime)),
   };
 }
 

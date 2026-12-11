@@ -5,7 +5,7 @@ import type { Locale } from "../../../shared/i18n/i18nCatalog";
 import { translate } from "../../../shared/i18n/i18nUnified";
 import { chatPersonalizationText } from "../../../shared/i18n/chatPersonalizationText";
 import { CHAT_REQUEST_FALLBACKS } from "../../../shared/config/chatRequestFallbacks";
-import { buildMultimodalContent, capMaxTokens, estimateChatTokens, estimateMessageTokens, MAX_SEARCHABLE_DOCUMENT_CHUNKS, trimChatHistory } from "../chatUtils";
+import { buildMultimodalContent, capMaxTokens, estimateChatTokens, estimateMessageTokens, trimChatHistory } from "../chatUtils";
 import { buildPersonalizedSystemPrompt, hasPersonalization, prepareTurnPersonalization, SKILL_TOOL_NAME, skillToolDefinition } from "../context/chatPersonalization";
 import { prepareChatAttachments } from "../media/mediaPreprocessing";
 import { retrieveDocumentContext } from "./chatSendHelpers";
@@ -41,7 +41,7 @@ export function retrieveTurnDocuments(turn: ChatTurnSnapshot, documents: Documen
   return retrieveDocumentContext(documents, text, target.model, target.apiKey, target.baseUrl, target.namespace, signal);
 }
 
-export function buildTurnRequest({ turn, text, images, documentContext, suppliedHistory, msgs, cache, toolFollowup, documentChunksTruncated, locale }: {
+export function buildTurnRequest({ turn, text, images, documentContext, suppliedHistory, msgs, cache, toolFollowup, locale }: {
   turn: ChatTurnSnapshot;
   text: string;
   images: ImageAttachment[];
@@ -50,7 +50,6 @@ export function buildTurnRequest({ turn, text, images, documentContext, supplied
   msgs: ChatHistoryMessage[];
   cache: HistoryConversionCache;
   toolFollowup: boolean;
-  documentChunksTruncated: boolean;
   locale: Locale;
 }) {
   const requestConfig = turn.config;
@@ -78,7 +77,6 @@ export function buildTurnRequest({ turn, text, images, documentContext, supplied
   const promptTokens = estimateChatTokens(bounded.messages);
   const chatOptions = runtimeContext ? (requestConfig?.chat_options ?? {}) : capMaxTokens(requestConfig?.chat_options ?? {}, promptTokens, contextSize);
   const warnings = [
-    documentChunksTruncated ? translate(locale, "chat.documentChunksLimited", { count: MAX_SEARCHABLE_DOCUMENT_CHUNKS }) : null,
     bounded.trimmed ? translate(locale, "chat.historyTrimmed") : null,
   ].filter((warning): warning is string => warning !== null);
   const sampling = {

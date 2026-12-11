@@ -76,7 +76,7 @@ pub const VLLM_OPTIONS: &[OptionSpec] = &[
         "--cpu-offload-gb",
         OptionKind::Number {
             min: 0.0,
-            max: 4096.0,
+            max: f64::MAX,
             min_exclusive: false,
             max_exclusive: false,
         },
@@ -130,7 +130,7 @@ pub const VLLM_OPTIONS: &[OptionSpec] = &[
         "--tensor-parallel-size",
         OptionKind::Integer {
             min: 1,
-            max: 64,
+            max: I32,
             choices: None,
             sentinel_values: None,
         },
@@ -142,7 +142,7 @@ pub const VLLM_OPTIONS: &[OptionSpec] = &[
         "--pipeline-parallel-size",
         OptionKind::Integer {
             min: 1,
-            max: 64,
+            max: I32,
             choices: None,
             sentinel_values: None,
         },
@@ -154,7 +154,7 @@ pub const VLLM_OPTIONS: &[OptionSpec] = &[
         "--max-num-seqs",
         OptionKind::Integer {
             min: 1,
-            max: 65_536,
+            max: I32,
             choices: None,
             sentinel_values: None,
         },
@@ -206,7 +206,7 @@ pub const VLLM_OPTIONS: &[OptionSpec] = &[
         "--max-loras",
         OptionKind::Integer {
             min: 1,
-            max: 1024,
+            max: I32,
             choices: None,
             sentinel_values: None,
         },
@@ -278,7 +278,7 @@ pub const VLLM_OPTIONS: &[OptionSpec] = &[
         "temperature",
         OptionKind::Number {
             min: 0.0,
-            max: 2.0,
+            max: f64::MAX,
             min_exclusive: false,
             max_exclusive: false,
         },
@@ -322,7 +322,7 @@ pub const VLLM_OPTIONS: &[OptionSpec] = &[
         "repetition_penalty",
         OptionKind::Number {
             min: 0.0,
-            max: 100.0,
+            max: f64::MAX,
             min_exclusive: true,
             max_exclusive: false,
         },

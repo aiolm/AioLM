@@ -780,9 +780,6 @@ async fn stream_responses(
         let chunk =
             chunk.map_err(|error| format!("Responses upstream SSE read failed: {error}"))?;
         pending.extend_from_slice(&chunk);
-        if pending.len() > MAX_STREAM_PENDING_BYTES {
-            return Err("upstream SSE line exceeded the 4 MiB limit".into());
-        }
         while let Some(line) = take_sse_line(&pending, &mut pending_cursor, &mut pending_scan_from)
         {
             if let Some(value) = parse_sse_value(line) {

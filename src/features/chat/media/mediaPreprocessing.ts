@@ -7,8 +7,8 @@
  * - audio: transcript text from an explicitly selected running local
  *   transcription session is inserted as labeled text; the original audio
  *   reference stays in history and the answering runtime never changes.
- * - video: at most four sampled stills travel as ordinary image parts to an
- *   image-capable answering model, labeled as sampled frames with no audio
+ * - video: up to four sampled stills per video travel as ordinary image parts
+ *   to an image-capable answering model, labeled as sampled frames with no audio
  *   track. Local ffmpeg is optional and never auto-installed.
  *
  * Selection, IPC, history writes and send wiring belong to the chat owner;
@@ -39,16 +39,8 @@ export function canPrepareAttachment(attachment: ImageAttachment, modalities: Ch
  * only after every operation succeeds. Existing prepared history is reused. */
 export async function prepareChatAttachments(attachments: ImageAttachment[], modalities: ChatModalities | undefined,
   options: MediaPreprocessingOptions, signal: AbortSignal): Promise<ImageAttachment[]> {
-  const sampling = attachments.filter(attachment => !attachment.preparation && attachment.kind === 'video' && options.videoFrames);
-  const fixedParts = attachments.reduce((total, attachment) => {
-    if (attachment.preparation?.kind === 'video-frames') return total + attachment.preparation.frames.length;
-    if (attachment.preparation?.kind === 'transcription' || (attachment.kind === 'audio' && options.audioSessionId)
-      || sampling.includes(attachment)) return total;
-    return total + 1;
-  }, 0);
-  let remainingVideos = sampling.length;
-  let availableFrames = MAX_VIDEO_FRAMES - fixedParts;
-  if (availableFrames < remainingVideos || fixedParts > MAX_VIDEO_FRAMES) throw new Error('A message supports at most four media parts, including sampled video frames. Remove attachments before sending.');
+  // MAX_VIDEO_FRAMES is the sampling density for each video, not a cap on the
+  // media parts one message carries.
   const prepared: ImageAttachment[] = [];
   for (const attachment of attachments) {
     signal.throwIfAborted();
@@ -64,13 +56,11 @@ export async function prepareChatAttachments(attachments: ImageAttachment[], mod
       if (result.sessionId !== options.audioSessionId || !validMediaPreparation(preparation, attachment)) throw new Error('The selected speech session returned an invalid transcript.');
       prepared.push({ ...attachment, preparation });
     } else if (attachment.kind === 'video' && options.videoFrames) {
-      const maxFrames = Math.min(MAX_VIDEO_FRAMES, Math.floor(availableFrames / remainingVideos));
+      const maxFrames = MAX_VIDEO_FRAMES;
       const result = await api.extractVideoFrames(attachment.ref!, signal, maxFrames);
       signal.throwIfAborted();
       const preparation = { kind: 'video-frames' as const, frames: result.frames };
       if (!validMediaPreparation(preparation, attachment) || result.frames.length > maxFrames) throw new Error('Video sampling returned invalid or excessive frames.');
-      availableFrames -= result.frames.length;
-      remainingVideos -= 1;
       prepared.push({ ...attachment, preparation: copyMediaPreparation(preparation) });
     } else {
       prepared.push({ ...attachment });

@@ -226,14 +226,14 @@ describe("chat personalization", () => {
     expect(result.current.msgs.at(-1)).toMatchObject({ content: "Recovered" });
   });
 
-  it("stops after a bounded number of automatic skill reads", async () => {
+  it("keeps answering skill reads past the former four-read limit until the model replies", async () => {
     for (let index = 0; index < 5; index += 1) callsTool("aiolm_read_skill", JSON.stringify({ id: "aiolm:pdf" }));
+    answers("Done after five reads");
     const { result } = setup();
     await act(async () => { await result.current.send(); });
-    expect(streamMock).toHaveBeenCalledTimes(5);
-    expect(readMock).toHaveBeenCalledOnce();
-    expect(result.current.error).toBe("Skill read limit reached (4 reads per response).");
-    expect(notifyMock).not.toHaveBeenCalled();
+    expect(streamMock).toHaveBeenCalledTimes(6);
+    expect(result.current.error).toBeNull();
+    expect(result.current.msgs.at(-1)).toMatchObject({ role: "assistant", content: "Done after five reads" });
   });
 
   it("applies a file change to the next turn only and retries with the original snapshot", async () => {

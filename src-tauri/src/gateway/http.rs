@@ -9,9 +9,9 @@ use tokio::{
     net::TcpStream,
 };
 
-/// Large enough for base64 images inside a chat request, small enough that a
-/// buggy client cannot make the app buffer an unbounded body.
-pub(super) const MAX_BODY: usize = 32 * 1024 * 1024;
+// Request bodies have no size ceiling: base64 media makes legitimate chat
+// requests arbitrarily large, and the body is read only after the caller is
+// authenticated.
 const MAX_HEADER_BYTES: usize = 64 * 1024;
 /// Bounds how long a client may take to deliver its headers and body. It does
 /// not apply to the response, so long generations are unaffected.
@@ -315,16 +315,6 @@ async fn read_head_inner(stream: &mut TcpStream) -> Result<Head, ApiError> {
         let content_length = value
             .parse::<usize>()
             .map_err(|_| bad_request("Content-Length is not a valid number"))?;
-        if content_length > MAX_BODY {
-            return Err(ApiError::new(
-                413,
-                "request_too_large",
-                format!(
-                    "request body exceeds the {} MiB limit",
-                    MAX_BODY / (1024 * 1024)
-                ),
-            ));
-        }
         BodyFraming::Length(content_length)
     } else {
         BodyFraming::Length(0)
@@ -425,19 +415,12 @@ async fn read_chunked_body(stream: &mut TcpStream, mut buf: Vec<u8>) -> Result<V
             break;
         }
 
-        if decoded
-            .len()
-            .checked_add(chunk_size)
-            .is_none_or(|total| total > MAX_BODY)
+        if chunk_size
+            .checked_add(2)
+            .and_then(|framed| decoded.len().checked_add(framed))
+            .is_none()
         {
-            return Err(ApiError::new(
-                413,
-                "request_too_large",
-                format!(
-                    "request body exceeds the {} MiB limit",
-                    MAX_BODY / (1024 * 1024)
-                ),
-            ));
+            return Err(bad_request("chunk size is out of range"));
         }
 
         while buf.len() - cursor < chunk_size + 2 {
@@ -695,13 +678,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_oversized_declared_body_is_refused_before_it_is_read() {
-        let raw = format!(
+    async fn a_body_larger_than_any_former_ceiling_is_read_whole() {
+        // The gateway once refused bodies over 32 MiB; base64 media in a
+        // compacted chat history easily exceeds that.
+        let body = vec![b'b'; 33 * 1024 * 1024];
+        let mut raw = format!(
             "POST /v1/chat/completions HTTP/1.1\r\nContent-Length: {}\r\n\r\n",
-            MAX_BODY + 1
-        );
-        let error = parse(raw.as_bytes()).await.err().unwrap();
-        assert_eq!((error.status, error.code), (413, "request_too_large"));
+            body.len()
+        )
+        .into_bytes();
+        raw.extend_from_slice(&body);
+        let (mut client, mut server) = connected_pair().await;
+        let writer = tokio::spawn(async move {
+            client.write_all(&raw).await.unwrap();
+            client
+        });
+        let request = read_request(&mut server).await.unwrap();
+        assert_eq!(request.body.len(), body.len());
+        drop(writer.await.unwrap());
     }
 
     #[tokio::test]
@@ -849,7 +843,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn chunked_bodies_with_extensions_and_trailers_decode_and_oversize_returns_413() {
+    async fn chunked_bodies_with_extensions_and_trailers_decode_and_overflowing_sizes_return_400() {
         let request = parse(
             b"POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n5;ext=1\r\nhello\r\n6\r\n world\r\n0\r\n\r\n",
         )
@@ -864,12 +858,12 @@ mod tests {
         .unwrap();
         assert_eq!(with_trailer.body, b"hi");
 
-        let oversized_hex = format!("{:x}", MAX_BODY + 1);
-        let oversized = format!(
-            "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n{oversized_hex}\r\n"
+        let overflowing_hex = format!("{:x}", usize::MAX);
+        let overflowing = format!(
+            "POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n{overflowing_hex}\r\n"
         );
-        let error = parse(oversized.as_bytes()).await.err().unwrap();
-        assert_eq!((error.status, error.code), (413, "request_too_large"));
+        let error = parse(overflowing.as_bytes()).await.err().unwrap();
+        assert_eq!((error.status, error.code), (400, "invalid_request"));
     }
 
     #[tokio::test]

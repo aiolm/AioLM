@@ -299,7 +299,7 @@ fn selected_vllm_schema_enforces_sampling_boundaries_before_request_forwarding()
     for (key, value) in [
         ("top_p", json!(0)),
         ("repetition_penalty", json!(0)),
-        ("temperature", json!(2.01)),
+        ("temperature", json!(-0.01)),
     ] {
         let mut invalid = values.clone();
         invalid.insert(key.into(), value);

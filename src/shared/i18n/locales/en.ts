@@ -1106,14 +1106,11 @@ export default {
   },
   "chat": {
     "unsupportedAttachment": "The running model does not support one of the attached inputs.",
-    "documentChunksLimited": "Only the first {count} document chunks were searched; the rest of the attached document(s) were not included.",
     "historyTrimmed": "Older messages were omitted from this request to stay within the configured context window.",
-    "mcpLoopLimit": "MCP tool loop limit reached (4 calls per response).",
     "mcpCallFailed": "MCP tool call failed: {error}",
     "mcpCallRejected": "MCP tool call rejected by the user.",
     "attachmentError": "File attachment failed: {error}",
-    "attachmentDocumentLimit": "You can attach up to 4 documents per message.",
-    "attachmentMediaLimit": "You can attach up to 4 media files per message.",
+    "attachmentNotAdded": "The attachment could not be added.",
     "attachmentAudioUnsupported": "The running model does not support audio input. Select a local transcription session to insert its transcript as labeled text.",
     "attachmentVideoUnsupported": "The running model does not support video input. Use an image-capable model to send sampled frames.",
     "attachmentImageUnsupported": "The running model does not support image input.",
@@ -1229,7 +1226,7 @@ export default {
     "noMcpToolMatches": "No MCP tools match your search.",
     "selectAll": "Select all",
     "clearAll": "Clear all",
-    "attachmentPasteTooLarge": "Pasted images must be 20 MiB or smaller.",
+    "attachmentPasteEmpty": "The pasted image is empty.",
     "attachmentPasteUnsupported": "Only PNG, JPEG, and WebP images can be pasted.",
     "generating": "Generating"
   }

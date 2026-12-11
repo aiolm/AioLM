@@ -211,8 +211,7 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
   const canRegenerate = viewingLiveThread && serverOn && chatSupported && !startingSession && !clearingWorkspace && generates && !!apiKey && !!model && phase === 'idle' && !pendingToolCall && !toolCallInProgress && !aborting && !store.busy;
   const disabled = !serverOn || !model || !apiKey;
   const { isDragOver } = useNativeAttachmentDrop({ targetRef: composerDropRef, active,
-    enabled: viewingLiveThread && phase === 'idle' && pendingToolCall === null && attachmentStatus !== 'reading'
-      && !(documents.length >= 4 && attachments.length >= 4),
+    enabled: viewingLiveThread && phase === 'idle' && pendingToolCall === null && attachmentStatus !== 'reading',
     onDrop: addDroppedAttachments, setError: setUiError, locale });
 
   const scroll = useChatScroll(viewMessages, visiblePhase, atBottomRef, activeThread?.id ?? '');

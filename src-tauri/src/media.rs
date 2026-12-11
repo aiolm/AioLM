@@ -10,8 +10,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const MAX_MEDIA_BYTES: u64 = 64 * 1024 * 1024;
-pub const MAX_PASTED_IMAGE_BYTES: usize = 20 * 1024 * 1024;
+// Stored media has no size ceiling: what a model accepts is for its engine
+// to decide, so a file is refused here only when it is empty.
 pub const EXTENSIONS: &[&str] = &[
     "png", "jpg", "jpeg", "webp", "wav", "mp3", "flac", "mp4", "webm",
 ];
@@ -59,10 +59,8 @@ pub(crate) fn owned_path(reference: &str) -> Result<PathBuf, AppError> {
     if metadata.file_type().is_symlink() || !metadata.is_file() {
         return Err(AppError::validation("owned media was replaced by a link"));
     }
-    if metadata.len() == 0 || metadata.len() > MAX_MEDIA_BYTES {
-        return Err(AppError::validation(
-            "stored media must be nonempty and at most 64 MiB",
-        ));
+    if metadata.len() == 0 {
+        return Err(AppError::validation("stored media is empty"));
     }
     if path
         .canonicalize()
@@ -89,16 +87,9 @@ pub(crate) fn read_owned_audio(reference: &str) -> Result<OwnedAudio, AppError> 
             "select an audio attachment for transcription",
         ));
     }
-    let mut bytes = Vec::new();
-    fs::File::open(path)
-        .map_err(|error| AppError::from_io(&error))?
-        .take(MAX_MEDIA_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| AppError::from_io(&error))?;
-    if bytes.is_empty() || bytes.len() as u64 > MAX_MEDIA_BYTES {
-        return Err(AppError::validation(
-            "stored media must be nonempty and at most 64 MiB",
-        ));
+    let bytes = fs::read(path).map_err(|error| AppError::from_io(&error))?;
+    if bytes.is_empty() {
+        return Err(AppError::validation("stored media is empty"));
     }
     if !reference.starts_with(&format!("{:x}.", Sha256::digest(&bytes))) {
         return Err(AppError::validation(
@@ -112,32 +103,34 @@ pub(crate) fn read_owned_audio(reference: &str) -> Result<OwnedAudio, AppError> 
     })
 }
 
-/// Size of `path` when it names a file in the media store itself: a regular,
-/// unlinked file whose name is a valid reference, directly inside the store.
+/// Whether `path` names a file in the media store itself: a regular, unlinked,
+/// nonempty file whose name is a valid reference, directly inside the store.
 /// mlx-vlm reads video by path, and this is the only local path a request may
 /// carry to it.
-pub fn owned_file_size(path: &str) -> Option<u64> {
-    owned_file_size_in(&root().ok()?, path)
+pub fn is_owned_file(path: &str) -> bool {
+    root().is_ok_and(|root| is_owned_file_in(&root, path))
 }
 
-fn owned_file_size_in(root: &Path, path: &str) -> Option<u64> {
+fn is_owned_file_in(root: &Path, path: &str) -> bool {
+    owned_file_in(root, path).unwrap_or(false)
+}
+
+fn owned_file_in(root: &Path, path: &str) -> Option<bool> {
     let candidate = Path::new(path);
     if !candidate.is_absolute() {
         return None;
     }
     let metadata = fs::symlink_metadata(candidate).ok()?;
-    if metadata.file_type().is_symlink()
-        || !metadata.is_file()
-        || metadata.len() == 0
-        || metadata.len() > MAX_MEDIA_BYTES
-    {
+    if metadata.file_type().is_symlink() || !metadata.is_file() || metadata.len() == 0 {
         return None;
     }
     let directory = root.canonicalize().ok()?;
     let canonical = candidate.canonicalize().ok()?;
     let reference = canonical.file_name()?.to_str()?;
-    (canonical.parent()? == directory && reference_path(&directory, reference).ok()? == canonical)
-        .then_some(metadata.len())
+    Some(
+        canonical.parent()? == directory
+            && reference_path(&directory, reference).ok()? == canonical,
+    )
 }
 
 #[derive(serde::Serialize)]
@@ -198,10 +191,8 @@ fn import_image_bytes_to(
     declared_mime: &str,
     name: &str,
 ) -> Result<Attachment, AppError> {
-    if bytes.is_empty() || bytes.len() > MAX_PASTED_IMAGE_BYTES {
-        return Err(AppError::validation(
-            "pasted image must be nonempty and at most 20 MiB",
-        ));
+    if bytes.is_empty() {
+        return Err(AppError::validation("pasted image is empty"));
     }
     let (extension, mime) = detect_image_format(bytes).ok_or_else(|| {
         AppError::validation("unsupported pasted image format; paste PNG, JPEG, or WebP")
@@ -285,18 +276,12 @@ fn store_to(root: &Path, path: &Path, file: &mut fs::File) -> Result<StoredMedia
         .metadata()
         .map_err(|error| AppError::from_io(&error))?
         .len();
-    if size == 0 || size > MAX_MEDIA_BYTES {
-        return Err(AppError::validation(
-            "media must be nonempty and at most 64 MiB",
-        ));
+    if size == 0 {
+        return Err(AppError::validation("media is empty"));
     }
     let mut bytes = Vec::new();
-    file.take(MAX_MEDIA_BYTES + 1)
-        .read_to_end(&mut bytes)
+    file.read_to_end(&mut bytes)
         .map_err(|error| AppError::from_io(&error))?;
-    if bytes.len() as u64 > MAX_MEDIA_BYTES {
-        return Err(AppError::validation("media exceeds 64 MiB"));
-    }
     let extension = path
         .extension()
         .and_then(|value| value.to_str())
@@ -330,10 +315,8 @@ pub fn resolve(
     if metadata.file_type().is_symlink() || !metadata.is_file() {
         return Err(AppError::validation("owned media was replaced by a link"));
     }
-    if metadata.len() == 0 || metadata.len() > MAX_MEDIA_BYTES {
-        return Err(AppError::validation(
-            "stored media must be nonempty and at most 64 MiB",
-        ));
+    if metadata.len() == 0 {
+        return Err(AppError::validation("stored media is empty"));
     }
     let canonical = path
         .canonicalize()
@@ -348,23 +331,7 @@ pub fn resolve(
             serde_json::json!({"type":"video_url", "video_url":{"url":path.to_string_lossy()}}),
         );
     }
-    let mut file = fs::File::open(&path).map_err(|error| AppError::from_io(&error))?;
-    if file
-        .metadata()
-        .map_err(|error| AppError::from_io(&error))?
-        .len()
-        > MAX_MEDIA_BYTES
-    {
-        return Err(AppError::validation("stored media exceeds 64 MiB"));
-    }
-    let mut bytes = Vec::new();
-    (&mut file)
-        .take(MAX_MEDIA_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|error| AppError::from_io(&error))?;
-    if bytes.len() as u64 > MAX_MEDIA_BYTES {
-        return Err(AppError::validation("stored media exceeds 64 MiB"));
-    }
+    let bytes = fs::read(&path).map_err(|error| AppError::from_io(&error))?;
     let data = STANDARD.encode(bytes);
     Ok(match kind {
         "image" => {
@@ -499,18 +466,12 @@ mod tests {
 
         let empty = root.join("empty.jpg");
         fs::write(&empty, b"").unwrap();
-        let oversized = root.join("oversized.jpg");
-        fs::File::create(&oversized)
-            .unwrap()
-            .set_len(MAX_MEDIA_BYTES + 1)
-            .unwrap();
         // MIME rejection precedes the empty-file metadata check.
         let unsupported = root.join("unsupported.txt");
         fs::write(&unsupported, b"").unwrap();
         let rejected_root = root.join("rejected");
         for (path, expected) in [
-            (&empty, "media must be nonempty and at most 64 MiB"),
-            (&oversized, "media must be nonempty and at most 64 MiB"),
+            (&empty, "media is empty"),
             (&unsupported, "unsupported media format"),
         ] {
             let error = import_to(&rejected_root, path, &mut fs::File::open(path).unwrap())
@@ -566,8 +527,7 @@ mod tests {
 
         let reference_rejected = root.join("reference-rejected");
         for (path, expected) in [
-            (&empty, "media must be nonempty and at most 64 MiB"),
-            (&oversized, "media must be nonempty and at most 64 MiB"),
+            (&empty, "media is empty"),
             (&unsupported, "unsupported media format"),
         ] {
             let error = import_reference_to(
@@ -596,43 +556,34 @@ mod tests {
         fs::create_dir_all(store.join("nested")).unwrap();
         fs::write(store.join("nested").join(&name), b"video").unwrap();
         let owned = store.join(&name);
-        assert_eq!(
-            owned_file_size_in(&store, &owned.to_string_lossy()),
-            Some(5)
-        );
-        assert_eq!(
-            owned_file_size_in(
-                &store,
-                &store
-                    .join("nested")
-                    .join("..")
-                    .join(&name)
-                    .to_string_lossy()
-            ),
-            Some(5)
-        );
+        assert!(is_owned_file_in(&store, &owned.to_string_lossy()));
+        assert!(is_owned_file_in(
+            &store,
+            &store
+                .join("nested")
+                .join("..")
+                .join(&name)
+                .to_string_lossy()
+        ));
         for candidate in [
             root.join(&name),
             store.join("clip.mp4"),
             store.join("nested").join(&name),
             store.clone(),
         ] {
-            assert_eq!(
-                owned_file_size_in(&store, &candidate.to_string_lossy()),
-                None,
+            assert!(
+                !is_owned_file_in(&store, &candidate.to_string_lossy()),
                 "{}",
                 candidate.display()
             );
         }
-        assert_eq!(
-            owned_file_size_in(&store, &name),
-            None,
+        assert!(
+            !is_owned_file_in(&store, &name),
             "relative paths are never owned"
         );
         fs::write(store.join(&name), b"").unwrap();
-        assert_eq!(
-            owned_file_size_in(&store, &owned.to_string_lossy()),
-            None,
+        assert!(
+            !is_owned_file_in(&store, &owned.to_string_lossy()),
             "empty files are not media"
         );
         fs::remove_dir_all(root).unwrap();

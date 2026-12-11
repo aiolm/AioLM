@@ -69,14 +69,17 @@ describe('pasted settings', () => {
   it('rejects a value outside what the control accepts, and says what it accepts', () => {
     // Clamping would apply a setting the user did not ask for; the range is what
     // makes the report actionable.
-    const result = parseSettingsText('--temp 9', SERVER_OPTIONS, base);
-    expect(result.rejected).toEqual([{ flag: '--temp', reason: 'value', value: '9', range: { min: 0, max: 2 } }]);
+    const result = parseSettingsText('--temp -1', SERVER_OPTIONS, base);
+    expect(result.rejected).toEqual([{ flag: '--temp', reason: 'value', value: '-1', range: { min: 0, max: Number.MAX_VALUE } }]);
     expect(result.patch).toEqual({});
+    // A large value is the runtime's to judge, so it imports as written.
+    expect(parseSettingsText('--temp 9 --ctx-size 1048576 --threads 256', SERVER_OPTIONS, base).patch)
+      .toEqual({ temperature: 9, ctx_size: 1_048_576, threads: 256 });
   });
   it('imports context zero or at least 512 rather than accepting a value native save would replace', () => {
     const invalid = parseSettingsText('--ctx-size 256', SERVER_OPTIONS, base);
     expect(invalid.patch).toEqual({});
-    expect(invalid.rejected).toEqual([{ flag: '--ctx-size', reason: 'value', value: '256', range: { min: 512, max: 131072, allowZero: true } }]);
+    expect(invalid.rejected).toEqual([{ flag: '--ctx-size', reason: 'value', value: '256', range: { min: 512, max: 4_294_967_295, allowZero: true } }]);
     expect(parseSettingsText('--ctx-size 0', SERVER_OPTIONS, base).patch).toEqual({ ctx_size: 0 });
     expect(parseSettingsText('--ctx-size 512', SERVER_OPTIONS, base).patch).toEqual({ ctx_size: 512 });
   });
@@ -130,7 +133,7 @@ describe('pasted settings', () => {
   it('rejects zero repetition penalty without imposing an artificial positive minimum', () => {
     const zero = parseSettingsText('--repeat-penalty 0', SERVER_OPTIONS, base);
     expect(zero.patch).toEqual({});
-    expect(zero.rejected).toEqual([{ flag: '--repeat-penalty', reason: 'value', value: '0', range: { min: 0, minExclusive: true, max: 2 } }]);
+    expect(zero.rejected).toEqual([{ flag: '--repeat-penalty', reason: 'value', value: '0', range: { min: 0, minExclusive: true, max: Number.MAX_VALUE } }]);
     const positive = parseSettingsText('--repeat-penalty 0.001', SERVER_OPTIONS, base);
     expect(positive.rejected).toEqual([]);
     expect(positive.patch.chat_options).toEqual({ repeat_penalty: 0.001 });
@@ -147,7 +150,7 @@ describe('pasted settings', () => {
   it('keeps negative numeric arguments as values instead of treating them as flags', () => {
     const result = parseSettingsText('-n -1 --threads -1', SERVER_OPTIONS, base);
     expect(result.patch.chat_options).toEqual({ max_tokens: -1 });
-    expect(result.rejected).toEqual([{ flag: '--threads', reason: 'value', value: '-1', range: { min: 0, max: 64 } }]);
+    expect(result.rejected).toEqual([{ flag: '--threads', reason: 'value', value: '-1', range: { min: 0, max: 4_294_967_295 } }]);
   });
 
   it('keeps nonnumeric dash-prefixed tokens as option boundaries', () => {
@@ -162,8 +165,8 @@ describe('pasted settings', () => {
     const negatives = parseSettingsText('--threads -0.5 --threads -1e3 -n -1', SERVER_OPTIONS, base);
     expect(negatives.patch.chat_options).toEqual({ max_tokens: -1 });
     expect(negatives.rejected).toEqual([
-      { flag: '--threads', reason: 'value', value: '-0.5', range: { min: 0, max: 64 } },
-      { flag: '--threads', reason: 'value', value: '-1e3', range: { min: 0, max: 64 } },
+      { flag: '--threads', reason: 'value', value: '-0.5', range: { min: 0, max: 4_294_967_295 } },
+      { flag: '--threads', reason: 'value', value: '-1e3', range: { min: 0, max: 4_294_967_295 } },
     ]);
   });
 

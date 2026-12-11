@@ -31,7 +31,6 @@ interface PendingDrop { id: string; remaining: number; generation: number }
 type ImportOutcome = 'queued' | 'complete' | 'cancelled' | 'failed' | 'stale';
 
 const mediaKey = (item: ImageAttachment) => item.ref ?? item.dataUrl;
-const MAX_PASTED_IMAGE_BYTES = 20 * 1024 * 1024;
 const PASTED_IMAGE_MIMES: Record<string, string> = {
   'image/png': 'png',
   'image/jpeg': 'jpg',
@@ -80,10 +79,10 @@ export function useChatAttachments({ visionReady, modalities, setError, audioPre
       const key = mediaKey(application.value);
       accepted = attachments.some(item => mediaKey(item) === key);
     }
-    // Another update may occupy a slot before the queued append commits.
-    // Confirm the result after rendering without side effects inside its updater.
+    // Confirm the queued append after rendering without side effects inside
+    // its updater; a composer reset in between leaves it out.
     setAttachmentStatus(accepted ? 'ready' : 'failed');
-    setError(accepted ? null : translate(locale, "chat.attachmentError", { error: translate(locale, application.kind === 'document' ? "chat.attachmentDocumentLimit" : "chat.attachmentMediaLimit") }));
+    setError(accepted ? null : translate(locale, "chat.attachmentError", { error: translate(locale, "chat.attachmentNotAdded") }));
     if (pendingImport.current === application.generation) pendingImport.current = null;
     setApplication(null);
     if (accepted) void advanceDrop.current();
@@ -116,12 +115,11 @@ export function useChatAttachments({ visionReady, modalities, setError, audioPre
               ? translate(locale, "chat.attachmentVideoUnsupported")
               : translate(locale, "chat.attachmentImageUnsupported"));
         }
-        if (attachments.length >= 4) throw new Error(translate(locale, "chat.attachmentMediaLimit"));
         const attachment = await api.importMedia(path);
         if (!current()) return 'stale';
         const value = { ...attachment, name };
         const key = mediaKey(value);
-        setAttachments((items) => generation.current !== ownGeneration || items.length >= 4 || items.some(item => mediaKey(item) === key)
+        setAttachments((items) => generation.current !== ownGeneration || items.some(item => mediaKey(item) === key)
           ? items
           : [...items, value]);
         setApplication({ generation: ownGeneration, kind: 'media', value });
@@ -132,11 +130,10 @@ export function useChatAttachments({ visionReady, modalities, setError, audioPre
           setError(null);
           return 'complete';
         }
-        if (documents.length >= 4) throw new Error(translate(locale, "chat.attachmentDocumentLimit"));
         const text = await api.readDocumentText(path);
         if (!current()) return 'stale';
         const value = { name, path, text };
-        setDocuments((items) => generation.current !== ownGeneration || items.some((document) => document.path === path) || items.length >= 4
+        setDocuments((items) => generation.current !== ownGeneration || items.some((document) => document.path === path)
           ? items
           : [...items, value]);
         setApplication({ generation: ownGeneration, kind: 'document', value });
@@ -231,12 +228,6 @@ export function useChatAttachments({ visionReady, modalities, setError, audioPre
       return;
     }
     const ownGeneration = generation.current;
-    let remainingSlots = Math.max(0, 4 - attachments.length);
-    if (remainingSlots === 0) {
-      setAttachmentStatus('failed');
-      setError(translate(locale, 'chat.attachmentError', { error: translate(locale, 'chat.attachmentMediaLimit') }));
-      return;
-    }
     pendingImport.current = ownGeneration;
     setAttachmentStatus('reading');
     let lastError: string | null = null;
@@ -249,13 +240,9 @@ export function useChatAttachments({ visionReady, modalities, setError, audioPre
           lastError = translate(locale, 'chat.attachmentPasteUnsupported');
           continue;
         }
-        if (file.size <= 0 || file.size > MAX_PASTED_IMAGE_BYTES) {
-          lastError = translate(locale, 'chat.attachmentPasteTooLarge');
+        if (file.size <= 0) {
+          lastError = translate(locale, 'chat.attachmentPasteEmpty');
           continue;
-        }
-        if (remainingSlots <= 0) {
-          lastError = translate(locale, 'chat.attachmentMediaLimit');
-          break;
         }
         const buffer = await file.arrayBuffer();
         if (generation.current !== ownGeneration) return;
@@ -269,10 +256,9 @@ export function useChatAttachments({ visionReady, modalities, setError, audioPre
         if (generation.current !== ownGeneration) return;
         const key = mediaKey(value);
         setAttachments((items) => {
-          if (generation.current !== ownGeneration || items.length >= 4 || items.some((item) => mediaKey(item) === key)) return items;
+          if (generation.current !== ownGeneration || items.some((item) => mediaKey(item) === key)) return items;
           return [...items, value];
         });
-        remainingSlots -= 1;
       }
       if (generation.current !== ownGeneration) return;
       if (lastError) {

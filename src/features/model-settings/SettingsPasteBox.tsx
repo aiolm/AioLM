@@ -6,12 +6,13 @@ import type { ServerOption } from '../../shared/config/serverOptions';
 import { parseSettingsText, type RejectedSetting } from './settingsImport';
 import { modelSettingsCopy } from '../../shared/i18n/modelSettingsCopy';
 import type { DraftPatch } from './editors/DraftTuningEditor';
+import { formatAcceptedRange } from '../tuning/acceptedRange';
 
 function rejectionText(entry: RejectedSetting, copy: (typeof modelSettingsCopy)['en']): string {
   if (entry.reason === 'request') return `${entry.flag} — ${copy.benchmarkRequest}`;
   if (entry.reason === 'unknown') return `${entry.flag} — ${copy.pasteUnknown}`;
   if (entry.reason === 'missing') return `${entry.flag} — ${copy.pasteMissing}`;
-  const range = entry.range ? ` (${entry.range.allowZero ? '0, ' : ''}${entry.range.minExclusive ? `> ${entry.range.min}, ≤ ${entry.range.max}` : `${entry.range.min}–${entry.range.max}`}${entry.range.excludedValues?.map(value => `, ≠ ${value}`).join('') ?? ''})` : '';
+  const range = entry.range ? ` (${formatAcceptedRange(entry.range)})` : '';
   return `${entry.flag} ${entry.value ?? ''} — ${copy.pasteBadValue}${range}`;
 }
 

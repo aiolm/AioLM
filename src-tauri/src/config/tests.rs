@@ -546,7 +546,8 @@ fn v10_sessions_keep_inheritance_and_v11_overrides_are_normalized() {
         "sessions":[{"id":"isolated","model_profile_id":" profile-a ","execution":{"temperature":99,"ctx_size":256}}]
     })).unwrap();
     let execution = migrated.sessions[0].execution.as_ref().unwrap();
-    assert_eq!(execution["temperature"], 2.0);
+    // A hot sampler is the runtime's to refuse; only the context floor moves.
+    assert_eq!(execution["temperature"], 99.0);
     assert_eq!(execution["ctx_size"], 512);
     assert_eq!(
         migrated.sessions[0].model_profile_id.as_deref(),
@@ -579,31 +580,49 @@ fn normalize_keeps_a_context_and_layer_count_the_editor_accepted() {
 }
 
 #[test]
-fn normalize_still_refuses_a_context_no_machine_could_hold() {
+fn normalize_leaves_large_tuning_values_for_the_runtime_to_judge() {
+    // A context past the trained length (rope scaling), a large batch, many
+    // threads or a hot sampler are the runtime's to accept or refuse.
     let mut cfg = AppConfig {
         ctx_size: u32::MAX,
+        batch_size: u32::MAX,
+        keep: i32::MAX,
+        n_cpu_moe: 4_096,
+        threads: 4_096,
+        temperature: 25.0,
+        top_k: 100_000,
+        spec_draft_n_max: 4_096,
+        spec_draft_n_min: 1_024,
+        reasoning_budget: i32::MAX,
+        parallel: 4_096,
         ..AppConfig::default()
     };
     cfg.normalize();
-    assert_eq!(cfg.ctx_size, MAX_CONTEXT);
+    assert_eq!(cfg.ctx_size, u32::MAX);
+    assert_eq!(cfg.batch_size, u32::MAX);
+    assert_eq!(cfg.keep, i32::MAX);
+    assert_eq!(cfg.n_cpu_moe, 4_096);
+    assert_eq!(cfg.threads, 4_096);
+    assert_eq!(cfg.temperature, 25.0);
+    assert_eq!(cfg.top_k, 100_000);
+    assert_eq!(cfg.spec_draft_n_max, 4_096);
+    assert_eq!(cfg.spec_draft_n_min, 1_024);
+    assert_eq!(cfg.reasoning_budget, i32::MAX);
+    assert_eq!(cfg.parallel, 4_096);
 }
 
 #[test]
-fn normalize_clamps_tuning_ranges() {
+fn normalize_clamps_values_below_their_floor_and_out_of_range_probabilities() {
     let mut cfg = AppConfig {
         ngl: 9_999,
         ctx_size: 128,
         batch_size: 0,
         ubatch_size: 999_999,
-        keep: 999_999,
+        keep: -5,
         cache_type_k: "invalid".into(),
         cache_type_v: "invalid".into(),
-        n_cpu_moe: 99,
-        threads: 99,
-        temperature: 3.0,
+        temperature: -3.0,
         top_p: -1.0,
-        top_k: 9999,
-        spec_draft_n_max: 999,
         spec_draft_p_min: 2.0,
         spec_draft_p_split: -1.0,
         reasoning: "invalid".into(),
@@ -616,20 +635,16 @@ fn normalize_clamps_tuning_ranges() {
     };
     cfg.normalize();
     // A large layer count and a large context are both things a user means;
-    // only values below the floor, or past what a machine could hold, move.
+    // only values below the floor, invalid names and probabilities past 0..1 move.
     assert_eq!(cfg.ngl, 999);
     assert_eq!(cfg.ctx_size, 512);
     assert_eq!(cfg.batch_size, 1);
     assert_eq!(cfg.ubatch_size, 1);
-    assert_eq!(cfg.keep, 131_072);
+    assert_eq!(cfg.keep, -1);
     assert_eq!(cfg.cache_type_k, "f16");
     assert_eq!(cfg.cache_type_v, "f16");
-    assert_eq!(cfg.n_cpu_moe, 64);
-    assert_eq!(cfg.threads, 64);
-    assert_eq!(cfg.temperature, 2.0);
+    assert_eq!(cfg.temperature, 0.0);
     assert_eq!(cfg.top_p, 0.01);
-    assert_eq!(cfg.top_k, 200);
-    assert_eq!(cfg.spec_draft_n_max, 64);
     assert_eq!(cfg.spec_draft_p_min, 1.0);
     assert_eq!(cfg.spec_draft_p_split, 0.0);
     assert_eq!(cfg.reasoning, "auto");
@@ -1178,7 +1193,7 @@ mod configuration_contract_tests {
             expected.port = 8080;
             expected.ctx_size = 512;
             expected.ngl = 999;
-            expected.temperature = 2.0;
+            expected.temperature = 99.0;
             expected.active_provider = "llama.cpp".into();
             expected.active_runtime.clear();
             expected.gpu.gpu_ids = vec!["gpu-a".into()];
@@ -1197,7 +1212,7 @@ mod configuration_contract_tests {
                 session.models.draft_model = "draft.gguf".into();
                 session.model_profile_id = Some("profile-owned".into());
                 if let Some(execution) = &mut session.execution {
-                    execution.insert("temperature".into(), json!(2.0));
+                    execution.insert("temperature".into(), json!(99.0));
                     execution.insert("ctx_size".into(), json!(512));
                 }
             }

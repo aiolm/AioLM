@@ -24,8 +24,9 @@ describe('model-facing MCP text observations', () => {
       { content: [{ type: 'text', text: 47 }] }, null, 'legacy result',
     ]) expect(serializeMcpToolResult(result)).toBe(JSON.stringify(result));
   });
-  it('checks the original result limit before flattening its wrapper', () => {
-    expect(() => serializeMcpToolResult({ content: [{ type: 'text', text: 'x'.repeat(256_000) }] })).toThrow('256 KiB');
+  it('passes a result past the former 256 KiB limit through whole and refuses only a missing one', () => {
+    const text = 'x'.repeat(512 * 1024);
+    expect(JSON.parse(serializeMcpToolResult({ content: [{ type: 'text', text }] }))).toEqual({ text });
     expect(() => serializeMcpToolResult(undefined)).toThrow('no JSON result');
   });
 });

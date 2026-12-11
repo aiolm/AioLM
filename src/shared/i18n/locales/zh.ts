@@ -1076,14 +1076,11 @@ export default {
   chat: {
     ...english.chat,
     "unsupportedAttachment": "当前运行的模型不支持其中一项已附加的输入。",
-    "documentChunksLimited": "仅检索了前 {count} 个文档分块，所附文档的其余内容未包含在内。",
     "historyTrimmed": "为保持在已配置的上下文窗口范围内，已从此请求中省略较早的消息。",
-    "mcpLoopLimit": "已达到 MCP 工具调用循环上限（每次响应最多 4 次）。",
     "mcpCallFailed": "MCP 工具调用失败：{error}",
     "mcpCallRejected": "用户已拒绝此次 MCP 工具调用。",
     "attachmentError": "附加文件失败：{error}",
-    "attachmentDocumentLimit": "每条消息最多可附加 4 个文档。",
-    "attachmentMediaLimit": "每条消息最多可附加 4 个媒体文件。",
+    "attachmentNotAdded": "无法添加附件。",
     "attachmentAudioUnsupported": "当前运行的模型不支持音频输入。请选择一个本地语音转写会话，以带来源标注的文本形式插入转写内容。",
     "attachmentVideoUnsupported": "当前运行的模型不支持视频输入。请使用支持图像的模型发送采样帧。",
     "attachmentImageUnsupported": "当前运行的模型不支持图像输入。",
@@ -1199,7 +1196,7 @@ export default {
     "noMcpToolMatches": "没有符合搜索条件的 MCP 工具。",
     "selectAll": "全选",
     "clearAll": "全部清除",
-    "attachmentPasteTooLarge": "粘贴的图片大小不能超过 20 MiB。",
+    "attachmentPasteEmpty": "粘贴的图片为空。",
     "attachmentPasteUnsupported": "仅支持粘贴 PNG、JPEG 或 WebP 图片。",
     "generating": "生成中"
   }

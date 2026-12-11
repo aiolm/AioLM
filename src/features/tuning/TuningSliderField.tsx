@@ -2,6 +2,7 @@ import { useRef, type ChangeEvent, type FocusEvent, type KeyboardEvent, type Poi
 import { useI18n } from '../../shared/i18n/i18n';
 import { executionText } from '../../shared/i18n/executionI18n';
 import { TuningOptionLabel } from './TuningOptionMetadata';
+import { formatAcceptedRange } from './acceptedRange';
 
 export interface TuningSliderFieldDescriptor {
   key?: string;
@@ -23,6 +24,8 @@ export interface TuningSliderFieldProps {
   label?: string;
   min?: number;
   max?: number;
+  /** Upper end of the slider when lower than `max`; typing still accepts up to `max`. */
+  sliderMax?: number;
   step?: number;
   minExclusive?: boolean;
   excludedValues?: readonly number[];
@@ -56,6 +59,7 @@ export default function TuningSliderField({
   label,
   min,
   max,
+  sliderMax,
   step,
   minExclusive = false,
   excludedValues,
@@ -73,12 +77,13 @@ export default function TuningSliderField({
   const resolvedLabel = label ?? field?.label ?? field?.key ?? "Value";
   const resolvedMin = min ?? field?.min ?? 0;
   const resolvedMax = max ?? field?.max ?? 100;
+  const rangeMax = Math.min(resolvedMax, sliderMax ?? resolvedMax);
   const resolvedStep = step ?? field?.step ?? 1;
   const inputId = id ?? `tuning-${field?.key ?? "value"}`;
   const labelId = `${inputId}-label`;
   const resolvedHint = hint ?? field?.hint;
   const hintId = resolvedHint ? `${inputId}-hint` : undefined;
-  const rangeValue = Math.min(resolvedMax, Math.max(resolvedMin, finiteValue(value, resolvedMin)));
+  const rangeValue = Math.min(rangeMax, Math.max(resolvedMin, finiteValue(value, resolvedMin)));
   const invalid = !value.trim() || !Number.isFinite(Number(value)) || (resolvedStep >= 1 && !Number.isInteger(Number(value))) || (!(allowZero && Number(value) === 0) && (minExclusive ? Number(value) <= resolvedMin : Number(value) < resolvedMin)) || Number(value) > resolvedMax || excludedValues?.includes(Number(value));
   const errorId = `${inputId}-error`;
   const pendingValue = useRef<string | null>(null);
@@ -119,7 +124,7 @@ export default function TuningSliderField({
           id={`${inputId}-range`}
           type="range"
           min={resolvedMin}
-          max={resolvedMax}
+          max={rangeMax}
           step={resolvedStep}
           value={rangeValue}
           onChange={update}
@@ -151,7 +156,7 @@ export default function TuningSliderField({
       </div>
       {headerAction && <div className="tuning-slider-field__action">{headerAction}</div>}
       {resolvedHint && <span id={hintId} className="tuning-slider-field__hint">{resolvedHint}</span>}
-      {invalid && <span id={errorId} className="text-error" role="alert">{executionText[locale].invalidNumber} ({allowZero ? '0, ' : ''}{minExclusive ? `> ${resolvedMin}, ≤ ${resolvedMax}` : `${resolvedMin}–${resolvedMax}`}{excludedValues?.map(value => `, ≠ ${value}`).join('')})</span>}
+      {invalid && <span id={errorId} className="text-error" role="alert">{executionText[locale].invalidNumber} ({formatAcceptedRange({ min: resolvedMin, max: resolvedMax, allowZero, minExclusive, excludedValues })})</span>}
     </div>
   );
 }

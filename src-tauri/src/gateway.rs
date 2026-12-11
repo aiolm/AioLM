@@ -44,13 +44,10 @@ use tokio::task::JoinHandle;
 use tokio::{
     io::AsyncWriteExt,
     net::{TcpListener, TcpStream},
-    sync::{watch, Notify, Semaphore},
+    sync::{watch, Notify},
     task::JoinSet,
 };
 
-const MAX_UPSTREAM_JSON_BYTES: usize = 8 * 1024 * 1024;
-const MAX_CONNECTIONS: usize = 64;
-const MAX_STREAM_PENDING_BYTES: usize = 4 * 1024 * 1024;
 /// A non-streaming generation sends nothing until it finishes, so this idle
 /// bound has to outlast the longest request a model process accepts (its own
 /// `--timeout` defaults to one hour).
@@ -72,10 +69,13 @@ fn build_upstream_client(read_timeout: Duration) -> reqwest::Client {
         .expect("static gateway client configuration must be valid")
 }
 
+/// Read a whole upstream response. `limit` bounds only error bodies, which
+/// are quoted back to the caller; a model's own output is read in full.
 async fn bounded_upstream_bytes(
     response: reqwest::Response,
-    limit: usize,
+    limit: Option<usize>,
 ) -> Result<Vec<u8>, AppError> {
+    let limit = limit.unwrap_or(usize::MAX);
     if response
         .content_length()
         .is_some_and(|length| length > limit as u64)
@@ -106,14 +106,14 @@ async fn bounded_upstream_bytes(
 }
 
 async fn bounded_upstream_text(response: reqwest::Response) -> String {
-    bounded_upstream_bytes(response, 2 * 1024 * 1024)
+    bounded_upstream_bytes(response, Some(2 * 1024 * 1024))
         .await
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
         .unwrap_or_else(|_| "upstream returned an oversized or unreadable error".into())
 }
 
 async fn bounded_upstream_json(response: reqwest::Response) -> Result<Value, String> {
-    let bytes = bounded_upstream_bytes(response, MAX_UPSTREAM_JSON_BYTES).await?;
+    let bytes = bounded_upstream_bytes(response, None).await?;
     serde_json::from_slice(&bytes)
         .map_err(|error| format!("invalid OpenAI upstream response: {error}"))
 }
@@ -394,20 +394,16 @@ pub async fn stop(handle: GatewayHandle) {
 }
 
 async fn run(listener: TcpListener, ctx: Arc<Ctx>, shutdown: Arc<Notify>) {
+    // Every accepted connection is served: how many requests run at once is
+    // for the model process to schedule, not for the listener to refuse.
     let mut connections = JoinSet::new();
-    let permits = Arc::new(Semaphore::new(MAX_CONNECTIONS));
     loop {
         tokio::select! {
             _ = shutdown.notified() => break,
             accepted = listener.accept() => match accepted {
                 Ok((stream, _)) => {
-                    if let Ok(permit) = Arc::clone(&permits).try_acquire_owned() {
-                        let ctx = Arc::clone(&ctx);
-                        connections.spawn(async move {
-                            let _permit = permit;
-                            handle_connection(stream, ctx).await;
-                        });
-                    }
+                    let ctx = Arc::clone(&ctx);
+                    connections.spawn(handle_connection(stream, ctx));
                 }
                 // Out of descriptors and the like: back off instead of spinning.
                 Err(_) => tokio::time::sleep(Duration::from_millis(50)).await,
@@ -1347,15 +1343,15 @@ pub(crate) async fn transcribe_audio(
                 bounded_upstream_text(response).await
             )));
         }
-        let bytes = bounded_upstream_bytes(response, 1024 * 1024).await?;
+        let bytes = bounded_upstream_bytes(response, None).await?;
         let response: Value = serde_json::from_slice(&bytes).map_err(|error| {
             AppError::unavailable(format!("invalid transcription response: {error}"))
         })?;
         let text = response
             .get("text")
             .and_then(Value::as_str)
-            .filter(|text| !text.trim().is_empty() && text.len() <= 64 * 1024)
-            .ok_or_else(|| AppError::unavailable("transcription returned empty or oversized text"))?
+            .filter(|text| !text.trim().is_empty())
+            .ok_or_else(|| AppError::unavailable("transcription returned empty text"))?
             .to_owned();
         Ok(Transcription {
             text,
