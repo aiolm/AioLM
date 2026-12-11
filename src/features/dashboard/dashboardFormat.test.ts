@@ -391,22 +391,19 @@ describe("dashboard GPU selection", () => {
     ];
     expect(gpuHistorySeries(history, "b")).toEqual({
       localBytes: [4 * GIB, null],
-      sharedBytes: [GIB, null],
       utilization: [50, null],
     });
     expect(gpuHistorySeries(history, "a")).toEqual({
       localBytes: [2 * GIB, 0],
-      sharedBytes: [null, 0],
       utilization: [10, 0],
     });
     expect(gpuHistorySeries(history, null)).toEqual({
       localBytes: [null, null],
-      sharedBytes: [null, null],
       utilization: [null, null],
     });
   });
 
-  it("charts shared system memory amounts in GiB, including zero and missing readings", () => {
+  it("scales a memory chart in GiB when only usage readings are available", () => {
     expect(memoryUsageChart([2 * GIB, 3 * GIB, 0, null])).toEqual({
       values: [2, 3, 0, null],
       yMax: 4,

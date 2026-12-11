@@ -864,14 +864,17 @@ fn sample_gpus(
 #[cfg(windows)]
 fn platform_gpus(
     _hardware: &crate::hardware::DeviceProfile,
-    nvidia: Vec<GpuTelemetry>,
+    mut nvidia: Vec<GpuTelemetry>,
     probes: &mut GpuProbeFlags,
     windows_gpu: &Mutex<Option<Option<super::windows_gpu::WindowsGpuMonitor>>>,
 ) -> Vec<GpuTelemetry> {
     let mut guard = windows_gpu.lock().unwrap_or_else(|e| e.into_inner());
     let monitor = guard.get_or_insert_with(super::windows_gpu::WindowsGpuMonitor::new);
     match monitor.as_mut() {
-        Some(monitor) => merge_gpu_telemetry(nvidia, monitor.sample(), probes.nvidia_smi_seen),
+        Some(monitor) => {
+            let windows = monitor.sample(&mut nvidia);
+            merge_gpu_telemetry(nvidia, windows, probes.nvidia_smi_seen)
+        }
         None => nvidia,
     }
 }

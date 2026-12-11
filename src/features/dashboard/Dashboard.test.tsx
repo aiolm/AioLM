@@ -105,8 +105,8 @@ describe("Dashboard panel", () => {
     expect(within(hwGrid).getAllByText("-120s")).toHaveLength(4);
     expect(within(hwGrid).getByText("Synthetic GPU 24G")).toBeVisible();
     expect(within(hwGrid).getByText("12.0 / 24.0 GiB")).toBeVisible();
-    // Shared memory is part of RAM, so a GPU with VRAM does not list it.
-    expect(within(hwGrid).queryByText("Shared RAM")).toBeNull();
+    const ramCard = within(hwGrid).getByRole("heading", { name: "RAM" }).closest("article")!;
+    expect(within(ramCard).getByText("GPU share of RAM · 1.00 GiB")).toBeVisible();
     expect(within(hwGrid).getByText("Dedicated memory")).toBeVisible();
     expect(within(hwGrid).getByText("Synthetic GPU 24G")).toBeVisible();
 
@@ -398,7 +398,8 @@ describe("Dashboard panel", () => {
   }
 
   it("follows the GPU holding the most memory on multi-GPU hosts and lets the user switch GPUs", async () => {
-    streamSnapshots(withGpus([syntheticIgpu, syntheticDgpu]));
+    const discreteGpu = { ...syntheticDgpu, sharedUsedBytes: GIB / 2, sharedLimitBytes: 16 * GIB };
+    streamSnapshots(withGpus([syntheticIgpu, discreteGpu]));
 
     renderDashboard();
     const hwGrid = await screen.findByTestId("dashboard-hardware-grid");
@@ -407,35 +408,39 @@ describe("Dashboard panel", () => {
     expect(within(hwGrid).getByText("75.0%")).toBeVisible();
     expect(within(hwGrid).getByText("90%")).toBeVisible();
     expect(within(hwGrid).getByText("Dedicated memory")).toBeVisible();
+    const ramCard = within(hwGrid).getByRole("heading", { name: "RAM" }).closest("article")!;
+    expect(within(ramCard).getByText("GPU share of RAM · 512 MiB")).toBeVisible();
+    expect(openMemoryDetails(ramCard)).toHaveTextContent("The GPU can use system RAM even when it has free VRAM.");
 
     fireEvent.click(selector);
     fireEvent.click(await screen.findByRole("option", { name: "GPU 0 · Synthetic iGPU" }));
     await waitFor(() => expect(within(hwGrid).getByText("5%")).toBeVisible());
-    // The memory card follows the selection and charts the iGPU's shared memory.
-    expect(within(hwGrid).getByRole("heading", { name: "GPU memory" })).toBeVisible();
     expect(within(hwGrid).queryByRole("heading", { name: "VRAM" })).toBeNull();
-    expect(within(hwGrid).getByText("1.00 GiB")).toBeVisible();
-    expect(within(hwGrid).queryByText("12.5%")).toBeNull();
-    expect(within(hwGrid).getByText("Shared RAM")).toBeVisible();
-    expect(openMemoryDetails(hwGrid)).toHaveTextContent("Shared limit 8.00 GiB");
+    expect(within(ramCard).getByText("GPU share of RAM · 1.00 GiB")).toBeVisible();
+    expect(openMemoryDetails(ramCard)).toHaveTextContent("Shared limit 8.00 GiB");
+
+    fireEvent.click(selector);
+    fireEvent.click(await screen.findByRole("option", { name: "GPU 1 · Synthetic dGPU" }));
+    expect(await within(hwGrid).findByRole("heading", { name: "VRAM" })).toBeVisible();
+    expect(within(ramCard).getByText("GPU share of RAM · 512 MiB")).toBeVisible();
+    expect(within(ramCard).queryByText("GPU share of RAM · 1.00 GiB")).toBeNull();
   });
 
-  it("charts shared memory on its own card for a GPU without VRAM", async () => {
+  it("shows shared GPU memory under RAM with only the three hardware charts", async () => {
     streamSnapshots(withGpus([syntheticIgpu]));
 
     renderDashboard();
     const hwGrid = await screen.findByTestId("dashboard-hardware-grid");
-    await waitFor(() => expect(within(hwGrid).getByText("1.00 GiB")).toBeVisible());
+    const ramCard = within(hwGrid).getByRole("heading", { name: "RAM" }).closest("article")!;
+    expect(await within(ramCard).findByText("GPU share of RAM · 1.00 GiB")).toBeVisible();
     expect(
       within(hwGrid)
         .getAllByRole("heading", { level: 2 })
         .map((heading) => heading.textContent),
-    ).toEqual(["CPU", "RAM", "GPU usage", "GPU memory"]);
-    expect(hwGrid).not.toHaveTextContent(/Shared limit|Shared RAM ·/);
-    expect(openMemoryDetails(hwGrid)).toHaveTextContent("Shared limit 8.00 GiB");
-    expect(within(hwGrid).getAllByText("-120s")).toHaveLength(4);
-    const gpuCard = within(hwGrid).getByRole("heading", { name: "GPU usage" }).closest("article")!;
-    expect(gpuCard).not.toHaveTextContent(/GiB/);
+    ).toEqual(["CPU", "RAM", "GPU usage"]);
+    expect(openMemoryDetails(ramCard)).toHaveTextContent("Shared limit 8.00 GiB");
+    expect(within(hwGrid).getAllByText("-120s")).toHaveLength(3);
+    expect(within(ramCard).getByText("24.0 / 64.0 GiB")).toBeVisible();
   });
 
   it.each(["reserved", "reported"] as const)("charts %s 32 GiB VRAM and shows its usage percentage", async (kind) => {
@@ -486,12 +491,12 @@ describe("Dashboard panel", () => {
 
     renderDashboard();
     const hwGrid = await screen.findByTestId("dashboard-hardware-grid");
-    expect(await within(hwGrid).findByText("2.00 GiB")).toBeVisible();
-    const details = openMemoryDetails(hwGrid);
+    const ramCard = within(hwGrid).getByRole("heading", { name: "RAM" }).closest("article")!;
+    expect(await within(ramCard).findByText("GPU share of RAM · 2.00 GiB")).toBeVisible();
+    const details = openMemoryDetails(ramCard);
     expect(details).toHaveTextContent("Reported capacity 32.0 GiB");
     expect(details).toHaveTextContent("Shared limit 64.0 GiB");
     expect(details).not.toHaveTextContent("kind not confirmed");
-    expect(within(hwGrid).getByRole("heading", { name: "GPU memory" })).toBeVisible();
     expect(within(hwGrid).queryByRole("heading", { name: "VRAM" })).toBeNull();
     expect(within(hwGrid).queryByText(/\/ 32\.0 GiB/)).toBeNull();
   });
@@ -507,12 +512,13 @@ describe("Dashboard panel", () => {
 
     renderDashboard();
     const hwGrid = await screen.findByTestId("dashboard-hardware-grid");
-    const memoryCard = (await within(hwGrid).findByRole("heading", { name: "GPU memory" })).closest("article")!;
-    await within(memoryCard).findByRole("button", { name: "GPU memory details" });
-    const details = openMemoryDetails(memoryCard);
+    const gpuCard = within(hwGrid).getByRole("heading", { name: "GPU usage" }).closest("article")!;
+    await within(gpuCard).findByRole("button", { name: "GPU memory details" });
+    const details = openMemoryDetails(gpuCard);
     expect(details).toHaveTextContent("Reported capacity 16.0 GiB");
     expect(details).toHaveTextContent("Reserved from system memory 2.00 GiB");
-    expect(memoryCard).not.toHaveTextContent(/\/|100\.0%/);
+    expect(gpuCard).not.toHaveTextContent(/\/|100\.0%/);
+    expect(within(hwGrid).queryByText(/GPU share of RAM/)).toBeNull();
   });
 
   it("shows the local capacity by itself when the usage reading exceeds it", async () => {
@@ -525,29 +531,38 @@ describe("Dashboard panel", () => {
     expect(memoryCard).not.toHaveTextContent(/28\.0 GiB|100\.0%/);
   });
 
-  it("charts shared memory in GiB when no limit is reported", async () => {
-    streamSnapshots(
-      withGpus([
-        {
-          deviceKey: "ioreg:0x1000000a1",
-          index: 0,
-          name: "Synthetic Apple GPU",
-          vendor: "apple",
-          localMemoryKind: "none",
-          sharedUsedBytes: 2 * GIB,
-          recommendedWorkingSetBytes: 24 * GIB,
-          utilizationPercent: 12,
-        },
-      ]),
-    );
+  it("shows unified GPU memory usage and its working-set recommendation without a capacity graph", async () => {
+    const snapshot = withGpus([
+      {
+        deviceKey: "ioreg:0x1000000a1",
+        index: 0,
+        name: "Synthetic Apple GPU",
+        vendor: "apple",
+        localMemoryKind: "none",
+        sharedUsedBytes: 2 * GIB,
+        recommendedWorkingSetBytes: 24 * GIB,
+        utilizationPercent: 12,
+      },
+    ]);
+    snapshot.system.ramUnified = true;
+    streamSnapshots(snapshot);
 
     renderDashboard();
     const hwGrid = await screen.findByTestId("dashboard-hardware-grid");
-    await waitFor(() => expect(within(hwGrid).getByText("2.00 GiB")).toBeVisible());
-    const memoryCard = within(hwGrid).getByRole("heading", { name: "GPU memory" }).closest("article")!;
-    expect(openMemoryDetails(memoryCard)).toHaveTextContent("Metal recommended working set 24.0 GiB");
-    expect(within(memoryCard).getAllByText("4 GiB").length).toBeGreaterThan(0);
+    const ramCard = (await within(hwGrid).findByRole("heading", { name: "Unified memory" })).closest("article")!;
+    expect(await within(ramCard).findByText("GPU share of RAM · 2.00 GiB")).toBeVisible();
+    expect(openMemoryDetails(ramCard)).toHaveTextContent("Metal recommended working set 24.0 GiB");
+    expect(within(hwGrid).getAllByText("-120s")).toHaveLength(3);
   });
+
+  it.each([[0, "0.00 GiB"], [null, "not measured"]])(
+    "distinguishes a shared GPU memory reading of %s from an unavailable reading",
+    async (sharedUsedBytes, amount) => {
+      streamSnapshots(withGpus([{ ...syntheticIgpu, sharedUsedBytes }]));
+      renderDashboard();
+      expect(await screen.findByText(`GPU share of RAM · ${amount}`)).toBeVisible();
+    },
+  );
 
   it("clears the preview event log and terminal together", async () => {
     let eventsCleared = false;

@@ -5,7 +5,7 @@
 //! platform; only the Windows build calls them outside tests.
 #![cfg_attr(not(windows), allow(dead_code))]
 
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 use super::system::GpuTelemetry;
 use super::system::LocalMemoryKind;
 use std::collections::HashMap;
@@ -163,15 +163,43 @@ pub(crate) fn luid_device_key(luid: (u32, u32)) -> String {
 }
 
 #[cfg(any(windows, test))]
-pub(crate) fn compute_windows_cpu_mhz(base_mhz: f64, perf_pct: f64) -> Option<u32> {
-    if !base_mhz.is_finite() || !perf_pct.is_finite() || base_mhz <= 0.0 || perf_pct <= 0.0 {
-        return None;
+fn nvidia_pci_location(device_key: &str) -> Option<&str> {
+    let (_, location) = device_key.strip_prefix("pci:")?.split_once(':')?;
+    Some(location)
+}
+
+/// Windows supplies the bus, device and function but not a PCI segment.
+/// Keep readings unassigned when either source lists that location twice.
+#[cfg(any(windows, test))]
+fn supplement_nvidia_shared_memory<'a>(
+    nvidia: &mut [GpuTelemetry],
+    windows: impl IntoIterator<Item = (&'a str, &'a GpuTelemetry)>,
+) {
+    let mut windows_by_location = HashMap::new();
+    for (location, reading) in windows {
+        windows_by_location
+            .entry(location)
+            .and_modify(|entry| *entry = None)
+            .or_insert(Some(reading));
     }
-    let mhz = (base_mhz * perf_pct / 100.0).round();
-    if !mhz.is_finite() || mhz < 1.0 {
-        return None;
+    for index in 0..nvidia.len() {
+        let Some(location) = nvidia_pci_location(&nvidia[index].device_key) else {
+            continue;
+        };
+        let Some(Some(reading)) = windows_by_location.get(location) else {
+            continue;
+        };
+        if nvidia
+            .iter()
+            .filter(|gpu| nvidia_pci_location(&gpu.device_key) == Some(location))
+            .count()
+            != 1
+        {
+            continue;
+        }
+        nvidia[index].shared_used_bytes = reading.shared_used_bytes;
+        nvidia[index].shared_limit_bytes = reading.shared_limit_bytes;
     }
-    Some((mhz as u64).clamp(1, 20_000) as u32)
 }
 
 /// Computes Watts from monotonic `(energy_uJ, timestamp_uS)` counter snapshots.
@@ -270,13 +298,18 @@ mod win {
     use std::ffi::{c_void, CStr};
     use std::sync::{Mutex, OnceLock};
     use windows_sys::core::GUID;
-    use windows_sys::Win32::Foundation::{FreeLibrary, HMODULE};
+    use windows_sys::Wdk::Graphics::Direct3D::{
+        D3DKMTCloseAdapter, D3DKMTOpenAdapterFromLuid, D3DKMTQueryAdapterInfo,
+        D3DKMT_ADAPTERADDRESS, D3DKMT_CLOSEADAPTER, D3DKMT_OPENADAPTERFROMLUID,
+        D3DKMT_QUERYADAPTERINFO, KMTQAITYPE_ADAPTERADDRESS,
+    };
+    use windows_sys::Win32::Foundation::{FreeLibrary, HMODULE, LUID};
     use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
     use windows_sys::Win32::System::Performance::{
         PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW,
         PdhGetFormattedCounterValue, PdhOpenQueryW, PDH_CSTATUS_NEW_DATA, PDH_CSTATUS_VALID_DATA,
         PDH_FMT, PDH_FMT_COUNTERVALUE, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_FMT_LARGE,
-        PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA,
+        PDH_FMT_LONG, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA,
     };
 
     const DXGI_ERROR_NOT_FOUND: i32 = 0x887A_0002_u32 as i32;
@@ -317,6 +350,7 @@ mod win {
         name: String,
         vendor: String,
         luid: (u32, u32),
+        nvidia_pci_location: Option<String>,
         device_id: u32,
         sub_sys_id: u32,
         dedicated_video_memory: u64,
@@ -324,6 +358,45 @@ mod win {
         shared_system_memory: u64,
         /// DXCore `IsIntegrated` for this LUID, when DXCore answers.
         integrated: Option<bool>,
+    }
+
+    fn query_adapter_pci_location(luid: Luid) -> Option<String> {
+        let mut adapter = D3DKMT_OPENADAPTERFROMLUID {
+            AdapterLuid: LUID {
+                LowPart: luid.low_part,
+                HighPart: luid.high_part,
+            },
+            hAdapter: 0,
+        };
+        // SAFETY: the initialized structure receives a handle on success.
+        if unsafe { D3DKMTOpenAdapterFromLuid(&mut adapter) } != 0 {
+            return None;
+        }
+        let mut address = D3DKMT_ADAPTERADDRESS::default();
+        let mut query = D3DKMT_QUERYADAPTERINFO {
+            hAdapter: adapter.hAdapter,
+            Type: KMTQAITYPE_ADAPTERADDRESS,
+            pPrivateDriverData: (&mut address as *mut D3DKMT_ADAPTERADDRESS).cast(),
+            PrivateDriverDataSize: std::mem::size_of_val(&address) as u32,
+        };
+        // SAFETY: the query buffer is the documented size for ADAPTERADDRESS.
+        // The handle remains valid until the query completes.
+        let status = unsafe { D3DKMTQueryAdapterInfo(&mut query) };
+        unsafe {
+            D3DKMTCloseAdapter(&D3DKMT_CLOSEADAPTER {
+                hAdapter: adapter.hAdapter,
+            })
+        };
+        (status == 0
+            && address.BusNumber < 256
+            && address.DeviceNumber < 32
+            && address.FunctionNumber < 8)
+            .then(|| {
+                format!(
+                    "{:02x}:{:02x}.{:x}",
+                    address.BusNumber, address.DeviceNumber, address.FunctionNumber
+                )
+            })
     }
 
     const IID_IDXCORE_ADAPTER_FACTORY: GUID = GUID {
@@ -537,6 +610,9 @@ mod win {
             let vendor = crate::hardware::GpuVendor::from_pci(desc.vendor_id as u16)
                 .as_str()
                 .to_owned();
+            let nvidia_pci_location = (vendor == "nvidia")
+                .then(|| query_adapter_pci_location(desc.adapter_luid))
+                .flatten();
             adapters.push(DxgiAdapterInfo {
                 name,
                 vendor,
@@ -544,6 +620,7 @@ mod win {
                     desc.adapter_luid.high_part as u32,
                     desc.adapter_luid.low_part,
                 ),
+                nvidia_pci_location,
                 device_id: desc.device_id,
                 sub_sys_id: desc.sub_sys_id,
                 dedicated_video_memory: desc.dedicated_video_memory as u64,
@@ -642,27 +719,9 @@ mod win {
         Vec::new()
     }
 
-    fn read_scalar_double(counter: Option<PDH_HCOUNTER>) -> Option<f64> {
-        let counter = counter?;
-        let mut value: PDH_FMT_COUNTERVALUE = unsafe { std::mem::zeroed() };
-        let status = unsafe {
-            PdhGetFormattedCounterValue(counter, PDH_FMT_DOUBLE, std::ptr::null_mut(), &mut value)
-        };
-        if status != 0 {
-            return None;
-        }
-        let valid = matches!(value.CStatus, PDH_CSTATUS_VALID_DATA | PDH_CSTATUS_NEW_DATA);
-        if !valid {
-            return None;
-        }
-        let v = unsafe { value.Anonymous.doubleValue };
-        (v.is_finite() && v > 0.0).then_some(v)
-    }
-
     pub(crate) struct WindowsCpuClockMonitor {
         query: PDH_HQUERY,
-        base_freq_counter: Option<PDH_HCOUNTER>,
-        perf_pct_counter: Option<PDH_HCOUNTER>,
+        frequency_counter: PDH_HCOUNTER,
     }
 
     unsafe impl Send for WindowsCpuClockMonitor {}
@@ -681,21 +740,18 @@ mod win {
             if unsafe { PdhOpenQueryW(std::ptr::null(), 0, &mut query) } != 0 || query.is_null() {
                 return None;
             }
-            let base_freq_counter =
-                add_counter(query, r"\Processor Information(_Total)\Processor Frequency");
-            let perf_pct_counter = add_counter(
-                query,
-                r"\Processor Information(_Total)\% Processor Performance",
-            );
-            if base_freq_counter.is_none() || perf_pct_counter.is_none() {
+            // The frequency counter already reports MHz. Its reading can
+            // depend on the CPU and power driver, so it is not a nominal base
+            // to scale by a separate performance counter.
+            let Some(frequency_counter) =
+                add_counter(query, r"\Processor Information(_Total)\Processor Frequency")
+            else {
                 unsafe { PdhCloseQuery(query) };
                 return None;
-            }
-            unsafe { PdhCollectQueryData(query) };
+            };
             Some(Self {
                 query,
-                base_freq_counter,
-                perf_pct_counter,
+                frequency_counter,
             })
         }
 
@@ -703,9 +759,22 @@ mod win {
             if unsafe { PdhCollectQueryData(self.query) } != 0 {
                 return None;
             }
-            let base = read_scalar_double(self.base_freq_counter)?;
-            let pct = read_scalar_double(self.perf_pct_counter)?;
-            compute_windows_cpu_mhz(base, pct)
+            let mut value: PDH_FMT_COUNTERVALUE = unsafe { std::mem::zeroed() };
+            let status = unsafe {
+                PdhGetFormattedCounterValue(
+                    self.frequency_counter,
+                    PDH_FMT_LONG,
+                    std::ptr::null_mut(),
+                    &mut value,
+                )
+            };
+            if status != 0
+                || !matches!(value.CStatus, PDH_CSTATUS_VALID_DATA | PDH_CSTATUS_NEW_DATA)
+            {
+                return None;
+            }
+            let mhz = unsafe { value.Anonymous.longValue };
+            (1..=20_000).contains(&mhz).then_some(mhz as u32)
         }
     }
 
@@ -1434,7 +1503,7 @@ mod win {
             })
         }
 
-        pub(crate) fn sample(&mut self) -> Vec<GpuTelemetry> {
+        pub(crate) fn sample(&mut self, nvidia: &mut [GpuTelemetry]) -> Vec<GpuTelemetry> {
             if self.adapters.is_empty() {
                 self.adapters = enumerate_dxgi_adapters();
             }
@@ -1502,7 +1571,8 @@ mod win {
             let mut amd_idx = 0_usize;
             let mut intel_idx = 0_usize;
 
-            self.adapters
+            let gpus: Vec<_> = self
+                .adapters
                 .iter()
                 .enumerate()
                 .map(|(index, adapter)| {
@@ -1569,7 +1639,20 @@ mod win {
                     gpu.power_limit_watts = sensor.and_then(|s| s.power_limit_watts);
                     gpu
                 })
-                .collect()
+                .collect();
+            supplement_nvidia_shared_memory(
+                nvidia,
+                self.adapters
+                    .iter()
+                    .zip(&gpus)
+                    .filter_map(|(adapter, gpu)| {
+                        adapter
+                            .nvidia_pci_location
+                            .as_deref()
+                            .map(|location| (location, gpu))
+                    }),
+            );
+            gpus
         }
     }
 }
@@ -1580,6 +1663,52 @@ pub(crate) use win::{WindowsCpuClockMonitor, WindowsGpuMonitor};
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn supplements_each_nvidia_card_with_shared_memory_by_pci_location() {
+        let mut nvidia = super::super::system::parse_nvidia_smi_csv(
+            "0, Synthetic GeForce, 6144, 8192, 25, 40, 50, 100, 00000000:01:00.0\n\
+             1, Synthetic GeForce, 4096, 8192, 50, 60, 70, 100, 00000000:03:00.0\n\
+             2, Synthetic GeForce, 1024, 8192, 10, 35, 20, 100, 00000000:04:00.0\n",
+        );
+        let mut first = GpuTelemetry::new("luid:first", 1, "Synthetic GeForce", "nvidia");
+        first.shared_used_bytes = Some(0);
+        first.shared_limit_bytes = Some(8 << 30);
+        first.local_used_bytes = Some(5 << 30);
+        let mut second = GpuTelemetry::new("luid:second", 0, "Synthetic GeForce", "nvidia");
+        second.shared_used_bytes = Some(1 << 30);
+
+        supplement_nvidia_shared_memory(&mut nvidia, [("03:00.0", &second), ("01:00.0", &first)]);
+
+        assert_eq!(nvidia[0].shared_used_bytes, Some(0));
+        assert_eq!(nvidia[0].shared_limit_bytes, Some(8 << 30));
+        assert_eq!(nvidia[0].local_used_bytes, Some(6 << 30));
+        assert_eq!(nvidia[0].temperature_c, Some(40.0));
+        assert_eq!(nvidia[1].shared_used_bytes, Some(1 << 30));
+        assert_eq!(nvidia[1].shared_limit_bytes, None);
+        assert_eq!(nvidia[2].shared_used_bytes, None);
+    }
+
+    #[test]
+    fn leaves_shared_memory_unassigned_when_a_pci_location_is_ambiguous() {
+        let mut nvidia = [
+            GpuTelemetry::new("pci:0000:01:00.0", 0, "Synthetic GPU", "nvidia"),
+            GpuTelemetry::new("pci:0001:01:00.0", 1, "Synthetic GPU", "nvidia"),
+            GpuTelemetry::new("pci:0000:02:00.0", 2, "Synthetic GPU", "nvidia"),
+        ];
+        let mut reading = GpuTelemetry::new("luid:synthetic", 0, "Synthetic GPU", "nvidia");
+        reading.shared_used_bytes = Some(1 << 30);
+        supplement_nvidia_shared_memory(
+            &mut nvidia,
+            [
+                ("01:00.0", &reading),
+                ("02:00.0", &reading),
+                ("02:00.0", &reading),
+            ],
+        );
+
+        assert!(nvidia.iter().all(|gpu| gpu.shared_used_bytes.is_none()));
+    }
 
     #[test]
     fn parses_pdh_luids_and_engine_keys() {
@@ -1790,7 +1919,7 @@ mod tests {
             return;
         };
         std::thread::sleep(std::time::Duration::from_millis(50));
-        let gpus = monitor.sample();
+        let gpus = monitor.sample(&mut []);
         if !gpus.is_empty() {
             assert!(gpus.iter().all(|gpu| gpu.device_key.starts_with("luid:")));
         }
@@ -1809,11 +1938,7 @@ mod tests {
     }
 
     #[test]
-    fn computes_cpu_mhz_energy_delta_and_sensor_matching() {
-        assert_eq!(compute_windows_cpu_mhz(3000.0, 155.0), Some(4650));
-        assert_eq!(compute_windows_cpu_mhz(0.0, 100.0), None);
-        assert_eq!(compute_windows_cpu_mhz(3000.0, -5.0), None);
-
+    fn computes_energy_delta_and_sensor_matching() {
         // +25,000,000 uJ over +500,000 us = 50.0 W.
         let watts = compute_energy_delta_watts((1_000_000, 2_000_000), (26_000_000, 2_500_000));
         assert!((watts.unwrap() - 50.0).abs() < 1e-6);

@@ -12,9 +12,9 @@ export interface DashboardCopy {
     threadsCount: string;
     coresThreadsCount: string;
     unifiedMemory: string;
-    gpuMemoryTitle: string;
     memoryDetails: string;
-    sharedMemory: string;
+    sharedRamUsage: string;
+    sharedRamWithVramHint: string;
     sharedMemoryLimit: string;
     notMeasured: string;
     driverReportedMemory: string;
@@ -113,9 +113,9 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       threadsCount: "{count} threads",
       coresThreadsCount: "{cores} cores · {threads} threads",
       unifiedMemory: "Unified memory",
-      gpuMemoryTitle: "GPU memory",
       memoryDetails: "GPU memory details",
-      sharedMemory: "Shared RAM",
+      sharedRamUsage: "GPU share of RAM · {value}",
+      sharedRamWithVramHint: "The GPU can use system RAM even when it has free VRAM.",
       sharedMemoryLimit: "Shared limit {value}",
       notMeasured: "not measured",
       driverReportedMemory: "Reported capacity {value}",
@@ -212,9 +212,9 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       threadsCount: "{count} 스레드",
       coresThreadsCount: "{cores} 코어 · {threads} 스레드",
       unifiedMemory: "통합 메모리",
-      gpuMemoryTitle: "GPU 메모리",
       memoryDetails: "GPU 메모리 세부 정보",
-      sharedMemory: "RAM 공유",
+      sharedRamUsage: "GPU 사용분 · {value}",
+      sharedRamWithVramHint: "그래픽 전용 메모리에 여유가 있을 때도 시스템 메모리를 사용할 수 있습니다.",
       sharedMemoryLimit: "공유 한도 {value}",
       notMeasured: "측정 불가",
       driverReportedMemory: "보고 용량 {value}",
@@ -311,9 +311,9 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       threadsCount: "{count} スレッド",
       coresThreadsCount: "{cores} コア · {threads} スレッド",
       unifiedMemory: "ユニファイドメモリ",
-      gpuMemoryTitle: "GPU メモリ",
       memoryDetails: "GPU メモリの詳細",
-      sharedMemory: "共有 RAM",
+      sharedRamUsage: "GPU 共有分 · {value}",
+      sharedRamWithVramHint: "専用メモリに空きがあっても、GPU はシステムメモリを使用することがあります。",
       sharedMemoryLimit: "共有上限 {value}",
       notMeasured: "測定不可",
       driverReportedMemory: "報告容量 {value}",
@@ -410,9 +410,9 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       threadsCount: "{count} 线程",
       coresThreadsCount: "{cores} 核 · {threads} 线程",
       unifiedMemory: "统一内存",
-      gpuMemoryTitle: "GPU 内存",
       memoryDetails: "GPU 内存详情",
-      sharedMemory: "共享内存",
+      sharedRamUsage: "GPU 共享用量 · {value}",
+      sharedRamWithVramHint: "即使显存有剩余，GPU 也可能使用系统内存。",
       sharedMemoryLimit: "共享上限 {value}",
       notMeasured: "无法测量",
       driverReportedMemory: "报告容量 {value}",

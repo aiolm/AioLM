@@ -635,8 +635,6 @@ export function resolveGpuKey(
 export interface GpuSeries {
   /** Local usage in bytes, validated against the capacity in each sample. */
   localBytes: (number | null)[];
-  /** Shared-memory usage in bytes. */
-  sharedBytes: (number | null)[];
   utilization: (number | null)[];
 }
 
@@ -650,18 +648,15 @@ export function gpuHistorySeries(
   deviceKey: string | null,
 ): GpuSeries {
   const localBytes: (number | null)[] = [];
-  const sharedBytes: (number | null)[] = [];
   const utilization: (number | null)[] = [];
   for (const point of history) {
     const entry =
       deviceKey === null ? undefined : point.gpus?.find((gpu) => gpu.deviceKey === deviceKey);
     const local = entry?.localUsedBytes;
     localBytes.push(usagePercent(local, entry?.localTotalBytes) === null ? null : local ?? null);
-    const shared = entry?.sharedUsedBytes;
-    sharedBytes.push(shared !== null && shared !== undefined && Number.isFinite(shared) && shared >= 0 ? shared : null);
     utilization.push(entry?.utilizationPercent ?? null);
   }
-  return { localBytes, sharedBytes, utilization };
+  return { localBytes, utilization };
 }
 
 export interface MemoryChart {
@@ -673,8 +668,8 @@ export interface MemoryChart {
 }
 
 /**
- * Usage in GiB. A dedicated region uses its capacity as the chart ceiling;
- * shared usage scales to the visible samples.
+ * Local memory usage in GiB. The region's capacity sets the chart ceiling
+ * when available.
  */
 export function memoryUsageChart(
   usedBytes: readonly (number | null)[],

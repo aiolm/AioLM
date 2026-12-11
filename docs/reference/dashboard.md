@@ -14,16 +14,16 @@ Charts plot the samples held, up to the newest 120: about two minutes of hardwar
 
 | Card | Large value | Details | Source |
 | --- | --- | --- | --- |
-| GPU VRAM | Used share of the GPU's memory | Used / total GiB and the GPU name | See [platform sensors](#platform-sensors) |
+| GPU VRAM | Used share of the GPU's local memory | Used / total GiB when the driver reports both for the same region | See [platform sensors](#platform-sensors) |
 | GPU compute | Utilization percent | Temperature and power draw when reported; otherwise "Active GPU engine max" | See [platform sensors](#platform-sensors) |
-| Host RAM | Used share of physical memory | Used / total GiB, and **Model RAM** while a model is loaded | Operating system memory counters |
-| CPU | Busy share of all logical processors | Thread count and processor name | Operating system processor times |
+| Host RAM | Used share of physical memory | Used / total GiB and the selected GPU's shared RAM usage when available | Operating system memory counters |
+| CPU | Busy share of all logical processors | Core and thread counts, clock frequency when available, and processor name | Operating system processor times and frequency readings |
 
 - **VRAM** is memory on the GPU that the driver reports as in use by any process, not only by AioLM's models.
 - **GPU compute** is the busiest engine's utilization. On Windows each adapter reports separate engines (3D, compute, copy, video); the card shows the highest of them, which is why its hint reads "Active GPU engine max". It is not an average over engines.
 - **Host RAM** used is total physical memory minus memory the system reports as available (Windows `GlobalMemoryStatusEx`, Linux `MemAvailable`).
-- **Model RAM** is the sum of the resident set size (RSS) of each loaded session's server process and its child processes. It counts memory held in system RAM; weights offloaded to a discrete GPU appear in VRAM instead. It is hidden while no model is loaded.
-- On a computer with several GPUs, a **GPU shown** selector picks the GPU the two GPU cards chart.
+- On a computer with several GPUs, the **GPU shown** selector controls the GPU usage chart and the GPU memory shown for that adapter.
+- On Windows, the CPU frequency comes directly from the system-wide `Processor Frequency` performance counter. The value depends on the hardware and power driver, and may differ from the Task Manager reading.
 
 ### Platform sensors
 
@@ -35,7 +35,9 @@ Charts plot the samples held, up to the newest 120: about two minutes of hardwar
 | Host RAM used | Yes | Yes (`/proc/meminfo`) | Total only; used is not reported |
 | Model RAM | Yes | Yes | Yes |
 
-When `nvidia-smi` reports a GPU, its row is used for that card, and the platform source adds every other vendor's card, such as an integrated GPU beside a GeForce. On Windows, an adapter with less than 512 MiB of dedicated memory (an integrated GPU with a small carve-out) is shown with dedicated and shared memory combined, because that is the memory it actually uses.
+When `nvidia-smi` reports a GPU, it supplies the VRAM and live sensor readings. On Windows, matching adapter readings supply its shared RAM usage and limit. The platform source also adds other vendors' cards, such as an integrated GPU beside a GeForce.
+
+The host RAM card shows shared usage for the selected GPU, including a discrete GPU. A GPU can allocate shared RAM even while it has free VRAM. The RAM chart uses the operating system's RAM totals, and the memory details can show the shared limit when available.
 
 ## Loaded models
 
