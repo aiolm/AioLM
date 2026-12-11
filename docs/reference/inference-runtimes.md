@@ -6,7 +6,7 @@ AioLM selects an inference engine, an installed runtime instance, a settings pro
 | --- | --- | --- | --- |
 | llama.cpp | Existing supported Windows, Linux and macOS backends | llama-server | GGUF weights, with a compatible projector for multimodal models |
 | vLLM | Linux | vLLM 0.31.0 | Complete supported Hugging Face safetensors snapshots |
-| vLLM · vllm-metal | Apple Silicon macOS 15+, native arm64 Python 3.12 | vLLM 0.30.0 + vllm-metal 0.30.0 | Supported HF/MLX snapshots and a restricted subset of local GGUF weights |
+| vllm-mlx | Apple Silicon macOS 15+, native arm64 Python 3.12 | vLLM 0.30.0 + vllm-metal 0.30.0 | Supported HF/MLX snapshots and a restricted subset of local GGUF weights |
 | MLX | Apple Silicon macOS | mlx-vlm 0.7.6 | Complete supported MLX or Hugging Face safetensors snapshots |
 
 Native Windows vLLM and WSL/remote execution are not local runtime targets. The runtime picker explains operating-system availability. Python environments are isolated managed environments or explicitly registered existing interpreters. Registration probes the installed package, accelerator, model registry and available server flags. Removing a registered environment removes AioLM's registration and preserves the external interpreter and its packages.
@@ -23,7 +23,7 @@ The Linux managed vLLM plan installs the pinned PyPI package with its default CU
 
 Standard managed vLLM (non-Metal) and mlx-vlm package installation requires compatible binary wheels for the engine and its dependencies (`pip --only-binary=:all:`); it does not fall back to source builds. If a package has no compatible wheel, installation stops and explains that source builds are disabled for safety. Prepare a suitable external environment yourself and register its interpreter if the managed wheel plan does not support your platform. The separate matched-wheel Metal plan is described below.
 
-On supported Macs, choose the existing vLLM engine to use vllm-metal. Its profiles remain vLLM profiles; the selected installation determines Metal compatibility and available options. Managed installation uses the matching official core and plugin wheels in an owned environment. It does not run upstream shell installers or install the generic PyPI vllm-metal package. Registration checks that the Metal platform is active and its native device and extension work. Intel Macs, Rosetta Python, earlier macOS releases and mismatched core/plugin versions cannot become ready Metal runtimes.
+On supported Macs, choose **vllm-mlx**. AioLM uses the official vLLM core and vllm-metal plugin wheels with Transformers 5.17.0 in an isolated environment. The install uses Git to fetch the plugin's pinned mlx-lm source. The provider ID for saved profiles and CLI commands is `vllm`. The selected installation determines Metal compatibility and available options. Registration checks that the Metal platform, device and native extension work. It requires Apple Silicon, macOS 15 or later, native arm64 Python 3.12, and matching core and plugin versions.
 
 ## Model selection and profiles
 

@@ -2,7 +2,7 @@ import { invoke, listen, type UnlistenFn } from './transport.ts';
 import { modelDisplayName, normalizeDisplayText, stripModelShardSuffix } from '../lib/displayPaths.ts';
 import type { AppConfig, GgufModel } from './types.ts';
 import type { CommandSyntax } from './runtimeHelp.ts';
-import type { ServingRuntimeIdentity, ServingExecution } from '@aiolm/benchmark-contracts';
+import { formatRuntimeVersionLabel, type ServingRuntimeIdentity, type ServingExecution } from '@aiolm/benchmark-contracts';
 
 import { PROVIDERS, isExternalProvider, type ProviderId } from './providerIdentity.ts';
 export { PROVIDERS, isProviderId, isExternalProvider } from './providerIdentity.ts';
@@ -20,7 +20,15 @@ export const runtimeCatalogSnapshot = () => catalogSnapshot;
 export const subscribeRuntimeCatalog = (listener: () => void) => { catalogListeners.add(listener); return () => { catalogListeners.delete(listener); }; };
 export function publishRuntimeCatalog(catalog: ProviderDescription[]) { catalogSnapshot = catalog; for (const listener of catalogListeners) listener(); }
 export const registeredProviderIds = (): ProviderId[] => [...new Set<ProviderId>([...PROVIDERS, ...catalogSnapshot.map(item => item.id)])];
-export const providerDisplayName = (provider: ProviderId): string => provider === 'vllm' ? 'vLLM' : provider === 'mlx-vlm' ? 'MLX' : provider === 'llama.cpp' ? 'llama.cpp' : catalogSnapshot.find(item => item.id === provider)?.engine ?? provider;
+export function providerDisplayName(provider: ProviderId, description = catalogSnapshot.find(item => item.id === provider)): string {
+  if (provider === 'vllm') {
+    if (description) return description.engine === 'vllm-mlx' || description.managed_variant === 'vllm-metal' ? 'vllm-mlx' : 'vLLM';
+    return typeof navigator !== 'undefined' && /^Mac/i.test(navigator.platform) ? 'vllm-mlx' : 'vLLM';
+  }
+  if (provider === 'mlx-vlm') return 'MLX';
+  if (provider === 'llama.cpp') return 'llama.cpp';
+  return description?.engine ?? provider;
+}
 export const providerOf = (cfg: Partial<AppConfig>): ProviderId => cfg.active_provider ?? 'llama.cpp';
 export interface Modalities { text: boolean; image: boolean; audio: boolean; video: boolean }
 export interface ModelArtifact {
@@ -54,7 +62,9 @@ export interface RuntimeInstance {
 export function runtimeLabel(runtime: RuntimeInstance): string {
   if (runtime.connection_label != null) return runtime.connection_label.trim() || 'Automatic connection';
   const version = runtime.version ?? runtime.id;
-  const engine = runtime.variant === 'vllm-metal' ? `vllm-metal ${runtime.plugin_version || '?'} · vLLM ${version}` : version;
+  const engine = runtime.variant === 'vllm-metal'
+    ? formatRuntimeVersionLabel({ name: runtime.provider, variant: runtime.variant, version: runtime.version, plugin_version: runtime.plugin_version }) ?? version
+    : version;
   const identity = runtime.version && runtime.version !== runtime.id ? `${engine} (${runtime.id})` : engine;
   return `${identity} · ${runtime.accelerator} · ${runtime.installation}`;
 }

@@ -27,6 +27,7 @@ pub mod execution;
 pub mod execution_context;
 pub mod launch;
 pub mod launch_resources;
+pub mod managed_python;
 pub mod metal_env;
 pub mod metal_media;
 pub mod options;
@@ -123,9 +124,11 @@ impl ProviderId {
         }
     }
 
+    /// Engine label for the local inventory. Settings use `as_str()`.
     pub fn engine(self) -> &'static str {
         match self {
             Self::Llama => "llama.cpp",
+            Self::Vllm if cfg!(target_os = "macos") => "vllm-mlx",
             Self::Vllm => "vllm",
             Self::MlxVlm => "mlx",
             Self::Custom(_) => "external",
@@ -194,10 +197,12 @@ pub fn availability_for_with_macos(
             reason: None,
             detail: String::new(),
         },
+        // The host qualifies and AioLM supplies the CPython 3.12 vllm-metal
+        // needs, so there is no requirement left for the user to meet.
         ProviderId::Vllm if metal_env::eligible(os, arch, macos_version) => Availability {
             supported: true,
             reason: None,
-            detail: metal_env::REQUIREMENTS.into(),
+            detail: String::new(),
         },
         ProviderId::Vllm if os == "macos" => Availability {
             supported: false,

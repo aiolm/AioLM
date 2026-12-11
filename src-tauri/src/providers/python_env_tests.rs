@@ -1051,3 +1051,25 @@ fn isolated_python_launch_cache_worker() {
     remove_registration_at(&manifest, &dir).unwrap();
     assert!(!is_launch_probe_fresh(ProviderId::Vllm, id));
 }
+
+#[cfg(not(windows))]
+#[test]
+fn interpreter_search_reaches_standard_installs_an_app_opened_from_finder_does_not_inherit() {
+    let path = std::env::join_paths(["/synthetic/bin", "/usr/local/bin"]).unwrap();
+    let search = super::interpreter_search_path_from(Some(path), None).unwrap();
+    let directories: Vec<_> = std::env::split_paths(&search).collect();
+    // The user's PATH keeps its precedence; standard locations follow once.
+    assert_eq!(directories[0], std::path::PathBuf::from("/synthetic/bin"));
+    assert_eq!(directories[1], std::path::PathBuf::from("/usr/local/bin"));
+    assert!(directories.contains(&std::path::PathBuf::from("/opt/homebrew/bin")));
+    assert_eq!(
+        directories
+            .iter()
+            .filter(|directory| directory.as_path() == std::path::Path::new("/usr/local/bin"))
+            .count(),
+        1
+    );
+    let empty = super::interpreter_search_path_from(None, None).unwrap();
+    assert!(std::env::split_paths(&empty)
+        .any(|directory| directory.as_path() == std::path::Path::new("/opt/homebrew/bin")));
+}

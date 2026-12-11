@@ -72,7 +72,7 @@ function llamaVersion(version: string | null): { version: string | null; build: 
 export function formatRuntimeVersionLabel(input: RuntimeVersionLabelInput): string | null {
   const reported = text(input.version);
   if (input.name === 'vllm' && input.variant === 'vllm-metal') {
-    return `vllm-metal ${text(input.plugin_version) ?? UNKNOWN} · vLLM ${reported ?? UNKNOWN}`;
+    return `vllm-mlx ${text(input.plugin_version) ?? UNKNOWN} · core ${reported ?? UNKNOWN}`;
   }
   if (!isLlamaCpp(input.name)) {
     const build = text(input.build);

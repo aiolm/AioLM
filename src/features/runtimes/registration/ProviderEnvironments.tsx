@@ -3,12 +3,13 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import * as api from '../../../shared/api';
 import { useI18n } from '../../../shared/i18n/i18n';
 import { providerCopy } from '../../../shared/i18n/providerCopy';
+import { managedInstallCopy } from '../../../shared/i18n/managedInstallCopy';
 import FeedbackBanner from '../../../shared/ui/FeedbackBanner';
-import { finishTask, registerTask, updateTask } from '../../../shared/state/taskRegistry';
+import { finishTask, registerTask, updateTask, useTasks } from '../../../shared/state/taskRegistry';
 import { LocalTaskCancelButton } from '../../../shared/ui/TaskCancellation';
 import Badge from '../../../shared/ui/Badge';
 import { providerDisplayName, isExternalProvider } from '../../../shared/api/providers';
-import { notifyRuntimeInventoryChanged } from '../../../shared/runtime/runtimeInventoryEvents';
+import { notifyRuntimeInventoryChanged, useRuntimeInventoryRevision } from '../../../shared/runtime/runtimeInventoryEvents';
 import { buildPhaseLabelKey } from '../../../shared/runtime/runtimeUtils';
 import { adapterCatalogCopy } from '../../../shared/i18n/adapterCatalogCopy';
 import { runtimeInstanceLabel } from '../../../shared/i18n/runtimeInstanceText';
@@ -20,11 +21,10 @@ import { normalizeDisplayText } from '../../../shared/lib/displayPaths';
 import { runtimeAutoCopy } from '../../../shared/i18n/runtimeAutoCopy';
 import { errorMessage } from '../../../shared/api/errors';
 import { isIpcErrorKind } from '../../../shared/api/ipcError';
-
-const TASK_ID = 'provider-environment-operation';
+import { activeProviderOperation, PROVIDER_ENVIRONMENT_TASK_ID as TASK_ID } from './providerOperations';
 
 export default function ProviderEnvironments({ active, provider: selectedProvider, initialCatalog, initialRuntimes, revision: refreshRevision = 0, cfg, resourcesInUse = false, operationBusy = false, removalBlocked = operationBusy, onBusyChange, onRemoved }: { active: boolean; provider?: api.ProviderId; initialCatalog?: api.ProviderDescription[]; initialRuntimes?: api.RuntimeInstance[]; revision?: number; cfg?: api.AppConfig | null; resourcesInUse?: boolean; operationBusy?: boolean; /** Runtime work elsewhere that keeps runtimes from being removed; a download install does not. */ removalBlocked?: boolean; onBusyChange?: (busy: boolean) => void; onRemoved?: () => Promise<void> | void }) {
-  const { locale, t } = useI18n(); const copy = providerCopy[locale];
+  const { locale, t } = useI18n(); const copy = providerCopy[locale]; const installCopy = managedInstallCopy[locale];
   const translate = useRef(t);
   translate.current = t;
   const [catalog, setCatalog] = useState<api.ProviderDescription[]>(() => initialCatalog ?? []);
@@ -39,13 +39,17 @@ export default function ProviderEnvironments({ active, provider: selectedProvide
   const [removing, setRemoving] = useState<string | null>(null);
   const [installing, setInstalling] = useState(false);
   const removalLock = useRef(false);
-  const lockReason = resourcesInUse ? t('ui.stopSessionsBeforeRuntime') : operationBusy || removing !== null ? runtimeAutoCopy[locale].operationLocked : undefined;
-  const blocked = resourcesInUse || operationBusy || removing !== null;
-  const removalAllowed = !resourcesInUse && !removalBlocked && removing === null && (!busy || installing);
+  const operation = activeProviderOperation(useTasks());
+  const backgroundOperation = busy ? undefined : operation;
+  const blocked = resourcesInUse || operationBusy || removing !== null || !!backgroundOperation;
+  const lockReason = resourcesInUse ? t('ui.stopSessionsBeforeRuntime') : blocked ? runtimeAutoCopy[locale].operationLocked : undefined;
+  const removalAllowed = !resourcesInUse && !removalBlocked && removing === null
+    && (!busy || installing) && (!backgroundOperation || backgroundOperation.downloadKind === 'runtime');
   const removalLockReason = resourcesInUse ? t('ui.stopSessionsBeforeRuntime') : removalAllowed ? undefined : runtimeAutoCopy[locale].operationLocked;
   const operationLock = useRef<{ cancelRequested: boolean } | null>(null);
   const [cancellable, setCancellable] = useState(false);
   const [progress, setProgress] = useState(''); const [revision, setRevision] = useState(0);
+  const inventoryRevision = useRuntimeInventoryRevision();
   const runtimesByProvider = useMemo(() => {
     const grouped = new Map<string, api.RuntimeInstance[]>();
     for (const runtime of runtimes) {
@@ -60,7 +64,7 @@ export default function ProviderEnvironments({ active, provider: selectedProvide
     let current = true;
     void Promise.all([api.providerCatalog(), api.providerRuntimes()]).then(([catalog, runtimes]) => { if (current) { setCatalog(catalog); setRuntimes(runtimes); } }).catch(cause => { if (current) setError(errorMessage(cause)); });
     return () => { current = false; };
-  }, [active, revision, refreshRevision]);
+  }, [active, revision, refreshRevision, inventoryRevision]);
   const panelBusy = busy || removing !== null;
   useEffect(() => { onBusyChange?.(panelBusy); }, [panelBusy, onBusyChange]);
   useEffect(() => {
@@ -89,7 +93,7 @@ export default function ProviderEnvironments({ active, provider: selectedProvide
     }
   };
   const run = async (label: string, operation: () => Promise<unknown>, options: { cancellable?: boolean; notifyDownload?: boolean; inventory?: boolean; install?: boolean } = {}) => {
-    if (operationLock.current || blocked) return;
+    if (operationLock.current || blocked || activeProviderOperation()) return;
     const currentOperation = { cancelRequested: false };
     operationLock.current = currentOperation;
     setBusy(true); setCancellable(options.cancellable ?? false); setInstalling(options.install ?? false); setError(''); setProgress(''); setResult('');
@@ -142,24 +146,35 @@ export default function ProviderEnvironments({ active, provider: selectedProvide
   return <section className="app-card provider-env" aria-labelledby={headingId}>
     <h3 id={headingId} className="app-section-title">{copy.environment}</h3>
     {lockReason && <FeedbackBanner tone="info">{lockReason}</FeedbackBanner>}
-    {managed && <label className="provider-env__field"><span>{copy.python}</span><input className="app-input" value={python} onChange={event => setPython(event.target.value)} disabled={busy} autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} /></label>}
     {catalog.filter(provider => provider.id !== 'llama.cpp' && (!selectedProvider || provider.id === selectedProvider)).map(provider => {
       const providerRuntimes = runtimesByProvider.get(provider.id) ?? [];
       const external = isExternalProvider(provider.id);
+      const name = providerDisplayName(provider.id, provider.id === 'vllm' ? provider : undefined);
       return <div key={provider.id} className="provider-env__provider">
       <div className="provider-env__provider-header">
         <div className="provider-env__identity">
-          <h4 className="provider-env__name">{providerDisplayName(provider.id)} · {provider.managed_variant ?? provider.server}</h4>
-          {provider.managed_variant === 'vllm-metal' && provider.availability.supported && <p className="app-section-hint">{provider.availability.detail}</p>}
+          <h4 className="provider-env__name">{name} · {provider.managed_variant ?? provider.server}</h4>
+          {provider.availability.supported && provider.availability.detail && <p className="app-section-hint">{provider.availability.detail}</p>}
           {!provider.availability.supported && <p className="provider-env__unsupported">{copy.unsupported} {provider.availability.detail}</p>}
           {external && <p className="app-section-hint">{runtimeAdapterCopy[locale].capabilities}</p>}
         </div>
         {!external && <div className="app-page-actions">
-          <button type="button" className="app-button app-button--primary" disabled={busy || blocked || !provider.availability.supported} title={lockReason ?? (!provider.availability.supported ? `${copy.unsupported} ${provider.availability.detail}`.trim() : undefined)} onClick={() => void run(`${providerDisplayName(provider.id)} · ${copy.install}`, () => api.providerInstall(provider.id, python.trim() || undefined), { cancellable: true, notifyDownload: true, inventory: true, install: true })}>{copy.install}{provider.availability.supported && provider.managed_version ? ` ${provider.managed_version}` : ''}</button>
-          <button type="button" className="app-button app-button--secondary" disabled={busy || blocked || !python.trim() || !provider.availability.supported} title={lockReason ?? (!provider.availability.supported ? `${copy.unsupported} ${provider.availability.detail}`.trim() : !python.trim() ? copy.python : undefined)} onClick={() => void run(`${provider.engine} · ${copy.register}`, () => api.providerRegister(provider.id, python.trim()), { inventory: true })}>{copy.register}</button>
+          <button type="button" className="app-button app-button--primary" disabled={busy || blocked || !provider.availability.supported} title={lockReason ?? (!provider.availability.supported ? `${copy.unsupported} ${provider.availability.detail}`.trim() : undefined)} onClick={() => void run(installCopy.installing(name), () => api.providerInstall(provider.id), { cancellable: true, notifyDownload: true, inventory: true, install: true })}>{installCopy.install(name, provider.availability.supported ? provider.managed_version : undefined)}</button>
         </div>}
       </div>
-      <div className="provider-runtime-list" role="group" aria-label={`${providerDisplayName(provider.id)} · ${copy.runtime}`}>
+      {!external && provider.availability.supported && <>
+        <p className="app-section-hint">{installCopy.automatic}</p>
+        <details className="provider-env__advanced">
+          <summary>{installCopy.advanced}</summary>
+          <p className="app-section-hint">{installCopy.advancedHint}</p>
+          <label className="provider-env__field"><span>{copy.python}</span><input className="app-input" value={python} onChange={event => setPython(event.target.value)} disabled={busy} autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} /></label>
+          <div className="app-page-actions">
+            <button type="button" className="app-button app-button--secondary app-button--sm" disabled={busy || blocked || !python.trim()} title={lockReason} onClick={() => void run(installCopy.installing(name), () => api.providerInstall(provider.id, python.trim()), { cancellable: true, notifyDownload: true, inventory: true, install: true })}>{installCopy.installWith}</button>
+            <button type="button" className="app-button app-button--secondary app-button--sm" disabled={busy || blocked || !python.trim()} title={lockReason} onClick={() => void run(`${provider.engine} · ${copy.register}`, () => api.providerRegister(provider.id, python.trim()), { inventory: true })}>{copy.register}</button>
+          </div>
+        </details>
+      </>}
+      <div className="provider-runtime-list" role="group" aria-label={`${name} · ${copy.runtime}`}>
       {providerRuntimes.map(runtime => <div key={runtime.id} className="app-list-row provider-runtime-row">
         <span className="provider-runtime-row__identity">
           <strong>{runtimeInstanceLabel(runtime, locale)}</strong>

@@ -1403,3 +1403,20 @@
     flex: 1 0 auto;
   }
 }
+
+/* One-click install of an engine AioLM manages, shown in place of an empty runtime list. */
+.managed-runtime-install {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.managed-runtime-install p {
+  margin: 0;
+}
+
+.managed-runtime-install__progress {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-support);
+  overflow-wrap: anywhere;
+}

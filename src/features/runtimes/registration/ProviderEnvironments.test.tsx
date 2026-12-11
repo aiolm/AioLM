@@ -156,12 +156,28 @@ describe('provider runtime removal', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('installs with AioLM\'s own Python by default and keeps a self-installed Python behind the advanced section', async () => {
+    mocked.providerInstall.mockResolvedValue(runtime());
+    renderPanel();
+    expect(await screen.findByText(/AioLM sets up Python and the runtime in an isolated environment/)).toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'Python executable path' })).not.toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Install vLLM 0.31.0' }));
+    await waitFor(() => expect(mocked.providerInstall).toHaveBeenCalledExactlyOnceWith('vllm'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Install vLLM 0.31.0' })).toBeEnabled());
+
+    fireEvent.click(screen.getByText('Use a Python I installed myself'));
+    expect(screen.getByRole('button', { name: 'Install with this Python' })).toBeDisabled();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Python executable path' }), { target: { value: ' /synthetic/python3 ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Install with this Python' }));
+    await waitFor(() => expect(mocked.providerInstall).toHaveBeenLastCalledWith('vllm', '/synthetic/python3'));
+  });
+
   it('removes an installed runtime while a new environment downloads, but not during an export', async () => {
     savePreferences({ ...defaultPreferences(), advanced: { confirmDestructiveActions: false } });
     const install = deferred<api.PortableRuntimeManifest>();
     mocked.providerInstall.mockReturnValue(install.promise);
     renderPanel();
-    fireEvent.click(await screen.findByRole('button', { name: 'Install isolated environment 0.31.0' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Install vLLM 0.31.0' }));
     await waitFor(() => expect(mocked.providerInstall).toHaveBeenCalledOnce());
     const remove = screen.getByRole('button', { name: 'Remove' });
     expect(remove).toBeEnabled();
@@ -206,8 +222,9 @@ describe('provider portable import/export', () => {
   it('explains the model-session lock before submitting runtime changes or transfers', async () => {
     renderPanel(true);
     await screen.findByText('0.31.0 (portable-0-31-0-synthetic) · cpu · Installed by AioLM');
+    fireEvent.click(screen.getByText('Use a Python I installed myself'));
     fireEvent.change(screen.getByRole('textbox', { name: 'Python executable path' }), { target: { value: '/synthetic/python' } });
-    const actions = ['Install isolated environment 0.31.0', 'Register existing Python environment', 'Remove', 'Export Python runtime bundle', 'Import Python runtime bundle'];
+    const actions = ['Install vLLM 0.31.0', 'Install with this Python', 'Register existing Python environment', 'Remove', 'Export Python runtime bundle', 'Import Python runtime bundle'];
     for (const name of actions) {
       const button = screen.getByRole('button', { name });
       expect(button).toBeDisabled();
@@ -452,7 +469,7 @@ describe('provider environment installation', () => {
   it('announces a completed installation as a download', async () => {
     mocked.providerInstall.mockResolvedValue(runtime());
     renderPanel();
-    fireEvent.click(await screen.findByRole('button', { name: 'Install isolated environment 0.31.0' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Install vLLM 0.31.0' }));
     await waitFor(() => expect(environmentTask()?.state).toBe('completed'));
     expect(vi.mocked(notifyCompletion).mock.calls).toEqual([['download']]);
   });
@@ -460,7 +477,7 @@ describe('provider environment installation', () => {
   it.each(['runtime installation cancelled', 'runtime probe cancelled', 'Installation stopped at your request'])('shows typed %s as cancellation without an error banner', async message => {
     mocked.providerInstall.mockRejectedValue(new IpcError('cancelled', message));
     renderPanel();
-    fireEvent.click(await screen.findByRole('button', { name: 'Install isolated environment 0.31.0' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Install vLLM 0.31.0' }));
     await waitFor(() => expect(environmentTask()?.state).toBe('cancelled'));
     expect(screen.queryByRole('alert')).toBeNull();
     expect(notifyCompletion).not.toHaveBeenCalled();
@@ -471,7 +488,7 @@ describe('provider environment installation', () => {
     const install = deferred<unknown>();
     mocked.providerInstall.mockReturnValue(install.promise);
     render(createElement(I18nProvider, { initialLocale: 'ko', children: createElement(ProviderEnvironments, { active: true }) }));
-    fireEvent.click(await screen.findByRole('button', { name: '격리 환경에 설치 0.31.0' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'vLLM 0.31.0 설치' }));
     await waitFor(() => expect(progressListeners.length).toBeGreaterThan(0));
     act(() => {
       for (const listener of progressListeners) listener({ provider: 'vllm', id: 'synthetic', phase: 'preparing', line: 'Creating isolated venv' });
@@ -491,7 +508,7 @@ describe('provider environment installation', () => {
     const install = deferred<unknown>();
     mocked.providerInstall.mockReturnValue(install.promise);
     render(<I18nProvider initialLocale="en"><LocaleSwitch /><ProviderEnvironments active /></I18nProvider>);
-    fireEvent.click(await screen.findByRole('button', { name: 'Install isolated environment 0.31.0' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Install vLLM 0.31.0' }));
     await waitFor(() => expect(progressListeners).toHaveLength(1));
     const subscriptions = mocked.onProviderInstallProgress.mock.calls.length;
     fireEvent.click(screen.getByRole('button', { name: 'Switch locale' }));
@@ -517,7 +534,7 @@ describe('provider environment installation', () => {
   it('shows structured native installation failures as readable text', async () => {
     mocked.providerInstall.mockRejectedValue(new IpcError('internal', 'Synthetic installation failure'));
     renderPanel();
-    fireEvent.click(await screen.findByRole('button', { name: 'Install isolated environment 0.31.0' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Install vLLM 0.31.0' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Synthetic installation failure');
     expect(screen.getByRole('alert')).not.toHaveTextContent('[object Object]');
   });

@@ -179,7 +179,7 @@ describe("RuntimesPanel pull-request builds", () => {
     mocked.providerInstall.mockReturnValue(new Promise<void>(resolve => { finish = resolve; }));
     const onBusyChange = vi.fn();
     render(<I18nProvider initialLocale="en"><RuntimesPanel store={store} engineRequest={{ provider: 'vllm', revision: 1 }} onBusyChange={onBusyChange} /></I18nProvider>);
-    const install = await screen.findByRole('button', { name: 'Install isolated environment' });
+    const install = await screen.findByRole('button', { name: 'Install vLLM' });
     expect(onBusyChange).toHaveBeenLastCalledWith(false);
     fireEvent.click(install);
     await waitFor(() => expect(onBusyChange).toHaveBeenLastCalledWith(true));
@@ -190,7 +190,7 @@ describe("RuntimesPanel pull-request builds", () => {
     mocked.providerCatalog.mockResolvedValue([{ id: 'vllm', engine: 'vLLM', server: 'vllm', availability: { supported: true, detail: '' }, options: [] }]);
     const selectedStore = { ...store, cfg: { active_provider: 'vllm' } } as unknown as AppStore;
     render(<I18nProvider initialLocale="en"><RuntimesPanel store={selectedStore} engineRequest={{ provider: 'vllm', revision: 1 }} /></I18nProvider>);
-    const install = await screen.findByRole('button', { name: 'Install isolated environment' });
+    const install = await screen.findByRole('button', { name: 'Install vLLM' });
     expect(install).toBeEnabled();
     let release!: () => void;
     let command!: Promise<void>;
@@ -208,7 +208,7 @@ describe("RuntimesPanel pull-request builds", () => {
     mocked.providerCatalog.mockResolvedValue([{ id: 'vllm', engine: 'vLLM', server: 'vllm', availability: { supported: true, detail: '' }, options: [] }]);
     const selectedStore = { ...store, cfg: { active_provider: 'vllm' }, status: { state } } as unknown as AppStore;
     render(<I18nProvider initialLocale="en"><RuntimesPanel store={selectedStore} engineRequest={{ provider: 'vllm', revision: 1 }} /></I18nProvider>);
-    expect(await screen.findByRole('button', { name: 'Install isolated environment' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Install vLLM' })).toBeDisabled();
     expect(screen.getByText('Unload all model sessions before changing or transferring runtimes.')).toBeVisible();
   });
 
@@ -217,7 +217,7 @@ describe("RuntimesPanel pull-request builds", () => {
     mocked.providerCatalog.mockResolvedValue([{ id: 'vllm', engine: 'vLLM', server: 'vllm', availability: { supported: true, detail: '' }, options: [] }]);
     const selectedStore = { ...store, cfg: { active_provider: 'vllm' } } as unknown as AppStore;
     render(<I18nProvider initialLocale="en"><RuntimesPanel store={selectedStore} engineRequest={{ provider: 'vllm', revision: 1 }} /></I18nProvider>);
-    const install = await screen.findByRole('button', { name: 'Install isolated environment' });
+    const install = await screen.findByRole('button', { name: 'Install vLLM' });
     await waitFor(() => expect(install).toBeDisabled());
     mocked.sessionSummaryList.mockResolvedValue([{ id: 'synthetic-named-session', state: 'stopped' }]);
     notifySessionStatusChanged();
@@ -229,7 +229,7 @@ describe("RuntimesPanel pull-request builds", () => {
     mocked.providerCatalog.mockResolvedValue([{ id: 'vllm', engine: 'vLLM', server: 'vllm', availability: { supported: true, detail: '' }, options: [] }]);
     try {
       render(<I18nProvider initialLocale="en"><RuntimesPanel store={store} engineRequest={{ provider: 'vllm', revision: 1 }} /></I18nProvider>);
-      expect(await screen.findByRole('button', { name: 'Install isolated environment' })).toBeVisible();
+      expect(await screen.findByRole('button', { name: 'Install vLLM' })).toBeVisible();
       expect(screen.getByRole('heading', { name: 'vLLM' })).toBeVisible();
       expect(mocked.rtLatest).not.toHaveBeenCalled();
       expect(mocked.rtList).not.toHaveBeenCalled();
@@ -242,7 +242,7 @@ describe("RuntimesPanel pull-request builds", () => {
     render(<I18nProvider initialLocale="en"><RuntimesPanel store={selectedStore} /></I18nProvider>);
     const engine = provider === 'vllm' ? 'vLLM' : 'MLX';
     fireEvent.click(await screen.findByRole('button', { name: engine }));
-    expect(await screen.findByRole('button', { name: 'Install isolated environment' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: `Install ${engine}` })).toBeVisible();
     expect(screen.getByRole('heading', { name: engine })).toHaveFocus();
     expect(screen.queryByText('Backend to build')).not.toBeInTheDocument();
     expect(screen.queryByText('Show all backends')).not.toBeInTheDocument();
@@ -1052,7 +1052,7 @@ describe('neutral inference engine inventory', () => {
     expect(within(runtimes).getByText('Runtime found')).toBeVisible();
     expect(within(runtimes).queryByText('Ready')).not.toBeInTheDocument();
     expect(within(runtimes).getByRole('button', { name: 'Remove' })).toBeEnabled();
-    expect(screen.queryByRole('button', { name: 'Install isolated environment' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Install vLLM' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Import Python runtime bundle' })).not.toBeInTheDocument();
     expect(mocked.rtList).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'All inference engines' }));
@@ -1078,7 +1078,7 @@ describe('neutral inference engine inventory', () => {
     expect(screen.getAllByText(/Test GPU/).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: 'All inference engines' }));
     fireEvent.click(screen.getByRole('button', { name: 'vLLM' }));
-    expect(await screen.findByRole('button', { name: 'Install isolated environment' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Install vLLM' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Import Python runtime bundle' })).toBeVisible();
     expect(screen.queryByLabelText('Backend to build')).not.toBeInTheDocument();
   });
@@ -1277,17 +1277,17 @@ describe('neutral inference engine inventory', () => {
   it('opens an explicitly requested adapter and returns to the inventory after ordinary navigation', async () => {
     const view = render(panel({ active: false }));
     view.rerender(panel({ active: true, engineRequest: { provider: 'vllm', revision: 1 } }));
-    expect(await screen.findByRole('button', { name: 'Install isolated environment' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Install vLLM' })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'vLLM' })).toBeVisible();
     view.rerender(panel({ active: false, engineRequest: { provider: 'vllm', revision: 1 } }));
     view.rerender(panel({ active: true, engineRequest: { provider: 'vllm', revision: 1 } }));
     expect(screen.getByRole('button', { name: 'Add inference engine' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Install isolated environment' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Install vLLM' })).not.toBeInTheDocument();
     view.rerender(panel({ active: true, engineRequest: { provider: 'vllm', revision: 2 } }));
-    expect(await screen.findByRole('button', { name: 'Install isolated environment' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Install vLLM' })).toBeVisible();
     view.rerender(panel({ active: true, engineRequest: { revision: 3 } }));
     expect(screen.getByRole('button', { name: 'Add inference engine' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Install isolated environment' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Install vLLM' })).not.toBeInTheDocument();
     expect(mocked.rtList).not.toHaveBeenCalled();
   });
 
@@ -1296,7 +1296,7 @@ describe('neutral inference engine inventory', () => {
     mocked.providerInstall.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
     const request = { provider: 'vllm', revision: 1 } as const;
     const view = render(panel({ engineRequest: request }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Install isolated environment' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Install vLLM' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'All inference engines' })).toBeDisabled());
     view.rerender(panel({ active: false, engineRequest: request }));
     view.rerender(panel({ active: true, engineRequest: request }));
@@ -1305,7 +1305,7 @@ describe('neutral inference engine inventory', () => {
     expect(screen.getByRole('heading', { name: 'vLLM' })).toBeVisible();
     await act(async () => finish());
     expect(await screen.findByRole('button', { name: 'Add inference engine' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Install isolated environment' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Install vLLM' })).not.toBeInTheDocument();
     expect(mocked.providerInstall).toHaveBeenCalledOnce();
   });
 

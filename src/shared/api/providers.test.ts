@@ -179,8 +179,8 @@ describe('runtime model selection', () => {
     const runtime: RuntimeInstance = { provider: 'vllm', id: 'synthetic-metal', engine: 'vllm', server: 'vllm',
       version: '0.30.0', variant: 'vllm-metal', plugin_version: '0.30.0', accelerator: 'metal',
       installation: 'managed', location: '/synthetic/runtime', available: true, problems: [] };
-    expect(runtimeLabel(runtime)).toBe('vllm-metal 0.30.0 · vLLM 0.30.0 (synthetic-metal) · metal · managed');
-    expect(runtimeLabel({ ...runtime, plugin_version: undefined })).toBe('vllm-metal ? · vLLM 0.30.0 (synthetic-metal) · metal · managed');
+    expect(runtimeLabel(runtime)).toBe('vllm-mlx 0.30.0 · core 0.30.0 (synthetic-metal) · metal · managed');
+    expect(runtimeLabel({ ...runtime, plugin_version: undefined })).toBe('vllm-mlx ? · core 0.30.0 (synthetic-metal) · metal · managed');
   });
   it('distinguishes installed runtime identities that report the same version and accelerator', () => {
     const runtime: RuntimeInstance = { provider: 'custom.synthetic', id: 'build-one', engine: 'Synthetic engine', server: 'engine',

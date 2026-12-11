@@ -546,7 +546,7 @@ try {
     assert.equal(label({ name: 'MLX', version: 'b123-abcdef', build: 'b7' }), 'b123-abcdef(b7)');
     assert.equal(label({ version: 'version: 0.3.0-dev (build 10638)' }), 'version: 0.3.0-dev (build 10638)');
     assert.equal(label({ name: 'vllm' }), null);
-    assert.equal(label({ name: 'vllm', variant: 'vllm-metal', version: '0.30.0', plugin_version: '0.30.0', build: 'stale-build' }), 'vllm-metal 0.30.0 · vLLM 0.30.0');
+    assert.equal(label({ name: 'vllm', variant: 'vllm-metal', version: '0.30.0', plugin_version: '0.30.0', build: 'stale-build' }), 'vllm-mlx 0.30.0 · core 0.30.0');
   `);
   execFileSync(process.execPath, ['node-smoke.mjs'], { cwd: consumer, stdio: 'pipe', windowsHide: true });
 

@@ -719,6 +719,23 @@
   font-weight: 500;
 }
 
+.provider-env__advanced {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.provider-env__advanced > summary {
+  width: fit-content;
+  color: var(--ui-muted);
+  font-size: var(--ui-text);
+  cursor: pointer;
+}
+
+.provider-env__advanced[open] > summary {
+  margin-bottom: 4px;
+}
+
 .provider-env__provider {
   display: grid;
   gap: 12px;

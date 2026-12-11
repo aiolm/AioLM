@@ -6,5 +6,8 @@ mlx==0.32.1
 nanobind==2.10.2
 mlx-vlm>=0.6.8,<0.7.0
 llguidance>=1.7.0,<1.8.0
+# Later Transformers releases can throw while the plugin probes Gemma 4
+# assistant config support, leaving vLLM on its CPU platform.
+transformers==5.17.0
 # mlx-lm is a direct immutable git SHA requirement in the plugin wheel metadata:
 # 9e6acca691e64d6d8bb808c328fcdea459099cca.

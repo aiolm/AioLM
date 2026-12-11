@@ -585,6 +585,45 @@ async fn import_into(
             }
         }
     }
+    // Bundles AioLM exports from its own CPython need the same minor
+    // version; provide it rather than asking the user to install Python.
+    if base.is_none()
+        && python_env::parse_python_version(&manifest.platform.python_version)
+            == Some(crate::providers::managed_python::MINOR)
+        && crate::providers::managed_python::installed().is_none()
+        && crate::providers::managed_python::host_asset().is_some()
+    {
+        let emit_download = std::sync::Mutex::new(&mut *emit);
+        let reported = std::sync::atomic::AtomicU32::new(u32::MAX);
+        let python = crate::providers::managed_python::ensure(cancel, &|received, total| {
+            let step = if total > 0.0 {
+                ((received / total).clamp(0.0, 1.0) * 10.0) as u32 * 10
+            } else {
+                0
+            };
+            if reported.swap(step, Ordering::AcqRel) != step {
+                if let Ok(mut emit) = emit_download.lock() {
+                    emit(
+                        "downloading",
+                        format!(
+                            "Python {} {step}%",
+                            crate::providers::managed_python::VERSION
+                        ),
+                    );
+                }
+            }
+        })
+        .await?;
+        let platform = tokio::task::spawn_blocking({
+            let python = python.clone();
+            move || base_platform_of(&python)
+        })
+        .await
+        .map_err(AppError::from)??;
+        if check_base_interpreter(manifest, &platform).is_ok() {
+            base = Some((python, platform));
+        }
+    }
     let (base, _) = base.ok_or_else(|| {
         AppError::unavailable(
             "no base Python interpreter on this machine matches the portable bundle ABI",

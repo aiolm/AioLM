@@ -226,11 +226,7 @@ export function buildCommandPaletteItems({
   const engineItems: CommandPaletteItem[] = engineIds.map((engineId) => {
     const described = data.engines.find((entry) => entry.id === engineId);
     const matchingRuntimes = data.runtimes.filter((rt) => rt.provider === engineId && rt.available);
-    const displayName = described
-      ? (engineId === "llama.cpp" || engineId === "vllm" || engineId === "mlx-vlm"
-        ? providerDisplayName(engineId)
-        : described.engine)
-      : providerDisplayName(engineId);
+    const displayName = providerDisplayName(engineId, described);
     const activeBadge = cfg && (cfg.active_provider ?? "llama.cpp") === engineId ? paletteCopy.activeLabel : "";
     const accelerators = [...new Set(matchingRuntimes.map((rt) => rt.accelerator).filter(Boolean))];
     const subtitleParts = [

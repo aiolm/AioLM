@@ -166,6 +166,7 @@ mod tests {
             .contains("/v0.30.0/vllm_metal-0.30.0-cp312-cp312-macosx_15_0_arm64.whl#sha256="));
         assert!(CONSTRAINTS.contains("vllm==0.30.0+cpu"));
         assert!(CONSTRAINTS.contains("mlx==0.32.1"));
+        assert!(CONSTRAINTS.contains("transformers==5.17.0"));
         assert!(!CORE_WHEEL.contains("latest") && !PLUGIN_WHEEL.contains("latest"));
     }
 

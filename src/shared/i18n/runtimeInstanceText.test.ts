@@ -46,10 +46,10 @@ describe('runtime inventory wording', () => {
   });
 
   it('retains the plugin version and host engine version in localized installation labels', () => {
-    const metal = { ...runtime, variant: 'vllm-metal', plugin_version: '0.3', accelerator: 'metal', installation: 'managed' };
+    const metal = { ...runtime, provider: 'vllm' as const, variant: 'vllm-metal', plugin_version: '0.3', accelerator: 'metal', installation: 'managed' };
     for (const locale of ['en', 'ko', 'ja', 'zh'] as const) {
       const label = runtimeInstanceLabel(metal, locale);
-      expect(label).toContain('vllm-metal 0.3 · vLLM 1.2 (build-one) · metal');
+      expect(label).toContain('vllm-mlx 0.3 · core 1.2 (build-one) · metal');
       expect(label).not.toContain(' · managed');
     }
   });

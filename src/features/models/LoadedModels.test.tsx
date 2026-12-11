@@ -104,7 +104,7 @@ describe("loaded model and saved session controls", () => {
     mocked.sessionList.mockResolvedValue([{ id: 'work', name: 'Work session', state: 'running', model: 'synthetic-snapshot',
       engine: { provider: 'vllm', runtime_id: 'synthetic-metal', upstream_model: 'served-model', modalities: { text: true, image: false, audio: false, video: false }, tasks: ['generate'], request_fields: {} } }]);
     renderPanel();
-    expect(await savedRow().findByText('vLLM · vllm-metal 0.30.0 · vLLM 0.30.0+cpu (synthetic-metal) · metal · Installed by AioLM')).toBeVisible();
+    expect(await savedRow().findByText('vllm-mlx 0.30.0 · core 0.30.0+cpu (synthetic-metal) · metal · Installed by AioLM')).toBeVisible();
     expect(savedRow().queryByText(/test-build/)).not.toBeInTheDocument();
   });
   it("keeps a running session's diagnostics, unload and editing collapsed until its details open", async () => {

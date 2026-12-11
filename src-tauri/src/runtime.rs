@@ -438,6 +438,38 @@ pub fn runtimes_root() -> PathBuf {
     crate::home::aiolm_home().join("runtimes")
 }
 
+/// Download an archive whose SHA-256 the app pins in source from a trusted
+/// runtime host, verify it and extract it into `dest`. The same transfer,
+/// size limits and extraction rules as llama.cpp release archives apply.
+pub async fn download_pinned_archive(
+    progress: ProgressSink<'_>,
+    url: &str,
+    sha256: &str,
+    archive: &Path,
+    dest: &Path,
+    cancel: &Arc<AtomicBool>,
+) -> Result<(), AppError> {
+    let expected = normalize_digest(sha256)?;
+    download_to_file(progress, "downloading", url, archive, cancel).await?;
+    let actual = tokio::task::spawn_blocking({
+        let archive = archive.to_path_buf();
+        move || sha256_file(&archive)
+    })
+    .await
+    .map_err(AppError::from)??;
+    if actual != expected {
+        return Err(AppError::validation(format!(
+            "downloaded archive SHA-256 {actual} does not match the pinned {expected}"
+        )));
+    }
+    tokio::task::spawn_blocking({
+        let (archive, dest, cancel) = (archive.to_path_buf(), dest.to_path_buf(), cancel.clone());
+        move || archive::extract(&archive, &dest, &cancel)
+    })
+    .await
+    .map_err(AppError::from)?
+}
+
 pub fn validate_runtime_identifiers(backend: &str, build: &str) -> Result<(), AppError> {
     if backend.is_empty()
         || backend.len() > 64

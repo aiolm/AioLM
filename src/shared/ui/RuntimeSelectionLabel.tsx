@@ -33,6 +33,7 @@ export default function RuntimeSelectionLabel({ config, separator = ' / ' }: { c
     return () => { active = false; };
   }, [provider, id, identity]);
   if (provider !== 'llama.cpp') {
+    if (provider === 'vllm' && runtime?.variant === 'vllm-metal') return runtimeInstanceLabel(runtime, locale);
     const fallback = provider.startsWith('custom.auto-') ? providerCopy[locale].loading : id || providerCopy[locale].choose;
     const name = providerDisplayName(provider);
     const engine = provider.startsWith('custom.') && name === provider ? providerCopy[locale].engine : name;

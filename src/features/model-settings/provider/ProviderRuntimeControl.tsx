@@ -9,6 +9,7 @@ import { settingsFlowCopy } from '../../../shared/i18n/settingsFlowCopy';
 import { normalizeDisplayText } from '../../../shared/lib/displayPaths';
 import { runtimeInstanceLabel } from '../../../shared/i18n/runtimeInstanceText';
 import { errorMessage } from '../../../shared/api/errors';
+import ManagedRuntimeInstall from '../../runtimes/registration/ManagedRuntimeInstall';
 
 export function ProviderRuntimeControl({
   cfg,
@@ -75,6 +76,10 @@ export function ProviderRuntimeControl({
       : cfg.active_runtime ?? '';
   const description = descriptions.find((item) => item.id === provider);
   const entries = runtimes.filter((item) => item.provider === provider);
+  const hasAvailableRuntime = entries.some((item) => item.available);
+  // Engines AioLM installs itself (MLX, vLLM) install right here.
+  const installable =
+    description?.availability.supported === true && !!description.managed_version && !api.isExternalProvider(provider);
   const engines = [...new Set([...api.PROVIDERS, ...descriptions.map((item) => item.id), provider])];
   const selectRuntime = useCallback(
     (item?: api.RuntimeInstance) =>
@@ -107,9 +112,7 @@ export function ProviderRuntimeControl({
         <legend>{copy.engine}</legend>
         {engines.map((engine) => {
           const metadata = descriptions.find((item) => item.id === engine);
-          const label = api.isExternalProvider(engine)
-            ? metadata?.engine ?? api.providerDisplayName(engine)
-            : api.providerDisplayName(engine);
+          const label = api.providerDisplayName(engine, metadata);
           return (
             <label key={engine} className={`runtime-choice${engine === provider ? ' is-selected' : ''}`}>
               <input
@@ -148,7 +151,10 @@ export function ProviderRuntimeControl({
             </span>
           </label>
         ))}
-        {inventoryState === 'ready' && !entries.length && (
+        {inventoryState === 'ready' && installable && !hasAvailableRuntime && (
+          <ManagedRuntimeInstall provider={provider} name={api.providerDisplayName(provider, description)} version={description?.managed_version} disabled={disabled} hasInstallation={entries.length > 0} />
+        )}
+        {inventoryState === 'ready' && !installable && !entries.length && (
           <p className="app-section-hint">{flowCopy.noRuntimes}</p>
         )}
         {selected && !entries.some((item) => item.id === selected) && (

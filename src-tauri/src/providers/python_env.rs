@@ -959,6 +959,48 @@ pub(super) fn interpreter_provenance(
     parse_probe_output(&String::from_utf8_lossy(&output.stdout)).map_err(AppError::validation)
 }
 
+/// `PATH` plus the standard installer locations an app opened from Finder or
+/// the Start menu does not inherit (Homebrew, python.org installers).
+fn interpreter_search_path() -> Option<OsString> {
+    interpreter_search_path_from(std::env::var_os("PATH"), std::env::var_os("LOCALAPPDATA"))
+}
+
+fn interpreter_search_path_from(
+    path: Option<OsString>,
+    local_app_data: Option<OsString>,
+) -> Option<OsString> {
+    let mut directories: Vec<PathBuf> = path
+        .map(|path| std::env::split_paths(&path).collect())
+        .unwrap_or_default();
+    if cfg!(windows) {
+        if let Some(local) = local_app_data {
+            for version in ["313", "312", "311", "310"] {
+                directories.push(
+                    PathBuf::from(&local)
+                        .join("Programs")
+                        .join("Python")
+                        .join(format!("Python{version}")),
+                );
+            }
+        }
+    } else {
+        for directory in [
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+            "/Library/Frameworks/Python.framework/Versions/Current/bin",
+        ] {
+            directories.push(PathBuf::from(directory));
+        }
+    }
+    let mut unique = Vec::new();
+    for directory in directories {
+        if !unique.contains(&directory) {
+            unique.push(directory);
+        }
+    }
+    std::env::join_paths(unique).ok()
+}
+
 /// Base interpreters that can create a managed environment, best first.
 pub fn discover_base_interpreters(provider: ProviderId) -> Vec<PathBuf> {
     discover_base_interpreters_with_cancel(provider, None)
@@ -969,18 +1011,28 @@ fn discover_base_interpreters_with_cancel(
     cancel: Option<&AtomicBool>,
 ) -> Vec<PathBuf> {
     let mut found = Vec::new();
-    for name in [
-        "python3.13",
-        "python3.12",
-        "python3.11",
-        "python3.10",
-        "python3",
-        "python",
-    ] {
+    let search = interpreter_search_path();
+    // AioLM's own CPython first, then interpreters on the search path.
+    let candidates = crate::providers::managed_python::installed()
+        .into_iter()
+        .map(Ok)
+        .chain(
+            [
+                "python3.13",
+                "python3.12",
+                "python3.11",
+                "python3.10",
+                "python3",
+                "python",
+            ]
+            .into_iter()
+            .map(|name| which::which_in(name, search.as_ref(), ".").map_err(|_| ())),
+        );
+    for candidate in candidates {
         if cancel.is_some_and(|cancel| cancel.load(Ordering::Acquire)) {
             break;
         }
-        if let Ok(path) = which::which(name) {
+        if let Ok(path) = candidate {
             let path = crate::verbatim_path::strip_windows_verbatim_prefix(
                 path.canonicalize().unwrap_or(path),
             );
@@ -1369,6 +1421,36 @@ pub async fn install_managed(
     }
     let base = match base_python {
         Some(path) => path,
+        // Without an explicit interpreter, use AioLM's own CPython so an
+        // install never depends on what Python the user has, or knows about.
+        None if crate::providers::managed_python::installed().is_some()
+            || crate::providers::managed_python::host_asset().is_some() =>
+        {
+            let reported = std::sync::atomic::AtomicU32::new(u32::MAX);
+            let report = Mutex::new(&mut progress);
+            crate::providers::managed_python::ensure(&cancel, &|received, total| {
+                // Whole tens of percent: the CLI prints every line.
+                let step = if total > 0.0 {
+                    ((received / total).clamp(0.0, 1.0) * 10.0) as u32 * 10
+                } else {
+                    0
+                };
+                if reported.swap(step, Ordering::AcqRel) != step {
+                    if let Ok(mut report) = report.lock() {
+                        report(InstallProgress {
+                            provider,
+                            id: String::new(),
+                            phase: "downloading",
+                            line: format!(
+                                "Python {} {step}%",
+                                crate::providers::managed_python::VERSION
+                            ),
+                        });
+                    }
+                }
+            })
+            .await?
+        }
         None => {
             let found = tokio::task::spawn_blocking({
                 let cancel = cancel.clone();
