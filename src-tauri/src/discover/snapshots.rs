@@ -700,7 +700,7 @@ pub async fn download_snapshot(
     };
     // Remembered until it completes, so a pause or restart can continue it.
     let label = file_path
-        .map(crate::model_names::strip_shard_suffix)
+        .map(|file| crate::model_names::selected_snapshot_label(repo, file))
         .unwrap_or_else(|| repo.to_owned());
     let pending = pending::PendingDownload::new(
         (repo, &revision),

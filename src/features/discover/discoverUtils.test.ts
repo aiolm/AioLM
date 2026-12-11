@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { firstShard, groupHfFiles, groupSafetensorsFiles, isHfAuthError, markInstalled, selectedBundleContains, shardTotal } from './discoverUtils';
+import { firstShard, groupHfFiles, groupSafetensorsFiles, isHfAuthError, markInstalled, safetensorsGroupLabel, selectedBundleContains, shardTotal } from './discoverUtils';
 import { defined } from '../../testing/assertDefined';
 
 describe('GGUF download choices', () => {
@@ -133,6 +133,17 @@ describe('Safetensors download choices', () => {
       files: [file('4bit/model-0001-of-0002.safetensors'), second],
       displayPath: '4bit/model.safetensors', sizeBytes: 3072, shardCount: 2, missingParts: 0,
     }]);
+  });
+});
+
+describe('Safetensors download names', () => {
+  it('names a weight group by its repository model, as the library names the downloaded snapshot', () => {
+    // A bare `model.safetensors` names no model; MLX and Safetensors repos
+    // almost always use it.
+    expect(safetensorsGroupLabel('mlx-community/Qwen3-0.6B-4bit', 'model.safetensors'))
+      .toBe('Qwen3-0.6B-4bit · model.safetensors');
+    expect(safetensorsGroupLabel('org/variants', '4bit/model-0001-of-0004.safetensors'))
+      .toBe('variants · 4bit/model.safetensors');
   });
 });
 

@@ -48,7 +48,7 @@ async function clickDownload(name: string) {
   fireEvent.click(button);
 }
 function row(path: string) {
-  return within(screen.getByText(path, { selector: 'div[title]' }).closest<HTMLElement>('[role="listitem"]')!);
+  return within(screen.getByText(`variants · ${path}`, { selector: 'div[title]' }).closest<HTMLElement>('[role="listitem"]')!);
 }
 
 let settings: ModelSettingsContext;
@@ -71,7 +71,7 @@ describe('selected Safetensors model bundles', () => {
     if (format !== 'All formats') chooseFormat(format);
     fireEvent.click(await screen.findByRole('button', { name: /example\/variants/ }));
     for (const path of ['model.safetensors', 'model-fp16.safetensors', '4bit/model.safetensors', '8bit/model.safetensors']) {
-      expect(await screen.findByRole('button', { name: `Download: ${path}` })).toBeVisible();
+      expect(await screen.findByRole('button', { name: `Download: variants · ${path}` })).toBeVisible();
     }
     expect(row('4bit/model.safetensors').getByText('3.0 KiB')).toBeVisible();
     expect(row('model-fp16.safetensors').getByText('2.0 KiB')).toBeVisible();
@@ -92,14 +92,14 @@ describe('selected Safetensors model bundles', () => {
     const store = createTestStore({ active_model: 'models/current.gguf', active_provider: 'llama.cpp', active_runtime: 'synthetic-runtime' });
     render(<I18nProvider initialLocale="en"><DiscoverPanel store={store} /></I18nProvider>);
     fireEvent.click(await screen.findByRole('button', { name: /example\/variants/ }));
-    await clickDownload(`Download: ${display}`);
-    const configure = await screen.findByRole('button', { name: `Configure and run: ${display}` });
+    await clickDownload(`Download: variants · ${display}`);
+    const configure = await screen.findByRole('button', { name: `Configure and run: variants · ${display}` });
     expect(api.hfDownloadSnapshot).toHaveBeenCalledExactlyOnceWith(repo.id, 'models', selectedFile, undefined, expect.any(String));
     expect(api.hfDownloadModel).not.toHaveBeenCalled();
     expect(settings.open).not.toHaveBeenCalled();
     expect(store.updateConfig).not.toHaveBeenCalled();
     expect(store.start).not.toHaveBeenCalled();
-    expect(row(display).getByRole('button', { name: `Installed: ${display}` })).toBeDisabled();
+    expect(row(display).getByRole('button', { name: `Installed: variants · ${display}` })).toBeDisabled();
     fireEvent.click(configure);
     expect(settings.open).toHaveBeenCalledWith(match.objectContaining({ config: match.objectContaining({
       active_model: installed.path, active_provider: 'llama.cpp', active_runtime: 'synthetic-runtime',
@@ -117,12 +117,12 @@ describe('selected Safetensors model bundles', () => {
     vi.mocked(api.hfInstalledSnapshots).mockResolvedValueOnce([]).mockReturnValue(new Promise(() => {}));
     render(<I18nProvider initialLocale="en"><DiscoverPanel store={createTestStore()} /></I18nProvider>);
     fireEvent.click(await screen.findByRole('button', { name: /example\/variants/ }));
-    await clickDownload(`Download: ${selected}`);
-    const configure = await screen.findByRole('button', { name: `Configure and run: ${defined(members[0])}` });
-    expect(row(defined(members[0])).getByRole('button', { name: `Installed: ${defined(members[0])}` })).toBeDisabled();
+    await clickDownload(`Download: variants · ${selected}`);
+    const configure = await screen.findByRole('button', { name: `Configure and run: variants · ${defined(members[0])}` });
+    expect(row(defined(members[0])).getByRole('button', { name: `Installed: variants · ${defined(members[0])}` })).toBeDisabled();
     expect(row(defined(members[0])).getByText('3.0 KiB')).toBeVisible();
-    expect(screen.queryByRole('button', { name: /Download: model-b/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Download: other.safetensors' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /Download: variants · model-b/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Download: variants · other.safetensors' })).toBeDisabled();
     fireEvent.click(configure);
     expect(settings.open).toHaveBeenCalledWith(match.objectContaining({ config: match.objectContaining({ active_model: installed.path }) }));
     expect(api.hfDownloadSnapshot).toHaveBeenCalledExactlyOnceWith(repo.id, 'models', selected, undefined, expect.any(String));
@@ -138,9 +138,9 @@ describe('selected Safetensors model bundles', () => {
       selected_weight_files: members, incomplete: true, missing: ['model-a.safetensors'] }]);
     render(<I18nProvider initialLocale="en"><DiscoverPanel store={createTestStore()} /></I18nProvider>);
     fireEvent.click(await screen.findByRole('button', { name: /example\/variants/ }));
-    await clickDownload(`Retry: ${defined(members[0])}`);
+    await clickDownload(`Retry: variants · ${defined(members[0])}`);
     expect(api.hfDownloadSnapshot).toHaveBeenCalledExactlyOnceWith(repo.id, 'models', defined(members[0]), undefined, expect.any(String));
-    expect(screen.queryByRole('button', { name: /Retry: model-b/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Retry: variants · model-b/ })).not.toBeInTheDocument();
     expect(row('other.safetensors').queryByRole('button', { name: /Retry/ })).not.toBeInTheDocument();
   });
 
@@ -152,14 +152,14 @@ describe('selected Safetensors model bundles', () => {
     vi.mocked(api.hfDownloadSnapshot).mockReturnValue(new Promise(resolve => { finish = resolve; }));
     render(<I18nProvider initialLocale="en"><DiscoverPanel store={createTestStore()} /></I18nProvider>);
     fireEvent.click(await screen.findByRole('button', { name: /example\/variants/ }));
-    await clickDownload(`Download: ${defined(members[1])}`);
+    await clickDownload(`Download: variants · ${defined(members[1])}`);
     fireEvent.click(screen.getByRole('button', { name: /example\/other/ }));
     fireEvent.click(screen.getByRole('button', { name: /example\/variants/ }));
-    await screen.findByRole('button', { name: `Download: ${defined(members[0])}` });
+    await screen.findByRole('button', { name: `Download: variants · ${defined(members[0])}` });
     await act(async () => finish({ ...artifact, selected_file: defined(members[0]), selected_weight_files: members }));
     expect(screen.queryByRole('button', { name: /Configure/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: `Download: ${defined(members[0])}` })).toBeVisible();
-    expect(screen.getByRole('button', { name: `Download: ${defined(members[1])}` })).toBeVisible();
+    expect(screen.getByRole('button', { name: `Download: variants · ${defined(members[0])}` })).toBeVisible();
+    expect(screen.getByRole('button', { name: `Download: variants · ${defined(members[1])}` })).toBeVisible();
   });
 
   it('isolates installed, incomplete and whole snapshot identities', async () => {
@@ -169,11 +169,11 @@ describe('selected Safetensors model bundles', () => {
     ]);
     render(<I18nProvider initialLocale="en"><DiscoverPanel store={createTestStore()} /></I18nProvider>);
     fireEvent.click(await screen.findByRole('button', { name: /example\/variants/ }));
-    expect(await screen.findByRole('button', { name: 'Configure and run: 4bit/model.safetensors' })).toBeVisible();
-    expect(row('4bit/model.safetensors').getByRole('button', { name: 'Installed: 4bit/model.safetensors' })).toBeDisabled();
-    expect(row('8bit/model.safetensors').getByRole('button', { name: 'Retry: 8bit/model.safetensors' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Configure and run: variants · 4bit/model.safetensors' })).toBeVisible();
+    expect(row('4bit/model.safetensors').getByRole('button', { name: 'Installed: variants · 4bit/model.safetensors' })).toBeDisabled();
+    expect(row('8bit/model.safetensors').getByRole('button', { name: 'Retry: variants · 8bit/model.safetensors' })).toBeEnabled();
     expect(row('8bit/model.safetensors').queryByRole('button', { name: /Configure/ })).not.toBeInTheDocument();
-    expect(row('model.safetensors').getByRole('button', { name: 'Download: model.safetensors' })).toBeEnabled();
+    expect(row('model.safetensors').getByRole('button', { name: 'Download: variants · model.safetensors' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Configure and run' })).not.toBeInTheDocument();
     await clickDownload('Download complete model folder');
     expect(api.hfDownloadSnapshot).toHaveBeenCalledExactlyOnceWith(repo.id, 'models', undefined, undefined, expect.any(String));
@@ -184,7 +184,7 @@ describe('selected Safetensors model bundles', () => {
     render(<I18nProvider initialLocale="en"><DiscoverPanel store={createTestStore()} /></I18nProvider>);
     fireEvent.click(await screen.findByRole('button', { name: /example\/variants/ }));
     expect(await screen.findByRole('button', { name: 'Configure and run' })).toBeVisible();
-    await waitFor(() => expect(row('4bit/model.safetensors').getByRole('button', { name: 'Download: 4bit/model.safetensors' })).toBeEnabled());
+    await waitFor(() => expect(row('4bit/model.safetensors').getByRole('button', { name: 'Download: variants · 4bit/model.safetensors' })).toBeEnabled());
     expect(row('4bit/model.safetensors').queryByRole('button', { name: /Configure/ })).not.toBeInTheDocument();
   });
 
@@ -192,7 +192,7 @@ describe('selected Safetensors model bundles', () => {
     vi.mocked(api.hfModelFiles).mockResolvedValue({ ...inspection, gguf_files: [], has_root_safetensors: false, safetensors_files: inspection.safetensors_files.filter(file => file.path.includes('/')) });
     render(<I18nProvider initialLocale="en"><DiscoverPanel store={createTestStore()} /></I18nProvider>);
     fireEvent.click(await screen.findByRole('button', { name: /example\/variants/ }));
-    await clickDownload('Download: 4bit/model.safetensors');
+    await clickDownload('Download: variants · 4bit/model.safetensors');
     expect(api.hfDownloadSnapshot).toHaveBeenCalledWith(repo.id, 'models', '4bit/model-00001-of-00002.safetensors', undefined, expect.any(String));
     expect(screen.queryByRole('button', { name: 'Download complete model folder' })).not.toBeInTheDocument();
   });
@@ -201,8 +201,8 @@ describe('selected Safetensors model bundles', () => {
     vi.mocked(api.hfModelFiles).mockResolvedValue({ ...inspection, safetensors_files: [{ path: '4bit/model-00002-of-00002.safetensors', size_bytes: 2048 }] });
     render(<I18nProvider initialLocale="en"><DiscoverPanel store={createTestStore()} /></I18nProvider>);
     fireEvent.click(await screen.findByRole('button', { name: /example\/variants/ }));
-    expect(await screen.findByRole('button', { name: 'Download: 4bit/model.safetensors' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Download: 4bit/model.safetensors' }));
+    expect(await screen.findByRole('button', { name: 'Download: variants · 4bit/model.safetensors' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Download: variants · 4bit/model.safetensors' }));
     expect(api.hfDownloadSnapshot).not.toHaveBeenCalled();
   });
 
@@ -214,7 +214,7 @@ describe('selected Safetensors model bundles', () => {
     const store = createTestStore();
     render(<I18nProvider initialLocale="en"><DiscoverPanel store={store} /></I18nProvider>);
     fireEvent.click(await screen.findByRole('button', { name: /example\/variants/ }));
-    await clickDownload('Download: 4bit/model.safetensors');
+    await clickDownload('Download: variants · 4bit/model.safetensors');
     await waitFor(() => expect(getTaskSnapshot().find(task => task.kind === 'model-download')?.state).toBe('completed'));
     expect(screen.queryByRole('button', { name: /Configure/ })).not.toBeInTheDocument();
     expect(store.updateConfig).not.toHaveBeenCalled();
@@ -228,7 +228,7 @@ describe('selected Safetensors model bundles', () => {
     const page = () => <I18nProvider initialLocale="en"><DiscoverPanel store={store} /></I18nProvider>;
     const view = render(page());
     fireEvent.click(await screen.findByRole('button', { name: /example\/variants/ }));
-    await clickDownload('Download: 4bit/model.safetensors');
+    await clickDownload('Download: variants · 4bit/model.safetensors');
     const ownTaskId = defined(getTaskSnapshot().find(task => task.kind === 'model-download')).id;
     const replacementCancel = vi.fn();
     if (change === 'repository') fireEvent.click(screen.getByRole('button', { name: /example\/other/ }));
@@ -251,17 +251,17 @@ describe('selected Safetensors model bundles', () => {
       .mockImplementationOnce(async () => { installed = [artifact]; return artifact; });
     render(<I18nProvider initialLocale="en"><DiscoverPanel store={createTestStore()} /></I18nProvider>);
     fireEvent.click(await screen.findByRole('button', { name: /example\/variants/ }));
-    await clickDownload('Download: 4bit/model.safetensors');
+    await clickDownload('Download: variants · 4bit/model.safetensors');
     fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
     installed = [{ ...artifact, incomplete: true, missing: ['tokenizer.json'] }];
     await act(async () => reject(new IpcError('cancelled', 'Transfer interrupted by request')));
     expect(getTaskSnapshot().find(task => task.kind === 'model-download')?.state).toBe('cancelled');
-    await waitFor(() => expect(row('4bit/model.safetensors').getByRole('button', { name: 'Retry: 4bit/model.safetensors' })).toBeEnabled());
+    await waitFor(() => expect(row('4bit/model.safetensors').getByRole('button', { name: 'Retry: variants · 4bit/model.safetensors' })).toBeEnabled());
     expect(row('4bit/model.safetensors').queryByRole('button', { name: /Configure/ })).not.toBeInTheDocument();
-    expect(row('8bit/model.safetensors').getByRole('button', { name: 'Download: 8bit/model.safetensors' })).toBeEnabled();
+    expect(row('8bit/model.safetensors').getByRole('button', { name: 'Download: variants · 8bit/model.safetensors' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Download complete model folder' })).toBeEnabled();
-    await clickDownload('Retry: 4bit/model.safetensors');
-    expect(await row('4bit/model.safetensors').findByRole('button', { name: 'Configure and run: 4bit/model.safetensors' })).toBeVisible();
+    await clickDownload('Retry: variants · 4bit/model.safetensors');
+    expect(await row('4bit/model.safetensors').findByRole('button', { name: 'Configure and run: variants · 4bit/model.safetensors' })).toBeVisible();
     expect(settings.open).not.toHaveBeenCalled();
   });
 
@@ -275,19 +275,19 @@ describe('selected Safetensors model bundles', () => {
     const store = createTestStore();
     render(<I18nProvider initialLocale="en"><DiscoverPanel store={store} /></I18nProvider>);
     fireEvent.click(await screen.findByRole('button', { name: /example\/variants/ }));
-    await clickDownload('Download: 4bit/model.safetensors');
+    await clickDownload('Download: variants · 4bit/model.safetensors');
     if (state === 'cancelled') {
       fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
       await waitFor(() => expect(api.hfCancelDownload).toHaveBeenCalledOnce());
-      expect(screen.getByRole('button', { name: 'Download: 8bit/model.safetensors' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Download: variants · 8bit/model.safetensors' })).toBeEnabled();
     }
     await act(async () => reject(failure));
     expect(getTaskSnapshot().find(task => task.kind === 'model-download')?.state).toBe(state);
     expect(screen.queryByRole('button', { name: /Configure/ })).not.toBeInTheDocument();
     expect(store.updateConfig).not.toHaveBeenCalled();
-    await clickDownload('Download: 4bit/model.safetensors');
+    await clickDownload('Download: variants · 4bit/model.safetensors');
     expect(api.hfDownloadSnapshot).toHaveBeenNthCalledWith(2, repo.id, 'models', '4bit/model-00001-of-00002.safetensors', undefined, expect.any(String));
-    expect(await screen.findByRole('button', { name: 'Configure and run: 4bit/model.safetensors' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Configure and run: variants · 4bit/model.safetensors' })).toBeVisible();
     expect(row('8bit/model.safetensors').queryByRole('button', { name: /Configure/ })).not.toBeInTheDocument();
   });
 
@@ -297,7 +297,7 @@ describe('selected Safetensors model bundles', () => {
     const store = createTestStore();
     render(<I18nProvider initialLocale="en"><DiscoverPanel store={store} /></I18nProvider>);
     fireEvent.click(await screen.findByRole('button', { name: /example\/variants/ }));
-    await clickDownload('Download: 4bit/model.safetensors');
+    await clickDownload('Download: variants · 4bit/model.safetensors');
     fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
     await waitFor(() => expect(api.hfCancelDownload).toHaveBeenCalledOnce());
     await act(async () => finish(artifact));

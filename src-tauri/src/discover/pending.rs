@@ -115,6 +115,15 @@ fn read_store(store: &Path) -> Vec<PendingDownload> {
     for entry in &mut entries {
         entry.label = crate::model_names::strip_shard_suffix(&entry.label);
     }
+    // They also named a selected Safetensors group by its file alone, usually
+    // `model.safetensors`; name it as the library will name the snapshot.
+    for entry in &mut entries {
+        if let (true, Some(file)) = (entry.snapshot, entry.file_path.as_deref()) {
+            if !entry.label.contains(" · ") {
+                entry.label = crate::model_names::selected_snapshot_label(&entry.repo_id, file);
+            }
+        }
+    }
     // Older snapshot records can recover their original commit from the
     // ownership manifest written before their first transfer. Never guess main.
     for entry in &mut entries {
@@ -572,7 +581,9 @@ mod tests {
             .iter()
             .find(|entry| entry.snapshot)
             .expect("snapshot entry");
-        assert_eq!(safetensors.label, "4bit/model.safetensors");
+        // Earlier records named a Safetensors group by its file alone; the list
+        // names it the way the library names the downloaded snapshot.
+        assert_eq!(safetensors.label, "repo · 4bit/model.safetensors");
         assert_eq!(
             safetensors.file_path.as_deref(),
             Some("4bit/model-00001-of-00004.safetensors")

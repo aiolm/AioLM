@@ -895,9 +895,10 @@ fn selected_display_name(manifest: &SnapshotManifest) -> Option<String> {
         .find(|file| file.repository_path().ends_with(".safetensors.index.json"))
         .map(|file| file.repository_path().strip_suffix(".index.json").unwrap())
         .unwrap_or(selected);
-    let identity = crate::model_names::strip_shard_suffix(group);
-    let base = manifest.repository.rsplit('/').next()?;
-    Some(format!("{base} · {identity}"))
+    Some(crate::model_names::selected_snapshot_label(
+        &manifest.repository,
+        group,
+    ))
 }
 
 pub(crate) fn has_opaque_snapshot_name(dir: &Path) -> bool {

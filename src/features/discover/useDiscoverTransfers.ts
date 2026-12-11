@@ -21,6 +21,7 @@ import {
   firstShard,
   isMmprojPath,
   markInstalled,
+  safetensorsGroupLabel,
   selectedBundleContains,
   shardTotal,
   validateHfRepoId,
@@ -423,6 +424,7 @@ export function useDiscoverTransfers({
     const repo = selected.id;
     const destination = store.cfg.models_dir;
     const selectedFile = group?.file.path;
+    const label = group ? safetensorsGroupLabel(repo, group.displayPath) : repo;
     const transferFile = selectedFile ?? repo;
     if (
       hasActiveDownloadMatching(
@@ -468,7 +470,7 @@ export function useDiscoverTransfers({
       repoId: repo,
       filePath: selectedFile,
       modelsDir: destination,
-      label: group?.displayPath ?? repo,
+      label,
       phase: 'starting',
       received: 0,
       total: group?.sizeBytes ?? 0,
@@ -491,7 +493,7 @@ export function useDiscoverTransfers({
         recordCompletedDownload({
           id: downloadId,
           repoId: repo,
-          label: group?.displayPath ?? repo,
+          label,
           filePath: selectedFile,
           selectedFile: artifact.selected_file,
           path: artifact.path,
@@ -508,7 +510,7 @@ export function useDiscoverTransfers({
             selected_weight_files: artifact.selected_weight_files,
           });
           setNotice({
-            message: t('ui.downloadedModelReady', { file: group?.displayPath ?? repo }),
+            message: t('ui.downloadedModelReady', { file: label }),
             repo,
             destination,
           });

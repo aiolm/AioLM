@@ -8,6 +8,7 @@ import {
   type groupHfFiles,
   type groupSafetensorsFiles,
   quantLabel,
+  safetensorsGroupLabel,
   selectedBundleContains,
   shardTotal,
 } from './discoverUtils';
@@ -78,7 +79,7 @@ export function DiscoverSafetensorsList({
                   entry.models_dir === modelsDir,
               )
             : undefined;
-          const displayPath = normalizeDisplayPath(group.displayPath);
+          const displayPath = normalizeDisplayPath(safetensorsGroupLabel(selectedId, group.displayPath));
           const action = readyPath
             ? t('ui.discoverInstalled')
             : activeItemTask

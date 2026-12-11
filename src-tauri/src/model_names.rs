@@ -204,6 +204,15 @@ pub fn snapshot_name_from_path(value: &str) -> Option<String> {
         .then(|| repository.to_owned())
 }
 
+/// The name of one selected weight group of a repository snapshot: the
+/// repository's model name and the group's path, with split parts grouped
+/// (`Qwen3-0.6B-4bit · model.safetensors`). The group path alone is usually
+/// `model.safetensors`, which names no model.
+pub fn selected_snapshot_label(repository: &str, group_path: &str) -> String {
+    let base = repository.rsplit('/').next().unwrap_or(repository);
+    format!("{base} · {}", strip_shard_suffix(group_path))
+}
+
 /// Label for a stored model path or ID without touching the filesystem.
 pub fn display_name(value: &str) -> String {
     let cleaned = crate::verbatim_path::strip_windows_verbatim_prefix_str(value.trim());
@@ -276,6 +285,20 @@ mod tests {
         assert_eq!(parts.format_part(2), "a-0002-of-0003.gguf");
         let parts = parse_gguf_shard("a-00001-of-00003.gguf").unwrap();
         assert_eq!(parts.format_part(3), "a-00003-of-00003.gguf");
+    }
+
+    #[test]
+    fn selected_snapshot_groups_are_named_by_repository_and_group_path() {
+        // MLX and Safetensors repositories almost always ship `model.safetensors`,
+        // which names no model on its own.
+        assert_eq!(
+            selected_snapshot_label("mlx-community/Qwen3-0.6B-4bit", "model.safetensors"),
+            "Qwen3-0.6B-4bit · model.safetensors"
+        );
+        assert_eq!(
+            selected_snapshot_label("org/variants", "4bit/model-0001-of-0004.safetensors"),
+            "variants · 4bit/model.safetensors"
+        );
     }
 
     #[test]

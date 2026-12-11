@@ -1,7 +1,7 @@
 import type { HfInstalledFile } from "../../shared/api/models.ts";
 import type { HfFile, HfSnapshotFile } from "../../shared/api/types.ts";
 import type { ModelArtifact } from "../../shared/api/providers.ts";
-import { formatModelShardPart, parseModelShardSuffix, type ParseModelShardOptions } from "../../shared/lib/displayPaths.ts";
+import { formatModelShardPart, parseModelShardSuffix, stripModelShardSuffix, type ParseModelShardOptions } from "../../shared/lib/displayPaths.ts";
 
 const SAFE_HF_COMPONENT = /^[^<>:"|?*\u0000-\u001f]+$/;
 
@@ -140,6 +140,18 @@ export function groupSafetensorsFiles(files: readonly HfSnapshotFile[], bundles:
     }
   }
   return [...groups.values()].map(group => ({ ...group, files: group.files.sort((a, b) => a.path.localeCompare(b.path)) }));
+}
+
+/**
+ * A Safetensors group's name: the repository's model name and the group's
+ * path, as the model library names the snapshot once it is downloaded
+ * (`model_names::selected_snapshot_label`). The path alone is usually
+ * `model.safetensors`, which names no model.
+ */
+export function safetensorsGroupLabel(repoId: string, displayPath: string): string {
+  const repository = repoId.split('/').filter(Boolean).pop() ?? repoId;
+  const path = stripModelShardSuffix(displayPath);
+  return repository ? `${repository} · ${path}` : path;
 }
 
 /**
