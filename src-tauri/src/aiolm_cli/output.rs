@@ -1,6 +1,7 @@
 //! JSON shown to the user: the help document and the result envelope.
 
 use serde_json::{json, Value};
+use std::process::ExitCode;
 
 pub(super) fn help_value() -> Value {
     json!({
@@ -40,15 +41,18 @@ pub(super) fn help_value() -> Value {
 
 /// Print a command result: the value as pretty JSON, or `{"ok":false,"error":...}`
 /// followed by exit status 1.
-pub(super) fn print_result(result: Result<Value, String>) {
+pub(super) fn print_result(result: Result<Value, String>) -> ExitCode {
     match result {
-        Ok(value) => println!(
-            "{}",
-            serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".into())
-        ),
+        Ok(value) => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".into())
+            );
+            ExitCode::SUCCESS
+        }
         Err(error) => {
             println!("{}", json!({"ok":false,"error":error}));
-            std::process::exit(1);
+            ExitCode::FAILURE
         }
     }
 }

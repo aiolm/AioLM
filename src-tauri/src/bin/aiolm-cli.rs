@@ -23,12 +23,13 @@ mod state;
 use commands::run;
 use logs::{collect_headless_log, INTERNAL_LOG_COLLECTOR};
 use std::env;
+use std::process::ExitCode;
 
-fn main() {
+fn main() -> ExitCode {
     #[cfg(windows)]
     if let Err(error) = isolate_standard_handles() {
         eprintln!("cannot isolate CLI standard streams: {error}");
-        std::process::exit(1);
+        return ExitCode::FAILURE;
     }
     let args = env::args().skip(1).collect::<Vec<_>>();
     if aiolm_lib::providers::runtime_auto::is_internal(&args) {
@@ -37,9 +38,9 @@ fn main() {
             .block_on(aiolm_lib::providers::runtime_auto::run_internal(&args));
         if let Err(error) = result {
             eprintln!("{error}");
-            std::process::exit(1);
+            return ExitCode::FAILURE;
         }
-        return;
+        return ExitCode::SUCCESS;
     }
     if args.len() == 1 && args[0] == INTERNAL_LOG_COLLECTOR {
         // The collector needs no GUI, keyring, migration or async runtime.
@@ -54,13 +55,14 @@ fn main() {
             });
         if let Err(error) = result {
             eprintln!("headless log collector failed: {error}");
-            std::process::exit(1);
+            return ExitCode::FAILURE;
         }
-        return;
+        return ExitCode::SUCCESS;
     }
+    // Dropping the runtime lets blocking cleanup finish before main exits.
     tokio::runtime::Runtime::new()
         .expect("initialize CLI runtime")
-        .block_on(run_cli(args));
+        .block_on(run_cli(args))
 }
 
 #[cfg(windows)]
@@ -88,13 +90,13 @@ fn isolate_standard_handles() -> std::io::Result<()> {
     Ok(())
 }
 
-async fn run_cli(args: Vec<String>) {
+async fn run_cli(args: Vec<String>) -> ExitCode {
     if !args.is_empty() && args[0] != "--help" && args[0] != "-h" {
         if let Err(error) = aiolm_lib::branding::prepare_managed_data() {
-            output::print_result(Err(error));
+            return output::print_result(Err(error));
         }
     }
-    output::print_result(run(&args).await);
+    output::print_result(run(&args).await)
 }
 
 #[cfg(test)]
