@@ -5,7 +5,7 @@
 //! are passed through the environment variables each engine reads
 //! (`VLLM_API_KEY`, `MLX_VLM_SERVER_API_KEY`), never on the command line where
 //! other local processes could read them.
-use super::artifacts::{self, ArtifactFormat};
+use super::artifacts::{self, ArtifactFormat, ModelArtifact};
 use super::catalog_data as data;
 use super::compat;
 use super::options::{self, OptionIssue};
@@ -220,7 +220,7 @@ fn adapter_problem(provider: ProviderId, path: &Path, max_rank: Option<i64>) -> 
     None
 }
 
-/// mlx-vlm `--draft-model`: a complete local snapshot. Drafters often have no
+/// A draft model is a complete local snapshot. Drafters often have no
 /// tokenizer of their own, so only configuration and weights are required. A
 /// `draft_kind` that contradicts the drafter's `model_type` is refused the way
 /// mlx-vlm v0.7.6 `speculative/drafters` would refuse it after loading.
@@ -232,7 +232,13 @@ fn draft_problem(path: &Path, kind: Option<&str>) -> Option<String> {
         ));
     }
     let artifact = artifacts::inspect_snapshot(path);
-    if artifact.format == ArtifactFormat::Gguf || artifact.format == ArtifactFormat::Unknown {
+    let config = draft_config(path);
+    // EAGLE-3 speculators checkpoints name their type only in
+    // `speculators_model_type`, which the generic inspection does not read.
+    if artifact.format == ArtifactFormat::Gguf
+        || artifact.format == ArtifactFormat::Unknown
+            && config.get("speculators_model_type").is_none()
+    {
         return Some(format!(
             "{} is not a safetensors model snapshot",
             path.display()
@@ -251,20 +257,83 @@ fn draft_problem(path: &Path, kind: Option<&str>) -> Option<String> {
     {
         return Some(format!("the draft model is missing {file}"));
     }
-    let model_type = artifact.model_type.as_deref().map(str::to_ascii_lowercase);
-    let expected = model_type.as_deref().and_then(|model_type| {
-        data::MLX_VLM_DRAFTER_KIND_BY_MODEL_TYPE
-            .iter()
-            .find(|(known, _)| *known == model_type)
-            .map(|(_, kind)| *kind)
-            .or_else(|| model_type.contains("mtp").then_some("mtp"))
-    });
-    match (kind, expected) {
+    match (kind, mlx_drafter_kind(&artifact, &config)) {
         (Some(kind), Some(expected)) if kind != expected => Some(format!(
             "the draft model is a '{expected}' drafter but draft_kind is '{kind}'"
         )),
         _ => None,
     }
+}
+
+/// mlx-vlm `--draft-model`: besides being a complete snapshot, it must be a
+/// checkpoint mlx-vlm v0.7.6 `get_model_and_args` loads as a drafter. Any
+/// other model loads as a regular one, the server reports the drafter ready,
+/// and then every generation fails.
+fn mlx_draft_problem(path: &Path, kind: Option<&str>) -> Option<String> {
+    if let Some(problem) = draft_problem(path, kind) {
+        return Some(problem);
+    }
+    let artifact = artifacts::inspect_snapshot(path);
+    let config = draft_config(path);
+    let drafter_architecture = artifact.architectures.iter().any(|architecture| {
+        matches!(
+            architecture.as_str(),
+            "DFlash2DraftModel" | "Gemma4DSparkModel"
+        )
+    });
+    let drafter_type = draft_model_type(&artifact, &config).is_some_and(|model_type| {
+        ["dflash", "dspark", "eagle", "assistant"]
+            .iter()
+            .any(|marker| model_type.contains(marker))
+    });
+    let drafter = mlx_drafter_kind(&artifact, &config).is_some()
+        || config.get("dflash_config").is_some()
+        || drafter_architecture
+        || drafter_type;
+    (!drafter).then(|| {
+        format!(
+            "{} is not a speculative drafter checkpoint: mlx-vlm needs an MTP, DFlash/DSpark or EAGLE-3 drafter, not a regular model",
+            path.display()
+        )
+    })
+}
+
+fn draft_config(path: &Path) -> Value {
+    std::fs::read(path.join("config.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .unwrap_or(Value::Null)
+}
+
+fn draft_model_type(artifact: &ModelArtifact, config: &Value) -> Option<String> {
+    artifact
+        .model_type
+        .as_deref()
+        .or_else(|| config.get("speculators_model_type").and_then(Value::as_str))
+        .map(str::to_ascii_lowercase)
+}
+
+/// mlx-vlm v0.7.6 `_expected_drafter_kind`: the model_type table, an `mtp`
+/// type name, then declared next-token-prediction layers.
+fn mlx_drafter_kind(artifact: &ModelArtifact, config: &Value) -> Option<&'static str> {
+    let declares_nextn = [Some(config), config.get("text_config")]
+        .into_iter()
+        .flatten()
+        .any(|section| {
+            section
+                .get("num_nextn_predict_layers")
+                .and_then(Value::as_i64)
+                .is_some_and(|count| count > 0)
+        });
+    draft_model_type(artifact, config)
+        .and_then(|model_type| {
+            data::MLX_VLM_DRAFTER_KIND_BY_MODEL_TYPE
+                .iter()
+                .find(|(known, _)| *known == model_type)
+                .map(|(_, kind)| *kind)
+                .or_else(|| model_type.contains("mtp").then_some("mtp"))
+        })
+        .or_else(|| declares_nextn.then_some("mtp"))
 }
 
 /// Whether the selected model is served for embeddings only, decided by the
@@ -1116,7 +1185,13 @@ pub fn engine_command(
     }
     if let Some(embedding) = options.get("embedding_model").and_then(Value::as_str) {
         let path = Path::new(embedding);
-        let artifact = artifacts::inspect_snapshot(path);
+        let mut artifact = artifacts::inspect_snapshot(path);
+        // The engine loads this path through its embedding loader, which
+        // applies the embedding model-type remapping (qwen3 -> qwen3_embedding)
+        // whether or not the snapshot carries sentence-transformers files, so
+        // assess it in that role. A chat type without an embedding
+        // implementation is still refused.
+        artifact.role = artifacts::ArtifactRole::Embedding;
         let verdict = compat::assess(&artifact, provider, runtime.probe.as_ref());
         if !path.is_dir()
             || !artifact.ready_files()
@@ -1264,7 +1339,7 @@ pub fn engine_command(
                     return Err("mlx-vlm embedding sessions do not use a draft model".into());
                 }
                 argument_path("draft model", draft)?;
-                if let Some(problem) = draft_problem(
+                if let Some(problem) = mlx_draft_problem(
                     Path::new(draft),
                     options.get("draft_kind").and_then(Value::as_str),
                 ) {

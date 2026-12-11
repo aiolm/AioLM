@@ -1081,8 +1081,33 @@ fn mlx_embedding_models_and_companions_follow_the_compatibility_verdict() {
         .windows(2)
         .any(|pair| pair[0] == "--model" && pair[1] == cfg.active_model));
     assert!(args.windows(2).any(|pair| pair[0] == "--embedding-model"));
+    // mlx-vlm v0.7.6 `embedding_loader` remaps a qwen3 config to
+    // `qwen3_embedding` for anything passed as --embedding-model, so a
+    // Qwen3-Embedding snapshot without sentence-transformers files (as
+    // mlx-community publishes it) is a valid companion.
+    let qwen3_embedding = snapshot(
+        "mlx-qwen3-embedding",
+        json!({"architectures":["Qwen3ForCausalLM"],"model_type":"qwen3"}),
+        true,
+    );
+    cfg.provider_options.insert(
+        "mlx-vlm".into(),
+        json!({"embedding_model": qwen3_embedding.to_string_lossy()})
+            .as_object()
+            .unwrap()
+            .clone(),
+    );
+    let args = engine_command(&cfg, &runtime(ProviderId::MlxVlm), 1, "")
+        .unwrap()
+        .args;
+    assert!(
+        args.windows(2)
+            .any(|pair| pair[0] == "--embedding-model"
+                && pair[1] == qwen3_embedding.to_string_lossy())
+    );
     std::fs::remove_dir_all(bert).unwrap();
     std::fs::remove_dir_all(chat).unwrap();
+    std::fs::remove_dir_all(qwen3_embedding).unwrap();
 }
 
 #[test]
@@ -1123,6 +1148,65 @@ fn mlx_draft_models_must_be_complete_snapshots_of_the_selected_kind() {
         .args;
     assert!(args.windows(2).any(|pair| pair[0] == "--draft-model"));
     std::fs::remove_dir_all(drafter).unwrap();
+}
+
+#[test]
+fn mlx_draft_models_must_be_checkpoints_mlx_vlm_loads_as_drafters() {
+    // mlx-vlm v0.7.6 loads any snapshot given as --draft-model, reports the
+    // drafter ready, then fails every generation when it is a regular model
+    // (`'ModelConfig' object has no attribute 'target_layer_ids'`).
+    let regular = snapshot(
+        "regular-draft",
+        json!({"architectures":["Qwen3ForCausalLM"],"model_type":"qwen3"}),
+        true,
+    );
+    let problem = mlx_draft_problem(&regular, None).unwrap();
+    assert!(problem.contains("not a speculative drafter"), "{problem}");
+    assert!(mlx_draft_problem(&regular, Some("dflash")).is_some());
+    std::fs::remove_dir_all(regular).unwrap();
+    // The formats mlx-vlm v0.7.6 `get_model_and_args` and
+    // `_expected_drafter_kind` recognize as drafters.
+    for (label, config, kind) in [
+        (
+            "dflash-config",
+            json!({"architectures":["DFlashDraftModel"],"model_type":"qwen3","dflash_config":{"target_layer_ids":[1,2]}}),
+            "dflash",
+        ),
+        (
+            "dflash-module",
+            json!({"model_type":"qwen3_dflash"}),
+            "dflash",
+        ),
+        (
+            "dflash2",
+            json!({"architectures":["DFlash2DraftModel"],"model_type":"qwen3"}),
+            "dflash",
+        ),
+        (
+            "nextn",
+            json!({"model_type":"deepseek_v3","num_nextn_predict_layers":1}),
+            "mtp",
+        ),
+        (
+            "nextn-text",
+            json!({"model_type":"qwen3_5","text_config":{"num_nextn_predict_layers":1}}),
+            "mtp",
+        ),
+        (
+            "eagle3",
+            json!({"speculators_model_type":"eagle3"}),
+            "eagle3",
+        ),
+    ] {
+        let drafter = snapshot(label, config, false);
+        assert!(
+            mlx_draft_problem(&drafter, None).is_none(),
+            "{label}: {:?}",
+            mlx_draft_problem(&drafter, None)
+        );
+        assert!(mlx_draft_problem(&drafter, Some(kind)).is_none(), "{label}");
+        std::fs::remove_dir_all(drafter).unwrap();
+    }
 }
 
 #[test]
