@@ -37,6 +37,20 @@ pub(super) fn build_effective(
             }
             supports
         }
+        ProviderId::Vllm | ProviderId::MlxVlm => {
+            if verify {
+                // Without readable help the adapter catalog still applies.
+                if let Err(error) =
+                    ensure_builtin_help(root, cfg, selected, &AtomicBool::new(false))
+                {
+                    eprintln!(
+                        "runtime option discovery for {}/{}: {}",
+                        key.engine, key.runtime, error.message
+                    );
+                }
+            }
+            true
+        }
         _ => true,
     };
     let mut compat = compat(selected)?;

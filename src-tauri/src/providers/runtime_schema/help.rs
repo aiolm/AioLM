@@ -486,6 +486,73 @@ fn help_failure(report: &crate::providers::runtime_help::HelpReport) -> String {
     }
 }
 
+/// One automatic help read at a time per process, so two settings views
+/// opening together do not both run the engine's help.
+static BUILTIN_HELP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// vLLM and MLX environments run AioLM's own launch module, the same one their
+/// help describes. Read and accept that help automatically, as llama.cpp builds
+/// are probed, so every option the installed version documents is offered
+/// without a manual review step. Flags AioLM sets itself stay managed through
+/// the adapter's bindings. An existing acceptance, current or stale, is never
+/// replaced here; a failed read leaves the adapter catalog in place.
+pub(crate) fn ensure_builtin_help(
+    root: &Path,
+    cfg: &AppConfig,
+    selected: &Selected,
+    cancel: &AtomicBool,
+) -> Result<bool, crate::error::AppError> {
+    let key = &selected.key;
+    if !matches!(key.provider, ProviderId::Vllm | ProviderId::MlxVlm) || key.runtime.is_empty() {
+        return Ok(false);
+    }
+    if load_accepted(root, &key.engine, &key.runtime)?.is_some() {
+        return Ok(false);
+    }
+    let _guard = BUILTIN_HELP
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if load_accepted(root, &key.engine, &key.runtime)?.is_some() {
+        return Ok(false);
+    }
+    let target = help_target_for(root, cfg, selected)?;
+    let command = option_help_command_for(root, cfg, selected, &target.request)?;
+    let report = crate::providers::runtime_help::discover(&command, cancel)?;
+    if !report.complete() {
+        return Err(crate::error::AppError::unavailable(format!(
+            "could not read the runtime's options: {}",
+            help_failure(&report)
+        )));
+    }
+    let schema = crate::providers::runtime_help_parse::parse_help_report(
+        &report,
+        crate::providers::runtime_options::SchemaBinding {
+            engine: key.engine.clone(),
+            runtime: key.runtime.clone(),
+            fingerprint: report.identity.fingerprint.clone(),
+        },
+    )?;
+    if cancel.load(std::sync::atomic::Ordering::Acquire) {
+        return Err(crate::error::AppError::cancelled(
+            "help discovery cancelled",
+        ));
+    }
+    let fingerprint = report.identity.fingerprint.clone();
+    let snapshot = HelpSnapshot { report, schema };
+    runtime_help_store::save_snapshot(root, &key.engine, &key.runtime, &snapshot)?;
+    let accepted = AcceptedHelp {
+        version: ACCEPTED_VERSION,
+        working_directory: Some(
+            crate::providers::execution_context::observed(command.working_directory)
+                .map_err(crate::error::AppError::validation)?,
+        ),
+        fingerprint,
+        request: target.request,
+    };
+    super::write_accepted(root, &key.engine, &key.runtime, &accepted)?;
+    Ok(true)
+}
+
 /// New automatic connections and legacy specs without accepted help use one
 /// explicit, shell-free help run of their validated underlying launch entry.
 /// Existing acceptance (including stale evidence) is never silently replaced.

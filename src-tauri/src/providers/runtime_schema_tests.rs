@@ -2396,3 +2396,100 @@ fn historical_static_prefix_metadata_case(root: &Path, home: &Path) {
     assert!(!sensitive_keys(root, &cfg).contains("marker"));
     assert_eq!(mask_argv(root, &cfg, argv.clone(), REDACTED), argv);
 }
+
+#[cfg(unix)]
+#[test]
+fn builtin_python_engines_offer_every_documented_option_without_a_manual_review() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = owned_fixture_home();
+    let python = root.join("python");
+    let runs = root.join("runs");
+    // Synthetic argparse help shaped like `mlx_vlm.server --help`.
+    std::fs::write(
+        &python,
+        format!(
+            "#!/bin/sh\necho run >> '{}'\ncat <<'HELP'\nusage: server.py [-h] [--port PORT] [--max-tokens MAX_TOKENS] [--top-logprobs-k TOP_LOGPROBS_K]\n\noptions:\n  -h, --help            show this help message and exit\n  --port PORT           Port for the HTTP server\n  --max-tokens MAX_TOKENS\n                        Maximum number of tokens to generate.\n  --top-logprobs-k TOP_LOGPROBS_K\n                        Server-side cap for per-token top_logprobs.\nHELP\n",
+            runs.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let runtime = super::super::python_env::PythonRuntimeManifest {
+        format: 1,
+        provider: ProviderId::MlxVlm,
+        id: "synthetic-help".into(),
+        kind: super::super::python_env::InstallationKind::External,
+        python: python.to_string_lossy().into_owned(),
+        requested_version: None,
+        probe: None,
+    };
+    let selected = Selected::python(&runtime).unwrap();
+    let cfg = AppConfig::default();
+
+    // A display-only read never runs the engine.
+    let unchecked = effective_for(&root, &cfg, &selected, false).unwrap();
+    assert!(!unchecked
+        .schema
+        .options
+        .iter()
+        .any(|o| o.key == "top_logprobs_k"));
+    assert!(!runs.exists());
+
+    let effective = effective_for(&root, &cfg, &selected, true).unwrap();
+    let option = |key: &str| effective.schema.options.iter().find(|o| o.key == key);
+    let top = option("top_logprobs_k").expect("an option only the help documents");
+    assert!(top.managed.is_none(), "users can set it");
+    // The adapter keeps owning what it sets, and the catalog row stays the one shown.
+    assert!(option("port").is_some_and(|port| port.managed.is_some()));
+    // Help would print and exit instead of serving.
+    assert!(option("help").is_some_and(|help| help.managed.is_some()));
+    assert_eq!(
+        effective
+            .schema
+            .options
+            .iter()
+            .filter(|o| o.key == "max_tokens")
+            .count(),
+        1
+    );
+    assert!(load_accepted(&root, "mlx-vlm", "synthetic-help")
+        .unwrap()
+        .is_some());
+
+    // A value for a help-only option reaches the launch command.
+    let values = json!({"top_logprobs_k": "5"}).as_object().unwrap().clone();
+    let (resolved, _) = resolve_launch_plan(&root, &cfg, &selected, values, None, &[]).unwrap();
+    assert_eq!(resolved.argv, ["--top-logprobs-k", "5"]);
+    let help = json!({"help": true}).as_object().unwrap().clone();
+    assert!(resolve_launch_plan(&root, &cfg, &selected, help, None, &[]).is_err());
+
+    // Accepted once; later reads reuse it.
+    effective_for(&root, &cfg, &selected, true).unwrap();
+    assert_eq!(std::fs::read_to_string(&runs).unwrap().lines().count(), 1);
+    remove_owned_fixture_home(&root);
+}
+
+#[test]
+fn unreadable_builtin_help_leaves_the_adapter_catalog_in_place() {
+    let root = owned_fixture_home();
+    let runtime = super::super::python_env::PythonRuntimeManifest {
+        format: 1,
+        provider: ProviderId::MlxVlm,
+        id: "synthetic-missing".into(),
+        kind: super::super::python_env::InstallationKind::External,
+        python: root.join("missing-python").to_string_lossy().into_owned(),
+        requested_version: None,
+        probe: None,
+    };
+    let selected = Selected::python(&runtime).unwrap();
+    let effective = effective_for(&root, &AppConfig::default(), &selected, true).unwrap();
+    assert!(effective
+        .schema
+        .options
+        .iter()
+        .any(|o| o.key == "max_tokens"));
+    assert!(load_accepted(&root, "mlx-vlm", "synthetic-missing")
+        .unwrap()
+        .is_none());
+    remove_owned_fixture_home(&root);
+}

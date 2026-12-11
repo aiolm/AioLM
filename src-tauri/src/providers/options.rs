@@ -89,6 +89,9 @@ pub fn app_managed_flags(provider: ProviderId) -> &'static [&'static str] {
             "--trust-remote-code",
             // Reads further arguments, managed ones included, from a file.
             "--config",
+            // Prints help and exits instead of serving.
+            "-h",
+            "--help",
         ],
         ProviderId::MlxVlm => &[
             "--model",
@@ -105,6 +108,9 @@ pub fn app_managed_flags(provider: ProviderId) -> &'static [&'static str] {
             "--reranker-model",
             "--reload",
             "--trust-remote-code",
+            // Prints help and exits instead of serving.
+            "-h",
+            "--help",
         ],
     }
 }
