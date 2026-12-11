@@ -93,6 +93,7 @@ export interface DashboardCopy {
     terminalLabel: string;
     previewTitle: string;
     openLogs: string;
+    inferenceCompleted: string;
     emptyEvents: string;
     emptyTerminal: string;
   };
@@ -194,6 +195,7 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       terminalLabel: "Process terminal",
       previewTitle: "Recent logs",
       openLogs: "Open logs",
+      inferenceCompleted: "Completed",
       emptyEvents: "No events recorded yet.",
       emptyTerminal: "No process output captured for this session yet.",
     },
@@ -293,6 +295,7 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       terminalLabel: "프로세스 터미널",
       previewTitle: "최근 로그",
       openLogs: "전체 로그 보기",
+      inferenceCompleted: "완료",
       emptyEvents: "기록된 이벤트가 아직 없습니다.",
       emptyTerminal: "이 세션의 프로세스 출력이 아직 없습니다.",
     },
@@ -392,6 +395,7 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       terminalLabel: "プロセス端末",
       previewTitle: "最近のログ",
       openLogs: "ログを開く",
+      inferenceCompleted: "完了",
       emptyEvents: "記録されたイベントはまだありません。",
       emptyTerminal: "このセッションの出力はまだありません。",
     },
@@ -491,6 +495,7 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       terminalLabel: "进程终端",
       previewTitle: "最近日志",
       openLogs: "查看全部日志",
+      inferenceCompleted: "完成",
       emptyEvents: "尚无事件记录。",
       emptyTerminal: "当前会话暂无进程输出。",
     },

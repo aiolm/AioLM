@@ -283,7 +283,7 @@ pub(super) async fn handle_responses(
                 .await?;
                 return Ok(());
             }
-            tap.observe_value(&value);
+            tap.observe_value(&value, false);
             let completed = openai_to_responses(&value, &body, &response_id);
             if store_response {
                 let assistant = openai_assistant_message(&value);
@@ -783,7 +783,7 @@ async fn stream_responses(
         while let Some(line) = take_sse_line(&pending, &mut pending_cursor, &mut pending_scan_from)
         {
             if let Some(value) = parse_sse_value(line) {
-                tap.observe_value(&value);
+                tap.observe_value(&value, true);
                 write_events(stream, state.apply(&value)).await?;
             }
         }
@@ -795,7 +795,7 @@ async fn stream_responses(
     }
     if let Some(value) = parse_sse_value(&pending) {
         if !*cancel_rx.borrow() && !lease.is_cancelled() {
-            tap.observe_value(&value);
+            tap.observe_value(&value, true);
             write_events(stream, state.apply(&value)).await?;
         }
     }

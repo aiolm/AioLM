@@ -17,7 +17,7 @@
   --dash-tg: var(--ui-accent);
 }
 
-.dashboard-scroll {
+.app-page-scroll.dashboard-scroll {
   height: 100%;
   overflow-y: auto;
   overflow-x: hidden;

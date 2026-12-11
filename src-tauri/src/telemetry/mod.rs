@@ -121,6 +121,10 @@ impl TelemetryHub {
         self.events.record(level, category, session_id, message)
     }
 
+    /// Process output only fills the terminal. An engine's own request log
+    /// cannot tell user requests from AioLM's readiness checks, verification
+    /// requests or benchmarks, so completed requests are recorded only where
+    /// AioLM relays them: the built-in chat and the API server.
     pub fn terminal_sink(&self, session_id: &str) -> server::TerminalChunkSink {
         let buffer = self.terminals.buffer_for(session_id);
         Arc::new(move |is_stdout, chunk| {
@@ -502,6 +506,27 @@ pub(crate) fn build_dashboard_snapshot(state: &AppState) -> DashboardSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn engine_request_logs_stay_in_the_terminal() {
+        let state = AppState::default();
+        state
+            .err
+            .set_terminal_sink(Some(state.telemetry.terminal_sink("default")));
+        // llama-server's readiness-probe summary and a Gufo completion line look
+        // the same for internal and user requests, so neither becomes an event.
+        let lines = [
+            "slot print_timing: id  0 | task 0 | prompt eval time = 20.00 ms / 2 tokens (10.00 ms per token, 100.00 tokens per second)",
+            "slot print_timing: id  1 | task 8 | n_gen =  160, tg = 62.00 t/s, tg_3s = 64.70 t/s",
+            "2026-01-02 03:04:05 [INFO] [http] request=r42 event=completed method=POST path=/v1/chat/completions status=200 duration_ms=120.0 outcome=completed prompt_tokens=16 generated_tokens=8 finish=stop prefill_tps=320.0 decode_tps=64.0",
+        ];
+        state.err.push(format!("{}\n", lines.join("\n")).as_bytes());
+        assert_eq!(
+            state.telemetry.terminal_lines("default", None, None).len(),
+            3
+        );
+        assert!(state.telemetry.events.list(None, None).is_empty());
+    }
 
     #[test]
     fn build_dashboard_snapshot_succeeds_for_idle_app_state() {

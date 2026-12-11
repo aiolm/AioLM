@@ -119,9 +119,13 @@ export function createStreamDeltaHandler(options: {
   const { streamRef, metricsRef, streamResponses, setPhase, scheduleAssistantRender } = options;
   return (delta: api.ChatDelta) => {
     const generated = delta.content || delta.reasoning || delta.tool_calls?.some((tool) => tool.name || tool.arguments);
-    if (generated && metricsRef.current.firstTokenAt === undefined) {
-      metricsRef.current.firstTokenAt = performance.now();
-      setPhase("decoding");
+    if (generated) {
+      const now = performance.now();
+      if (metricsRef.current.firstTokenAt === undefined) {
+        metricsRef.current.firstTokenAt = now;
+        setPhase("decoding");
+      }
+      metricsRef.current.lastTokenAt = now;
     }
     if (delta.usage) metricsRef.current.usage = { ...metricsRef.current.usage, ...delta.usage };
     if (delta.timings) metricsRef.current.timings = { ...metricsRef.current.timings, ...delta.timings };

@@ -39,6 +39,7 @@ function reportChatTelemetry(
   sessionId: string,
   phase: "live" | "complete",
   metrics: ResponseMetrics | undefined,
+  observation?: api.InferenceObservation,
 ): void {
   if (!metrics) return;
   if (phase === "live" && metrics.pp.tokensPerSecond === undefined && metrics.tg.tokensPerSecond === undefined) {
@@ -49,7 +50,7 @@ function reportChatTelemetry(
     const recordInference = api.telemetryRecordInference;
     if (typeof recordInference !== "function") return;
     if (typeof isNative === "function" && !isNative()) return;
-    void recordInference({
+    const report: api.InferenceReport = {
       sessionId,
       source: "chat",
       phase,
@@ -59,7 +60,8 @@ function reportChatTelemetry(
       ...(metrics.tg.tokens !== undefined ? { decodeTokens: metrics.tg.tokens } : {}),
       ...(metrics.firstTokenMs !== undefined ? { ttftMs: metrics.firstTokenMs } : {}),
       ...(metrics.contextTokens !== undefined ? { contextTokens: metrics.contextTokens } : {}),
-    }).catch(() => undefined);
+    };
+    void (observation ? recordInference(report, observation) : recordInference(report)).catch(() => undefined);
   } catch {
     // Partial Vitest module mocks of shared/api throw on unmocked export lookups.
   }
@@ -82,6 +84,16 @@ export function useChatSend({
   const [aborting, setAborting] = useState(false);
   const { streamingDraftStore, setStreamingDraft, renderFrameRef, streamRef, metricsRef, streamResponsesRef,
     cancelScheduledRender, snapshotMetrics, scheduleAssistantRender } = useChatStreamingDraft();
+  const reportCompletedChatTelemetry = (sessionId: string, metrics: ResponseMetrics | undefined) => {
+    const { firstTokenAt, lastTokenAt } = metricsRef.current;
+    const { assistant, reasoning } = streamRef.current;
+    const encoder = new TextEncoder();
+    reportChatTelemetry(sessionId, "complete", metrics, {
+      requestMs: metrics?.requestMs,
+      outputSpanMs: firstTokenAt !== undefined && lastTokenAt !== undefined ? lastTokenAt - firstTokenAt : undefined,
+      outputBytes: encoder.encode(assistant).byteLength + encoder.encode(reasoning).byteLength,
+    });
+  };
   const ctrlRef = useRef<AbortController | null>(null);
   const turnGeneration = useRef(0);
   const { failedRef, lastMessage, supersededRef, saved, retryToolMatch, retryToolsMissing, canRetry, retryUnavailable } = useChatRetryState(msgs, mcpDefinitions, mcpEntryByFunctionName);
@@ -415,7 +427,7 @@ export function useChatSend({
       const full = await api.chatStream(turn.baseUrl, turn.apiKey, turn.model, bounded.messages, sampling, onDelta, controller.signal);
       if (!isCurrent()) return;
       const responseMetrics = snapshotMetrics();
-      reportChatTelemetry(turn.sessionId, "complete", responseMetrics);
+      reportCompletedChatTelemetry(turn.sessionId, responseMetrics);
 
       const toolCall = streamRef.current.toolCalls[0];
       // A token limit may cut off a tool name or arguments even when the
@@ -592,7 +604,7 @@ export function useChatSend({
       if (!summary) throw new Error(chatComposerPaletteCopy[locale].compactEmpty);
 
       const responseMetrics = snapshotMetrics();
-      reportChatTelemetry(sessionId, "complete", responseMetrics);
+      reportCompletedChatTelemetry(sessionId, responseMetrics);
       const finishedAt = Date.now();
       const marker = chatComposerPaletteCopy[locale].compactMarker.replace("{count}", String(originalCount));
       setMsgs([

@@ -26,6 +26,24 @@ pub struct InferenceReport {
     pub context_tokens: Option<u64>,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct InferenceObservation {
+    pub request_ms: Option<f64>,
+    pub output_span_ms: Option<f64>,
+    pub output_bytes: Option<u64>,
+}
+
+impl InferenceObservation {
+    pub fn decode_tps(self, tokens: Option<u64>) -> Option<f64> {
+        let intervals = tokens?.checked_sub(1)?;
+        let span = self.output_span_ms?;
+        let request = self.request_ms?;
+        (intervals > 0 && span.is_finite() && request.is_finite() && span > 5.0 && span <= request)
+            .then(|| intervals as f64 * 1000.0 / span)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThroughputStats {
@@ -144,8 +162,17 @@ pub struct ThroughputTracker {
     inner: Mutex<TrackerInner>,
 }
 
-fn valid_rate(value: Option<f64>) -> Option<f64> {
+pub(crate) fn valid_rate(value: Option<f64>) -> Option<f64> {
     value.filter(|rate| rate.is_finite() && *rate > 0.0)
+}
+
+pub(crate) fn estimate_prefill_tps(
+    tokens: Option<u64>,
+    first_output_ms: Option<f64>,
+) -> Option<f64> {
+    let tokens = tokens?;
+    let ms = valid_rate(first_output_ms)?;
+    (tokens > 0 && ms >= 5.0).then(|| tokens as f64 * 1000.0 / ms)
 }
 
 fn push_sample(ring: &mut VecDeque<f64>, value: f64) {
@@ -232,22 +259,9 @@ impl ThroughputTracker {
             return;
         }
 
-        let (pp_tps, pp_estimated) = if let Some(pp) = reported_pp_tps {
-            (Some(pp), false)
-        } else if let (Some(tokens), Some(ms)) = (report.prompt_tokens, ttft_ms) {
-            if tokens > 0 && ms >= 5.0 {
-                let est = (tokens as f64) / ms * 1000.0;
-                if est.is_finite() && est > 0.0 {
-                    (Some(est), true)
-                } else {
-                    (None, false)
-                }
-            } else {
-                (None, false)
-            }
-        } else {
-            (None, false)
-        };
+        let pp_tps =
+            reported_pp_tps.or_else(|| estimate_prefill_tps(report.prompt_tokens, ttft_ms));
+        let pp_estimated = reported_pp_tps.is_none() && pp_tps.is_some();
 
         let model = {
             let session = guard.sessions.entry(session_id.clone()).or_default();
@@ -578,8 +592,10 @@ pub(crate) struct ExtractedTimings {
     pub prompt_tps: Option<f64>,
     pub decode_tps: Option<f64>,
     pub prompt_tokens: Option<u64>,
+    pub processed_prompt_tokens: Option<u64>,
     pub decode_tokens: Option<u64>,
     pub context_tokens: Option<u64>,
+    pub reported_ttft_ms: Option<f64>,
 }
 
 fn positive_f64(value: Option<&Value>) -> Option<f64> {
@@ -594,11 +610,7 @@ fn token_u64(value: Option<&Value>) -> Option<u64> {
 
 /// Extract prefill/decode tokens and throughput rates from an OpenAI-compatible
 /// response payload or SSE chunk (mirroring `src/shared/lib/metrics.ts`).
-pub(crate) fn extract_timings_from_json(
-    value: &Value,
-    request_ms: Option<f64>,
-    first_token_ms: Option<f64>,
-) -> ExtractedTimings {
+pub(crate) fn extract_timings_from_json(value: &Value) -> ExtractedTimings {
     let timings = value.get("timings").and_then(Value::as_object);
     let usage = value
         .get("usage")
@@ -619,14 +631,15 @@ pub(crate) fn extract_timings_from_json(
         });
     let uncached_prompt_tokens = match (prompt_tokens_total, cached_tokens) {
         (Some(total), Some(cached)) if cached <= total => Some(total - cached),
-        (total, _) => total,
+        _ => None,
     };
 
     let native_prompt_tokens = timings.and_then(|t| token_u64(t.get("prompt_n")));
     let context_tokens = native_prompt_tokens
         .map(|n| n.saturating_add(cached_tokens.unwrap_or(0)))
         .or(prompt_tokens_total);
-    let prompt_tokens = native_prompt_tokens.or(uncached_prompt_tokens);
+    let processed_prompt_tokens = native_prompt_tokens.or(uncached_prompt_tokens);
+    let prompt_tokens = processed_prompt_tokens.or(prompt_tokens_total);
     let prompt_ms = timings.and_then(|t| positive_f64(t.get("prompt_ms")));
     let prompt_tps = timings
         .and_then(|t| positive_f64(t.get("prompt_per_second")))
@@ -653,12 +666,6 @@ pub(crate) fn extract_timings_from_json(
             } else if let (Some(tokens), Some(ms)) = (decode_tokens, server_gen_ms) {
                 let intervals = tokens.saturating_sub(1);
                 (intervals > 0).then(|| (intervals as f64) / ms * 1000.0)
-            } else if let (Some(tokens), Some(total_ms), Some(ttft_ms)) =
-                (decode_tokens, request_ms, first_token_ms)
-            {
-                let gen_ms = total_ms - ttft_ms;
-                let intervals = tokens.saturating_sub(1);
-                (intervals > 0 && gen_ms > 5.0).then(|| (intervals as f64) / gen_ms * 1000.0)
             } else {
                 None
             }
@@ -668,8 +675,10 @@ pub(crate) fn extract_timings_from_json(
         prompt_tps,
         decode_tps,
         prompt_tokens,
+        processed_prompt_tokens,
         decode_tokens,
         context_tokens,
+        reported_ttft_ms: metrics.and_then(|m| positive_f64(m.get("time_to_first_token_ms"))),
     }
 }
 
@@ -951,7 +960,7 @@ mod tests {
                 "predicted_per_second": 50.0
             }
         });
-        let extracted = extract_timings_from_json(&llama, None, None);
+        let extracted = extract_timings_from_json(&llama);
         assert_eq!(extracted.prompt_tps, Some(500.0));
         assert_eq!(extracted.decode_tps, Some(50.0));
         assert_eq!(extracted.prompt_tokens, Some(100));
@@ -966,7 +975,7 @@ mod tests {
             },
             "metrics": { "generation_time_ms": 1000.0 }
         });
-        let extracted_vllm = extract_timings_from_json(&vllm, None, None);
+        let extracted_vllm = extract_timings_from_json(&vllm);
         assert_eq!(extracted_vllm.prompt_tokens, Some(150));
         assert_eq!(extracted_vllm.decode_tps, Some(50.0));
         assert_eq!(extracted_vllm.decode_tokens, Some(51));

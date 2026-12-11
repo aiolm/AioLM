@@ -7,6 +7,7 @@ export interface TelemetryEvent {
   category: string;
   sessionId?: string | null;
   message: string;
+  inferenceRates?: string;
 }
 
 export interface TerminalLine {
@@ -149,6 +150,12 @@ export interface InferenceReport {
   contextTokens?: number | null;
 }
 
+export interface InferenceObservation {
+  requestMs?: number;
+  outputSpanMs?: number;
+  outputBytes?: number;
+}
+
 export interface ApiListenerSnapshot {
   running: boolean;
   url?: string | null;
@@ -286,5 +293,5 @@ export const telemetryClearTerminal = (sessionId: string): Promise<void> =>
   invoke<void>("telemetry_clear_terminal", { sessionId }, "refresh");
 
 /** Reports live or completed inference throughput metrics from internal chat streams. */
-export const telemetryRecordInference = (report: InferenceReport): Promise<void> =>
-  invoke<void>("telemetry_record_inference", { report }, "refresh");
+export const telemetryRecordInference = (report: InferenceReport, observation?: InferenceObservation): Promise<void> =>
+  invoke<void>("telemetry_record_inference", observation ? { report, observation } : { report }, "refresh");

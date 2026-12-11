@@ -55,7 +55,7 @@ pub(super) async fn handle_messages(
         let value = unless_client_or_unloaded(stream, &lease, bounded_upstream_json(response))
             .await?
             .map_err(|message| ApiError::new(502, "bad_upstream_response", message))?;
-        tap.observe_value(&value);
+        tap.observe_value(&value, false);
         write_json_response(stream, 200, openai_to_anthropic(&value)).await?;
         tap.finish();
     }
@@ -83,7 +83,7 @@ async fn stream_response(
         while let Some(line) = take_sse_line(&pending, &mut pending_cursor, &mut pending_scan_from)
         {
             if let Some(value) = parse_sse_value(line) {
-                tap.observe_value(&value);
+                tap.observe_value(&value, true);
                 write_events(stream, parser.apply(&value)).await?;
             }
         }
@@ -94,7 +94,7 @@ async fn stream_response(
         }
     }
     if let Some(value) = parse_sse_value(&pending) {
-        tap.observe_value(&value);
+        tap.observe_value(&value, true);
         write_events(stream, parser.apply(&value)).await?;
     }
     write_events(stream, parser.finish()).await?;

@@ -230,7 +230,7 @@
   }
 }
 
-/* --- Dashboard preview: newest lines only, one row each, no scrolling --- */
+/* --- Dashboard preview: bounded panes that follow the newest rows --- */
 .logs-preview {
   display: flex;
   flex-direction: column;
@@ -293,13 +293,12 @@
   border-left: 1px solid var(--ui-border);
 }
 
-/* Not scrollable: rows flow from the top and the component shifts a list taller
-   than the pane so its newest row stays at the bottom edge. */
 .logs-preview-list {
   flex: 1 1 0;
   min-height: 0;
-  overflow: hidden;
-  padding: 4px 12px;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 4px 8px;
   font-size: var(--ui-text-caption);
   line-height: 1.45;
 }
@@ -309,14 +308,24 @@
   color: var(--ui-code-ink);
 }
 
-.logs-preview-row,
-.logs-preview-row .logs-event-message {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+.logs-preview-row {
+  content-visibility: visible;
+  contain-intrinsic-size: none;
+  min-width: 0;
+  padding: 2px 4px;
+  gap: 2px 6px;
 }
 
-.logs-preview-row {
-  flex-shrink: 0;
-  padding-block: 0;
+.logs-preview-text {
+  display: block;
+  min-width: 0;
+  max-block-size: 2.9em;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.logs-preview-rates {
+  color: var(--ui-ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }

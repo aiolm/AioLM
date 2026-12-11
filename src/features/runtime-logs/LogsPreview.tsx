@@ -1,16 +1,18 @@
-import type { TelemetryEvent, TerminalLine } from "../../shared/api/telemetry";
+import type { SessionTelemetry, TelemetryEvent, TerminalLine } from "../../shared/api/telemetry";
 import type { DashboardCopy } from "../../shared/i18n/dashboardCopy";
 import { formatClockTime } from "../dashboard/dashboardFormat";
 import { useFollowNewest } from "./useFollowNewest";
 import "./logs.css";
 
-// Enough rows to fill a pane at its tallest; older rows could never be seen.
+// Keep a bounded recent window in each live pane.
 const PREVIEW_EVENTS = 40;
 const PREVIEW_TERMINAL_LINES = 40;
 
 interface LogsPreviewProps {
   events: readonly TelemetryEvent[];
   terminalLines: readonly TerminalLine[];
+  terminalSessionId: string;
+  sessions: readonly Pick<SessionTelemetry, "id" | "name">[];
   copy: DashboardCopy["console"];
   onOpenLogs: () => void;
   /** Clears the event log and the terminal together on the preview card. */
@@ -28,28 +30,21 @@ function levelToneClass(level: string): string {
   }
 }
 
-/**
- * The newest event log and process terminal rows on the dashboard, both oldest
- * at the top and newest at the bottom, without scrolling. One action clears
- * both; the full, scrollable console with per-pane controls is the Logs view.
- *
- * The lists are not scrollable: rows flow from the top, so a short list leaves
- * no gap above it, and only a list taller than the pane is shifted to its
- * newest row, clipping its oldest. Bottom-aligning the rows with flexbox
- * instead left the top of a short list blank. The lists take no scroll or
- * wheel handlers, so they always show the newest row.
- */
+/** Keeps recent logs available alongside the dashboard's live readings. */
 export default function LogsPreview({
   events,
   terminalLines,
+  terminalSessionId,
+  sessions,
   copy,
   onOpenLogs,
   onClear,
 }: LogsPreviewProps) {
   const recentEvents = events.slice(-PREVIEW_EVENTS);
   const recentLines = terminalLines.slice(-PREVIEW_TERMINAL_LINES);
+  const sessionNames = new Map(sessions.map((session) => [session.id, session.name]));
   const eventsFollow = useFollowNewest();
-  const terminalFollow = useFollowNewest();
+  const terminalFollow = useFollowNewest(terminalSessionId);
 
   return (
     <section aria-label={copy.previewTitle} className="logs-preview" data-testid="logs-preview">
@@ -82,21 +77,30 @@ export default function LogsPreview({
             role="log"
             aria-live="off"
             aria-label={copy.eventsHeader}
+            onScroll={eventsFollow.onScroll}
+            onWheel={eventsFollow.onWheel}
           >
             <div ref={eventsFollow.contentRef}>
-              {recentEvents.length === 0 ? (
-                <p className="logs-empty">{copy.emptyEvents}</p>
-              ) : (
-                recentEvents.map((event) => (
+              {recentEvents.length === 0 && <p className="logs-empty">{copy.emptyEvents}</p>}
+              {recentEvents.map((event) => {
+                const session = event.sessionId && event.sessionId !== "default"
+                  ? sessionNames.get(event.sessionId) ?? event.sessionId
+                  : null;
+                return (
                   <div key={event.seq} className="logs-event-row logs-preview-row app-mono">
                     <span className="logs-event-time">{formatClockTime(event.timestampMs)}</span>
-                    <span className={`logs-event-tag ${levelToneClass(event.level)}`}>
-                      {event.category}
+                    <span className={`logs-event-tag ${levelToneClass(event.level)}`}>{event.category}</span>
+                    <span className="logs-event-message logs-preview-text">
+                      {event.inferenceRates ? (
+                        <>
+                          {session ? `${copy.inferenceCompleted} · ${session}` : copy.inferenceCompleted}{" · "}
+                          <span className="logs-preview-rates">{event.inferenceRates}</span>
+                        </>
+                      ) : event.message}
                     </span>
-                    <span className="logs-event-message">{event.message}</span>
                   </div>
-                ))
-              )}
+                );
+              })}
             </div>
           </div>
         </div>
@@ -112,6 +116,8 @@ export default function LogsPreview({
             role="log"
             aria-live="off"
             aria-label={copy.terminalHeader}
+            onScroll={terminalFollow.onScroll}
+            onWheel={terminalFollow.onWheel}
           >
             <div ref={terminalFollow.contentRef}>
               {recentLines.length === 0 ? (
@@ -120,11 +126,9 @@ export default function LogsPreview({
                 recentLines.map((line) => (
                   <div
                     key={`${line.stream}-${line.seq}`}
-                    className={`logs-terminal-row logs-preview-row app-mono${
-                      line.stream === "stderr" ? " is-stderr" : ""
-                    }`}
+                    className={`logs-terminal-row logs-preview-row app-mono${line.stream === "stderr" ? " is-stderr" : ""}`}
                   >
-                    {line.text || " "}
+                    <span className="logs-preview-text">{line.text || "\u00a0"}</span>
                   </div>
                 ))
               )}

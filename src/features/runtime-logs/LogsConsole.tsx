@@ -130,19 +130,16 @@ export default function LogsConsole({
             onWheel={eventsFollow.onWheel}
           >
             <div ref={eventsFollow.contentRef}>
-              {events.length === 0 ? (
-                <p className="logs-empty">{copy.emptyEvents}</p>
-              ) : (
-                events.map((event) => (
-                  <div key={event.seq} className="logs-event-row app-mono">
-                    <span className="logs-event-time">{formatClockTime(event.timestampMs)}</span>
-                    <span className={`logs-event-tag ${levelToneClass(event.level)}`}>
-                      {event.category}
-                    </span>
-                    <span className="logs-event-message">{event.message}</span>
-                  </div>
-                ))
-              )}
+              {events.length === 0 && <p className="logs-empty">{copy.emptyEvents}</p>}
+              {events.map((event) => (
+                <div key={event.seq} className="logs-event-row app-mono">
+                  <span className="logs-event-time">{formatClockTime(event.timestampMs)}</span>
+                  <span className={`logs-event-tag ${levelToneClass(event.level)}`}>
+                    {event.category}
+                  </span>
+                  <span className="logs-event-message">{event.message}</span>
+                </div>
+              ))}
             </div>
           </div>
         </div>

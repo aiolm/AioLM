@@ -1,8 +1,8 @@
 //! Dashboard telemetry, structured event logs, and raw process terminal IPC.
 use crate::error::AppError;
 use crate::state::AppState;
-use crate::telemetry::logs::{TelemetryEvent, TerminalLine};
-use crate::telemetry::throughput::InferenceReport;
+use crate::telemetry::logs::{inference_event_details, TelemetryEvent, TerminalLine};
+use crate::telemetry::throughput::{InferenceObservation, InferenceReport};
 use crate::telemetry::{self, DashboardSnapshot};
 use tauri::State;
 
@@ -95,6 +95,7 @@ pub(crate) fn telemetry_clear_terminal(
 pub(crate) fn telemetry_record_inference(
     state: State<'_, AppState>,
     mut report: InferenceReport,
+    observation: Option<InferenceObservation>,
 ) -> Result<(), AppError> {
     report.session_id = validate_session_id(&report.session_id)?;
     if !matches!(report.source.as_str(), "chat" | "api") {
@@ -106,29 +107,20 @@ pub(crate) fn telemetry_record_inference(
         ));
     }
 
-    let is_complete = report.phase == "complete";
-    let session_id = report.session_id.clone();
-    let source = report.source.clone();
-    let pp = report.prompt_tps;
-    let tg = report.decode_tps;
-    state.telemetry.record_inference(report);
-
-    if is_complete {
-        let mut metrics = Vec::new();
-        if let Some(pp) = pp.filter(|v| v.is_finite() && *v > 0.0) {
-            metrics.push(format!("pp {pp:.1} tok/s"));
-        }
-        if let Some(tg) = tg.filter(|v| v.is_finite() && *v > 0.0) {
-            metrics.push(format!("tg {tg:.1} tok/s"));
-        }
-        let summary = if metrics.is_empty() {
-            format!("{source} generation completed")
-        } else {
-            format!("{source} generation completed ({})", metrics.join(" · "))
-        };
-        state
-            .telemetry
-            .record_event("info", "inference", Some(&session_id), summary);
+    if report.phase == "complete" {
+        let observed = observation.unwrap_or_default();
+        let details = inference_event_details(&report, observed, true);
+        state.telemetry.events.record_with_inference_rates(
+            "info",
+            "inference",
+            Some(&report.session_id),
+            format!(
+                "{} generation completed · {}",
+                report.source, details.message
+            ),
+            details.inference_rates,
+        );
     }
+    state.telemetry.record_inference(report);
     Ok(())
 }

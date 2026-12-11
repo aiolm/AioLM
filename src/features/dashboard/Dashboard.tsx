@@ -88,6 +88,8 @@ export default function Dashboard({
         <LogsPreview
           events={telemetry.displayedEvents}
           terminalLines={telemetry.terminalLines}
+          terminalSessionId={telemetry.terminalSessionId}
+          sessions={telemetry.sessions}
           copy={copy.console}
           onOpenLogs={() => onNavigate("logs")}
           onClear={() => {

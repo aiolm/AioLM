@@ -427,6 +427,24 @@ describe("request-scoped response metrics", () => {
       decodeTokens: 20,
       ttftMs: 150,
       contextTokens: 40,
-    });
+    }, { requestMs: 500, outputSpanMs: 350, outputBytes: 9 });
+  });
+
+  it("reports observed output for an engine that sends no token usage or timings", async () => {
+    const stream = controlledStream();
+    const { result } = setup({ input: "Telemetry question" });
+    act(() => { void result.current.send(); });
+    await waitFor(() => expect(api.chatStream).toHaveBeenCalledOnce());
+
+    now = 1100;
+    stream.emit({ reasoning: "생각" });
+    now = 1300;
+    stream.emit({ content: "Hi" });
+    now = 1600;
+    await stream.finish("Hi");
+
+    expect(api.telemetryRecordInference).toHaveBeenCalledExactlyOnceWith({
+      sessionId: "metrics-session", source: "chat", phase: "complete", ttftMs: 100,
+    }, { requestMs: 600, outputSpanMs: 200, outputBytes: 8 });
   });
 });

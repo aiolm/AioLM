@@ -917,40 +917,6 @@ fn normalize_gateway_endpoint(endpoint: &str) -> String {
     }
 }
 
-fn value_has_token_delta(value: &Value) -> bool {
-    let Some(choices) = value.get("choices").and_then(Value::as_array) else {
-        return false;
-    };
-    choices.iter().any(|choice| {
-        let has_delta = choice
-            .get("delta")
-            .and_then(Value::as_object)
-            .is_some_and(|delta| {
-                delta
-                    .get("content")
-                    .and_then(Value::as_str)
-                    .is_some_and(|text| !text.is_empty())
-                    || delta
-                        .get("reasoning_content")
-                        .and_then(Value::as_str)
-                        .is_some_and(|text| !text.is_empty())
-                    || delta
-                        .get("reasoning")
-                        .and_then(Value::as_str)
-                        .is_some_and(|text| !text.is_empty())
-                    || delta
-                        .get("tool_calls")
-                        .and_then(Value::as_array)
-                        .is_some_and(|calls| !calls.is_empty())
-            });
-        let has_text = choice
-            .get("text")
-            .and_then(Value::as_str)
-            .is_some_and(|text| !text.is_empty());
-        has_delta || has_text
-    })
-}
-
 struct GatewayTelemetryTap {
     telemetry: Option<Arc<crate::telemetry::TelemetryHub>>,
     session_id: String,
@@ -958,16 +924,22 @@ struct GatewayTelemetryTap {
     endpoint: String,
     started_at: std::time::Instant,
     first_token_ms: Option<f64>,
+    last_token_ms: Option<f64>,
+    reported_ttft_ms: Option<f64>,
+    output_bytes: u64,
+    multiple_choices: bool,
     last_live_report_at: Option<std::time::Instant>,
     prompt_tps: Option<f64>,
     decode_tps: Option<f64>,
     prompt_tokens: Option<u64>,
+    processed_prompt_tokens: Option<u64>,
     decode_tokens: Option<u64>,
     context_tokens: Option<u64>,
     sse_pending: Vec<u8>,
     sse_cursor: usize,
     sse_scan_from: usize,
     sse_drop_until_newline: bool,
+    sse_overflowed: bool,
     json_buf: Vec<u8>,
     json_overflowed: bool,
     finished: bool,
@@ -1000,37 +972,76 @@ impl GatewayTelemetryTap {
             endpoint: normalize_gateway_endpoint(endpoint),
             started_at: std::time::Instant::now(),
             first_token_ms: None,
+            last_token_ms: None,
+            reported_ttft_ms: None,
+            output_bytes: 0,
+            multiple_choices: false,
             last_live_report_at: None,
             prompt_tps: None,
             decode_tps: None,
             prompt_tokens: None,
+            processed_prompt_tokens: None,
             decode_tokens: None,
             context_tokens: None,
             sse_pending: Vec::new(),
             sse_cursor: 0,
             sse_scan_from: 0,
             sse_drop_until_newline: false,
+            sse_overflowed: false,
             json_buf: Vec::new(),
             json_overflowed: false,
             finished: false,
         }
     }
 
-    fn observe_value(&mut self, value: &Value) {
+    fn observe_output(&mut self, value: &Value, streaming: bool, elapsed_ms: f64) {
+        let Some(choices) = value.get("choices").and_then(Value::as_array) else {
+            return;
+        };
+        self.multiple_choices |= choices.len() > 1;
+        for choice in choices {
+            self.multiple_choices |= choice
+                .get("index")
+                .is_some_and(|index| index.as_u64() != Some(0));
+            let output = &choice[if streaming { "delta" } else { "message" }];
+            let reasoning = output["reasoning_content"]
+                .as_str()
+                .or_else(|| output["reasoning"].as_str());
+            let bytes: usize = [
+                choice["text"].as_str(),
+                output["content"].as_str(),
+                reasoning,
+            ]
+            .into_iter()
+            .flatten()
+            .map(str::len)
+            .sum();
+            self.output_bytes = self.output_bytes.saturating_add(bytes as u64);
+            let has_tools = output["tool_calls"].as_array().is_some_and(|calls| {
+                calls.iter().any(|call| {
+                    let function = &call["function"];
+                    ["name", "arguments"]
+                        .into_iter()
+                        .any(|key| function[key].as_str().is_some_and(|text| !text.is_empty()))
+                })
+            });
+            if streaming && (bytes > 0 || has_tools) {
+                self.first_token_ms.get_or_insert(elapsed_ms);
+                self.last_token_ms = Some(elapsed_ms);
+            }
+        }
+    }
+
+    fn observe_value(&mut self, value: &Value, streaming: bool) {
         if self.finished {
             return;
         }
         let elapsed_ms = self.started_at.elapsed().as_secs_f64() * 1000.0;
-        if self.first_token_ms.is_none()
-            && (value_has_token_delta(value) || value.get("timings").is_some())
-        {
-            self.first_token_ms = Some(elapsed_ms.max(0.0));
+        self.observe_output(value, streaming, elapsed_ms);
+        let extracted = crate::telemetry::throughput::extract_timings_from_json(value);
+        if extracted.reported_ttft_ms.is_some() {
+            self.reported_ttft_ms = extracted.reported_ttft_ms;
         }
-        let extracted = crate::telemetry::throughput::extract_timings_from_json(
-            value,
-            Some(elapsed_ms),
-            self.first_token_ms,
-        );
         if extracted.prompt_tps.is_some() {
             self.prompt_tps = extracted.prompt_tps;
         }
@@ -1040,6 +1051,9 @@ impl GatewayTelemetryTap {
         if extracted.prompt_tokens.is_some() {
             self.prompt_tokens = extracted.prompt_tokens;
         }
+        if extracted.processed_prompt_tokens.is_some() {
+            self.processed_prompt_tokens = extracted.processed_prompt_tokens;
+        }
         if extracted.decode_tokens.is_some() {
             self.decode_tokens = extracted.decode_tokens;
         }
@@ -1047,6 +1061,10 @@ impl GatewayTelemetryTap {
             self.context_tokens = extracted.context_tokens;
         }
 
+        // An already-complete JSON body supplies the final event's metrics.
+        if !streaming {
+            return;
+        }
         let Some(telemetry) = self.telemetry.as_ref() else {
             return;
         };
@@ -1065,7 +1083,7 @@ impl GatewayTelemetryTap {
                 phase: "live".to_owned(),
                 prompt_tps: self.prompt_tps,
                 decode_tps: self.decode_tps,
-                prompt_tokens: self.prompt_tokens,
+                prompt_tokens: self.processed_prompt_tokens.or(self.prompt_tokens),
                 decode_tokens: self.decode_tokens,
                 ttft_ms: self.first_token_ms,
                 context_tokens: self.context_tokens,
@@ -1094,6 +1112,7 @@ impl GatewayTelemetryTap {
                 self.sse_cursor = 0;
                 self.sse_scan_from = 0;
                 self.sse_drop_until_newline = true;
+                self.sse_overflowed = true;
                 continue;
             }
             let take = rest.len().min(avail);
@@ -1118,13 +1137,14 @@ impl GatewayTelemetryTap {
                 self.sse_cursor = 0;
             }
             for value in values {
-                self.observe_value(&value);
+                self.observe_value(&value, true);
             }
             if self.sse_pending.len().saturating_sub(self.sse_cursor) >= MAX_SSE_TAP_SCRATCH_BYTES {
                 self.sse_pending.clear();
                 self.sse_cursor = 0;
                 self.sse_scan_from = 0;
                 self.sse_drop_until_newline = true;
+                self.sse_overflowed = true;
             }
         }
     }
@@ -1135,7 +1155,7 @@ impl GatewayTelemetryTap {
         }
         if !self.sse_drop_until_newline && self.sse_cursor < self.sse_pending.len() {
             if let Some(value) = parse_sse_value(&self.sse_pending[self.sse_cursor..]) {
-                self.observe_value(&value);
+                self.observe_value(&value, true);
             }
         }
         self.sse_pending.clear();
@@ -1164,7 +1184,7 @@ impl GatewayTelemetryTap {
             && !self.json_buf.is_empty()
         {
             if let Ok(value) = serde_json::from_slice::<Value>(&self.json_buf) {
-                self.observe_value(&value);
+                self.observe_value(&value, false);
             }
         }
         self.json_buf.clear();
@@ -1195,26 +1215,51 @@ impl GatewayTelemetryTap {
         let Some(telemetry) = self.telemetry.as_ref() else {
             return;
         };
-        telemetry.record_inference(crate::telemetry::throughput::InferenceReport {
+        let mut report = crate::telemetry::throughput::InferenceReport {
             session_id: self.session_id.clone(),
             source: "api".to_owned(),
             phase: "complete".to_owned(),
             prompt_tps: self.prompt_tps,
             decode_tps: self.decode_tps,
-            prompt_tokens: self.prompt_tokens,
+            prompt_tokens: self.processed_prompt_tokens.or(self.prompt_tokens),
             decode_tokens: self.decode_tokens,
-            ttft_ms: self.first_token_ms,
+            ttft_ms: self
+                .first_token_ms
+                .filter(|_| !self.sse_overflowed)
+                .or(self.reported_ttft_ms),
             context_tokens: self.context_tokens,
-        });
-        let elapsed_ms = self.started_at.elapsed().as_millis();
-        let mut detail = format!("API {} · {} · {elapsed_ms}ms", self.endpoint, self.model_id);
-        if let Some(tokens) = self.decode_tokens {
-            detail.push_str(&format!(" · {tokens} tok"));
-        }
-        if let Some(tg) = self.decode_tps {
-            detail.push_str(&format!(" ({tg:.1} tok/s)"));
-        }
-        telemetry.record_event("info", "api", Some(&self.session_id), detail);
+        };
+        let observed = crate::telemetry::throughput::InferenceObservation {
+            request_ms: Some(self.started_at.elapsed().as_secs_f64() * 1000.0),
+            output_span_ms: if self.multiple_choices || self.sse_overflowed {
+                None
+            } else {
+                self.first_token_ms
+                    .zip(self.last_token_ms)
+                    .map(|(first, last)| last - first)
+            },
+            output_bytes: (!self.sse_overflowed).then_some(self.output_bytes),
+        };
+        let text_generation = matches!(
+            self.endpoint.as_str(),
+            "/v1/chat/completions" | "/v1/completions" | "/v1/messages" | "/v1/responses"
+        );
+        let details =
+            crate::telemetry::logs::inference_event_details(&report, observed, text_generation);
+        report.decode_tps = report
+            .decode_tps
+            .or_else(|| observed.decode_tps(report.decode_tokens));
+        telemetry.record_inference(report);
+        telemetry.events.record_with_inference_rates(
+            "info",
+            "api",
+            Some(&self.session_id),
+            format!(
+                "API {} · {} · {}",
+                self.endpoint, self.model_id, details.message
+            ),
+            details.inference_rates,
+        );
     }
 }
 
@@ -1472,6 +1517,10 @@ mod telemetry_tap_tests {
         );
         tap.observe_sse_bytes(b"data: [DONE]\n\n");
         tap.flush_sse();
+        assert!(telemetry.events.list(None, None).is_empty());
+        let live = telemetry.throughput.session_stats("default");
+        assert_eq!(live.live_pp_tps, Some(320.0));
+        assert_eq!(live.live_tg_tps, Some(64.0));
         tap.finish();
 
         let (stats, _models, history) = telemetry.throughput.aggregate(&["default".to_owned()]);
@@ -1484,10 +1533,132 @@ mod telemetry_tap_tests {
 
         let events = telemetry.events.list(None, None);
         assert_eq!(events.len(), 1);
-        assert_eq!(events[0].category, "api");
-        assert_eq!(events[0].level, "info");
-        assert!(events[0].message.contains("/v1/chat/completions"));
-        assert!(events[0].message.contains("qwen-test"));
+        let completed = &events[0];
+        assert_eq!(completed.category, "api");
+        assert_eq!(completed.level, "info");
+        assert!(completed.message.contains("/v1/chat/completions"));
+        assert!(completed.message.contains("qwen-test"));
+        assert!(completed
+            .message
+            .ends_with("pp 320.0 tok/s · tg 64.0 tok/s"));
+    }
+
+    #[test]
+    fn gateway_event_includes_prefill_when_decode_is_unavailable() {
+        let telemetry = Arc::new(crate::telemetry::TelemetryHub::default());
+        let mut tap = GatewayTelemetryTap::for_session(
+            Some(telemetry.clone()),
+            "default".to_owned(),
+            "test-model".to_owned(),
+            "chat/completions",
+        );
+        tap.observe_value(
+            &serde_json::json!({"timings":{"prompt_per_second":320.0}}),
+            true,
+        );
+        tap.finish();
+
+        let events = telemetry.events.list(None, None);
+        assert_eq!(events.len(), 1);
+        assert!(events[0]
+            .message
+            .ends_with("pp 320.0 tok/s · tg unavailable"));
+    }
+
+    #[test]
+    fn gateway_event_estimates_both_rates_using_the_observed_output_window_and_usage() {
+        let telemetry = Arc::new(crate::telemetry::TelemetryHub::default());
+        let mut tap = GatewayTelemetryTap::for_session(
+            Some(telemetry.clone()),
+            "default".into(),
+            "test-model".into(),
+            "chat/completions",
+        );
+        tap.started_at = std::time::Instant::now() - Duration::from_millis(100);
+        tap.observe_sse_bytes(b"data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\n");
+        tap.started_at = std::time::Instant::now() - Duration::from_millis(300);
+        tap.observe_sse_bytes(b"data: {\"choices\":[{\"delta\":{\"content\":\"!\"}}]}\n\n");
+        let first = tap.first_token_ms.unwrap();
+        let span = tap.last_token_ms.unwrap() - first;
+        tap.started_at = std::time::Instant::now() - Duration::from_secs(2);
+        tap.observe_sse_bytes(b"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":100,\"prompt_tokens_details\":{\"cached_tokens\":40},\"completion_tokens\":5}}\n\n");
+        tap.finish();
+
+        let events = telemetry.events.list(None, None);
+        assert_eq!(events.len(), 1);
+        let prefill = 60_000.0 / first;
+        let decode = 4000.0 / span;
+        assert!(events[0].message.ends_with(&format!(
+            "5 tok · pp ~{prefill:.1} tok/s · tg ~{decode:.1} tok/s"
+        )));
+    }
+
+    #[test]
+    fn gateway_event_can_estimate_prefill_from_a_server_reported_first_output_time() {
+        let telemetry = Arc::new(crate::telemetry::TelemetryHub::default());
+        let mut tap = GatewayTelemetryTap::for_session(
+            Some(telemetry.clone()),
+            "default".into(),
+            "test-model".into(),
+            "chat/completions",
+        );
+        tap.started_at = std::time::Instant::now() - Duration::from_millis(300);
+        tap.observe_json_bytes(br#"{"usage":{"prompt_tokens":50,"completion_tokens":6},"metrics":{"time_to_first_token_ms":100.0,"generation_time_ms":100.0}}"#);
+        tap.finish_json();
+
+        let events = telemetry.events.list(None, None);
+        assert_eq!(events.len(), 1);
+        assert!(events[0]
+            .message
+            .ends_with("first output 100 ms · 6 tok · pp ~500.0 tok/s · tg 50.0 tok/s"));
+    }
+
+    #[test]
+    fn gateway_event_keeps_full_cache_reuse_when_a_later_chunk_reports_total_input() {
+        let telemetry = Arc::new(crate::telemetry::TelemetryHub::default());
+        let mut tap = GatewayTelemetryTap::for_session(
+            Some(telemetry.clone()),
+            "default".into(),
+            "test-model".into(),
+            "chat/completions",
+        );
+        tap.started_at = std::time::Instant::now() - Duration::from_millis(100);
+        tap.observe_value(&json!({"choices":[{"delta":{"content":"Hi"}}]}), true);
+        tap.observe_value(
+            &json!({"timings":{"prompt_n":0,"cache_n":100,"predicted_per_second":64.0}}),
+            true,
+        );
+        tap.observe_value(
+            &json!({"usage":{"prompt_tokens":100,"completion_tokens":6}}),
+            true,
+        );
+        tap.finish();
+
+        let events = telemetry.events.list(None, None);
+        assert_eq!(events.len(), 1);
+        assert!(events[0]
+            .message
+            .ends_with("pp fully cached · tg 64.0 tok/s"));
+    }
+
+    #[test]
+    fn gateway_event_reports_bytes_for_a_nonstreamed_reply_with_no_usage() {
+        let telemetry = Arc::new(crate::telemetry::TelemetryHub::default());
+        let mut tap = GatewayTelemetryTap::for_session(
+            Some(telemetry.clone()),
+            "default".into(),
+            "test-model".into(),
+            "chat/completions",
+        );
+        tap.started_at = std::time::Instant::now() - Duration::from_millis(200);
+        tap.observe_json_bytes("{\"choices\":[{\"message\":{\"content\":\"안녕\"}}]}".as_bytes());
+        tap.finish_json();
+
+        let events = telemetry.events.list(None, None);
+        assert_eq!(events.len(), 1);
+        assert!(events[0].message.contains("tg unavailable · output 6 B ("));
+        assert!(events[0].message.ends_with("B/s over request)"));
+        assert!(tap.first_token_ms.is_none());
     }
 
     #[test]
@@ -1502,6 +1673,7 @@ mod telemetry_tap_tests {
         let huge = vec![b'x'; MAX_SSE_TAP_SCRATCH_BYTES + 2048];
         tap.observe_sse_bytes(&huge);
         assert!(tap.sse_pending.len() <= MAX_SSE_TAP_SCRATCH_BYTES);
+        assert!(tap.sse_overflowed);
         tap.observe_sse_bytes(
             b"\ndata: {\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":4},\"timings\":{\"prompt_n\":12,\"prompt_per_second\":240.0,\"predicted_n\":4,\"predicted_per_second\":40.0}}\n\n",
         );

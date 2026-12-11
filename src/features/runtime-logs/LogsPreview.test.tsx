@@ -53,6 +53,8 @@ function renderPreview(props: Partial<Parameters<typeof LogsPreview>[0]> = {}) {
   const all = {
     events: events(3),
     terminalLines: lines(3),
+    terminalSessionId: "default",
+    sessions: [],
     copy,
     onOpenLogs: vi.fn(),
     onClear: vi.fn(),
@@ -78,7 +80,7 @@ describe("Dashboard log preview", () => {
     expect(messages).toEqual(["synthetic event 1", "synthetic event 2", "synthetic event 3"]);
   });
 
-  it("starts a short list at the top and shifts a tall one to its newest row", () => {
+  it("starts a short list at the top and follows new rows until the reader scrolls up", () => {
     const view = renderPreview();
     const eventPane = fakeGeometry(eventLog());
     const terminalPane = fakeGeometry(terminal());
@@ -93,12 +95,37 @@ describe("Dashboard log preview", () => {
     expect(terminalPane.top).toBe(300);
     expect(eventPane.top).toBe(150);
 
-    // A moved offset (text selection dragging) does not stick; the next update
-    // shows the newest row again.
+    // Readers can move away from the newest row, then resume following at the bottom.
+    fireEvent.wheel(terminal(), { deltaY: -40 });
     terminal().scrollTop = 0;
     terminalPane.setContentHeight(420);
     view.rerender({ terminalLines: lines(21) });
-    expect(terminalPane.top).toBe(320);
+    expect(terminalPane.top).toBe(0);
+    terminal().scrollTop = 320;
+    fireEvent.scroll(terminal());
+    terminalPane.setContentHeight(440);
+    view.rerender({ terminalLines: lines(22) });
+    expect(terminalPane.top).toBe(340);
+  });
+
+  it("shows completion rates in place of the full event message", () => {
+    const completion: TelemetryEvent = {
+      ...events(3)[2]!,
+      category: "inference",
+      message: "Completed request with model and timing details · pp 800.0 tok/s · tg 64.0 tok/s",
+      inferenceRates: "pp 800.0 tok/s · tg 64.0 tok/s",
+    };
+    renderPreview({ events: [completion] });
+    const message = eventLog().querySelector(".logs-event-message");
+    expect(message).toHaveTextContent("Completed · pp 800.0 tok/s · tg 64.0 tok/s");
+    expect(screen.queryByText(completion.message)).toBeNull();
+  });
+
+  it("does not open log details when a row is clicked", () => {
+    renderPreview();
+    expect(screen.queryByRole("button", { name: "line 3" })).toBeNull();
+    fireEvent.click(screen.getByText("line 3"));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("renders only the rows a pane can show, keeping the newest", () => {

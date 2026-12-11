@@ -37,6 +37,7 @@ export interface RequestMetricsAccumulator {
   preparationStartedAt: number;
   requestStartedAt?: number;
   firstTokenAt?: number;
+  lastTokenAt?: number;
   usage?: StreamUsage;
   timings?: StreamTimings;
   serverMetrics?: StreamMetrics;

@@ -1,5 +1,6 @@
 //! Bounded in-memory rings for structured telemetry events and per-session raw
 //! child stdout/stderr terminal lines.
+use super::throughput::{estimate_prefill_tps, valid_rate, InferenceObservation, InferenceReport};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -9,6 +10,95 @@ use std::time::{SystemTime, UNIX_EPOCH};
 pub(crate) const MAX_EVENT_LOG_ENTRIES: usize = 500;
 pub(crate) const MAX_TERMINAL_LINES: usize = 1000;
 const MAX_LINE_CHARS: usize = 2048;
+
+fn inference_rate(label: &str, measured: Option<f64>, estimated: Option<f64>) -> Option<String> {
+    valid_rate(measured)
+        .map(|rate| format!("{label} {rate:.1} tok/s"))
+        .or_else(|| estimated.map(|rate| format!("{label} ~{rate:.1} tok/s")))
+}
+
+fn prefill_event_detail(
+    rate: Option<f64>,
+    processed_tokens: Option<u64>,
+    input_tokens: Option<u64>,
+    first_output_ms: Option<f64>,
+) -> Option<String> {
+    let estimate = estimate_prefill_tps(processed_tokens.or(input_tokens), first_output_ms);
+    inference_rate("pp", rate, estimate).or_else(|| {
+        (processed_tokens == Some(0) && input_tokens.is_some_and(|tokens| tokens > 0))
+            .then(|| "pp fully cached".to_owned())
+    })
+}
+
+pub(crate) struct InferenceEventDetails {
+    pub message: String,
+    pub inference_rates: Option<String>,
+}
+
+pub(crate) fn inference_event_details(
+    report: &InferenceReport,
+    observed: InferenceObservation,
+    text_generation: bool,
+) -> InferenceEventDetails {
+    let mut details = Vec::new();
+    let request_ms = observed
+        .request_ms
+        .filter(|ms| ms.is_finite() && *ms >= 0.0);
+    if let Some(ms) = request_ms {
+        details.push(format!("{ms:.0} ms"));
+    }
+    let first_output_ms = report.ttft_ms.filter(|ms| {
+        ms.is_finite() && *ms >= 0.0 && request_ms.is_none_or(|request| *ms <= request)
+    });
+    if let Some(ms) = first_output_ms {
+        details.push(format!("first output {ms:.0} ms"));
+    }
+    if let Some(tokens) = report.decode_tokens {
+        details.push(format!("{tokens} tok"));
+    }
+    let prefill = if text_generation {
+        Some(
+            prefill_event_detail(
+                report.prompt_tps,
+                report.prompt_tokens,
+                report.context_tokens,
+                first_output_ms,
+            )
+            .unwrap_or_else(|| "pp unavailable".to_owned()),
+        )
+    } else {
+        inference_rate("pp", report.prompt_tps, None)
+    };
+    let estimated_decode = observed
+        .decode_tps(report.decode_tokens)
+        .filter(|_| text_generation);
+    let decode_rate = inference_rate("tg", report.decode_tps, estimated_decode);
+    let decode_missing = text_generation && decode_rate.is_none();
+    let decode = decode_rate.or_else(|| text_generation.then(|| "tg unavailable".to_owned()));
+    let inference_rates = text_generation.then(|| {
+        [prefill.as_deref(), decode.as_deref()]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ")
+    });
+    details.extend(prefill);
+    details.extend(decode);
+    if decode_missing {
+        if let Some(bytes) = observed.output_bytes.filter(|bytes| *bytes > 0) {
+            if let Some(ms) = request_ms.filter(|ms| *ms >= 1.0) {
+                let rate = bytes as f64 * 1000.0 / ms;
+                details.push(format!("output {bytes} B ({rate:.0} B/s over request)"));
+            } else {
+                details.push(format!("output {bytes} B"));
+            }
+        }
+    }
+    InferenceEventDetails {
+        message: details.join(" · "),
+        inference_rates,
+    }
+}
 
 pub(crate) fn now_epoch_ms() -> u64 {
     SystemTime::now()
@@ -120,6 +210,8 @@ pub struct TelemetryEvent {
     pub category: String,
     pub session_id: Option<String>,
     pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inference_rates: Option<String>,
 }
 
 /// Structured events recorded after a client's [`StreamCursor`].
@@ -163,6 +255,17 @@ impl EventLogRing {
         session_id: Option<&str>,
         message: impl Into<String>,
     ) -> TelemetryEvent {
+        self.record_with_inference_rates(level, category, session_id, message, None)
+    }
+
+    pub(crate) fn record_with_inference_rates(
+        &self,
+        level: &str,
+        category: &str,
+        session_id: Option<&str>,
+        message: impl Into<String>,
+        inference_rates: Option<String>,
+    ) -> TelemetryEvent {
         let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         guard.next_seq = guard.next_seq.saturating_add(1);
         let event = TelemetryEvent {
@@ -175,6 +278,7 @@ impl EventLogRing {
                 .filter(|id| !id.is_empty())
                 .map(str::to_owned),
             message: bounded_line(message.into().trim()),
+            inference_rates,
         };
         guard.entries.push_back(event.clone());
         while guard.entries.len() > MAX_EVENT_LOG_ENTRIES {
@@ -558,6 +662,32 @@ fn normalize_session_key(session_id: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chat_event_estimates_prefill_from_reported_input_and_marks_full_cache_reuse() {
+        let mut report = InferenceReport {
+            session_id: "default".into(),
+            source: "chat".into(),
+            phase: "complete".into(),
+            prompt_tps: None,
+            decode_tps: Some(64.0),
+            prompt_tokens: None,
+            decode_tokens: Some(10),
+            ttft_ms: Some(100.0),
+            context_tokens: Some(80),
+        };
+        let observed = InferenceObservation::default();
+        let summary = inference_event_details(&report, observed, true);
+        assert!(summary.message.ends_with("pp ~800.0 tok/s · tg 64.0 tok/s"));
+        assert_eq!(
+            summary.inference_rates.as_deref(),
+            Some("pp ~800.0 tok/s · tg 64.0 tok/s")
+        );
+
+        report.prompt_tokens = Some(0);
+        let summary = inference_event_details(&report, observed, true);
+        assert!(summary.message.ends_with("pp fully cached · tg 64.0 tok/s"));
+    }
 
     #[test]
     fn event_log_bounds_capacity_and_filters_by_seq() {
