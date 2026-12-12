@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as desktop from "../../shared/api/desktop";
 import * as api from "../../shared/api/index";
+import { publishRuntimeCatalog, type ProviderDescription } from "../../shared/api/providers";
 import type { DashboardSnapshot } from "../../shared/api/telemetry";
 import { I18nProvider } from "../../shared/i18n/i18n";
 import ActivityCenter from "../../shared/ui/centers/ActivityCenter";
@@ -704,7 +705,7 @@ describe("Dashboard panel", () => {
     const idleMeta = idleRow.querySelector(".dashboard-session-meta");
     expect(idleMeta).not.toHaveTextContent(digest);
     expect(idleMeta).not.toHaveTextContent("external");
-    expect(idleMeta).toHaveTextContent(/vllm\s*·\s*:8082/);
+    expect(idleMeta).toHaveTextContent(/vLLM\s*·\s*:8082/);
   });
 
   it("pauses the stream while the window is minimized and refreshes as soon as it is restored", async () => {
@@ -956,6 +957,30 @@ describe("Dashboard panel", () => {
 
     const defaultRow = within(sessionsZone).getByRole("button", { name: /Synthetic-Main\.gguf/ });
     expect(defaultRow.querySelector(".dashboard-session-meta")).toHaveTextContent(/^Default\s*·/);
+  });
+
+  it("names an automatically connected engine instead of its connection ID", async () => {
+    const engineId = "custom.auto-0123456789abcdef";
+    const base = buildSyntheticSnapshot();
+    streamSnapshots({
+      ...base,
+      sessions: [{ ...base.sessions[0]!, provider: engineId, runtimeId: "connection-0123456789abcdef" }],
+    });
+    renderDashboard();
+
+    const sessionsZone = await screen.findByTestId("dashboard-sessions-zone");
+    const meta = await waitFor(() => {
+      const element = sessionsZone.querySelector(".dashboard-session-meta");
+      expect(element).toHaveTextContent("Inference engine");
+      return element!;
+    });
+    expect(meta).not.toHaveTextContent("0123456789abcdef");
+    expect(meta).not.toHaveTextContent("connection");
+
+    act(() => publishRuntimeCatalog([{ id: engineId, engine: "synthetic-server", server: "openai-v1", availability: { supported: true, detail: "" }, options: [] } as unknown as ProviderDescription]));
+    await waitFor(() => expect(meta).toHaveTextContent("synthetic-server"));
+    expect(meta).not.toHaveTextContent("custom.auto");
+    act(() => publishRuntimeCatalog([]));
   });
 
   it("suppresses stale model, provider, runtimeId, and port on stopped session rows", async () => {

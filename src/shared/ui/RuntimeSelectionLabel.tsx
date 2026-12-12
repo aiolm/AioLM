@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import * as api from '../api';
 import { providerOf, providerDisplayName, runtimeCatalogSnapshot, subscribeRuntimeCatalog } from '../api/providers';
 import { runtimeInstanceLabel } from '../i18n/runtimeInstanceText';
+import { providerLabel } from './ProviderName';
 import { useI18n } from '../i18n/i18n';
 import { providerCopy } from '../i18n/providerCopy';
 import { runtimeVersionLabel, useInstalledRuntimes } from '../runtime/installedRuntimes';
@@ -35,8 +36,7 @@ export default function RuntimeSelectionLabel({ config, separator = ' / ' }: { c
   if (provider !== 'llama.cpp') {
     if (provider === 'vllm' && runtime?.variant === 'vllm-metal') return runtimeInstanceLabel(runtime, locale);
     const fallback = provider.startsWith('custom.auto-') ? providerCopy[locale].loading : id || providerCopy[locale].choose;
-    const name = providerDisplayName(provider);
-    const engine = provider.startsWith('custom.') && name === provider ? providerCopy[locale].engine : name;
+    const engine = providerLabel(provider, providerCopy[locale].engine);
     return `${engine} · ${runtime?.provider === provider && runtime.id === id ? runtimeInstanceLabel(runtime, locale) : fallback}`;
   }
   const backend = config?.active_backend?.trim();

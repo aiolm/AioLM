@@ -8,6 +8,7 @@ import StableLabel from "../../shared/ui/StableLabel";
 import StatusBadge from "../../shared/ui/StatusBadge";
 import type { BadgeTone } from "../../shared/ui/Badge";
 import { useModelNames } from "../../shared/ui/ModelName";
+import { useProviderLabels } from "../../shared/ui/ProviderName";
 import {
   formatUptime,
   readableRuntimeId,
@@ -106,6 +107,7 @@ export default function DashboardSessionsZone({
 
   // Rows name the model as the rest of the app does; the full path stays in the tooltip.
   const modelNames = useModelNames(sessions.map((session) => session.model ?? ""));
+  const engineNames = useProviderLabels(sessions.map((session) => session.provider));
   const stateLabels = [
     copy.stateLoaded,
     copy.stateInferring,
@@ -196,7 +198,7 @@ export default function DashboardSessionsZone({
                   : normalizeDisplayText(session.name).trim();
               const metaParts = [
                 sessionLabel,
-                isStopped ? null : session.provider,
+                isStopped ? null : engineNames[index],
                 isStopped ? null : readableRuntimeId(session.runtimeId),
                 portSuffix,
               ].filter((part): part is string => Boolean(part && part.trim().length > 0));

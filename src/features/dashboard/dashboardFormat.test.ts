@@ -150,6 +150,7 @@ describe("dashboard formatting helpers", () => {
     expect(readableRuntimeId("a".repeat(64))).toBeNull();
     expect(readableRuntimeId("0123456789ABCDEF0123456789abcdef")).toBeNull();
     expect(readableRuntimeId(`external-${"0123456789abcdef".repeat(3)}`)).toBeNull();
+    expect(readableRuntimeId("connection-0123456789abcdef")).toBeNull();
     expect(readableRuntimeId("managed-0-31-0-metal-0123456789ab")).toBe("managed-0-31-0-metal");
     expect(readableRuntimeId("b10636-cuda")).toBe("b10636-cuda");
     expect(readableRuntimeId("managed-0-31-0")).toBe("managed-0-31-0");

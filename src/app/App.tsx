@@ -30,7 +30,8 @@ import type { SettingsNavigationRequest } from "../features/settings/Settings";
 import PanelFeedback, { ActivePanelContext, PanelFeedbackProvider, PanelFeedbackOutlet } from "../shared/ui/PanelFeedback";
 
 import { detectLocale, useI18n } from "../shared/i18n/i18n";
-import { providerDisplayName, providerOf } from '../shared/api/providers';
+import { providerOf } from '../shared/api/providers';
+import { useProviderLabel } from '../shared/ui/ProviderName';
 import { loadPreferences, resetPreferences, savePreferences, type AppPreferences } from "../shared/config/preferences";
 import { applyTypography } from "../shared/config/typography";
 import { normalizeDisplayText } from "../shared/lib/displayPaths";
@@ -418,7 +419,7 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
     void api.syncTrayState(locale, trayState.state, trayState.name).catch(() => undefined);
   }, [locale, trayState.state, trayState.name]);
   const runtimeConfig = focusedSession.runtimeConfig;
-  const backendLabel = providerDisplayName(providerOf(runtimeConfig ?? {}));
+  const backendLabel = useProviderLabel(providerOf(runtimeConfig ?? {}));
   const isStopAction = serverState === "running" || serverState === "starting";
   const isStoppingOrBusy = serverState === "stopping" || (serverBusy && !isStopAction);
   const serverActionLabel = isStopAction ? t("action.stop") : isStoppingOrBusy ? t("status.working") : t("action.start");

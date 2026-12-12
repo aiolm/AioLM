@@ -16,7 +16,8 @@ import { runtimeVersionLabel } from '../../../shared/runtime/installedRuntimes';
 import { runtimeGpuDevices } from '../../../shared/runtime/sessionUtils';
 import { useServerOptions } from '../../tuning/useServerOptions';
 import { benchmarkEnvironmentCopy } from '../copy/benchmarkEnvironmentCopy';
-import { providerOf, providerDisplayName, providerCommandPreview, type CommandPreview } from '../../../shared/api/providers';
+import { providerOf, providerCommandPreview, type CommandPreview } from '../../../shared/api/providers';
+import { useProviderLabel } from '../../../shared/ui/ProviderName';
 import { providerCopy } from '../../../shared/i18n/providerCopy';
 import CommandLineViewer, { type CommandLineKind } from '../../../shared/ui/CommandLineViewer';
 import Badge from '../../../shared/ui/Badge';
@@ -39,6 +40,7 @@ export function BenchmarkEnvironment({ config, application, temporary = false, d
   const id = useId();
   const copy = benchmarkEnvironmentCopy[locale];
   const provider = providerOf(config);
+  const engineName = useProviderLabel(provider);
   const llama = provider === 'llama.cpp';
   const nativeAvailable = isNativeRuntimeAvailable();
   const runtime = useServerOptions(config.active_backend, config.active_build,
@@ -169,7 +171,7 @@ export function BenchmarkEnvironment({ config, application, temporary = false, d
           {temporary && <Badge tone="info">{copy.temporaryOverride}</Badge>}
         </dd>
       </div>
-      <div><dt>{providerCopy[locale].engine}</dt><dd>{providerDisplayName(provider)}</dd></div>
+      <div><dt>{providerCopy[locale].engine}</dt><dd>{engineName}</dd></div>
       <div><dt>{copy.runtime}</dt><dd>{llama ? config.active_backend ? `${config.active_backend} · ${runtimeVersionLabel(runtimes, config.active_backend, config.active_build)}` : copy.unknown : <RuntimeSelectionLabel config={config} />}</dd></div>
     </dl>
     <details className="performance-environment-disclosure">
