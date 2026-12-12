@@ -74,7 +74,19 @@ pub fn runtime_instances() -> Vec<RuntimeInstance> {
                 version: r.probe.as_ref().map(|p| p.version.clone()),
                 variant: None,
                 plugin_version: None,
-                connection_label: presentation.as_ref().map(|(label, _)| label.clone()),
+                // A recorded engine version tells versions of one engine apart,
+                // even when a reinstall reused the same program path.
+                connection_label: presentation.as_ref().map(|(label, _)| {
+                    match r
+                        .probe
+                        .as_ref()
+                        .and_then(|p| runtime_auto::known_version(&p.version))
+                    {
+                        Some(version) if label.is_empty() => version.into(),
+                        Some(version) => format!("{version} · {label}"),
+                        None => label.clone(),
+                    }
+                }),
                 accelerator: r
                     .probe
                     .as_ref()
@@ -286,6 +298,18 @@ pub fn registered_models_for(engine: ProviderId, runtime: &str) -> Vec<artifacts
         registrations().into_iter().map(|r| r.manifest),
         Some((engine, runtime)),
     )
+}
+
+/// Every registered manifest, ordered by engine and runtime ID.
+pub fn registered_manifests() -> Vec<RuntimeManifest> {
+    registrations().into_iter().map(|r| r.manifest).collect()
+}
+
+/// Whether a registration's engine-side files are still the ones it was
+/// registered from. A reinstall in place changes them, which leaves the
+/// registration unusable until it is replaced.
+pub fn registration_files_current(engine: ProviderId, runtime: &str) -> bool {
+    read_registration(engine, runtime).is_ok_and(|r| check_inventory_files(&r).is_ok())
 }
 
 pub fn registered_provider_ids() -> Vec<ProviderId> {

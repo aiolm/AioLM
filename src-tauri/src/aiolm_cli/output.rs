@@ -14,7 +14,7 @@ pub(super) fn help_value() -> Value {
             "models delete <path>":"delete a non-active GGUF/mmproj file, or an app-downloaded snapshot folder (only the files its manifest lists; other files stay)",
             "runtime list":"list built-in and registered external engine installations",
             "runtime discover [folder]":"find current-user local model APIs and entry points in a selected folder without executing candidates",
-            "runtime connect <candidate-id> [folder] [--command <word>]...":"rediscover and inspect one common automatic connection, then save its registration without choosing a model (each model is checked when it first starts); --command words select one documented serving command such as `serve llm`",
+            "runtime connect <candidate-id> [folder] [--command <word>]... [--engine <engine-id> [--replace]]":"rediscover and inspect one common automatic connection, then save its registration without choosing a model (each model is checked when it first starts); --command words select one documented serving command such as `serve llm`; --engine adds the installation as another version of a connected engine so it shares that engine's profiles; --replace also removes that engine's versions this installation replaced in place (same program path, changed files) and moves settings that named them to the new version",
             "runtime register-manifest <json>":"probe and register a versioned external process adapter; engine files stay external",
             "runtime select <custom.engine> <id>":"select a registered engine without replacing its files",
             "runtime probe <custom.engine> <id>":"probe the exact active model on an external adapter",

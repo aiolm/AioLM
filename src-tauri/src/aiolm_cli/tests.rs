@@ -321,6 +321,8 @@ fn parser_keeps_runtime_syntax_and_adds_python_engine_lifecycle() {
             candidate: "opaque-id".into(),
             folder: None,
             command: vec![],
+            engine: None,
+            replace: false,
         })
     );
     assert_eq!(
@@ -329,6 +331,8 @@ fn parser_keeps_runtime_syntax_and_adds_python_engine_lifecycle() {
             candidate: "opaque-id".into(),
             folder: Some("folder with spaces 눈길".into()),
             command: vec![],
+            engine: None,
+            replace: false,
         })
     );
     assert_eq!(
@@ -346,11 +350,68 @@ fn parser_keeps_runtime_syntax_and_adds_python_engine_lifecycle() {
             candidate: "opaque-id".into(),
             folder: Some("folder".into()),
             command: vec!["serve".into(), "text".into()],
+            engine: None,
+            replace: false,
+        })
+    );
+    // Another version of a connected engine shares that engine's profiles.
+    assert_eq!(
+        parse(&[
+            "runtime",
+            "connect",
+            "opaque-id",
+            "--engine",
+            "custom.auto-0123456789abcdef",
+        ]),
+        Ok(CliCommand::RuntimeConnect {
+            candidate: "opaque-id".into(),
+            folder: None,
+            command: vec![],
+            engine: Some("custom.auto-0123456789abcdef".into()),
+            replace: false,
+        })
+    );
+    // Replacing in-place reinstalls applies only to an engine being joined.
+    assert_eq!(
+        parse(&[
+            "runtime",
+            "connect",
+            "opaque-id",
+            "--replace",
+            "--engine",
+            "custom.auto-0123456789abcdef",
+        ]),
+        Ok(CliCommand::RuntimeConnect {
+            candidate: "opaque-id".into(),
+            folder: None,
+            command: vec![],
+            engine: Some("custom.auto-0123456789abcdef".into()),
+            replace: true,
         })
     );
     for invalid in [
+        &["runtime", "connect", "opaque-id", "--replace"][..],
+        &[
+            "runtime",
+            "connect",
+            "opaque-id",
+            "--engine",
+            "a",
+            "--replace",
+            "--replace",
+        ][..],
         &["runtime", "connect", "opaque-id", "--command"][..],
         &["runtime", "connect", "opaque-id", "a", "b"][..],
+        &["runtime", "connect", "opaque-id", "--engine"][..],
+        &[
+            "runtime",
+            "connect",
+            "opaque-id",
+            "--engine",
+            "a",
+            "--engine",
+            "b",
+        ][..],
     ] {
         assert!(parse(invalid).is_err(), "{invalid:?}");
     }

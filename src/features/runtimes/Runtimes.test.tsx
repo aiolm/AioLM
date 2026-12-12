@@ -815,7 +815,7 @@ describe('neutral inference engine inventory', () => {
     await screen.findByRole('heading', { name: 'Add an inference engine' });
     expect(add).toHaveFocus();
     fireEvent.click(add);
-    expect(await screen.findByRole('button', { name: 'Find automatically' })).toBeEnabled();
+    expect(await screen.findByRole('button', { name: 'Find running engines' })).toBeEnabled();
   });
 
   it('explains which starting named session blocks Add and offers Library without mutating engines', async () => {
@@ -823,7 +823,7 @@ describe('neutral inference engine inventory', () => {
     const onOpenLibrary = vi.fn();
     render(panel({ onOpenLibrary }));
     fireEvent.click(await screen.findByRole('button', { name: 'Add inference engine' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Find automatically' })).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Find running engines' })).toBeDisabled());
     expect(screen.getByText(/Model sessions are running, starting, or stopping/)).toBeVisible();
     expect(screen.getByText('Translation worker')).toBeVisible();
     expect(screen.getByText(/Open Library to stop or cancel/)).toBeVisible();
@@ -832,7 +832,7 @@ describe('neutral inference engine inventory', () => {
     expect(runtimeAuto.runtimeAutoDiscover).not.toHaveBeenCalled();
     mocked.sessionSummaryList.mockResolvedValue([]);
     notifySessionStatusChanged();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Find automatically' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Find running engines' })).toBeEnabled());
     expect(screen.queryByText(/Model sessions are running, starting, or stopping/)).not.toBeInTheDocument();
   });
 
@@ -843,20 +843,20 @@ describe('neutral inference engine inventory', () => {
     act(() => { command = withSessionTransition(() => new Promise<void>(resolve => { release = resolve; })); });
     try {
       fireEvent.click(await screen.findByRole('button', { name: 'Add inference engine' }));
-      expect(screen.getByRole('button', { name: 'Find automatically' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Find running engines' })).toBeDisabled();
       expect(screen.getByText(/Model sessions are running, starting, or stopping/)).toBeVisible();
       expect(screen.getByText(/Open Library to stop or cancel/)).toBeVisible();
     } finally {
       await act(async () => { release(); await command; });
     }
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Find automatically' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Find running engines' })).toBeEnabled());
   });
 
   it('distinguishes an owned runtime operation from a session lock in Add', async () => {
     render(panel());
     act(() => { registerTask({ id: 'runtime-operation', kind: 'runtime', label: 'Synthetic CPU installation', interruptible: true }); });
     fireEvent.click(await screen.findByRole('button', { name: 'Add inference engine' }));
-    expect(screen.getByRole('button', { name: 'Find automatically' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Find running engines' })).toBeDisabled();
     expect(screen.getByText(/Another engine operation is in progress/)).toBeVisible();
     expect(screen.getByText(/Wait for it to finish or cancel it/)).toBeVisible();
     expect(screen.queryByText(/Model sessions are running, starting, or stopping/)).not.toBeInTheDocument();
@@ -945,7 +945,7 @@ describe('neutral inference engine inventory', () => {
     for (const name of ['MLX', 'vLLM']) expect(screen.getByRole('button', { name })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Add an inference engine' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Add inference engine' })).toBeVisible();
-    expect(screen.getByText(/Start with automatic discovery/)).toBeVisible();
+    expect(screen.getByText(/Start by finding a running engine or choosing an installation folder/)).toBeVisible();
     expect(screen.queryByRole('combobox', { name: 'Inference engine' })).not.toBeInTheDocument();
     expect(screen.queryByText('Backend to build')).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Register an executable or entry point' })).not.toBeInTheDocument();
@@ -968,7 +968,7 @@ describe('neutral inference engine inventory', () => {
     fireEvent.click(screen.getByText('Advanced: import registration file (manifest)'));
     fireEvent.change(screen.getByRole('textbox', { name: 'Registration file path (manifest)' }), { target: { value: '/synthetic/kept-registration.json' } });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Find automatically' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Find running engines' }));
     try {
       await waitFor(() => expect(onBusyChange).toHaveBeenLastCalledWith(true));
       expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
@@ -1016,7 +1016,7 @@ describe('neutral inference engine inventory', () => {
     expect(screen.getByRole('heading', { name: 'Connect an external inference engine' })).toHaveFocus();
     expect(openManualRegistration()).toHaveAttribute('open');
     // The advanced form remains available, but automatic setup needs none of its fields.
-    fireEvent.click(screen.getByRole('button', { name: 'Find automatically' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Find running engines' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Connect' })).toBeEnabled());
     expect(runtimeAuto.runtimeAutoInspect).toHaveBeenCalledExactlyOnceWith(candidate);
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }));

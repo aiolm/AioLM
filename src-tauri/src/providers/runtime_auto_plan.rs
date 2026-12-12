@@ -21,6 +21,8 @@ use std::{
 const MAX_COMMAND_DEPTH: usize = 3;
 /// Upper bound on `--help` runs for one inspection, entry point included.
 const MAX_HELP_RUNS: usize = 32;
+/// Longest engine version text kept for display.
+const MAX_VERSION_CHARS: usize = 96;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -37,6 +39,10 @@ pub struct ManagedPlan {
     pub host: Option<ArgBinding>,
     pub served_model: Option<ArgBinding>,
     pub health_path: String,
+    /// What the program printed for `--version`, when its own top-level
+    /// help documents that option. Display only; never trusted as identity.
+    #[serde(default)]
+    pub version: Option<String>,
 }
 
 impl ManagedPlan {
@@ -128,10 +134,7 @@ pub fn plan_with_cancel(
             ))
         })
         .collect::<Result<BTreeMap<_, _>, crate::error::AppError>>()?;
-    let help = |path: &[String]| {
-        let mut args = command.args.clone();
-        args.extend(path.iter().cloned());
-        args.push("--help".into());
+    let run = |args: Vec<String>, scope: &[String], purpose: &str, limit: usize| {
         runtime_help::discover(
             &HelpCommand {
                 program: command.program.clone().into(),
@@ -139,19 +142,143 @@ pub fn plan_with_cancel(
                 environment: environment.clone(),
                 working_directory: command.working_directory.as_ref().map(Into::into),
                 artifacts: artifacts.iter().map(Into::into).collect(),
-                runtime_version: format!("automatic-plan-v1:{}", candidate.id),
-                scope: path.to_vec(),
+                runtime_version: format!("automatic-{purpose}-v1:{}", candidate.id),
+                scope: scope.to_vec(),
                 encoding: Encoding::Auto,
                 timeout_ms: 10000,
-                output_limit: 1024 * 1024,
+                output_limit: limit,
             },
             cancel,
         )
     };
+    // The entry point's own help is always read first; it decides whether
+    // the program documents `--version`.
+    let root = std::cell::RefCell::new(None::<HelpReport>);
+    let help = |path: &[String]| {
+        let mut args = command.args.clone();
+        args.extend(path.iter().cloned());
+        args.push("--help".into());
+        let report = run(args, path, "plan", 1024 * 1024)?;
+        if path.is_empty() {
+            *root.borrow_mut() = Some(report.clone());
+        }
+        Ok(report)
+    };
     let plan = |path: &[String], report: &HelpReport| {
         plan_from_help(candidate, &command, &artifacts, path, report)
     };
-    resolve(selected, cancel, help, plan)
+    let mut outcome = resolve(selected, cancel, help, plan)?;
+    if let PlanOutcome::Ready { plan, .. } = &mut outcome {
+        let documented = root
+            .borrow()
+            .as_ref()
+            .is_some_and(|report| documents_version(candidate, report));
+        if documented {
+            let mut args = command.args.clone();
+            args.push("--version".into());
+            // A failing or silent version run leaves the version unknown; it
+            // never blocks the connection. Cancellation still stops it.
+            plan.version = match run(args, &[], "version", 64 * 1024) {
+                Ok(report) if report.complete() => version_text(&report),
+                Ok(_) | Err(_) if cancel.load(Ordering::Acquire) => {
+                    return Err(crate::error::AppError::cancelled(
+                        "version discovery cancelled",
+                    ))
+                }
+                Ok(_) | Err(_) => None,
+            };
+        }
+    }
+    Ok(outcome)
+}
+
+/// Whether the entry point's complete help lists a `--version` option.
+fn documents_version(candidate: &RuntimeCandidate, report: &HelpReport) -> bool {
+    report.complete()
+        && super::runtime_help_parse::parse_help_report(
+            report,
+            SchemaBinding {
+                engine: "custom.automatic".into(),
+                runtime: candidate.id.clone(),
+                fingerprint: report.identity.fingerprint.clone(),
+            },
+        )
+        .is_ok_and(|schema| {
+            schema.options.iter().any(|option| {
+                option.scope.is_empty()
+                    && option
+                        .spellings
+                        .iter()
+                        .any(|spelling| spelling.flag == "--version")
+            })
+        })
+}
+
+/// The line of `--version` output that names the version, tidied for
+/// display: the first line mentioning "version", otherwise the first line
+/// with a dotted number. Output that shows neither is not guessed at.
+fn version_text(report: &HelpReport) -> Option<String> {
+    let lines = || {
+        [&report.stdout, &report.stderr]
+            .into_iter()
+            .flat_map(|output| output.clean_text.lines())
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+    };
+    let dotted = |line: &str| {
+        line.as_bytes()
+            .windows(3)
+            .any(|w| w[0].is_ascii_digit() && w[1] == b'.' && w[2].is_ascii_digit())
+    };
+    let line = lines()
+        .find(|line| line.to_ascii_lowercase().contains("version"))
+        .or_else(|| lines().find(|line| dotted(line)))?;
+    display_version(line)
+}
+
+/// Collapses whitespace, drops control characters and a leading
+/// `version:` label, shortens commit hashes and bounds the length.
+pub(super) fn display_version(line: &str) -> Option<String> {
+    let mut words = line
+        .split_whitespace()
+        .map(|word| word.chars().filter(|c| !c.is_control()).collect::<String>())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>();
+    if words
+        .first()
+        .is_some_and(|word| word.eq_ignore_ascii_case("version:"))
+    {
+        words.remove(0);
+    }
+    let shortened = words
+        .iter()
+        .map(|word| {
+            let start = word.find(|c: char| c.is_ascii_hexdigit()).unwrap_or(0);
+            let hex = word[start..]
+                .find(|c: char| !c.is_ascii_hexdigit())
+                .map_or(word.len(), |end| start + end);
+            if hex - start >= 16 {
+                format!(
+                    "{}{}{}",
+                    &word[..start],
+                    &word[start..start + 8],
+                    &word[hex..]
+                )
+            } else {
+                word.clone()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut text = shortened
+        .chars()
+        .take(MAX_VERSION_CHARS)
+        .collect::<String>();
+    if shortened.chars().count() > MAX_VERSION_CHARS {
+        text.pop();
+        text.push('…');
+    }
+    (!text.is_empty()).then_some(text)
 }
 
 fn documented_children(path: &[String], report: &HelpReport) -> Vec<(Vec<String>, HelpSubcommand)> {
@@ -447,6 +574,7 @@ fn plan_from_help(
         host,
         served_model,
         health_path: "/health".into(),
+        version: None,
     })
 }
 
@@ -520,6 +648,7 @@ mod tests {
     }
 
     const ROOT: &str = "Usage: engine <COMMAND>\n\nCommands:\n  serve  Start a server\n  bench  Benchmark a model\n  help   Print help for a specific command\n\nOptions:\n  -h, --help  Print help\n";
+    const ROOT_WITH_VERSION: &str = "Usage: engine <COMMAND>\n\nCommands:\n  serve  Start a server\n\nOptions:\n  -h, --help     Print help\n  -v, --version  Print version\n";
     const SERVE: &str = "Commands:\n  text   Serve text endpoints\n  video  Serve video endpoints\n\nOptions:\n  -i, --host <IP>  Bind address\n  -p, --port <N>   Port\n";
     const LEAF: &str = "Options:\n  -m, --model <PATH>         Model file\n      --served-model-name <ID> Model identifier exposed by the API\n  -i, --host <IP>            Bind address\n  -p, --port <N>             Port\n";
     const BENCH: &str = "Options:\n  -m, --model <PATH>  Model file\n";
@@ -553,6 +682,51 @@ mod tests {
             },
         );
         (outcome, asked)
+    }
+
+    #[test]
+    fn only_documented_version_output_names_the_version_and_is_tidied_for_display() {
+        let candidate = candidate("synthetic-version");
+        assert!(documents_version(&candidate, &report(ROOT_WITH_VERSION)));
+        // A version option of a subcommand, or none at all, is not the
+        // entry point's own.
+        assert!(!documents_version(&candidate, &report(ROOT)));
+        let mut partial = report(ROOT_WITH_VERSION);
+        partial.stdout.truncated = true;
+        assert!(!documents_version(&candidate, &partial));
+
+        let printed = |stdout: &str, stderr: &str| {
+            let mut value = report(stdout);
+            value.stderr.clean_text = stderr.into();
+            version_text(&value)
+        };
+        assert_eq!(
+            printed(
+                "engine version 0.42.0 (4c07096a292d2ae55860fab8996bac94c3f8f513)\nExtension API: 0.3.92\n",
+                ""
+            )
+            .as_deref(),
+            Some("engine version 0.42.0 (4c07096a)")
+        );
+        // Some engines print it on stderr after unrelated lines.
+        assert_eq!(
+            printed(
+                "",
+                "loaded synthetic backend\nversion: 1.1.1-dev (build 12987, commit ef708d40d)\nbuilt with a synthetic compiler\n"
+            )
+            .as_deref(),
+            Some("1.1.1-dev (build 12987, commit ef708d40d)")
+        );
+        assert_eq!(
+            printed("synthetic 2.3.4\n", "").as_deref(),
+            Some("synthetic 2.3.4")
+        );
+        // Output that names no version is not guessed at.
+        assert_eq!(printed("ready\n", "listening\n"), None);
+        let long = display_version(&format!("version {}", "x".repeat(200))).unwrap();
+        assert_eq!(long.chars().count(), MAX_VERSION_CHARS);
+        assert!(long.ends_with('…'));
+        assert_eq!(display_version("  \u{1b}  "), None);
     }
 
     #[test]

@@ -13,7 +13,10 @@ another engine browses its runtimes without changing which engine your models
 use. **All inference engines** returns to the inventory with its search and
 expanded details kept.
 
-1. Open **Inference engines → Add inference engine → Find automatically**.
+1. Open **Inference engines → Add inference engine → Find running engines**.
+   This finds engines that are already running on this computer. An engine that
+   is installed but not running is found by choosing its installation folder
+   with **Choose installation folder**.
 2. Tell the discovered items apart by their source, entry-point path and listener
    address. Select one and choose **Check selected item**. You do not choose a
    model here. A sole running server is checked automatically. A sole item from an
@@ -38,6 +41,22 @@ expanded details kept.
    response are checked the first time that model starts with the engine. Your
    existing model settings and profiles do not change; choose the new engine and
    a model in a settings profile to use them.
+   When an engine connected the same way (launched by AioLM, or a running
+   server) is already connected, **Add as** can save this installation as
+   another version of it instead of a new engine. That version shares the
+   engine's profiles and option values; an engine with the same program name
+   and serving command is suggested, and you confirm the choice.
+   When an engine AioLM launches documents `--version` in its own help,
+   checking it also runs `--version` once (with a time limit) and records the
+   output as the connection's version, shown before connecting and in the
+   runtime list. Otherwise the version stays unknown; nothing is guessed. A
+   running server is never run this way.
+   If a version of the chosen engine was connected from the same program path
+   and its files have changed since (you reinstalled over it), that version
+   can no longer start. **Replace the earlier version** is then offered and
+   selected: once the new version is saved, the old connection is removed and
+   settings and profiles that used it switch to the new version. Engine files
+   are never deleted. Clear it to keep the old connection.
 
 This flow needs no JSON files or probe programs.
 
@@ -124,6 +143,9 @@ model. Changed engine files or model files require fresh model evidence.
   then other launchable images (for example GUI programs or a static PIE), then
   items that cannot be started as they are; within each group, files closer to
   the selected folder come first. Folder items are listed before running servers.
+- AioLM's own desktop app and headless server (`aiolm`, `aiolm-cli`) are never
+  listed, whether running or in a selected folder: they serve AioLM's API, not
+  an inference engine. This is the one exclusion made by file name.
 - A running server must answer an OpenAI `/v1` model-list request to be
   connected. When a model first starts with any connected engine, it must pass a
   regular chat request and a complete streaming response. This establishes text

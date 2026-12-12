@@ -1265,8 +1265,8 @@ fn names_provider_runtime(
         && settings.get("active_runtime").and_then(Value::as_str) == Some(runtime_id)
 }
 
-fn clear_provider_runtime(settings: &mut Map<String, Value>) {
-    settings.insert("active_runtime".into(), Value::String(String::new()));
+fn set_provider_runtime(settings: &mut Map<String, Value>, replacement: &str) {
+    settings.insert("active_runtime".into(), Value::String(replacement.into()));
 }
 
 /// Clear references to a removed non-llama runtime across global config,
@@ -1276,10 +1276,23 @@ pub fn forget_provider_runtime(
     provider: crate::providers::ProviderId,
     runtime_id: &str,
 ) -> bool {
+    replace_provider_runtime(cfg, provider, runtime_id, "")
+}
+
+/// Point every reference to `runtime_id` of `provider` (global selection,
+/// named sessions, saved settings profiles) at `replacement` of the same
+/// engine instead, as when a reinstalled version replaces the connection the
+/// old files belonged to. An empty `replacement` clears the references.
+pub fn replace_provider_runtime(
+    cfg: &mut AppConfig,
+    provider: crate::providers::ProviderId,
+    runtime_id: &str,
+    replacement: &str,
+) -> bool {
     let provider_str = provider.as_str();
     let mut changed = false;
     if crate::providers::provider_of(cfg) == provider && cfg.active_runtime == runtime_id {
-        cfg.active_runtime.clear();
+        cfg.active_runtime = replacement.into();
         changed = true;
     }
     for definition in &mut cfg.sessions {
@@ -1290,7 +1303,7 @@ pub fn forget_provider_runtime(
                 provider_str,
                 runtime_id,
             ) {
-                clear_provider_runtime(settings);
+                set_provider_runtime(settings, replacement);
                 changed = true;
             }
         }
@@ -1304,7 +1317,7 @@ pub fn forget_provider_runtime(
                 provider_str,
                 runtime_id,
             ) {
-                clear_provider_runtime(&mut entry.settings);
+                set_provider_runtime(&mut entry.settings, replacement);
                 entry.revision = entry.revision.saturating_add(1);
                 library_changed = true;
             }
@@ -1316,7 +1329,7 @@ pub fn forget_provider_runtime(
                 application.provider.as_str()
             };
             if names_provider_runtime(&application.settings, fallback, provider_str, runtime_id) {
-                clear_provider_runtime(&mut application.settings);
+                set_provider_runtime(&mut application.settings, replacement);
                 library_changed = true;
             }
         }

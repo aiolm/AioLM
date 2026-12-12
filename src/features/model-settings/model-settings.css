@@ -1420,3 +1420,7 @@
   font-size: var(--ui-text-support);
   overflow-wrap: anywhere;
 }
+
+.runtime-choice small.runtime-choice__location {
+  font-family: var(--font-mono);
+}

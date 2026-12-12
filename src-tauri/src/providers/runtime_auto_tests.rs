@@ -57,6 +57,8 @@ async fn cancelled_inspection_does_not_revalidate_a_stale_process() {
         plan: "synthetic-cancelled-plan".into(),
         command: vec![],
         commands: vec![],
+        engines: vec![],
+        version: None,
     };
     inventory().lock().unwrap().preparations.insert(
         prepared.plan.clone(),
@@ -68,7 +70,7 @@ async fn cancelled_inspection_does_not_revalidate_a_stale_process() {
             },
         ),
     );
-    let result = connect(&prepared, Arc::new(AtomicBool::new(true))).await;
+    let result = connect(&prepared, None, false, Arc::new(AtomicBool::new(true))).await;
     inventory()
         .lock()
         .unwrap()
@@ -177,6 +179,8 @@ async fn captured_candidate_and_preparation_reject_changed_renderer_fields() {
         plan: "synthetic-immutable-plan".into(),
         command: vec![],
         commands: vec![],
+        engines: vec![],
+        version: None,
     };
     inventory().lock().unwrap().preparations.insert(
         prepared.plan.clone(),
@@ -201,7 +205,7 @@ async fn captured_candidate_and_preparation_reject_changed_renderer_fields() {
         let mut changed = prepared.clone();
         change(&mut changed);
         assert_eq!(
-            connect(&changed, Arc::new(AtomicBool::new(true)))
+            connect(&changed, None, false, Arc::new(AtomicBool::new(true)))
                 .await
                 .unwrap_err()
                 .message,
@@ -1783,4 +1787,108 @@ fn engine_command_from_helper_argv_reconstructs_managed_and_rejects_untrusted_sp
     // 6. Reject removed connection.json.
     fs::remove_file(&spec_path).unwrap();
     assert!(engine_command_from_helper_argv(&registry_root, &basic_args).is_none());
+}
+
+#[test]
+fn another_version_keeps_the_engine_identity_with_its_own_runtime() {
+    let engine = ProviderId::parse("custom.auto-0123456789abcdef").unwrap();
+    // The first connection repeats the engine suffix; a later version has its own.
+    assert!(allocated_identity(engine, "connection-0123456789abcdef"));
+    assert!(allocated_identity(engine, "connection-fedcba9876543210"));
+    for runtime in [
+        "connection-not-hex-identity",
+        "connection-0123456789ABCDEF",
+        "connection-0123456789abcde",
+        "build-0123456789abcdef",
+    ] {
+        assert!(!allocated_identity(engine, runtime), "{runtime}");
+    }
+    let custom = ProviderId::parse("custom.example").unwrap();
+    assert!(!allocated_identity(custom, "connection-0123456789abcdef"));
+}
+
+#[test]
+fn version_choices_group_connections_by_engine_and_suggest_only_a_matching_program() {
+    let engine = ProviderId::parse("custom.auto-0123456789abcdef").unwrap();
+    let other = ProviderId::parse("custom.auto-fedcba9876543210").unwrap();
+    let version = |engine_id, kind, location: &str, command: Option<&str>| ConnectedVersion {
+        engine_id,
+        runtime_id: format!("connection-{}", location.len()),
+        display_name: "Synthetic engine".into(),
+        kind,
+        location: location.into(),
+        command: command.map(Into::into),
+        replaceable: false,
+    };
+    let versions = || {
+        vec![
+            version(engine, "attached", "http://127.0.0.1:43121/v1", None),
+            version(engine, "attached", "http://127.0.0.1:43122/v1", None),
+            version(other, "managed", "/synthetic/v1/engine", Some("serve llm")),
+        ]
+    };
+    let candidate = |display_name: &str, entrypoint: Option<&str>| discovery::RuntimeCandidate {
+        id: "synthetic-version".into(),
+        source: discovery::DiscoverySource::LocalProcess,
+        display_name: display_name.into(),
+        entrypoint_path: entrypoint.map(Into::into),
+        entrypoint_fingerprint: None,
+        command: None,
+        endpoints: vec![],
+        entrypoint_kind: discovery::EntrypointKind::Attached,
+        state: discovery::DiscoveryState::NeedsConfiguration,
+        pid: None,
+        process_identity: None,
+        reasons: vec![],
+    };
+    let same = candidate("synthetic ENGINE", Some("/synthetic/v2/Synthetic engine"));
+    assert_eq!(
+        rank_engine_choices(versions(), &same, "attached", &[]),
+        [EngineChoice {
+            engine_id: engine,
+            display_name: "Synthetic engine".into(),
+            locations: vec![
+                "http://127.0.0.1:43121/v1".into(),
+                "http://127.0.0.1:43122/v1".into()
+            ],
+            suggested: true,
+            replaces: vec![],
+        }]
+    );
+    // Another program can still join explicitly, but is not suggested; a
+    // listener with no known program is never suggested.
+    for unrelated in [
+        candidate("other-server", Some("/synthetic/other")),
+        candidate("Synthetic engine", None),
+    ] {
+        let choices = rank_engine_choices(versions(), &unrelated, "attached", &[]);
+        assert_eq!(choices.len(), 1);
+        assert!(!choices[0].suggested);
+    }
+    // A launched engine is suggested only for the same serving command, and
+    // running servers and launched engines never mix under one engine.
+    let serve = ["serve".to_string(), "llm".to_string()];
+    let launched = rank_engine_choices(versions(), &same, "managed", &serve);
+    assert_eq!(launched.len(), 1);
+    assert_eq!(launched[0].engine_id, other);
+    assert!(launched[0].suggested);
+    assert!(!rank_engine_choices(versions(), &same, "managed", &["serve".into()])[0].suggested);
+    assert!(rank_engine_choices(versions(), &same, "choose_command", &[]).is_empty());
+    // A version whose program path this installation reuses and whose files
+    // changed was reinstalled in place: it is suggested whatever its name or
+    // command, and offered for replacement. Current versions are kept.
+    let reinstalled = || {
+        let mut stale = version(other, "managed", "/synthetic/v1/engine", Some("serve"));
+        stale.runtime_id = "connection-1111111111111111".into();
+        stale.replaceable = true;
+        let mut current = version(other, "managed", "/synthetic/v1/engine", Some("serve"));
+        current.runtime_id = "connection-2222222222222222".into();
+        vec![stale, current]
+    };
+    let renamed = candidate("renamed-build", Some("/synthetic/v1/engine"));
+    let choices = rank_engine_choices(reinstalled(), &renamed, "managed", &serve);
+    assert_eq!(choices.len(), 1);
+    assert!(choices[0].suggested);
+    assert_eq!(choices[0].replaces, ["connection-1111111111111111"]);
+    assert_eq!(choices[0].locations, ["/synthetic/v1/engine"]);
 }

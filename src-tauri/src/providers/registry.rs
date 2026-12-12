@@ -18,8 +18,8 @@ pub use entrypoint::{
     EntrypointDraft, EntrypointHelp,
 };
 pub use inventory::{
-    availability, catalog, info, registered_models, registered_models_for, registered_provider_ids,
-    runtime_instances, serving_metadata,
+    availability, catalog, info, registered_manifests, registered_models, registered_models_for,
+    registered_provider_ids, registration_files_current, runtime_instances, serving_metadata,
 };
 pub(crate) use register::{load_manifest, prepare_automatic_launch, registration_confirmation};
 pub use register::{refresh, register, register_manifest};

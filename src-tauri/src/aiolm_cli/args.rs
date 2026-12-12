@@ -20,6 +20,8 @@ pub(super) enum CliCommand {
         candidate: String,
         folder: Option<String>,
         command: Vec<String>,
+        engine: Option<String>,
+        replace: bool,
     },
     DeviceProfile,
     RuntimeProbe {
@@ -64,27 +66,46 @@ pub(super) enum CliCommand {
 }
 
 const RUNTIME_CONNECT_USAGE: &str =
-    "usage: runtime connect <candidate-id> [folder] [--command <word>]...";
+    "usage: runtime connect <candidate-id> [folder] [--command <word>]... [--engine <engine-id> [--replace]]";
 
 /// `--command` words name one documented serving command in order
-/// (`--command serve --command llm`); one other argument is the folder.
+/// (`--command serve --command llm`); `--engine` adds the installation as
+/// another version of a connected engine, and `--replace` with it removes
+/// that engine's versions this installation replaced in place; one other
+/// argument is the folder.
 fn parse_runtime_connect(args: &[String]) -> Result<CliCommand, String> {
     let mut folder = None;
     let mut command = Vec::new();
+    let mut engine = None;
+    let mut replace = false;
     let mut rest = args[3..].iter();
     while let Some(arg) = rest.next() {
         if arg == "--command" {
             command.push(rest.next().ok_or(RUNTIME_CONNECT_USAGE)?.clone());
+        } else if arg == "--engine" {
+            let value = rest.next().ok_or(RUNTIME_CONNECT_USAGE)?;
+            if engine.replace(value.clone()).is_some() {
+                return Err(RUNTIME_CONNECT_USAGE.into());
+            }
+        } else if arg == "--replace" {
+            if std::mem::replace(&mut replace, true) {
+                return Err(RUNTIME_CONNECT_USAGE.into());
+            }
         } else if folder.is_none() {
             folder = Some(arg.clone());
         } else {
             return Err(RUNTIME_CONNECT_USAGE.into());
         }
     }
+    if replace && engine.is_none() {
+        return Err(RUNTIME_CONNECT_USAGE.into());
+    }
     Ok(CliCommand::RuntimeConnect {
         candidate: args[2].clone(),
         folder,
         command,
+        engine,
+        replace,
     })
 }
 

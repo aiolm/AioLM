@@ -244,13 +244,7 @@ pub(crate) fn engine_command_from_helper_argv(
     let runtime_id = runtime_dir.file_name()?.to_str()?;
     let engine_dir_name = engine_dir_component.file_name()?.to_str()?;
     let engine_id = ProviderId::parse(engine_dir_name)?;
-    let suffix = engine_id.as_str().strip_prefix("custom.auto-")?;
-    if suffix.len() != 16
-        || !suffix
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        || runtime_id != format!("connection-{suffix}")
-    {
+    if !super::allocated_identity(engine_id, runtime_id) {
         return None;
     }
     let engine_dir = registry_root.join(engine_id.as_str());

@@ -43,7 +43,7 @@ function show(props: Partial<Parameters<typeof AutomaticRuntimeConnection>[0]> =
   return { onConnected, ...render(<I18nProvider initialLocale="en"><AutomaticRuntimeConnection locked={false} onConnected={onConnected} {...props} /></I18nProvider>) };
 }
 async function find() {
-  fireEvent.click(screen.getByRole('button', { name: 'Find automatically' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Find running engines' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Connect' })).toBeEnabled());
 }
 
@@ -81,7 +81,7 @@ it('lets users select among discoveries without preferring names or interpreting
   vi.mocked(api.runtimeAutoDiscover).mockResolvedValue({ candidates: [candidate, second], warnings: [], truncated: false });
   vi.mocked(api.runtimeAutoInspect).mockResolvedValue({ ...prepared, candidate: second, kind: 'managed' });
   show();
-  fireEvent.click(screen.getByRole('button', { name: 'Find automatically' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Find running engines' }));
   await screen.findByRole('radio', { name: /Another local service/ });
   expect(api.runtimeAutoInspect).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('radio', { name: /Another local service/ }));
@@ -142,7 +142,7 @@ it('does not start discovery when the folder dialog is dismissed', async () => {
   vi.mocked(pickRuntimePath).mockResolvedValue(null);
   show();
   fireEvent.click(screen.getByRole('button', { name: 'Choose installation folder' }));
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Find automatically' })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Find running engines' })).toBeEnabled());
   expect(api.runtimeAutoDiscover).not.toHaveBeenCalled();
   expect(screen.queryByText('Connected.')).not.toBeInTheDocument();
 });
@@ -150,8 +150,8 @@ it('does not start discovery when the folder dialog is dismissed', async () => {
 it('keeps empty and truncated discovery honest and offers the folder fallback', async () => {
   vi.mocked(api.runtimeAutoDiscover).mockResolvedValue({ candidates: [], warnings: ['Some process metadata was unavailable.'], truncated: true });
   show();
-  fireEvent.click(screen.getByRole('button', { name: 'Find automatically' }));
-  expect(await screen.findByText(/No connection was found/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Find running engines' }));
+  expect(await screen.findByText(/No running engine was found/)).toBeInTheDocument();
   expect(screen.getByText(/Discovery reached its limit/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Choose installation folder' })).toBeEnabled();
   expect(api.runtimeAutoInspect).not.toHaveBeenCalled();
@@ -161,7 +161,7 @@ it('keeps empty and truncated discovery honest and offers the folder fallback', 
 it('shows an inspection failure and does not offer an unverified connection', async () => {
   vi.mocked(api.runtimeAutoInspect).mockRejectedValue(new Error('No supported API was observed.'));
   show();
-  fireEvent.click(screen.getByRole('button', { name: 'Find automatically' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Find running engines' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('The engine could not be connected.');
   expect(screen.getByRole('alert')).toHaveTextContent('No supported API was observed.');
   expect(screen.queryByRole('button', { name: 'Connect' })).not.toBeInTheDocument();
@@ -172,10 +172,10 @@ it('identifies a failed rediscovery without blaming the previously inspected con
   show();
   await find();
   vi.mocked(api.runtimeAutoDiscover).mockRejectedValueOnce(new Error('Discovery is unavailable.'));
-  fireEvent.click(screen.getByRole('button', { name: 'Find automatically' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Find running engines' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Discovery is unavailable.');
   const progress = screen.getByRole('list', { name: 'Connection progress' });
-  expect(within(progress).getByRole('listitem', { current: 'step' })).toHaveTextContent('Find or choose a folder');
+  expect(within(progress).getByRole('listitem', { current: 'step' })).toHaveTextContent('Find a running engine or choose a folder');
   // Retain the usable inspected candidate instead of discarding it after a search failure.
   expect(screen.getByRole('button', { name: 'Connect' })).toBeEnabled();
 });
@@ -183,7 +183,7 @@ it('identifies a failed rediscovery without blaming the previously inspected con
 it('identifies inspection failure when a single discovery was inspected automatically', async () => {
   vi.mocked(api.runtimeAutoInspect).mockRejectedValueOnce(new Error('Candidate inspection failed.'));
   show();
-  fireEvent.click(screen.getByRole('button', { name: 'Find automatically' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Find running engines' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Candidate inspection failed.');
   const progress = screen.getByRole('list', { name: 'Connection progress' });
   expect(within(progress).getByRole('listitem', { current: 'step' })).toHaveTextContent('Inspect a candidate');
@@ -243,7 +243,7 @@ it('connects a managed launch without any model and explains the first-start che
 it('blocks connect when a running server provides no model', async () => {
   vi.mocked(api.runtimeAutoInspect).mockResolvedValue({ ...prepared, models: [] });
   show();
-  fireEvent.click(screen.getByRole('button', { name: 'Find automatically' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Find running engines' }));
   expect(await screen.findByText(/This server provides no models/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Connect' })).toBeDisabled();
 });
@@ -333,7 +333,7 @@ it('keeps a pending operation alive when the parent replaces a callback', async 
 
 it('blocks all launch actions while the parent has locked runtime changes', () => {
   show({ locked: true });
-  expect(screen.getByRole('button', { name: 'Find automatically' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Find running engines' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Choose installation folder' })).toBeDisabled();
   expect(api.runtimeAutoDiscover).not.toHaveBeenCalled();
 });
@@ -341,7 +341,7 @@ it('blocks all launch actions while the parent has locked runtime changes', () =
 it('can recheck a sole failed candidate without repeating full discovery', async () => {
   vi.mocked(api.runtimeAutoInspect).mockRejectedValueOnce(new Error('Temporary inspection failure.'));
   show();
-  fireEvent.click(screen.getByRole('button', { name: 'Find automatically' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Find running engines' }));
   await screen.findByRole('alert');
   fireEvent.click(screen.getByRole('button', { name: 'Check selected item' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Connect' })).toBeEnabled());
@@ -353,7 +353,7 @@ it('keeps candidate selection separate from inspection so the group remains navi
   const second = { ...candidate, id: 'second-entry', entrypoint_path: '/synthetic/other/service' };
   vi.mocked(api.runtimeAutoDiscover).mockResolvedValue({ candidates: [candidate, second], warnings: [], truncated: false });
   show();
-  fireEvent.click(screen.getByRole('button', { name: 'Find automatically' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Find running engines' }));
   const radios = await screen.findAllByRole('radio');
   fireEvent.click(defined(radios[0]));
   expect(api.runtimeAutoInspect).not.toHaveBeenCalled();
@@ -370,7 +370,7 @@ it('distinguishes identical installation names by the observed entry-point path'
   const second = { ...installed, id: 'other-installation', entrypoint_path: '/synthetic/other/service' };
   vi.mocked(api.runtimeAutoDiscover).mockResolvedValue({ candidates: [installed, second], warnings: [], truncated: false });
   show();
-  fireEvent.click(screen.getByRole('button', { name: 'Find automatically' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Find running engines' }));
   expect(await screen.findByRole('radio', { name: /\/synthetic\/service/ })).toBeEnabled();
   expect(screen.getByRole('radio', { name: /\/synthetic\/other\/service/ })).toBeEnabled();
 });
@@ -379,7 +379,7 @@ it('discards a cancelled inspection and can recheck the same candidate', async (
   let resolve!: (value: api.PreparedRuntimeConnection) => void;
   vi.mocked(api.runtimeAutoInspect).mockReturnValueOnce(new Promise(done => { resolve = done; }));
   show();
-  fireEvent.click(screen.getByRole('button', { name: 'Find automatically' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Find running engines' }));
   await screen.findByText('Checking the launch method…');
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   await act(async () => resolve(prepared));
@@ -395,7 +395,7 @@ it('clears the inspected connection when choosing another candidate and requires
   const second = { ...candidate, id: 'other-service', display_name: 'Other service' };
   vi.mocked(api.runtimeAutoDiscover).mockResolvedValue({ candidates: [candidate, second], warnings: [], truncated: false });
   show();
-  fireEvent.click(screen.getByRole('button', { name: 'Find automatically' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Find running engines' }));
   fireEvent.click(await screen.findByRole('radio', { name: /Example local service/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Check selected item' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Connect' })).toBeEnabled());
@@ -412,4 +412,91 @@ it('keeps a successful registration from being rechecked in place', async () => 
   await screen.findByText('Connected.');
   expect(screen.getByRole('button', { name: 'Check selected item' })).toBeDisabled();
   expect(screen.getByRole('button', { name: 'Connect another item' })).toBeEnabled();
+});
+
+const versionTarget: api.EngineChoice = {
+  engine_id: 'custom.auto-0123456789abcdef', display_name: 'Example local service',
+  locations: ['http://127.0.0.1:43120/v1'], suggested: true,
+};
+
+it('adds a suggested installation as another version of the connected engine, sharing its profiles', async () => {
+  vi.mocked(api.runtimeAutoInspect).mockResolvedValue({ ...prepared, engines: [versionTarget] });
+  vi.mocked(api.runtimeAutoConnect).mockResolvedValue({ ...connected, engine_id: versionTarget.engine_id });
+  show();
+  await find();
+  const group = screen.getByRole('group', { name: 'Add as' });
+  expect(within(group).getByText(/shares that engine’s profiles/)).toBeInTheDocument();
+  expect(within(group).getByText('http://127.0.0.1:43120/v1')).toBeInTheDocument();
+  expect(within(group).getByRole('radio', { name: /Another version · shares profiles · Looks like the same engine/ })).toBeChecked();
+  fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+  await waitFor(() => expect(screen.getByText('Connected.')).toBeInTheDocument());
+  expect(api.runtimeAutoConnect).toHaveBeenCalledExactlyOnceWith({ ...prepared, engines: [versionTarget] }, versionTarget.engine_id);
+  expect(screen.getByText(/Saved as another version of the connected engine/)).toBeInTheDocument();
+});
+
+it('keeps a new engine when no connected engine is suggested or the user chooses one', async () => {
+  const inspected = { ...prepared, engines: [{ ...versionTarget, suggested: false }] };
+  vi.mocked(api.runtimeAutoInspect).mockResolvedValue(inspected);
+  show();
+  await find();
+  const group = screen.getByRole('group', { name: 'Add as' });
+  expect(within(group).getByRole('radio', { name: /A new engine/ })).toBeChecked();
+  fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+  await waitFor(() => expect(screen.getByText('Connected.')).toBeInTheDocument());
+  expect(api.runtimeAutoConnect).toHaveBeenCalledExactlyOnceWith(inspected);
+  expect(screen.queryByText(/Saved as another version/)).not.toBeInTheDocument();
+});
+
+it('shows no version choice when no engine of the same kind is connected', async () => {
+  show();
+  await find();
+  expect(screen.queryByRole('group', { name: 'Add as' })).not.toBeInTheDocument();
+});
+
+it('shows the engine version and replaces a version reinstalled over at the same location', async () => {
+  const installed = { ...candidate, source: 'selected_folder' as const, endpoints: [], pid: null, process_identity: null };
+  const reinstalled = { ...versionTarget, locations: ['/synthetic/service'], replaces: ['connection-1111111111111111'] };
+  const managed = {
+    ...prepared, kind: 'managed' as const, candidate: installed, models: [], base_url: null, command: ['serve', 'llm'],
+    version: 'synthetic version 2.0.0', engines: [reinstalled],
+  };
+  vi.mocked(api.runtimeAutoDiscover).mockResolvedValue({ candidates: [installed], warnings: [], truncated: false });
+  vi.mocked(api.runtimeAutoInspect).mockResolvedValue(managed);
+  vi.mocked(api.runtimeAutoConnect).mockResolvedValue({
+    ...connected, engine_id: reinstalled.engine_id, mode: 'managed', checks: ['launch-command'],
+    version: 'synthetic version 2.0.0', replaced: ['connection-1111111111111111'],
+  });
+  show();
+  fireEvent.click(screen.getByRole('button', { name: 'Choose installation folder' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Check selected item' })).toBeEnabled());
+  fireEvent.click(screen.getByRole('button', { name: 'Check selected item' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Connect' })).toBeEnabled());
+  expect(screen.getByText('synthetic version 2.0.0')).toBeInTheDocument();
+  const group = screen.getByRole('group', { name: 'Add as' });
+  expect(within(group).getByText(/was reinstalled over/)).toBeInTheDocument();
+  const replace = within(group).getByRole('checkbox', { name: /Replace the earlier version/ });
+  expect(replace).toBeChecked();
+  fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+  await waitFor(() => expect(api.runtimeAutoConnect).toHaveBeenCalledExactlyOnceWith(managed, reinstalled.engine_id, true));
+  expect(await screen.findByText(/The earlier version was replaced with this one/)).toBeInTheDocument();
+  expect(screen.getByText(/Engine version: synthetic version 2.0.0/)).toBeInTheDocument();
+});
+
+it('keeps a version reinstalled over when the user declines replacing it', async () => {
+  const reinstalled = { ...versionTarget, replaces: ['connection-1111111111111111'] };
+  const inspected = { ...prepared, engines: [reinstalled] };
+  vi.mocked(api.runtimeAutoInspect).mockResolvedValue(inspected);
+  show();
+  await find();
+  fireEvent.click(screen.getByRole('checkbox', { name: /Replace the earlier version/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+  await waitFor(() => expect(api.runtimeAutoConnect).toHaveBeenCalledExactlyOnceWith(inspected, reinstalled.engine_id));
+  expect(screen.queryByText(/was replaced with this one/)).not.toBeInTheDocument();
+});
+
+it('offers no replacement when the chosen engine has no version reinstalled over', async () => {
+  vi.mocked(api.runtimeAutoInspect).mockResolvedValue({ ...prepared, engines: [versionTarget] });
+  show();
+  await find();
+  expect(screen.queryByRole('checkbox', { name: /Replace the earlier version/ })).not.toBeInTheDocument();
 });

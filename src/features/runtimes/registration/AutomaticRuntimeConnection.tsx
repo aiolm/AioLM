@@ -46,6 +46,12 @@ export default function AutomaticRuntimeConnection({ locked, onConnected, onBusy
   const [error, setError] = useState<{ phase: Phase; message: string } | null>(null);
   const [cancelled, setCancelled] = useState(false);
   const [result, setResult] = useState<AutomaticRuntimeResult | null>(null);
+  // '' saves a new engine; an engine ID adds this installation as another
+  // version of that connected engine, sharing its profiles.
+  const [engine, setEngine] = useState('');
+  const [joined, setJoined] = useState(false);
+  // Replacing versions this installation reinstalled over is the default.
+  const [replace, setReplace] = useState(true);
   const operation = useRef(0);
   const running = useRef(false);
   const cancellation = useRef(false);
@@ -105,6 +111,8 @@ export default function AutomaticRuntimeConnection({ locked, onConnected, onBusy
       return;
     }
     setPrepared(next);
+    setEngine(next.engines?.find(item => item.suggested)?.engine_id ?? '');
+    setReplace(true);
   };
   const clearChoices = () => { setChoices([]); setChoice(''); };
   const search = (chooseFolder = false) => execute('finding', async current => {
@@ -151,9 +159,13 @@ export default function AutomaticRuntimeConnection({ locked, onConnected, onBusy
   const connect = () => {
     if (!prepared || !connectable) return;
     const connection = prepared;
+    const chosen = connection.engines?.find(item => item.engine_id === engine);
+    const version = chosen?.engine_id;
+    const replacing = replace && (chosen?.replaces?.length ?? 0) > 0;
     return execute('connecting', async current => {
-      const connected = await runtimeAutoConnect(connection);
+      const connected = await (version ? replacing ? runtimeAutoConnect(connection, version, true) : runtimeAutoConnect(connection, version) : runtimeAutoConnect(connection));
       if (!current()) return;
+      setJoined(version !== undefined);
       setResult(connected);
       callbacks.current.onConnected(connected);
     });
@@ -161,6 +173,7 @@ export default function AutomaticRuntimeConnection({ locked, onConnected, onBusy
   const disabled = locked || phase !== null;
   const selectedCandidate = candidates.find(candidate => candidate.id === selected);
   const chosenCommand = choices.find(item => item.path.join(' ') === choice);
+  const chosenEngine = prepared?.engines?.find(item => item.engine_id === engine);
   // The visible journey: find → inspect a candidate → save the connection.
   // No model is chosen here; each model is checked when it first starts.
   const displayedPhase = phase ?? error?.phase;
@@ -243,6 +256,7 @@ export default function AutomaticRuntimeConnection({ locked, onConnected, onBusy
     {prepared && <form action="#" method="POST" className="runtime-auto-stage runtime-auto-connect" onSubmit={event => { event.preventDefault(); void connect(); }}>
       <p>{prepared.kind === 'attached' ? copy.attached : copy.managed}</p>
       {prepared.command && prepared.command.length > 0 && <p className="app-section-hint">{copy.launchCommand}: <code>{prepared.command.join(' ')}</code></p>}
+      {prepared.version && <p className="app-section-hint">{copy.engineVersion}: <code>{normalizeDisplayText(prepared.version)}</code></p>}
       {prepared.kind === 'attached' && prepared.models.length > 0 && <div className="runtime-auto-field">
         <span id={`${id}-models`}>{copy.servedModels}</span>
         <ul aria-labelledby={`${id}-models`} className="mt-1 list-disc pl-5">
@@ -250,6 +264,35 @@ export default function AutomaticRuntimeConnection({ locked, onConnected, onBusy
         </ul>
       </div>}
       {prepared.kind === 'attached' && prepared.models.length === 0 && <FeedbackBanner tone="warning">{copy.noModels}</FeedbackBanner>}
+      {prepared.engines && prepared.engines.length > 0 && <fieldset disabled={disabled || result !== null} className="runtime-auto-field runtime-auto-versions">
+        <legend>{copy.addAs}</legend>
+        <p className="app-section-hint">{copy.addAsHint}</p>
+        <div className="runtime-auto-candidate-list">
+          <label className="runtime-auto-candidate">
+            <input type="radio" name={`${id}-engine`} value="" checked={engine === ''} onChange={() => setEngine('')} />
+            <span className="runtime-auto-candidate__text">
+              <span className="runtime-auto-candidate__name">{copy.newEngine}</span>
+              <small>{copy.newEngineHint}</small>
+            </span>
+          </label>
+          {prepared.engines.map(item => <label key={item.engine_id} className="runtime-auto-candidate">
+            <input type="radio" name={`${id}-engine`} value={item.engine_id} checked={engine === item.engine_id} onChange={() => setEngine(item.engine_id)} />
+            <span className="runtime-auto-candidate__text">
+              <span className="runtime-auto-candidate__name">{normalizeDisplayText(item.display_name)}</span>
+              <small>{copy.asVersion}{item.suggested && ` · ${copy.suggested}`}</small>
+              {item.locations.map(location => <small key={location} className="runtime-auto-candidate__path">{normalizeDisplayText(location)}</small>)}
+              {(item.replaces?.length ?? 0) > 0 && <small>{copy.reinstalled}</small>}
+            </span>
+          </label>)}
+        </div>
+        {(chosenEngine?.replaces?.length ?? 0) > 0 && <label className="runtime-auto-replace">
+          <input type="checkbox" checked={replace} onChange={event => setReplace(event.target.checked)} />
+          <span className="runtime-auto-candidate__text">
+            <span>{copy.replace}</span>
+            <small>{copy.replaceHint}</small>
+          </span>
+        </label>}
+      </fieldset>}
       <p className="app-section-hint">{copy.modelCheck} {copy.limits}</p>
       <div className="app-page-actions">
         <button type="submit" className="app-button app-button--primary" disabled={disabled || !connectable || result !== null}>{copy.connect}</button>
@@ -261,6 +304,9 @@ export default function AutomaticRuntimeConnection({ locked, onConnected, onBusy
     {cancelled && <FeedbackBanner tone="info">{copy.cancelled}</FeedbackBanner>}
     {result && <FeedbackBanner tone="success" title={copy.ready}>
       <p>{copy.saved}</p>
+      {joined && <p>{copy.savedVersion}</p>}
+      {(result.replaced?.length ?? 0) > 0 && <p>{copy.replacedDone}</p>}
+      {result.version && <p>{copy.engineVersion}: {normalizeDisplayText(result.version)}</p>}
       <p>{result.mode === 'attached' ? copy.attached : copy.managed}</p>
       <p>{copy.limits}</p>
       {result.checks.length > 0 && <details><summary>{copy.details}</summary><ul className="mt-1 list-disc pl-5">{result.checks.map((check, index) => <li key={index}>{normalizeDisplayText(check)}</li>)}</ul></details>}

@@ -19,6 +19,12 @@ use std::{
 pub const INTERNAL: &str = "--internal-runtime-auto";
 const KEY_ENV: &str = "AIO_CONNECT_KEY";
 const SPEC_LIMIT: u64 = 262_144;
+/// Probe version of a connection whose engine version is not known.
+const UNKNOWN_VERSION: &str = "OpenAI v1; binary version unknown";
+/// Display-only record of what the engine printed for `--version` when it was
+/// connected. Kept beside `connection.json` rather than in it, so builds that
+/// predate it still read the connection.
+const VERSION_FILE: &str = "engine-version.json";
 /// The registry's model-binding limit for one runtime registration.
 const MAX_ATTACHED_MODELS: usize = 128;
 /// Loading a large local model can take minutes. Readiness plus verification
@@ -50,6 +56,31 @@ pub struct PreparedConnection {
     /// model. The user selects one and inspects again.
     #[serde(default)]
     pub commands: Vec<super::runtime_auto_plan::LaunchCommand>,
+    /// Connected engines of the same kind this connection can join as another
+    /// version, so it shares their profiles and option values. Empty while a
+    /// command is still to be chosen.
+    #[serde(default)]
+    pub engines: Vec<EngineChoice>,
+    /// The engine's own `--version` text, for an engine AioLM launches whose
+    /// help documents that option.
+    #[serde(default)]
+    pub version: Option<String>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EngineChoice {
+    pub engine_id: ProviderId,
+    pub display_name: String,
+    /// Installations already connected under this engine: program paths for
+    /// engines AioLM launches, API addresses for running servers.
+    pub locations: Vec<String>,
+    /// Same program name (and, for launched engines, the same serving command)
+    /// as this connection. Only a suggestion: the user chooses.
+    pub suggested: bool,
+    /// Runtime IDs of this engine's versions that were connected from the
+    /// same program path and whose files have changed since: a reinstall in
+    /// place. Joining this engine can replace them.
+    #[serde(default)]
+    pub replaces: Vec<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ConnectedRuntime {
@@ -58,6 +89,12 @@ pub struct ConnectedRuntime {
     pub display_name: String,
     pub mode: String,
     pub checks: Vec<String>,
+    #[serde(default)]
+    pub version: Option<String>,
+    /// Earlier versions this connection replaced, now removed. References to
+    /// them in settings and profiles move to this connection.
+    #[serde(default)]
+    pub replaced: Vec<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -313,6 +350,7 @@ pub async fn inspect(
             "more than one model API belongs to this process; select a single server installation",
         ));
     }
+    let mut version = None;
     let (kind, models, detail, base_url, target, command) = if let Some(endpoint) = found.pop() {
         let mut unique = std::collections::BTreeSet::new();
         let models = endpoint
@@ -350,14 +388,18 @@ pub async fn inspect(
                     plan: String::new(),
                     command: vec![],
                     commands,
+                    engines: vec![],
+                    version: None,
                 });
             }
             super::runtime_auto_plan::PlanOutcome::Ready { plan, command } => {
                 let launch = plan.launch()?;
+                version = plan.version.clone();
                 ("managed",vec![],"AioLM manages its own serving process and launches whichever library model you start; each model is checked when it first starts.",None,Target::Managed {launch,artifacts:plan.artifacts.clone()},command.path)
             }
         }
     };
+    let engines = engine_choices(&candidate, kind, &command, target_location(&target));
     let prepared = PreparedConnection {
         kind: kind.into(),
         models,
@@ -367,6 +409,8 @@ pub async fn inspect(
         plan: uuid::Uuid::new_v4().to_string(),
         command,
         commands: vec![],
+        engines,
+        version,
     };
     let mut state = inventory()
         .lock()
@@ -462,16 +506,29 @@ fn decoded_spec_path(encoded: &str) -> Result<PathBuf, crate::error::AppError> {
     Ok(path)
 }
 
+/// The random 16-hex suffix of an app-allocated connection identity.
+fn allocated_suffix<'a>(id: &'a str, prefix: &str) -> Option<&'a str> {
+    let suffix = id.strip_prefix(prefix)?;
+    (suffix.len() == 16
+        && suffix
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)))
+    .then_some(suffix)
+}
+
+/// An automatic engine holds one or more connections. The first one's runtime
+/// repeats the engine suffix; another version added to the same engine, so it
+/// shares the engine's profiles, has its own random runtime suffix.
+fn allocated_identity(engine: ProviderId, runtime: &str) -> bool {
+    allocated_suffix(engine.as_str(), "custom.auto-").is_some()
+        && allocated_suffix(runtime, "connection-").is_some()
+}
+
 /// Recognize only the complete app-generated helper contract. This also lets
 /// a later trusted app/CLI build revalidate its own helper without changing
 /// the external installation or its captured file hashes.
 fn owned_spec(manifest: &registry::RuntimeManifest) -> Option<ConnectionSpec> {
-    let suffix = manifest.engine_id.as_str().strip_prefix("custom.auto-")?;
-    if suffix.len() != 16
-        || !suffix
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        || manifest.runtime_id != format!("connection-{suffix}")
+    if !allocated_identity(manifest.engine_id, &manifest.runtime_id)
         || registry::validate_manifest(manifest).is_err()
         || manifest.schema_version != 1
         || manifest.adapter_version != 1
@@ -637,10 +694,150 @@ pub(crate) use options::{
 };
 use options::{transported_arguments, OptionTransport, ARGV_HEADER};
 
+fn target_kind(target: &Target) -> &'static str {
+    match target {
+        Target::Attached { .. } => "attached",
+        Target::Managed { .. } => "managed",
+    }
+}
+
+/// Program path of an engine AioLM launches; a running server has none.
+fn target_location(target: &Target) -> Option<&str> {
+    match target {
+        Target::Attached { .. } => None,
+        Target::Managed { launch, .. } => Some(&launch.program),
+    }
+}
+
+/// One saved automatic connection, as far as joining its engine is concerned.
+struct ConnectedVersion {
+    engine_id: ProviderId,
+    runtime_id: String,
+    display_name: String,
+    kind: &'static str,
+    /// Program path of a launched engine, API address of a running server.
+    location: String,
+    /// Documented serving command of a launched engine (`serve llm`).
+    command: Option<String>,
+    /// Connected from the inspected program's path, whose files have changed
+    /// since: the inspected installation replaced it in place.
+    replaceable: bool,
+}
+
+/// Connected engines an inspected connection of `kind` can join as another
+/// version. Only engines AioLM allocated itself qualify: profiles, option
+/// values and recent choices are keyed by the engine ID, so a version added
+/// under it uses them as they are.
+fn engine_choices(
+    candidate: &discovery::RuntimeCandidate,
+    kind: &str,
+    command: &[String],
+    location: Option<&str>,
+) -> Vec<EngineChoice> {
+    let versions = registry::registered_manifests()
+        .into_iter()
+        .filter_map(|manifest| {
+            let spec = owned_spec(&manifest)?;
+            // Hashing is limited to versions at the inspected location.
+            let replaceable = match (&spec.target, location) {
+                (Target::Managed { launch, .. }, Some(location)) => {
+                    crate::verbatim_path::same_verbatim_stripped_path(&launch.program, location)
+                        && !registry::registration_files_current(
+                            manifest.engine_id,
+                            &manifest.runtime_id,
+                        )
+                }
+                _ => false,
+            };
+            let (location, command) = match &spec.target {
+                Target::Attached { base_url } => (base_url.clone(), None),
+                Target::Managed { launch, .. } => (
+                    crate::verbatim_path::strip_windows_verbatim_prefix_str(&launch.program)
+                        .into_owned(),
+                    Some(
+                        connection_presentation(&manifest)
+                            .map_or_else(String::new, |(label, _)| label),
+                    ),
+                ),
+            };
+            Some(ConnectedVersion {
+                engine_id: manifest.engine_id,
+                runtime_id: manifest.runtime_id,
+                kind: target_kind(&spec.target),
+                display_name: manifest.display_name,
+                location,
+                command,
+                replaceable,
+            })
+        });
+    rank_engine_choices(versions, candidate, kind, command)
+}
+
+/// Groups connected versions by engine and marks the ones that look like the
+/// inspected installation: the same program name and, for a launched engine,
+/// the same serving command. Running servers and launched engines never mix.
+fn rank_engine_choices(
+    versions: impl IntoIterator<Item = ConnectedVersion>,
+    candidate: &discovery::RuntimeCandidate,
+    kind: &str,
+    command: &[String],
+) -> Vec<EngineChoice> {
+    // A listener whose program is unknown has no name to compare.
+    let named = candidate.entrypoint_path.is_some();
+    let command = command.join(" ");
+    let mut engines = BTreeMap::<ProviderId, EngineChoice>::new();
+    for version in versions {
+        if version.kind != kind {
+            continue;
+        }
+        let same_command = version
+            .command
+            .as_ref()
+            .is_none_or(|label| *label == command);
+        let choice = engines
+            .entry(version.engine_id)
+            .or_insert_with(|| EngineChoice {
+                engine_id: version.engine_id,
+                display_name: version.display_name.clone(),
+                locations: vec![],
+                suggested: false,
+                replaces: vec![],
+            });
+        // A version this installation replaced in place is certainly it.
+        choice.suggested |= version.replaceable
+            || (named
+                && same_command
+                && version
+                    .display_name
+                    .eq_ignore_ascii_case(&candidate.display_name));
+        if version.replaceable {
+            choice.replaces.push(version.runtime_id);
+        }
+        if !choice.locations.contains(&version.location) {
+            choice.locations.push(version.location);
+        }
+    }
+    let mut choices = engines.into_values().collect::<Vec<_>>();
+    choices.sort_by(|a, b| {
+        b.suggested
+            .cmp(&a.suggested)
+            .then_with(|| a.display_name.cmp(&b.display_name))
+            .then_with(|| a.engine_id.cmp(&b.engine_id))
+    });
+    choices
+}
+
 /// Registers the inspected engine without binding it to a model. Each model is
 /// checked (identity, chat and streaming) when a session first starts it.
+/// With `engine`, the connection is saved as another version of that
+/// connected engine instead of a new engine, so it shares its profiles. With
+/// `replace` as well, that engine's versions this installation replaced in
+/// place (same program path, changed files) are removed once the new
+/// connection is saved; callers move settings that named them to it.
 pub async fn connect(
     prepared: &PreparedConnection,
+    engine: Option<ProviderId>,
+    replace: bool,
     cancel: Arc<AtomicBool>,
 ) -> Result<ConnectedRuntime, crate::error::AppError> {
     let (_, known, target) = inventory()
@@ -671,8 +868,32 @@ pub async fn connect(
     check_cancel()?;
     discovery::revalidate_with_cancel(&known.candidate, &cancel)?;
     let suffix = uuid::Uuid::new_v4().simple().to_string();
-    let engine = ProviderId::parse(&format!("custom.auto-{}", &suffix[..16]))
-        .ok_or_else(|| crate::error::AppError::internal("cannot allocate connection identity"))?;
+    let mut replaces = vec![];
+    let engine = match engine {
+        // Judged again now: the engine may have been removed since inspection.
+        Some(chosen) => {
+            let choice = engine_choices(
+                &known.candidate,
+                &known.kind,
+                &known.command,
+                target_location(&target),
+            )
+            .into_iter()
+            .find(|choice| choice.engine_id == chosen)
+            .ok_or_else(|| {
+                crate::error::AppError::validation(
+                    "the engine chosen for this version is not a connected engine of the same kind; inspect the installation again",
+                )
+            })?;
+            if replace {
+                replaces = choice.replaces;
+            }
+            chosen
+        }
+        None => ProviderId::parse(&format!("custom.auto-{}", &suffix[..16])).ok_or_else(|| {
+            crate::error::AppError::internal("cannot allocate connection identity")
+        })?,
+    };
     let runtime = format!("connection-{}", &suffix[..16]);
     let directory = registry::root().join(engine.as_str()).join(&runtime);
     fs::create_dir_all(directory.parent().unwrap())
@@ -680,6 +901,8 @@ pub async fn connect(
     // Refuse collisions instead of opening or cleaning an older registration.
     fs::create_dir(&directory).map_err(|e| crate::error::AppError::from_io(&e))?;
     let spec_path = directory.join("connection.json");
+    let version_path = directory.join(VERSION_FILE);
+    let version = known.version.clone().filter(|_| !attached);
     // An attached server's models each get an app-owned library reference. A
     // managed engine binds none: sessions launch it with any library model,
     // served under that model's readable name.
@@ -732,6 +955,14 @@ pub async fn connect(
             &serde_json::to_vec(&spec)
                 .map_err(|e| crate::error::AppError::internal(e.to_string()))?,
         )?;
+        // Written before registration so the registration probe reports it.
+        if let Some(version) = &version {
+            crate::config::atomic_write(
+                &version_path,
+                &serde_json::to_vec(&serde_json::json!({ "version": version }))
+                    .map_err(|e| crate::error::AppError::internal(e.to_string()))?,
+            )?;
+        }
         let helper = std::env::current_exe()
             .map_err(|e| crate::error::AppError::from_io(&e))?
             .to_string_lossy()
@@ -810,6 +1041,16 @@ pub async fn connect(
         };
         super::runtime_schema::ensure_automatic_help(&registry::root(), &cfg, &manifest, &cancel)?;
         check_cancel()?;
+        // Rechecked now: only files that still differ from their registration
+        // make an older version replaceable.
+        let replaced = replaces
+            .iter()
+            .filter(|old| {
+                !registry::registration_files_current(engine, old)
+                    && registry::remove(engine, old).is_ok()
+            })
+            .cloned()
+            .collect();
         Ok(ConnectedRuntime {
             engine_id: engine,
             runtime_id: runtime.clone(),
@@ -820,6 +1061,8 @@ pub async fn connect(
             } else {
                 vec!["launch-command".into()]
             },
+            version: version.clone(),
+            replaced,
         })
     }
     .await;
@@ -827,6 +1070,7 @@ pub async fn connect(
         // Delete only this attempt's freshly allocated metadata, never engine files.
         let _ = registry::remove(engine, &runtime);
         let _ = fs::remove_file(&spec_path);
+        let _ = fs::remove_file(&version_path);
         for entry in &attached_models {
             let _ = fs::remove_file(&entry.reference);
         }
@@ -1041,6 +1285,26 @@ fn engine_exit_message(code: Option<i32>) -> String {
     }
 }
 
+/// The engine version recorded beside a managed connection, if any. It only
+/// labels the connection; a missing or unreadable record leaves it unknown.
+fn recorded_version(spec_path: &Path) -> Option<String> {
+    let mut bytes = Vec::new();
+    fs::File::open(spec_path.with_file_name(VERSION_FILE))
+        .ok()?
+        .take(4096)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    let version = super::runtime_auto_plan::display_version(value.get("version")?.as_str()?)?;
+    (version != UNKNOWN_VERSION).then_some(version)
+}
+
+/// The engine version of an automatic connection's probe, when one was
+/// recorded, for display beside the connection.
+pub(crate) fn known_version(probe_version: &str) -> Option<&str> {
+    (probe_version != UNKNOWN_VERSION && !probe_version.is_empty()).then_some(probe_version)
+}
+
 pub fn is_internal(args: &[String]) -> bool {
     args.first().is_some_and(|arg| arg == INTERNAL)
 }
@@ -1094,7 +1358,9 @@ pub async fn run_internal(args: &[String]) -> Result<(), crate::error::AppError>
             "unsupported automatic option transport version",
         ));
     }
-    let spec = read_spec(&decoded_spec_path(&args[2])?)?;
+    let spec_path = decoded_spec_path(&args[2])?;
+    let spec = read_spec(&spec_path)?;
+    let version = recorded_version(&spec_path).unwrap_or_else(|| UNKNOWN_VERSION.into());
     if matches!(spec.target, Target::Attached { .. }) && transport.is_some() {
         return Err(crate::error::AppError::validation(
             "attached services do not accept launch arguments",
@@ -1109,7 +1375,7 @@ pub async fn run_internal(args: &[String]) -> Result<(), crate::error::AppError>
             schema_version: 1,
             engine_id: spec.engine_id,
             runtime_id: spec.runtime_id,
-            version: "OpenAI v1; binary version unknown".into(),
+            version: version.clone(),
             accelerator: "unverified".into(),
             model: String::new(),
             model_supported: false,
@@ -1143,7 +1409,7 @@ pub async fn run_internal(args: &[String]) -> Result<(), crate::error::AppError>
             schema_version: 1,
             engine_id: spec.engine_id,
             runtime_id: spec.runtime_id,
-            version: "OpenAI v1; binary version unknown".into(),
+            version,
             accelerator: "unverified".into(),
             model: model.clone(),
             model_supported: true,

@@ -6,7 +6,7 @@ import FeedbackBanner from '../../../shared/ui/FeedbackBanner';
 import { useRuntimeInventoryRevision } from '../../../shared/runtime/runtimeInventoryEvents';
 import { modelSettingsCopy } from '../../../shared/i18n/modelSettingsCopy';
 import { settingsFlowCopy } from '../../../shared/i18n/settingsFlowCopy';
-import { normalizeDisplayText } from '../../../shared/lib/displayPaths';
+import { normalizeDisplayPath, normalizeDisplayText } from '../../../shared/lib/displayPaths';
 import { runtimeInstanceLabel } from '../../../shared/i18n/runtimeInstanceText';
 import { errorMessage } from '../../../shared/api/errors';
 import ManagedRuntimeInstall from '../../runtimes/registration/ManagedRuntimeInstall';
@@ -145,6 +145,10 @@ export function ProviderRuntimeControl({
             <span>
               <strong>{runtimeInstanceLabel(item, locale)}</strong>
               <small>{item.server}</small>
+              {/* Versions of one external engine share its label; where each is installed tells them apart. */}
+              {item.installation === 'external' && item.location && (
+                <small className="runtime-choice__location">{normalizeDisplayPath(item.location)}</small>
+              )}
               {item.problems.length > 0 && (
                 <small>{normalizeDisplayText(item.problems.join('; '))}</small>
               )}

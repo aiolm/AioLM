@@ -1349,3 +1349,40 @@ fn forget_provider_runtime_clears_matching_non_llama_references_only() {
         "vllm-env-1"
     ));
 }
+
+#[test]
+fn a_replacing_version_takes_over_every_reference_to_the_replaced_runtime() {
+    let engine = crate::providers::ProviderId::parse("custom.auto-0123456789abcdef").unwrap();
+    let mut lib = library();
+    for (index, runtime) in ["connection-1111111111111111", "connection-2222222222222222"]
+        .into_iter()
+        .enumerate()
+    {
+        lib.entries[index].provider = engine.as_str().into();
+        lib.entries[index].settings.extend(Map::from_iter([
+            ("active_provider".into(), json!(engine.as_str())),
+            ("active_runtime".into(), json!(runtime)),
+        ]));
+    }
+    let kept = lib.entries[1].settings.clone();
+    let mut cfg = AppConfig {
+        active_provider: engine.as_str().into(),
+        active_runtime: "connection-1111111111111111".into(),
+        settings_profiles: Some(lib),
+        ..AppConfig::default()
+    };
+    assert!(replace_provider_runtime(
+        &mut cfg,
+        engine,
+        "connection-1111111111111111",
+        "connection-3333333333333333"
+    ));
+    assert_eq!(cfg.active_runtime, "connection-3333333333333333");
+    let lib = cfg.settings_profiles.as_ref().unwrap();
+    assert_eq!(
+        lib.entries[0].settings["active_runtime"],
+        json!("connection-3333333333333333")
+    );
+    // Another version of the same engine keeps its own selection.
+    assert_eq!(lib.entries[1].settings, kept);
+}

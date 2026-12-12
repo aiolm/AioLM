@@ -50,6 +50,25 @@ export interface PreparedRuntimeConnection {
   /** Documented command path a managed launch uses; empty otherwise. */
   command?: string[];
   commands?: LaunchCommand[];
+  /** Connected engines of the same kind this connection can join as another
+   * version, sharing their profiles. Empty while a command is to be chosen. */
+  engines?: EngineChoice[];
+  /** The engine's own `--version` text, for an engine AioLM launches whose
+   * help documents that option. */
+  version?: string | null;
+}
+
+/** A connected engine an installation can be added to as another version. */
+export interface EngineChoice {
+  engine_id: ProviderId;
+  display_name: string;
+  /** Installations already under it: program paths or API addresses. */
+  locations: string[];
+  /** Same program name and serving command; a suggestion the user confirms. */
+  suggested: boolean;
+  /** Versions connected from this installation's program path whose files
+   * have changed since (a reinstall in place); joining can replace them. */
+  replaces?: string[];
 }
 
 export interface AutomaticRuntimeResult {
@@ -58,6 +77,10 @@ export interface AutomaticRuntimeResult {
   display_name: string;
   mode: 'attached' | 'managed';
   checks: string[];
+  version?: string | null;
+  /** Earlier versions this connection replaced; settings that named them
+   * now use it. */
+  replaced?: string[];
 }
 
 export function runtimeAutoDiscover(folder?: string): Promise<RuntimeDiscovery> {
@@ -69,9 +92,11 @@ export function runtimeAutoInspect(candidate: RuntimeCandidate, command?: string
 }
 
 /** Registers the engine without choosing a model; each model is checked when
- * a session first starts it. */
-export function runtimeAutoConnect(prepared: PreparedRuntimeConnection): Promise<AutomaticRuntimeResult> {
-  return invoke('runtime_auto_connect', { prepared });
+ * a session first starts it. With `engine`, the installation is added as
+ * another version of that connected engine and shares its profiles; with
+ * `replace`, the versions it replaced in place are removed. */
+export function runtimeAutoConnect(prepared: PreparedRuntimeConnection, engine?: ProviderId, replace?: boolean): Promise<AutomaticRuntimeResult> {
+  return invoke('runtime_auto_connect', { prepared, engine: engine ?? null, replace: engine ? replace ?? false : false });
 }
 
 export function runtimeAutoCancel(): Promise<boolean> {

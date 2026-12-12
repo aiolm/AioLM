@@ -42,6 +42,9 @@ describe('runtime inventory readiness', () => {
     await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /build-one/ })).toBeChecked();
+    // Versions under one engine are told apart by where each is installed.
+    expect(screen.getByRole('radio', { name: /\/synthetic\/one/ })).toBeChecked();
+    expect(screen.getByRole('radio', { name: /\/synthetic\/two/ })).not.toBeChecked();
     fireEvent.click(screen.getByRole('radio', { name: /build-two/ }));
     expect(onChange).toHaveBeenLastCalledWith({ active_runtime: 'build-two' });
     expect(onChange).toHaveBeenCalledTimes(1);

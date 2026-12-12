@@ -279,7 +279,16 @@ pub(super) async fn run(args: &[String]) -> Result<Value, String> {
             candidate,
             folder,
             command,
+            engine,
+            replace,
         } => {
+            let engine = engine
+                .map(|id| {
+                    aiolm_lib::providers::ProviderId::parse(&id)
+                        .filter(|id| id.is_custom())
+                        .ok_or_else(|| format!("unknown connected engine: {id}"))
+                })
+                .transpose()?;
             let _lock = acquire_command_lock()?;
             if read_state()?.is_some_and(|state| {
                 state_process_is_managed(&state) && process_is_alive(state.pid)
@@ -320,11 +329,29 @@ pub(super) async fn run(args: &[String]) -> Result<Value, String> {
                         "this program documents several commands that can serve a model; repeat with one of: {choices}"
                     ));
                 }
-                runtime_auto::connect(&prepared, cancel.clone())
+                runtime_auto::connect(&prepared, engine, replace, cancel.clone())
                     .await
                     .map_err(Into::into)
             };
             let connected = run_interruptible(work, tokio::signal::ctrl_c(), &cancel).await?;
+            // The replaced versions are gone; settings that named them use
+            // the new version of the same engine.
+            if !connected.replaced.is_empty() {
+                let config_lock = config::concurrent::lock(config::concurrent::CLI_WAIT)?;
+                let mut cfg = config::load_result_locked(&config_lock)?;
+                let mut changed = false;
+                for old in &connected.replaced {
+                    changed |= config::profiles::replace_provider_runtime(
+                        &mut cfg,
+                        connected.engine_id,
+                        old,
+                        &connected.runtime_id,
+                    );
+                }
+                if changed {
+                    config::save(&cfg)?;
+                }
+            }
             serde_json::to_value(connected).map_err(|error| error.to_string())
         }
         CliCommand::DeviceProfile => device_value(),
