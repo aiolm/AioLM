@@ -297,8 +297,25 @@ pub fn revalidate_with_cancel(
     }
 }
 
+/// AioLM's own desktop app (`aiolm`) and headless server (`aiolm-cli`) serve
+/// the app's local API gateway, not an inference engine. Any running or
+/// installed copy of them, including another build, is never a candidate.
+fn is_aiolm_program(path: &str) -> bool {
+    Path::new(path)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .is_some_and(|stem| {
+            stem.eq_ignore_ascii_case("aiolm") || stem.eq_ignore_ascii_case("aiolm-cli")
+        })
+}
+
 fn push(report: &mut DiscoveryReport, value: RuntimeCandidate) {
-    if report.candidates.iter().any(|old| old.id == value.id) {
+    if value
+        .entrypoint_path
+        .as_deref()
+        .is_some_and(is_aiolm_program)
+        || report.candidates.iter().any(|old| old.id == value.id)
+    {
         return;
     }
     if report.candidates.len() == MAX_CANDIDATES {
@@ -1068,6 +1085,52 @@ mod tests {
         );
         assert!(local_endpoint("192.0.2.1".parse().unwrap(), 1234).is_none());
         assert!(local_endpoint("127.0.0.1".parse().unwrap(), 0).is_none());
+    }
+
+    #[test]
+    fn aiolm_itself_is_never_an_engine_candidate() {
+        for own in [
+            "/synthetic/AioLM/aiolm",
+            r"C:\Synthetic\AioLM\aiolm.exe",
+            "/synthetic/AioLM.app/Contents/MacOS/aiolm",
+            "/synthetic/bin/AIOLM-CLI.EXE",
+        ] {
+            assert!(is_aiolm_program(own), "{own}");
+        }
+        for engine in [
+            "/synthetic/engine/llama-server",
+            "/synthetic/engine/aiolm-engine",
+            "/synthetic/engine/gufo.exe",
+        ] {
+            assert!(!is_aiolm_program(engine), "{engine}");
+        }
+        // A running AioLM gateway and an AioLM build in a chosen folder are
+        // both left out; an engine beside them is still found.
+        let folder = Folder::new();
+        for name in ["aiolm", "aiolm-cli", "synthetic-engine"] {
+            fs::write(folder.0.join(name), b"\x7fELFsynthetic binary").unwrap();
+        }
+        let mut report = DiscoveryReport::default();
+        discover_folder(&folder.0, &mut report, &AtomicBool::new(false)).unwrap();
+        let gateway = candidate(
+            DiscoverySource::LocalProcess,
+            Some(folder.0.join("aiolm").to_string_lossy().into_owned()),
+            None,
+            vec![LocalEndpoint {
+                host: "127.0.0.1".into(),
+                port: 8081,
+            }],
+            EntrypointKind::Attached,
+            Some((1, "synthetic-identity".into())),
+            vec![],
+        );
+        push(&mut report, gateway);
+        let names = report
+            .candidates
+            .iter()
+            .map(|candidate| candidate.display_name.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(names, ["synthetic-engine"]);
     }
 
     #[test]
