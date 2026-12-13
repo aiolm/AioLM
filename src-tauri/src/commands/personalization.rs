@@ -36,6 +36,18 @@ pub(crate) async fn personalization_read_skill(id: String) -> Result<SkillConten
     with_roots(move |roots| personalization::read_skill(roots, &id)).await
 }
 
+/// List or read a file inside a catalog skill's folder, read-only.
+#[tauri::command]
+pub(crate) async fn personalization_read_skill_file(
+    id: String,
+    path: String,
+    offset: Option<u64>,
+    limit: Option<u64>,
+) -> Result<String, AppError> {
+    with_roots(move |roots| personalization::read_bundled_file(roots, &id, &path, offset, limit))
+        .await
+}
+
 #[tauri::command]
 pub(crate) async fn personalization_read_agents(
     source: Source,

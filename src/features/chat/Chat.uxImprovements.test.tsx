@@ -11,6 +11,7 @@ import { defaultPreferences } from '../../shared/config/preferences';
 import { I18nProvider } from '../../shared/i18n/i18n';
 import type { AppStore } from '../../shared/state/store';
 import { createTestStore } from '../../testing/appStore';
+import { chooseThreadMenuItem } from './sidebar/sidebarTestUtils';
 
 vi.mock('../model-settings/ModelSettingsProvider', () => ({ useModelSettings: () => null }));
 
@@ -181,9 +182,8 @@ describe('Chat UX improvements', () => {
 
     const sidebar = screen.getByRole('complementary', { name: 'Conversations' });
     expect(await within(sidebar).findByText('Generating')).toBeVisible();
-    const alphaRow = within(sidebar).getByRole('button', { name: 'Alpha' }).closest<HTMLElement>('.chat-thread-row')!;
-    expect(within(alphaRow).getByText('2 messages')).toBeVisible();
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Delete conversation: Alpha' }));
+    expect(within(sidebar).getByRole('button', { name: 'Alpha' })).toBeVisible();
+    chooseThreadMenuItem('Alpha', 'delete');
     expect(screen.queryByRole('dialog', { name: 'Delete this conversation?' })).not.toBeInTheDocument();
     expect(within(sidebar).getByRole('button', { name: 'Alpha' })).toBeInTheDocument();
 
@@ -197,7 +197,7 @@ describe('Chat UX improvements', () => {
     fireEvent.change(titleInput, { target: { value: 'Beta renamed' } });
     expect(within(sidebar).getByRole('button', { name: 'Beta renamed' })).toBeInTheDocument();
 
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Delete conversation: Gamma' }));
+    chooseThreadMenuItem('Gamma', 'delete');
     const dialog = screen.getByRole('dialog', { name: 'Delete this conversation?' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete conversation' }));
     expect(within(sidebar).queryByRole('button', { name: 'Gamma' })).not.toBeInTheDocument();
@@ -447,21 +447,20 @@ describe('Chat UX improvements', () => {
     expect(screen.queryByText('Regenerated answer')).not.toBeInTheDocument();
   });
 
-  it('keeps long thread titles non-overlapping with compact delete buttons and closes mobile sidebar via backdrop', async () => {
+  it('keeps long thread titles non-overlapping with a compact row menu and closes mobile sidebar via backdrop', async () => {
     const first = { ...createChatThread(1, 't1'), title: 'VeryLongUnbrokenThreadTitleForOverlapVerification1234567890' };
     const second = { ...createChatThread(2, 't2'), title: 'Second thread' };
     await saveChatWorkspaceAsync({ activeThreadId: 't1', threads: [first, second] });
 
     const { container } = render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} /></I18nProvider>);
-    const titleNode = await screen.findByText(first.title, { selector: '.chat-thread-title' });
-    const row = titleNode.closest<HTMLElement>('.chat-thread-row');
+    const titleNode = await screen.findByText(first.title, { selector: '.chat-side-title' });
+    const row = titleNode.closest<HTMLElement>('.chat-side-thread');
     expect(row).not.toBeNull();
-    expect(titleNode.closest('.chat-thread-entry')).not.toBeNull();
-    expect(titleNode.closest('.chat-thread-title')).not.toBeNull();
+    expect(titleNode.closest('.chat-side-main')).not.toBeNull();
 
-    const deleteButton = within(row!).getByRole('button', { name: `Delete conversation: ${first.title}` });
-    expect(deleteButton.className).toContain('app-icon-button--sm');
-    expect(deleteButton.className).toContain('shrink-0');
+    const menuButton = within(row!).getByRole('button', { name: `More for ${first.title}` });
+    expect(menuButton.className).toContain('app-icon-button--sm');
+    expect(menuButton).toHaveAttribute('aria-haspopup', 'menu');
 
     const toggle = container.querySelector<HTMLButtonElement>('.chat-thread-toggle');
     expect(toggle).not.toBeNull();

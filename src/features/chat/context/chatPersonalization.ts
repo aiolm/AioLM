@@ -1,5 +1,5 @@
 import type * as api from "../../../shared/api/types";
-import { getChatPersonalization, readSkill, type AgentInstructionsFile, type ChatSkill, type PersonalizationSource } from "../../../shared/api/personalization";
+import { getChatPersonalization, readSkill, readSkillFile, type AgentInstructionsFile, type ChatSkill, type PersonalizationSource } from "../../../shared/api/personalization";
 import type { ChatPersonalizationTextKey } from "../../../shared/i18n/chatPersonalizationText";
 
 /**
@@ -87,10 +87,15 @@ export function skillToolDefinition(): api.ChatToolDefinition {
     type: "function",
     function: {
       name: SKILL_TOOL_NAME,
-      description: "Read the full instructions (SKILL.md) of one skill listed in the system message's skill catalog. Read-only; it cannot run scripts or open other files.",
+      description: "Read the full instructions (SKILL.md) of one skill listed in the system message's skill catalog. With `path`, list a folder or read a file the skill ships beside SKILL.md (guides, references, templates), relative to the skill's folder. Read-only; it cannot run scripts.",
       parameters: {
         type: "object",
-        properties: { id: { type: "string", description: "A skill id exactly as listed in the catalog." } },
+        properties: {
+          id: { type: "string", description: "A skill id exactly as listed in the catalog." },
+          path: { type: "string", description: "A file or folder inside the skill, such as guides/css/grid.md. \"\" lists every file. Omit to read SKILL.md." },
+          offset: { type: "integer", description: "First line to read, from 1. Only with a file path." },
+          limit: { type: "integer", description: "Lines to read; 400 by default. Only with a file path." },
+        },
         required: ["id"],
         additionalProperties: false,
       },
@@ -103,7 +108,10 @@ export function isSafeSkillId(id: string): boolean {
   return id.length > 0 && id.length <= SKILL_ID_LIMIT && !/[/\\\u0000-\u001f\u007f]/.test(id) && !id.includes("..");
 }
 
-export type SkillToolCallResult = { skill: ChatSkill } | { error: string };
+export type SkillToolCallResult = { skill: ChatSkill; path?: string; offset?: number; limit?: number } | { error: string };
+
+const SKILL_ARGUMENTS = new Set(["id", "path", "offset", "limit"]);
+const lineNumber = (value: unknown) => typeof value === "number" && Number.isInteger(value) && value >= 1;
 
 /** Validates a model's `aiolm_read_skill` arguments against this turn's catalog only. */
 export function parseSkillToolCall(call: api.ChatToolCall, catalog: ChatSkill[]): SkillToolCallResult {
@@ -114,13 +122,31 @@ export function parseSkillToolCall(call: api.ChatToolCall, catalog: ChatSkill[])
     return { error: "Arguments must be a JSON object such as {\"id\": \"<skill id>\"}." };
   }
   if (!value || typeof value !== "object" || Array.isArray(value)) return { error: "Arguments must be a JSON object such as {\"id\": \"<skill id>\"}." };
-  const keys = Object.keys(value);
-  const id = (value as { id?: unknown }).id;
-  if (keys.length !== 1 || typeof id !== "string") return { error: "Arguments must contain only a string \"id\"." };
+  const { id, path, offset, limit } = value as Record<string, unknown>;
+  if (typeof id !== "string" || Object.keys(value).some((key) => !SKILL_ARGUMENTS.has(key))) {
+    return { error: "Arguments must be a string \"id\" and optionally \"path\", \"offset\" and \"limit\"." };
+  }
+  if (path !== undefined && (typeof path !== "string" || path.length > 512 || /[\u0000-\u001f\u007f]/.test(path))) {
+    return { error: "\"path\" must be a path inside the skill folder, such as guides/intro.md." };
+  }
+  if ((offset !== undefined && !lineNumber(offset)) || (limit !== undefined && !lineNumber(limit))) {
+    return { error: "\"offset\" and \"limit\" must be whole numbers from 1." };
+  }
   if (!isSafeSkillId(id)) return { error: "The skill id is not valid. Use an id exactly as listed in the catalog." };
   const skill = catalog.find((item) => item.id === id);
   if (!skill) return { error: `Unknown skill id: ${id}. Use an id exactly as listed in the catalog.` };
-  return { skill };
+  return {
+    skill,
+    ...(typeof path === "string" ? { path } : {}),
+    ...(typeof offset === "number" ? { offset } : {}),
+    ...(typeof limit === "number" ? { limit } : {}),
+  };
+}
+
+/** SKILL.md followed by what else the skill ships, so instructions that point at its files can be followed. */
+export function withBundledFiles(content: string, bundled: string[] | undefined): string {
+  if (!bundled?.length) return content;
+  return `${content.trimEnd()}\n\n---\nFiles in this skill's folder (list or read them with \`${SKILL_TOOL_NAME}\` and a "path"): ${bundled.join(", ")}\n`;
 }
 
 export function skillToolResult(skill: ChatSkill, content: string): string {
@@ -154,7 +180,7 @@ function errorMessage(caught: unknown): string {
 async function readCatalogSkill(skill: ChatSkill): Promise<string> {
   const loaded = await readSkill(skill.id);
   if (loaded.skill.id !== skill.id) throw new Error(`expected ${skill.id}, received ${loaded.skill.id}`);
-  return loaded.content;
+  return withBundledFiles(loaded.content, loaded.bundled);
 }
 
 /**
@@ -191,10 +217,18 @@ export async function prepareTurnPersonalization(selectedIds: string[], signal: 
 }
 
 /** Answers one `aiolm_read_skill` call. Invalid or unknown ids never reach the native reader; the model gets the error as the tool result. */
-export async function answerSkillToolCall(call: api.ChatToolCall, turn: TurnPersonalization): Promise<{ skill: ChatSkill | null; content: string }> {
+export async function answerSkillToolCall(call: api.ChatToolCall, turn: TurnPersonalization): Promise<{ skill: ChatSkill | null; content: string; path?: string }> {
   const parsed = parseSkillToolCall(call, turn.catalog);
   if ("error" in parsed) return { skill: null, content: `Error: ${parsed.error}` };
   const { skill } = parsed;
+  if (parsed.path !== undefined) {
+    try {
+      const text = await readSkillFile(skill.id, parsed.path, parsed.offset, parsed.limit);
+      return { skill, path: parsed.path, content: `Skill file: ${skill.name} (${skill.id}) ${parsed.path || "/"}\n\n${text}` };
+    } catch (caught) {
+      return { skill, path: parsed.path, content: `Error: could not read ${parsed.path || "the folder"} in skill ${skill.id}: ${errorMessage(caught)}` };
+    }
+  }
   let content = turn.reads.get(skill.id);
   if (content === undefined) {
     try {

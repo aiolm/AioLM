@@ -150,7 +150,7 @@ export function createStreamDeltaHandler(options: {
   };
 }
 
-/** Validates the first tool call the model requested against the approved MCP catalog; throws a user-facing message on any mismatch. */
+/** Validates an MCP call the model requested against the approved catalog; throws a user-facing message on any mismatch. */
 export function resolveDetectedToolCall(toolCall: api.ChatToolCall, mcpEntryByFunctionName: Map<string, ChatMcpTool>): PendingToolCall {
   const entry = mcpEntryByFunctionName.get(toolCall.function.name);
   if (!entry) throw new Error(`The model requested an unapproved MCP tool: ${toolCall.function.name}`);

@@ -8,6 +8,7 @@ import { createTestStore } from "../../../testing/appStore";
 import { defined } from "../../../testing/assertDefined";
 import type { ChatHistoryMessage, ChatThread } from "../../../shared/api/conversationTypes";
 import type { DocumentAttachment, ImageAttachment } from "../../../shared/api/mediaTypes";
+import { defaultPreferences } from "../../../shared/config/preferences";
 import { useChatSend } from "./useChatSend";
 import type { ChatPhase } from "./chatSendTypes";
 import type { ChatMcpTool } from "../useChatMcpTools";
@@ -47,7 +48,9 @@ function context(overrides: Partial<ChatPersonalization> = {}): ChatPersonalizat
 
 const thread: ChatThread = { id: "t1", title: "Synthetic chat", systemPrompt: "THREAD-PROMPT", messages: [], createdAt: 1, updatedAt: 1 };
 
-function setup(options: { input?: string; selected?: string[]; ctxSize?: number; withMcp?: boolean; engine?: Parameters<typeof useChatSend>[0]["engine"] } = {}) {
+function setup(options: { input?: string; selected?: string[]; ctxSize?: number; withMcp?: boolean; engine?: Parameters<typeof useChatSend>[0]["engine"]; autoSkills?: boolean } = {}) {
+  const defaults = defaultPreferences();
+  const preferences = { ...defaults, personalization: { ...defaults.personalization, autoSkills: options.autoSkills ?? true } };
   const store = createTestStore(options.ctxSize ? { ctx_size: options.ctxSize } : {});
   const accepted = vi.fn();
   const hook = renderHook(() => {
@@ -58,7 +61,7 @@ function setup(options: { input?: string; selected?: string[]; ctxSize?: number;
     const [documents, setDocuments] = useState<DocumentAttachment[]>([]);
     const atBottomRef = useRef(true);
     const send = useChatSend({
-      store, effectiveConfig: store.cfg, modelProfile: null, engine: options.engine,
+      store, effectiveConfig: store.cfg, modelProfile: null, engine: options.engine, preferences,
       sessionId: "skills-session", baseUrl: "http://127.0.0.1:8080", apiKey: "test-key", model: "model.gguf",
       activeThread: thread, msgs, setMsgs, input, setInput, phase, setPhase,
       attachments, setAttachments, documents, setDocuments, atBottomRef,
@@ -142,6 +145,21 @@ describe("chat personalization", () => {
     expect(systemText(0)).not.toContain("id: agents:review");
     expect(systemText(0)).toContain("BODY-OF-aiolm:pdf");
     expect(systemText(0)).toContain("AGENTS-RULE");
+  });
+
+  it("leaves the skill catalog out when automatic skills are off but keeps chosen skills", async () => {
+    answers("Done");
+    const { result } = setup({ input: "Use the pdf helper", selected: ["aiolm:pdf"], autoSkills: false });
+    await act(async () => { await result.current.send(); });
+    expect(defined(streamMock.mock.calls[0])[4].tools?.map((tool) => tool.function.name) ?? []).not.toContain("aiolm_read_skill");
+    expect(systemText(0)).not.toContain("id: agents:review");
+    expect(systemText(0)).toContain("BODY-OF-aiolm:pdf");
+
+    answers("Done");
+    const on = setup({ input: "Hello" });
+    await act(async () => { await on.result.current.send(); });
+    expect(systemText(1)).toContain("id: agents:review");
+    expect(defined(streamMock.mock.calls[1])[4].tools?.map((tool) => tool.function.name)).toContain("aiolm_read_skill");
   });
 
   it("includes skills chosen via /skills and leaves literal $ tokens untouched in user prose", async () => {

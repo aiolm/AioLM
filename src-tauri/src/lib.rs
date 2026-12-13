@@ -3,6 +3,7 @@ pub mod app_update;
 pub mod backends;
 mod benchmark;
 pub mod branding;
+mod chat_tools;
 mod commands;
 pub mod config;
 mod conversations;
@@ -35,6 +36,7 @@ pub mod session;
 mod state;
 pub(crate) mod telemetry;
 pub mod tuning_defaults;
+mod web_tools;
 
 #[cfg(target_os = "linux")]
 pub(crate) use desktop::desktop_notifications;
@@ -320,6 +322,7 @@ pub fn run() {
             commands::conversations::conversations_clear,
             commands::personalization::chat_personalization,
             commands::personalization::personalization_read_skill,
+            commands::personalization::personalization_read_skill_file,
             commands::personalization::personalization_read_agents,
             commands::personalization::personalization_save_agents,
             commands::models::list_models,
@@ -355,6 +358,26 @@ pub fn run() {
             commands::mcp::mcp_list_tools,
             commands::mcp::mcp_call_tool,
             commands::mcp::mcp_cancel_tool_call,
+            commands::open_targets::open_external_url,
+            commands::open_targets::open_path,
+            commands::open_targets::reveal_path,
+            commands::chat_tools::chat_workspace_info,
+            commands::chat_tools::chat_projects,
+            commands::chat_tools::chat_project_add,
+            commands::chat_tools::chat_project_rename,
+            commands::chat_tools::chat_project_set_default_mode,
+            commands::chat_tools::chat_project_reorder,
+            commands::chat_tools::chat_project_remove,
+            commands::chat_tools::chat_workspace_use,
+            commands::chat_tools::chat_workspace_set_mode,
+            commands::chat_tools::chat_workspace_forget,
+            commands::chat_tools::chat_export_markdown,
+            commands::chat_tools::chat_tool_call,
+            commands::chat_tools::chat_web_settings,
+            commands::chat_tools::chat_web_update_settings,
+            commands::chat_tools::chat_web_set_key,
+            commands::chat_tools::chat_web_clear_key,
+            commands::chat_tools::chat_web_call,
             commands::documents::pick_attachment,
             commands::documents::claim_attachment_drop,
             commands::documents::discard_attachment_drop,

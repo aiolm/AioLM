@@ -3,7 +3,7 @@ import { createElement, type ComponentProps } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ChatHistoryMessage, ChatWorkspace } from "../../shared/api/conversationTypes";
 import { defined } from "../../testing/assertDefined";
-import type * as SidebarModule from "./ChatThreadSidebar";
+import type * as SidebarModule from "./sidebar/ChatSidebar";
 import type * as HeaderModule from "./ChatConversationHeader";
 import type * as ComposerModule from "./ChatComposer";
 import type * as MessageLogModule from "./ChatMessageLog";

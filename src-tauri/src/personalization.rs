@@ -9,6 +9,7 @@
 //! needs one. No skill script is ever run. Only an explicit save writes, and
 //! only the chosen root's `AGENTS.md`.
 
+mod bundled;
 mod files;
 mod front_matter;
 mod skills;
@@ -102,6 +103,9 @@ pub(crate) struct ChatPersonalization {
 pub(crate) struct SkillContent {
     pub skill: ChatSkill,
     pub content: String,
+    /// What else the skill folder holds, one line per top-level entry, such as
+    /// `guides/ (194 files)`. A skill's instructions often point at these.
+    pub bundled: Vec<String>,
 }
 
 /// Where each source lives, resolved when a command runs.
@@ -246,6 +250,30 @@ pub(crate) fn save_agents(
 /// The full `SKILL.md` of a skill in the current catalog. Ids that are not in
 /// the catalog, including any that try to name a path, are refused.
 pub(crate) fn read_skill(roots: &Roots, id: &str) -> Result<SkillContent, AppError> {
+    let (skill, content, folder) = resolve_skill(roots, id)?;
+    let bundled = bundled::summary(&folder);
+    Ok(SkillContent {
+        skill,
+        content,
+        bundled,
+    })
+}
+
+/// A file or folder inside a catalog skill's folder, given as a relative
+/// path: a folder is listed, a file is read as numbered text lines. Nothing
+/// outside the skill's own folder can be named, by `..` or through a link.
+pub(crate) fn read_bundled_file(
+    roots: &Roots,
+    id: &str,
+    path: &str,
+    offset: Option<u64>,
+    limit: Option<u64>,
+) -> Result<String, AppError> {
+    let (_, _, folder) = resolve_skill(roots, id)?;
+    bundled::read(&folder, path, offset, limit)
+}
+
+fn resolve_skill(roots: &Roots, id: &str) -> Result<(ChatSkill, String, PathBuf), AppError> {
     let unknown = || AppError::not_found(format!("The skill {id} is not available."));
     let invalid = || AppError::validation(format!("The skill {id} is not available."));
     let (source, folder) = id.split_once(':').ok_or_else(invalid)?;
@@ -262,18 +290,14 @@ pub(crate) fn read_skill(roots: &Roots, id: &str) -> Result<SkillContent, AppErr
     // With no more folders than offered skills the cap cannot leave this
     // skill out, so only the folders that decide its place are read.
     if folders.iter().map(Vec::len).sum::<usize>() <= MAX_SKILLS {
-        let (skill, content) = listed_skill(source, id, &folders).ok_or_else(unknown)?;
-        return Ok(SkillContent { skill, content });
+        return listed_skill(source, id, &folders).ok_or_else(unknown);
     }
     let entry = catalog(roots, None)
         .into_iter()
         .find(|entry| entry.skill.id == id)
         .ok_or_else(unknown)?;
     let content = read_skill_file(&entry.folder)?;
-    Ok(SkillContent {
-        skill: entry.skill,
-        content,
-    })
+    Ok((entry.skill, content, entry.folder))
 }
 
 fn read_instructions(root: &Path, source: Source) -> Result<AgentInstructionsFile, AppError> {

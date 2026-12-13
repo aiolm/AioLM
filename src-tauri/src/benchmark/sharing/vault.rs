@@ -165,6 +165,34 @@ impl Vault for OsVault {
     }
 }
 
+/// Read a text secret, such as a web search API key; `None` when none is stored.
+pub(crate) fn get_text_secret(service: &str, user: &str) -> Result<Option<String>, VaultError> {
+    ensure_default_store().map_err(VaultError::Platform)?;
+    let entry = keyring_core::Entry::new(service, user).map_err(map_error)?;
+    match entry.get_password() {
+        Ok(secret) => Ok(Some(secret)),
+        Err(keyring_core::Error::NoEntry) => Ok(None),
+        Err(error) => Err(map_error(error)),
+    }
+}
+
+/// Store a text secret in the platform credential store, replacing any earlier one.
+pub(crate) fn set_text_secret(service: &str, user: &str, secret: &str) -> Result<(), VaultError> {
+    ensure_default_store().map_err(VaultError::Platform)?;
+    let entry = keyring_core::Entry::new(service, user).map_err(map_error)?;
+    entry.set_password(secret).map_err(map_error)
+}
+
+/// Remove a text secret; removing one that is not there succeeds.
+pub(crate) fn delete_text_secret(service: &str, user: &str) -> Result<(), VaultError> {
+    ensure_default_store().map_err(VaultError::Platform)?;
+    let entry = keyring_core::Entry::new(service, user).map_err(map_error)?;
+    match entry.delete_credential() {
+        Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
+        Err(error) => Err(map_error(error)),
+    }
+}
+
 /// Generate a fresh 32-byte owner secret from the OS random source.
 pub(crate) fn random_owner_secret() -> Result<[u8; OWNER_SECRET_LEN], String> {
     let mut secret = [0u8; OWNER_SECRET_LEN];

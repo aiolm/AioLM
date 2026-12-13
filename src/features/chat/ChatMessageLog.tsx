@@ -1,5 +1,5 @@
 import StableLabel from "../../shared/ui/StableLabel";
-import { memo, useLayoutEffect, useMemo, useSyncExternalStore, type ComponentProps, type RefObject } from "react";
+import { memo, useLayoutEffect, useMemo, useSyncExternalStore, type ComponentProps, type ReactNode, type RefObject } from "react";
 import type * as api from "../../shared/api/types";
 import type { ChatHistoryMessage } from "../../shared/api/conversationTypes";
 import type { ChatPhase } from "./send/chatSendTypes";
@@ -71,6 +71,10 @@ export interface ChatMessageLogProps {
   messages: ChatMessageLogMessages;
   actions: ChatMessageLogActions;
   recovery: ChatMessageLogRecovery;
+  /** What an empty, ready conversation offers, such as "What should we do in site?". */
+  emptyHeading?: { title: string; description?: string };
+  /** Shown under an empty conversation, before its first message. */
+  start?: ReactNode;
 }
 
 /** Subscribing here keeps token updates out of the log and panel render paths. */
@@ -94,6 +98,8 @@ function ChatMessageLog({
   messages,
   actions: messageActions,
   recovery,
+  emptyHeading,
+  start,
 }: ChatMessageLogProps) {
   const {
     disabled,
@@ -176,6 +182,7 @@ function ChatMessageLog({
                 {/* The failed launch's own error and log, read where the failure is shown. */}
                 {hasFailureDetails && <div className="chat-failure-details"><RuntimeFailureDetails error={status.error} log={status.log_tail} /></div>}
               </EmptyState>
+              {start}
             </div>
           )}
 
@@ -183,9 +190,10 @@ function ChatMessageLog({
             <div className="chat-empty-conversation">
               <EmptyState
                 icon={<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><path d="M4.5 5.5a1.6 1.6 0 0 1 1.6-1.6h7.8a1.6 1.6 0 0 1 1.6 1.6v5.4a1.6 1.6 0 0 1-1.6 1.6H8.3L5.8 14V12.5A1.6 1.6 0 0 1 4.5 11V5.5Z" /><path d="M7 7.2h6M7 9.7h3.5" strokeWidth="1.2" /></svg>}
-                title={ct("newConversationTitle")}
-                description={ct("newConversationDescription")}
+                title={emptyHeading?.title ?? ct("newConversationTitle")}
+                description={emptyHeading?.description ?? ct("newConversationDescription")}
               />
+              {start}
             </div>
           )}
 

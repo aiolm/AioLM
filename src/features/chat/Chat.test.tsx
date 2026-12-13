@@ -19,6 +19,7 @@ import { createChatThread } from "./history/chatWorkspace";
 import type { ChatRetrySnapshot } from "../../shared/api/conversationTypes";
 import { chatQueueCopy } from "./copy/chatQueueCopy";
 import { getTaskSnapshot, removeTask } from '../../shared/state/taskRegistry';
+import { chooseThreadMenuItem } from './sidebar/sidebarTestUtils';
 
 vi.mock("../model-settings/ModelSettingsProvider", () => ({ useModelSettings: vi.fn(() => null) }));
 
@@ -238,7 +239,7 @@ describe("ChatPanel unified attachments", () => {
     const search = screen.getByLabelText(copy.search);
     fireEvent.change(search, { target: { value: ` ${title} ` } });
     expect(screen.getByRole('button', { name: title })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: `${copy.delete}: ${title}` }));
+    chooseThreadMenuItem(title, 'delete', locale);
     const dialog = await screen.findByRole('dialog', { name: copy.deleteTitle });
     expect(dialog).toHaveTextContent(title);
     expect(dialog).not.toHaveTextContent('New conversation');
@@ -689,13 +690,13 @@ describe("ChatPanel document context warning", () => {
     renderPanel();
     await waitFor(() => expect(loadChatWorkspace().threads).toHaveLength(1));
     fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
     await waitFor(() => expect(loadChatWorkspace().threads).toHaveLength(2));
     const saved = loadChatWorkspace();
     expect(saved.activeThreadId).not.toBe(configured.id);
     expect(saved.threads.find(thread => thread.id === configured.id)).toEqual(configured);
     fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
     expect(loadChatWorkspace().threads.find(thread => thread.id === configured.id)).toEqual(configured);
   });
 
@@ -707,7 +708,7 @@ describe("ChatPanel document context warning", () => {
     const list = () => within(screen.getByRole("list"));
     fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
     for (let press = 0; press < 3; press += 1) {
-      fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+      fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
       fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
     }
     expect(list().getAllByRole("listitem")).toHaveLength(1);
@@ -719,10 +720,10 @@ describe("ChatPanel document context warning", () => {
     await sendMessage("Remember this");
     await screen.findByText("Kept", { exact: true });
     fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
     fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
     expect(list().getAllByRole("listitem")).toHaveLength(2);
-    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
     fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
     expect(list().getAllByRole("listitem")).toHaveLength(2);
   });
@@ -747,7 +748,7 @@ describe("ChatPanel document context warning", () => {
     await expectWholeDocumentSearched();
 
     fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
     expect(log().queryByText("Question")).not.toBeInTheDocument();
     expect(log().queryByText(answer)).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -762,7 +763,7 @@ describe("ChatPanel document context warning", () => {
     await expectWholeDocumentSearched();
     expect(screen.getByRole("button", { name: "Stop generation" })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
 
     await act(async () => { finish(); });
     // The conversation being read stays empty; the answer belongs to the older one.
@@ -825,8 +826,8 @@ describe("ChatPanel document context warning", () => {
     fireEvent.click(screen.getByRole('button', { name: chatText.en.conversations }));
     fireEvent.change(screen.getByLabelText(chatText.en.search), { target: { value: 'ONLYINTITLETAIL' } });
     const entry = screen.getByRole('button', { name: title });
-    const preview = entry.querySelector('.chat-thread-title')!;
-    expect(preview).toHaveAttribute('title', title);
+    const preview = entry.querySelector('.chat-side-title')!;
+    expect(entry).toHaveAttribute('title', title);
     expect(preview.textContent).toMatch(/^Synthetic long conversation prefix\./);
     expect(preview.textContent!.length).toBeLessThanOrEqual(1025);
     expect(preview.textContent).toMatch(/…$/);
@@ -1780,7 +1781,7 @@ describe("ChatPanel per-conversation session memory", () => {
     expect(mocked.chatStream.mock.calls.at(-1)?.slice(0, 3)).toEqual(["http://127.0.0.1:8091", "work-key", "models/work.gguf"]);
 
     fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
     fireEvent.click(picker());
     fireEvent.click(screen.getByRole("option", { name: "vision.gguf" }));
     expect(picker()).toHaveTextContent("vision.gguf");

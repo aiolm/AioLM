@@ -11,6 +11,7 @@ import { prepareChatAttachments } from "../media/mediaPreprocessing";
 import { retrieveDocumentContext } from "./chatSendHelpers";
 import { convertHistoryMessage, type HistoryConversionCache } from "../history/chatHistoryConversion";
 import { chatContextBudget } from "../context/providerChatContext";
+import { withToolAvailability } from "../context/toolAvailability";
 import type { ChatTurnSnapshot } from "./chatSendOptions";
 import type { FailedRequest } from "./chatSendTypes";
 
@@ -25,10 +26,14 @@ export async function prepareTurnMedia(turn: ChatTurnSnapshot, images: ImageAtta
 }
 
 /** Retry uses the accepted turn's frozen instructions, never rereading local files. */
-export async function prepareTurnSkills(turn: ChatTurnSnapshot, skillIds: string[], retry: boolean, failed: FailedRequest | null, signal: AbortSignal, locale: Locale) {
-  turn.personalization = retry && failed ? failed.personalization ?? null : await prepareTurnPersonalization(skillIds, signal,
+export async function prepareTurnSkills(turn: ChatTurnSnapshot, skillIds: string[], retry: boolean, failed: FailedRequest | null, signal: AbortSignal, locale: Locale, autoSkills = true) {
+  const frozen = retry && failed;
+  turn.personalization = frozen ? failed.personalization ?? null : await prepareTurnPersonalization(skillIds, signal,
     (key, vars) => chatPersonalizationText(locale, key, vars));
   signal.throwIfAborted();
+  // With automatic skills off the model is not shown the catalog; skills
+  // chosen via /skills still apply to the turn.
+  if (!frozen && !autoSkills && turn.personalization?.catalog.length) turn.personalization = { ...turn.personalization, catalog: [] };
   // Explicitly selected skills stay inline on runtimes without tool calls.
   if (turn.personalization?.catalog.length && turn.engine?.tools_auto === false) turn.personalization = { ...turn.personalization, catalog: [] };
   if (turn.personalization?.catalog.length && !turn.toolEntries.has(SKILL_TOOL_NAME)) turn.tools = [...turn.tools, skillToolDefinition()];
@@ -39,6 +44,18 @@ export function retrieveTurnDocuments(turn: ChatTurnSnapshot, documents: Documen
     ? { model: turn.engine.embedding_model ?? '', baseUrl: turn.baseUrl, apiKey: turn.apiKey, namespace: turn.engine.embedding_namespace ?? '' }
     : { model: turn.model, baseUrl: turn.baseUrl, apiKey: turn.apiKey, namespace: `llama.cpp:${turn.model}` });
   return retrieveDocumentContext(documents, text, target.model, target.apiKey, target.baseUrl, target.namespace, signal);
+}
+
+/**
+ * What the desktop app offers the model this turn, when it matters: a turn
+ * with built-in tools or skills, which only the desktop app has. A plain chat
+ * keeps its prompt as it was, and runtimes without tool calls get no note.
+ */
+function turnTools(turn: ChatTurnSnapshot) {
+  if (turn.engine?.tools_auto === false) return null;
+  const skills = !!(turn.personalization?.catalog.length || turn.personalization?.invoked.length);
+  if (!turn.fileTools && !turn.webTools && !skills) return null;
+  return { fileTools: turn.fileTools, webTools: turn.webTools, skills };
 }
 
 export function buildTurnRequest({ turn, text, images, documentContext, suppliedHistory, msgs, cache, toolFollowup, locale }: {
@@ -60,7 +77,7 @@ export function buildTurnRequest({ turn, text, images, documentContext, supplied
   };
   // Supplied history already carries this turn's frozen system prompt.
   const systemMessage: ChatMessage | undefined = suppliedHistory === undefined
-    ? { role: "system", content: buildPersonalizedSystemPrompt(turn.systemPrompt, turn.personalization) }
+    ? { role: "system", content: withToolAvailability(buildPersonalizedSystemPrompt(turn.systemPrompt, turn.personalization), turnTools(turn)) }
     : undefined;
   const rawHistory = suppliedHistory ?? [
     ...(systemMessage?.content ? [systemMessage] : []),

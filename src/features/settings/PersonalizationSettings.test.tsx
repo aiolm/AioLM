@@ -176,6 +176,19 @@ describe("personalization settings", () => {
     expect(save).not.toHaveBeenCalled();
   });
 
+  it("switches automatic skills without touching the instruction file choice", async () => {
+    read.mockImplementation(async (source) => file(source, ""));
+    const update = vi.fn();
+    render(<I18nProvider initialLocale="en"><SettingsPanel preferences={defaultPreferences()} update={update} reset={vi.fn()} /></I18nProvider>);
+    fireEvent.click(screen.getByRole("tab", { name: "Personalization" }));
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    const box = screen.getByRole("checkbox", { name: "Let the model look through your skills and read the ones it needs" });
+    expect(box).toBeChecked();
+    expect(box.closest("fieldset")).toHaveAccessibleDescription(/only skills you pick with \/skills apply/);
+    fireEvent.click(box);
+    expect(update).toHaveBeenCalledWith({ personalization: { instructionSources: { agents: true, aiolm: true }, autoSkills: false } });
+  });
+
   it("explains that editing needs the desktop app in the browser preview", () => {
     vi.mocked(isNativeRuntimeAvailable).mockReturnValue(false);
     mount();

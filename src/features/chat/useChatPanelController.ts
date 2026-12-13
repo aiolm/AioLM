@@ -12,6 +12,11 @@ import { useChatAttachments } from './media/useChatAttachments';
 import { useNativeAttachmentDrop } from './media/useNativeAttachmentDrop';
 import { useChatMcpTools } from './useChatMcpTools';
 import { useChatSend } from './send/useChatSend';
+import { useChatWebSettings } from './tools/useChatWebSettings';
+import { useChatWorkspace } from './tools/useChatWorkspace';
+import { useChatProjects } from './sidebar/useChatProjects';
+import { chatWorkspaceUse } from '../../shared/api/chatTools';
+import { isNativeRuntimeAvailable } from '../../shared/api/transport';
 import type { ChatPhase, QueuedChatMessage } from './send/chatSendTypes';
 import type { ChatBusySubmit } from '../../shared/config/preferences';
 import { chatQueueCopy } from './copy/chatQueueCopy';
@@ -32,6 +37,8 @@ import { chatComposerPaletteCopy } from './copy/chatComposerPaletteCopy';
 export interface ChatPanelProps {
   store: AppStore;
   preferences?: AppPreferences;
+  /** Saves a preference changed from the chat, such as automatic skills. */
+  onPreferencesChange?: (patch: Partial<AppPreferences>) => void;
   onOpenModels?: () => void;
   onDiscoverModels?: () => void;
   active?: boolean;
@@ -122,12 +129,19 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
     selectThreadRef.current(match);
     window.requestAnimationFrame(() => composerTextareaRef.current?.focus());
   }, [threadRequest, workspace.threads]);
+  // Read once the chat opens; the browser build has no web tools.
+  const webSearch = useChatWebSettings(isNativeRuntimeAvailable());
+  // The conversation that takes the turn works in its own folder, if it has
+  // one; the file and command tools are offered only then.
+  const toolWorkspace = useChatWorkspace(liveThread?.id, isNativeRuntimeAvailable(), liveThread?.projectId);
+  // Projects are read when the chat opens; the browser build has none.
+  const projects = useChatProjects(isNativeRuntimeAvailable());
   const turn = useChatSend({
     store, effectiveConfig, engine: selectedStatus.engine, mediaPreprocessing: mediaOptions,
     embeddingTarget: embeddingChoice ? { model: embeddingChoice.engine!.embedding_model!, baseUrl: embeddingChoice.url!, apiKey: embeddingChoice.api_key ?? '',
       namespace: embeddingChoice.engine!.embedding_namespace ?? `${embeddingChoice.engine!.provider}:${embeddingChoice.model}` }
       : selectedStatus.engine || embeddingSelection !== 'auto' ? { model: '', baseUrl: '', apiKey: '', namespace: '' } : undefined,
-    sessionId: selectedSessionId, preferences, baseUrl, apiKey, model, activeThread: liveThread, msgs, setMsgs,
+    sessionId: selectedSessionId, preferences, webTools: webSearch.settings?.enabled ?? false, fileTools: toolWorkspace.info !== null, baseUrl, apiKey, model, activeThread: liveThread, msgs, setMsgs,
     modelProfile: effectiveConfig ? modelSettings?.getRequestProfile(selectedSessionId, effectiveConfig) : undefined,
     input, setInput, attachments, documents, setAttachments, setDocuments,
     mcpEntryByFunctionName, mcpDefinitions, atBottomRef, phase, setPhase,
@@ -217,10 +231,36 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
   const scroll = useChatScroll(viewMessages, visiblePhase, atBottomRef, activeThread?.id ?? '');
   const closeThreadPanel = useCallback(() => setThreadPanelOpen(false), [setThreadPanelOpen]);
 
+  /**
+   * A new conversation, in a project or as a plain chat. One in a project is
+   * linked natively before it exists, so it never appears without its folder.
+   */
+  const startChatRef = useRef<(projectId?: string) => Promise<void>>(async () => undefined);
+  startChatRef.current = async (projectId) => {
+    const focus = () => window.requestAnimationFrame(() => composerTextareaRef.current?.focus());
+    if (!projectId || threads.reusableThread(projectId)) {
+      threads.newThread({ projectId });
+      focus();
+      return;
+    }
+    const id = threads.nextThreadId();
+    try {
+      await chatWorkspaceUse(id, projectId);
+    } catch (caught) {
+      setUiError(caught instanceof Error ? caught.message : String(caught));
+      projects.refresh();
+      return;
+    }
+    threads.newThread({ projectId, id });
+    focus();
+  };
+  const startChat = useCallback((projectId?: string) => { void startChatRef.current(projectId); }, []);
+  // Ctrl+N and the sidebar's New chat stay in the project being read, if it still exists.
   const startNewThreadRef = useRef<() => void>(() => undefined);
   startNewThreadRef.current = () => {
-    threads.newThread();
-    window.requestAnimationFrame(() => composerTextareaRef.current?.focus());
+    const projectId = activeThread?.projectId;
+    const usable = projectId && projects.projects?.some((project) => project.id === projectId && project.exists);
+    startChat(usable ? projectId : undefined);
   };
   const startNewThread = useCallback(() => startNewThreadRef.current(), []);
 
@@ -492,7 +532,7 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
 
   return {
     t, locale, ct, pt, modelSettings, phase, input, setInput, copied, composerDropRef, composerTextareaRef, isDragOver,
-    session, sessionLoad, attachmentState, mcp, skills, threads, msgsThreadId, turn, scroll, retry,
+    session, sessionLoad, attachmentState, mcp, skills, threads, msgsThreadId, turn, scroll, retry, webSearch, toolWorkspace, projects, startChat, showNotice: showComposerNotice,
     visiblePhase, visibleError, uiError, setUiError, ownerTitle, requireIdle, incompatibleMedia, chatSupported, generates,
     chatUnavailable, canSend, canEditMessages, canRegenerate, disabled, loadingModel, closeThreadPanel, startNewThread,
     copyMessage, editUserMessage, regenerateLast, continueLast, sendMessage, selectChatSession,

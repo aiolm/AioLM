@@ -1,9 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ChatThread } from "../../shared/api/conversationTypes";
 import type { ChatPhase } from "./send/chatSendTypes";
 import type { ChatTextKey } from "../../shared/i18n/chatI18n";
 import { CustomSelect } from "../../shared/ui/CustomSelect";
 import { chatTitlePreview, displayChatTitle, isGeneratedChatTitle } from './history/chatThreadTitle';
+import { InlineRename } from './sidebar/ThreadRow';
+import { FolderIcon } from './sidebar/ProjectGroup';
 
 interface ChatConversationHeaderProps {
   threadPanelOpen: boolean;
@@ -17,12 +19,24 @@ interface ChatConversationHeaderProps {
   ct: (key: ChatTextKey) => string;
   embedding?: { label: string; hint: string; value: string; options: Array<{ value: string; label: string }>; onChange: (value: string) => void };
   mediaControls?: ReactNode;
+  /** The project the conversation works in, shown before its title. */
+  project?: { name: string; path: string };
+  /** Replaces the overlay toggle: on a wide window it shows a hidden sidebar again. */
+  onToggleSidebar?: () => void;
+  toggleLabel?: string;
+  /** Rename by clicking the title. */
+  onRename?: (title: string) => void;
+  renameLabel?: string;
+  /** The conversation's `⋯` menu, shown before its settings. */
+  menu?: ReactNode;
 }
 
 export default function ChatConversationHeader({
   threadPanelOpen, setThreadPanelOpen, activeThread, phase, onUpdateThread,
   openSettingsRevision = 0, ct, embedding, mediaControls, targetBusy = false, threadFieldsLocked,
+  project, onToggleSidebar, toggleLabel, onRename, renameLabel, menu,
 }: ChatConversationHeaderProps) {
+  const [renaming, setRenaming] = useState(false);
   const threadLocked = threadFieldsLocked ?? (phase !== "idle" || targetBusy);
   const detailsRef = useRef<HTMLDetailsElement>(null);
   const summaryRef = useRef<HTMLElement>(null);
@@ -105,19 +119,32 @@ export default function ChatConversationHeader({
         <button
           id="chat-thread-toggle-button"
           type="button"
-          onClick={() => setThreadPanelOpen((current) => !current)}
-          className="chat-thread-toggle app-button app-button--secondary"
+          onClick={() => onToggleSidebar ? onToggleSidebar() : setThreadPanelOpen((current) => !current)}
+          className={`chat-thread-toggle ${onToggleSidebar ? "app-icon-button" : "app-button app-button--secondary"}`}
           aria-expanded={threadPanelOpen}
           aria-controls="chat-thread-panel"
+          aria-label={onToggleSidebar ? ct("conversations") : undefined}
+          title={onToggleSidebar ? toggleLabel ?? ct("conversations") : undefined}
         >
-          {ct("conversations")}
+          {onToggleSidebar
+            ? <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2" /><path d="M8 4v12" /></svg>
+            : ct("conversations")}
         </button>
+        {project && <span className="chat-heading-project" title={project.path}>
+          <FolderIcon /><span>{project.name}</span>
+          <span className="chat-heading-separator" aria-hidden="true">›</span>
+        </span>}
         {/* Keep long conversation titles to one line so the controls stay visible. */}
         <div className="chat-conversation-title">
-          <h1 title={title} aria-label={title} className="chat-page-title">{chatTitlePreview(title)}</h1>
+          {renaming && onRename
+            ? <InlineRename value={title} label={renameLabel ?? title} onDone={(next) => { setRenaming(false); if (next) onRename(next); }} />
+            : onRename && !threadLocked
+              ? <h1 title={title} aria-label={title} className="chat-page-title"><button type="button" className="chat-page-title-button" title={renameLabel ? `${renameLabel}: ${title}` : title} aria-label={renameLabel ? `${renameLabel}: ${title}` : title} onClick={() => setRenaming(true)}>{chatTitlePreview(title)}</button></h1>
+              : <h1 title={title} aria-label={title} className="chat-page-title">{chatTitlePreview(title)}</h1>}
         </div>
       </div>
       <div className="chat-heading-controls">
+      {menu}
       {/* Escape is delegated from descendant controls after their own handlers. */}
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
       <details

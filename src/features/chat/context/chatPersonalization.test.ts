@@ -1,7 +1,9 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
-import type { ChatSkill } from "../../../shared/api/personalization";
-import { isSafeSkillId, parseSkillToolCall, resolveSkillSelection } from "./chatPersonalization";
+import { describe, expect, it, vi } from "vitest";
+import { readSkill, readSkillFile, type ChatSkill } from "../../../shared/api/personalization";
+import { answerSkillToolCall, isSafeSkillId, parseSkillToolCall, resolveSkillSelection, withBundledFiles } from "./chatPersonalization";
+
+vi.mock("../../../shared/api/personalization", () => ({ getChatPersonalization: vi.fn(), readSkill: vi.fn(), readSkillFile: vi.fn() }));
 
 const pdf: ChatSkill = { id: "aiolm:pdf", name: "pdf", description: "PDF", source: "aiolm", path: "synthetic/pdf" };
 const creator: ChatSkill = { id: "agents:skill-creator", name: "skill-creator", description: "Make skills", source: "agents", path: "synthetic/creator" };
@@ -44,6 +46,34 @@ describe("skill tool calls", () => {
   it("accepts only an exact catalog id", () => {
     expect(parseSkillToolCall(call('{"id":"aiolm:pdf"}'), [pdf])).toEqual({ skill: pdf });
     expect(parseSkillToolCall(call('{"id":"aiolm:PDF"}'), [pdf])).toHaveProperty("error");
+  });
+
+  it("takes an optional path inside the skill with line paging", () => {
+    expect(parseSkillToolCall(call('{"id":"aiolm:pdf","path":"guides/a.md","offset":3,"limit":50}'), [pdf]))
+      .toEqual({ skill: pdf, path: "guides/a.md", offset: 3, limit: 50 });
+    expect(parseSkillToolCall(call('{"id":"aiolm:pdf","path":""}'), [pdf])).toEqual({ skill: pdf, path: "" });
+    for (const args of ['{"id":"aiolm:pdf","path":3}', '{"id":"aiolm:pdf","offset":0}', '{"id":"aiolm:pdf","limit":1.5}', '{"id":"aiolm:pdf","other":1}', '{"id":"aiolm:pdf","path":"a\u0000b"}']) {
+      expect(parseSkillToolCall(call(args), [pdf]), args).toHaveProperty("error");
+    }
+  });
+
+  it("lists what the skill ships after its instructions", () => {
+    expect(withBundledFiles("# PDF\n", ["guides/ (2 files)", "form.html"])).toBe(
+      "# PDF\n\n---\nFiles in this skill's folder (list or read them with `aiolm_read_skill` and a \"path\"): guides/ (2 files), form.html\n",
+    );
+    expect(withBundledFiles("# PDF\n", [])).toBe("# PDF\n");
+    expect(withBundledFiles("# PDF\n", undefined)).toBe("# PDF\n");
+  });
+
+  it("reads a skill's file natively and reports a failure to the model", async () => {
+    const turn = { instructions: [], catalog: [pdf], invoked: [], warnings: [], reads: new Map<string, string>() };
+    vi.mocked(readSkillFile).mockResolvedValueOnce("     1\t# Grid\n").mockRejectedValueOnce(new Error("that path leads outside the skill folder"));
+    await expect(answerSkillToolCall(call('{"id":"aiolm:pdf","path":"guides/grid.md","offset":2}'), turn))
+      .resolves.toEqual({ skill: pdf, path: "guides/grid.md", content: "Skill file: pdf (aiolm:pdf) guides/grid.md\n\n     1\t# Grid\n" });
+    expect(readSkillFile).toHaveBeenCalledWith("aiolm:pdf", "guides/grid.md", 2, undefined);
+    const failed = await answerSkillToolCall(call('{"id":"aiolm:pdf","path":"../x"}'), turn);
+    expect(failed.content).toBe("Error: could not read ../x in skill aiolm:pdf: that path leads outside the skill folder");
+    expect(readSkill).not.toHaveBeenCalled();
   });
 
   it.each(["../pdf", "aiolm/pdf", "aiolm\\pdf", "a\u0000b", "x".repeat(201), ""])("rejects unsafe id %j", (id) => {

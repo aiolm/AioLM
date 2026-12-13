@@ -11,6 +11,7 @@ import Badge from "../../shared/ui/Badge";
 import StableLabel from "../../shared/ui/StableLabel";
 import type { Locale } from "../../shared/i18n/i18nCatalog";
 import ChatMarkdown from "./markdown/ChatMarkdown";
+import ChatToolActivityList from "./tools/ChatToolActivityList";
 import ResponseMetrics from "./ResponseMetrics";
 import { chatReplyStateCopy } from "./copy/chatRetryCopy";
 import { formatMessageTime } from "./messageTime";
@@ -82,6 +83,7 @@ export function MessageBubble({
             >{message.reasoning}</button>
           </details>
         )}
+        {!isUser && message.tools?.length ? <ChatToolActivityList tools={message.tools} locale={locale} active={phase !== "idle"} /> : null}
         {message.images?.length ? <div className="mb-2.5 flex flex-wrap gap-2">{message.images.map((image) => <MediaPreview locale={locale} key={image.ref ?? image.dataUrl} attachment={image} />)}</div> : null}
         {message.documents?.length ? <div className="mb-2 flex flex-wrap gap-1.5">{message.documents.map((document) => <Badge key={document.path}>{text("document")} · {normalizeDisplayText(document.name)}</Badge>)}</div> : null}
         {/* Only the assistant's side is markdown. What the user typed is shown

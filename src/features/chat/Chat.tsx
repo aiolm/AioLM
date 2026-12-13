@@ -1,8 +1,13 @@
 import "./chat.css";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ConfirmDialog from "../../shared/ui/ConfirmDialog";
 import { CustomSelect } from '../../shared/ui/CustomSelect';
-import ChatThreadSidebar from "./ChatThreadSidebar";
+import ChatSidebar from "./sidebar/ChatSidebar";
+import { useSidebarState } from "./sidebar/sidebarState";
+import { useChatSidebarActions } from "./sidebar/useChatSidebarActions";
+import RowMenu from "./sidebar/RowMenu";
+import ChatStatusBar from "./ChatStatusBar";
+import { chatSidebarCopy, fillSidebarCopy } from "./copy/chatSidebarCopy";
 import ChatConversationHeader from "./ChatConversationHeader";
 import ChatMessageLog from "./ChatMessageLog";
 import ChatComposer from "./ChatComposer";
@@ -22,8 +27,10 @@ import { LocalTaskCancelButton } from '../../shared/ui/TaskCancellation';
 import { chatTurnOwnerCopy } from './copy/chatTurnOwnerCopy';
 import { useChatPanelController, type ChatPanelProps } from './useChatPanelController';
 import { isNativeRuntimeAvailable } from '../../shared/api/transport';
+import ChatAddMenu from './tools/ChatAddMenu';
+import { ChatFileBaseContext } from './markdown/FileReference';
 
-export default function ChatPanel({ store, preferences, onOpenModels, onDiscoverModels, active = true, preferredSessionId, threadRequest = null }: ChatPanelProps) {
+export default function ChatPanel({ store, preferences, onPreferencesChange, onOpenModels, onDiscoverModels, active = true, preferredSessionId, threadRequest = null }: ChatPanelProps) {
   const {
     t, locale, ct, pt, modelSettings, phase, input, setInput, copied, composerDropRef, composerTextareaRef, isDragOver,
     session: {
@@ -39,14 +46,14 @@ export default function ChatPanel({ store, preferences, onOpenModels, onDiscover
     threads: {
       workspace, activeThread, liveThread, msgs, viewMessages, viewingLiveThread, saveFailed, retrySave,
       threadQuery, setThreadQuery, threadPanelOpen, setThreadPanelOpen, pendingDelete, setPendingDelete,
-      visibleThreads, selectThread, deleteThread, performDeleteThread, updateActiveThread,
+      visibleThreads, selectThread, deleteThread, performDeleteThread, updateActiveThread, updateThread, releaseProject,
     },
     msgsThreadId,
     turn: {
       contextWarning, personalizationWarnings, contextSources, aborting, pendingToolCall, toolCallInProgress, streamingDraftStore,
       canRetry, retryUnavailable, setError, send, approvePendingTool, rejectPendingTool,
     },
-    scroll: { scrollRef, onDraftRendered, onScrollAtBottomChange, showScrollToBottom, scrollToBottom },
+    scroll: { scrollRef, onDraftRendered, onScrollAtBottomChange, showScrollToBottom, scrollToBottom }, webSearch, toolWorkspace, projects, startChat, showNotice,
     retry: { retryTools, restoreRetryTools },
     visiblePhase, visibleError, uiError, setUiError, requireIdle, incompatibleMedia, chatSupported, generates,
     chatUnavailable, canSend, canEditMessages, canRegenerate, disabled, loadingModel, closeThreadPanel, startNewThread,
@@ -55,6 +62,41 @@ export default function ChatPanel({ store, preferences, onOpenModels, onDiscover
     canRegenerateLast, canContinueLast, canCompact,
     enterToSend, onKeyDown, lastMessage, responseState, recoverable, queueState,
   } = useChatPanelController({ store, preferences, onOpenModels, active, preferredSessionId, threadRequest });
+  // The file and web tools run natively; the browser build never offers them.
+  const nativeTools = isNativeRuntimeAvailable();
+  const sideCopy = chatSidebarCopy[locale];
+  const sidebarLayout = useSidebarState();
+  const [sidebarError, setSidebarError] = useState<string | null>(null);
+  const fallbackTitle = ct('newConversation');
+  const sidebar = useChatSidebarActions({
+    locale, fallbackTitle, threads: workspace.threads, liveThreadId: msgsThreadId, liveMessages: msgs, projects,
+    onSelect: selectThread, onDelete: deleteThread, onUpdateThread: updateThread, onReleaseProject: releaseProject,
+    onNewChat: startChat, notify: showNotice, fail: setSidebarError,
+  });
+  const activeProject = activeThread?.projectId ? projects.projects?.find((project) => project.id === activeThread.projectId) : undefined;
+  // The sidebar docks beside the chat from the same width the styles use;
+  // below it, it opens over the chat instead.
+  const pageRef = useRef<HTMLDivElement>(null);
+  const [docked, setDocked] = useState(false);
+  useEffect(() => {
+    const page = pageRef.current;
+    if (!page || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => setDocked(page.clientWidth >= 680));
+    observer.observe(page);
+    return () => observer.disconnect();
+  }, []);
+  const sidebarShown = docked ? !sidebarLayout.state.collapsed : threadPanelOpen;
+  const toggleSidebar = () => {
+    if (docked) sidebarLayout.toggleCollapsed();
+    else setThreadPanelOpen((value) => !value);
+  };
+  const activeMenu = activeThread && <RowMenu label={fillSidebarCopy(sideCopy.threadMenu, { title: displayChatTitle(activeThread.title, fallbackTitle) })} items={[
+    { id: 'pin', label: activeThread.pinned ? sideCopy.unpin : sideCopy.pin, onSelect: () => sidebar.threadActions.onTogglePin(activeThread) },
+    { id: 'copy', label: sideCopy.copyMarkdown, disabled: viewMessages.length === 0, onSelect: () => sidebar.threadActions.onCopyMarkdown(activeThread) },
+    ...(nativeTools ? [{ id: 'export', label: sideCopy.exportMarkdown, disabled: viewMessages.length === 0, onSelect: () => sidebar.threadActions.onExportMarkdown(activeThread) }] : []),
+    { kind: 'separator' as const, id: 's1' },
+    { id: 'delete', label: sideCopy.delete, danger: true, onSelect: () => deleteThread(activeThread) },
+  ]} />;
   const embeddingCopy = embeddingTargetCopy[locale];
   const mediaCopy = mediaPreparationCopy[locale];
   const ownerCopy = chatTurnOwnerCopy[locale];
@@ -183,33 +225,47 @@ export default function ChatPanel({ store, preferences, onOpenModels, onDiscover
   );
 
   return (
-    <div className="app-page-scroll chat-page">
+    <div ref={pageRef} className="app-page-scroll chat-page">
 
-      <div className="chat-layout">
+      <div className={`chat-layout${sidebarLayout.state.collapsed ? ' is-sidebar-collapsed' : ''}`}>
         {threadPanelOpen && <div className="chat-thread-backdrop" aria-hidden="true" onClick={closeThreadPanel} />}
-        <ChatThreadSidebar
+        <ChatSidebar
+          locale={locale}
+          label={ct('conversations')}
+          clearLabel={ct('clearAll')}
           open={threadPanelOpen}
           active={active}
           onClose={closeThreadPanel}
-          activeThreadId={workspace.activeThreadId}
-          liveThreadId={msgsThreadId}
-          liveActive={phase !== 'idle' || pendingToolCall !== null}
-          liveApproval={pendingToolCall !== null}
-          liveMessageCount={msgs.length}
-          threadCount={workspace.threads.length}
-          threadQuery={threadQuery}
-          setThreadQuery={setThreadQuery}
-          visibleThreads={visibleThreads}
-          onSelect={selectThread}
-          onDelete={deleteThread}
-          onNewThread={startNewThread}
-          ct={ct}
+          threads={visibleThreads}
+          query={threadQuery}
+          setQuery={setThreadQuery}
+          projects={nativeTools ? projects.projects ?? [] : null}
+          selectedId={workspace.activeThreadId}
+          fallbackTitle={fallbackTitle}
+          live={{
+            liveThreadId: msgsThreadId,
+            liveState: pendingToolCall !== null ? 'approval' : phase !== 'idle' ? 'generating' : null,
+            liveLabels: { generating: ct('generating'), approval: ct('mcpApprovalRequired') },
+          }}
+          layout={sidebarLayout}
+          onNewPlainChat={() => startChat()}
+          onReorderProjects={(ids) => void projects.reorder(ids)}
+          onAddProject={nativeTools ? () => void projects.add().then((project) => { if (project) sidebarLayout.openProject(project.id); }) : undefined}
+          projectActions={sidebar.projectActions}
+          threadActions={sidebar.threadActions}
+          onCollapse={sidebarLayout.toggleCollapsed}
         />
 
         <div className="chat-conversation">
           <ChatConversationHeader
-            threadPanelOpen={threadPanelOpen}
+            threadPanelOpen={sidebarShown}
             setThreadPanelOpen={setThreadPanelOpen}
+            onToggleSidebar={toggleSidebar}
+            toggleLabel={sidebarShown ? sideCopy.collapse : sideCopy.expand}
+            project={activeProject ? { name: activeProject.name, path: normalizeDisplayPath(activeProject.path) } : undefined}
+            onRename={(title) => { if (activeThread) updateThread(activeThread.id, { title }); }}
+            renameLabel={sideCopy.rename}
+            menu={activeMenu}
             activeThread={activeThread}
             phase={phase}
             targetBusy={pendingToolCall !== null || startingSession}
@@ -261,6 +317,7 @@ export default function ChatPanel({ store, preferences, onOpenModels, onDiscover
             <LocalTaskCancelButton taskId={`session-load-${selectedSessionId}`} onClick={() => void cancelSelectedSessionLoad()}>{t('common.cancel')}</LocalTaskCancelButton>
           </div>}
           {sessionLoadNotice && <p className="chat-session-status text-xs ui-color-muted" role="status">{t('ui.taskCancelled')}</p>}
+          <ChatFileBaseContext.Provider value={viewingLiveThread ? toolWorkspace.info?.path : undefined}>
           <ChatMessageLog
             scrollRef={scrollRef}
             onScrollAtBottomChange={onScrollAtBottomChange}
@@ -272,10 +329,17 @@ export default function ChatPanel({ store, preferences, onOpenModels, onDiscover
             messages={logMessages}
             actions={logActions}
             recovery={logRecovery}
+            emptyHeading={activeProject ? {
+              title: fillSidebarCopy(sideCopy.emptyInProject, { name: activeProject.name }),
+              description: normalizeDisplayPath(activeProject.path),
+            } : undefined}
           />
+          </ChatFileBaseContext.Provider>
 
           <PanelFeedback>
             {saveFailed && <FeedbackBanner tone="error" action={{ label: chatPersistenceCopy[locale].retry, onClick: retrySave }}>{chatPersistenceCopy[locale].failed}</FeedbackBanner>}
+            {sidebarError && <FeedbackBanner tone="error" onDismiss={() => setSidebarError(null)}>{sidebarError}</FeedbackBanner>}
+            {projects.error && <FeedbackBanner tone="error" onDismiss={projects.clearError}>{projects.error}</FeedbackBanner>}
             {uiError && <FeedbackBanner tone="error" onDismiss={() => setUiError(null)}>{uiError}</FeedbackBanner>}
             {mcpError && <FeedbackBanner tone="error" onDismiss={dismissMcpError}>{mcpError}</FeedbackBanner>}
           </PanelFeedback>
@@ -285,6 +349,11 @@ export default function ChatPanel({ store, preferences, onOpenModels, onDiscover
           {/* The composer and its approval/context state belong to the live buffer,
               not the conversation being browsed. Keep that buffer intact on return. */}
           {viewingLiveThread && <ChatComposer
+            addMenu={nativeTools ? (attach) => <ChatAddMenu locale={locale} attach={attach} web={webSearch.settings ? webSearch : undefined}
+              skills={preferences && onPreferencesChange ? {
+                on: preferences.personalization.autoSkills,
+                onToggle: (autoSkills) => onPreferencesChange({ personalization: { ...preferences.personalization, autoSkills } }),
+              } : undefined} /> : undefined}
             dropTargetRef={composerDropRef}
             isDragOver={isDragOver}
             textareaRef={composerTextareaRef}
@@ -305,7 +374,7 @@ export default function ChatPanel({ store, preferences, onOpenModels, onDiscover
             mcpDefinitions={mcpDefinitions}
             pendingToolCall={pendingToolCall}
             toolCallInProgress={toolCallInProgress}
-            onApproveTool={() => { if (viewingLiveThread) void approvePendingTool(); }}
+            onApproveTool={(keep) => { if (viewingLiveThread) void approvePendingTool(keep); }}
             onRejectTool={() => { if (viewingLiveThread) rejectPendingTool(); }}
             attachments={attachments}
             onRemoveAttachment={removeAttachment}
@@ -383,9 +452,28 @@ export default function ChatPanel({ store, preferences, onOpenModels, onDiscover
               onChange: selectChatSession,
             }}
           />}
+          {viewingLiveThread && nativeTools && <ChatStatusBar locale={locale} workspace={toolWorkspace} />}
         </div>
       </div>
 
+      <ConfirmDialog
+        open={sidebar.removal !== null}
+        title={sideCopy.removeTitle}
+        description={sidebar.removal && <>
+          <p>{fillSidebarCopy(sideCopy.removeBody, { name: sidebar.removal.project.name })}</p>
+          {sidebar.removal.count > 0 && <>
+            <p>{sideCopy.removeKeepNote}</p>
+            <label className="chat-remove-option">
+              <input type="checkbox" checked={sidebar.removal.deleteThreads}
+                onChange={(event) => { const deleteThreads = event.target.checked; sidebar.setRemoval((current) => current && { ...current, deleteThreads }); }} />
+              {fillSidebarCopy(sideCopy.removeAlsoDelete, { count: sidebar.removal.count })}
+            </label>
+          </>}
+        </>}
+        confirmLabel={sideCopy.removeConfirm}
+        onConfirm={() => void sidebar.confirmRemoval()}
+        onCancel={() => sidebar.setRemoval(null)}
+      />
       <ConfirmDialog
         open={pendingDelete !== null}
         title={t("chat.deleteTitle")}

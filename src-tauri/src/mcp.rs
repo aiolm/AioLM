@@ -1019,7 +1019,7 @@ pub fn cancel_all_tool_calls() {
 }
 
 /// Keeps a call id registered for exactly as long as its call runs.
-struct CallRegistration(String);
+pub(crate) struct CallRegistration(String);
 
 impl Drop for CallRegistration {
     fn drop(&mut self) {
@@ -1030,7 +1030,11 @@ impl Drop for CallRegistration {
     }
 }
 
-fn register_tool_call(call_id: &str) -> Result<(CallRegistration, CallCancel), AppError> {
+/// Register a stoppable call. The chat's built-in tools share this registry,
+/// so one cancel command and the shutdown sweep stop them like MCP calls.
+pub(crate) fn register_tool_call(
+    call_id: &str,
+) -> Result<(CallRegistration, CallCancel), AppError> {
     if !valid_id(call_id) {
         return Err(AppError::validation("invalid MCP tool call id"));
     }
@@ -1062,10 +1066,10 @@ fn admit_call(
 
 /// The cancellation signal a tool call observes; `None` never fires.
 #[derive(Clone)]
-struct CallCancel(Option<tokio::sync::watch::Receiver<bool>>);
+pub(crate) struct CallCancel(Option<tokio::sync::watch::Receiver<bool>>);
 
 impl CallCancel {
-    fn is_cancelled(&self) -> bool {
+    pub(crate) fn is_cancelled(&self) -> bool {
         self.0.as_ref().is_some_and(|receiver| *receiver.borrow())
     }
 
@@ -1084,7 +1088,7 @@ impl CallCancel {
 
     /// Run `work` unless the call is cancelled first. A cancel that is
     /// already pending wins over work that is ready in the same poll.
-    async fn guard<T>(&mut self, work: impl Future<Output = T>) -> Result<T, AppError> {
+    pub(crate) async fn guard<T>(&mut self, work: impl Future<Output = T>) -> Result<T, AppError> {
         tokio::select! {
             biased;
             _ = self.cancelled() => Err(AppError::cancelled(TOOL_CALL_CANCELLED)),

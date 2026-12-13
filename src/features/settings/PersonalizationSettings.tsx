@@ -74,10 +74,12 @@ export function usePersonalizationEditor() {
 
 export type PersonalizationEditor = ReturnType<typeof usePersonalizationEditor>;
 
-export default function PersonalizationSettings({ editor, query, instructionSources, onInstructionSourcesChange }: {
+export default function PersonalizationSettings({ editor, query, instructionSources, onInstructionSourcesChange, autoSkills, onAutoSkillsChange }: {
   editor: PersonalizationEditor; query: string;
   instructionSources: AppPreferences["personalization"]["instructionSources"];
   onInstructionSourcesChange: (sources: AppPreferences["personalization"]["instructionSources"]) => void;
+  autoSkills: boolean;
+  onAutoSkillsChange: (on: boolean) => void;
 }) {
   const { locale } = useI18n();
   const copy = personalizationText[locale];
@@ -86,7 +88,7 @@ export default function PersonalizationSettings({ editor, query, instructionSour
   const entry = entries[source];
   const dirty = isDirty(entry);
   const [confirmReload, setConfirmReload] = useState(false);
-  const visible = !query || [copy.title, copy.intro, copy.skillsNote, copy.application, copy.applicationDesc, copy.source, copy.editor, copy.searchTerms].join(" ").toLocaleLowerCase().includes(query);
+  const visible = !query || [copy.title, copy.intro, copy.skillsNote, copy.autoSkills, copy.autoSkillsLabel, copy.autoSkillsDesc, copy.application, copy.applicationDesc, copy.source, copy.editor, copy.searchTerms].join(" ").toLocaleLowerCase().includes(query);
 
   // Each file is read the first time it is shown; later visits keep the draft.
   const needsLoad = visible && native && entry.file === null && entry.phase === "idle" && entry.notice === null;
@@ -105,9 +107,20 @@ export default function PersonalizationSettings({ editor, query, instructionSour
       </label>)}
     </div>
   </fieldset>;
+  const skills = <fieldset id="settings-personalization-skills" className="settings-subsection" data-setting="" aria-describedby="settings-personalization-skills-description">
+    <legend className="settings-subsection-title">{copy.autoSkills}</legend>
+    <p id="settings-personalization-skills-description" className="settings-subsection-hint">{copy.autoSkillsDesc}</p>
+    <div className="settings-personalization-checks">
+      <label htmlFor="settings-personalization-auto-skills" className="settings-personalization-check">
+        <input id="settings-personalization-auto-skills" type="checkbox" checked={autoSkills} onChange={event => onAutoSkillsChange(event.target.checked)} />
+        <span><span>{copy.autoSkillsLabel}</span></span>
+      </label>
+    </div>
+  </fieldset>;
   if (!native) return <div className="settings-personalization">
     {intro}
     {application}
+    {skills}
     <div className="settings-subsection" data-setting="">
       <h3 className="settings-subsection-title">{copy.source}</h3>
       <div className="settings-note"><strong>{copy.unavailableTitle}</strong><p>{copy.unavailable}</p></div>
@@ -126,6 +139,7 @@ export default function PersonalizationSettings({ editor, query, instructionSour
   return <div className="settings-personalization">
     {intro}
     {application}
+    {skills}
     <div className="settings-subsection" data-setting="">
       <fieldset className="settings-personalization-files" aria-describedby="settings-personalization-source-description">
         <legend className="settings-subsection-title">{copy.source}</legend>

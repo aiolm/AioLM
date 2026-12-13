@@ -1,3 +1,4 @@
+import type { ChatAttachAction } from "./tools/ChatAddMenu";
 import MediaPreview from './media/MediaPreview';
 import { normalizeDisplayText } from "../../shared/lib/displayPaths";
 import StableLabel from "../../shared/ui/StableLabel";
@@ -27,6 +28,7 @@ import ChatComposerPalette, { type ComposerPaletteItem, type ComposerPaletteMode
 import { detectComposerTrigger, parseSlashSubcommand, replaceTriggerToken } from "./composer/composerTriggers";
 import { formatComposerPathTrigger, matchPathEntries, parseComposerPath } from "./composer/composerPaths";
 import { useComposerDirectoryListing } from "./composer/useComposerDirectoryListing";
+import ChatToolApprovalCard from "./tools/ChatToolApprovalCard";
 
 const EMPTY_PALETTE_ITEMS: ComposerPaletteItem[] = [];
 
@@ -96,7 +98,8 @@ interface ChatComposerProps {
   mcpDefinitions: api.ChatToolDefinition[];
   pendingToolCall: PendingToolCall | null;
   toolCallInProgress: boolean;
-  onApproveTool: () => void;
+  /** `keep`: keep allowing calls like this one in the conversation. */
+  onApproveTool: (keep?: boolean) => void;
   onRejectTool: () => void;
   attachments: ImageAttachment[];
   onRemoveAttachment: (dataUrl: string) => void;
@@ -148,6 +151,8 @@ interface ChatComposerProps {
   onSteerQueued?: (id: string) => void;
   onRemoveQueued?: (id: string) => void;
   onResumeQueue?: () => void;
+  /** Draws the + menu in place of the plain attach button, given what attaching needs. */
+  addMenu?: (attach: ChatAttachAction) => ReactNode;
   sessionTarget?: {
     label: string;
     options: Array<ChatSessionOption & { icon?: ReactNode }>;
@@ -166,7 +171,7 @@ export default function ChatComposer({
   documents, onRemoveDocument, input, setInput, onKeyDown, disabled, enterToSend = true, phase, onAddAttachment, onStop,
   aborting, onSend, canSend, msgsLength, responseState, responseFinishReason, responseWithoutOutput = false, ct, locale = 'en', loadingModel = false,
   skills, selectedSkills = [], onRemoveSkill, skillsLocked = false, selectedSkillsLabel, removeSkillLabel,
-  onAttachPath, commands, composerNotice = null,
+  onAttachPath, commands, composerNotice = null, addMenu,
   queue = [], steering = null, queuePaused = false, queuePauseReason = null, modelUnavailable = false, canQueue = false, busySubmit = 'queue',
   onQueue, onSteer, onSteerQueued, onRemoveQueued, onResumeQueue, sessionTarget,
 }: ChatComposerProps) {
@@ -1005,15 +1010,7 @@ export default function ChatComposer({
     <div className="chat-composer" ref={composerSurfaceRef}>
 
       <div className="chat-pending-tool-slot">
-        {pendingToolCall && <div className="chat-tool-approval app-card app-card--warning app-card--tight text-xs ui-color-warning-ink" role="alert">
-          <div className="font-semibold">{ct("mcpApprovalRequired")}</div>
-          <p className="mt-1"><span className="ui-color-ink">{normalizeDisplayText(pendingToolCall.serverName)}</span> · <code className="font-mono">{normalizeDisplayText(pendingToolCall.toolName)}</code></p>
-          <pre role="region" aria-label={ct("mcpApprovalRequired")} tabIndex={0} className="chat-tool-arguments font-mono">{normalizeDisplayText(JSON.stringify(pendingToolCall.argumentsValue, null, 2))}</pre>
-          <div className="chat-tool-approval-actions">
-            <button type="button" onClick={onApproveTool} className="app-button app-button--primary app-button--sm">{ct("approveTool")}</button>
-            <button type="button" data-icon="close" onClick={onRejectTool} className="app-button app-button--secondary app-button--sm">{ct("rejectTool")}</button>
-          </div>
-        </div>}
+        {pendingToolCall && <ChatToolApprovalCard pending={pendingToolCall} locale={locale} ct={ct} onApprove={onApproveTool} onReject={onRejectTool} />}
       </div>
       <PanelFeedback>
           {contextWarning && <FeedbackBanner tone="warning" aria-label={ct("contextWarningLabel")}>{contextWarning}</FeedbackBanner>}
@@ -1107,10 +1104,12 @@ export default function ChatComposer({
         />
         <div className="chat-composer-toolbar">
           <div className="chat-composer-tools">
-            <button type="button" onClick={() => void onAddAttachment()} disabled={attachBlocked}
-              className="chat-attach-button app-icon-button" title={ct("attachFile")} aria-label={ct("attachFile")}>
-              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg>
-            </button>
+            {addMenu ? addMenu({ label: ct("attachFile"), disabled: attachBlocked, onAttach: () => void onAddAttachment() }) : (
+              <button type="button" onClick={() => void onAddAttachment()} disabled={attachBlocked}
+                className="chat-attach-button app-icon-button" title={ct("attachFile")} aria-label={ct("attachFile")}>
+                <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg>
+              </button>
+            )}
             {sessionTarget && <div className="chat-session-target">
               <label className="sr-only" htmlFor="chat-session-target">{sessionTarget.label}</label>
               <CustomSelect

@@ -138,6 +138,9 @@ base64 = "0.22"
 # Already locked through reqwest; help decoding of explicit Windows code pages.
 encoding_rs = "0.8.35"
 reqwest = { version = "0.12", features = ["json", "stream"] }
+# Already locked through tauri-utils (MIT): the chat's web tools read search
+# results and convert pages to Markdown with it, adding no crates.
+dom_query = "0.27"
 tokio = { version = "1", features = ["process", "fs", "time", "macros", "rt-multi-thread", "io-util", "net", "sync", "signal"] }
 futures-util = "0.3"
 which = "6"

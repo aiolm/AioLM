@@ -16,6 +16,9 @@ export interface PersonalizationCopy {
   application: string;
   applicationDesc: string;
   skillsNote: string;
+  autoSkills: string;
+  autoSkillsLabel: string;
+  autoSkillsDesc: string;
   source: string;
   sourceDesc: string;
   path: string;
@@ -53,6 +56,9 @@ export const personalizationText: Record<Locale, PersonalizationCopy> = {
     application: "Instruction files to apply",
     applicationDesc: "Apply both files, either one, or neither. The choice is saved automatically for the next new chat turn; it does not edit or delete files.",
     skillsNote: "AGENTS.md selection does not change skill discovery. Skills are found under both locations; when both have a skill with the same name, the one under ~/.aiolm is used.",
+    autoSkills: "Automatic skills",
+    autoSkillsLabel: "Let the model look through your skills and read the ones it needs",
+    autoSkillsDesc: "When this is off, the skill list is not sent to the model; only skills you pick with /skills apply to that turn. You can also switch it from the chat's + menu.",
     source: "File to edit",
     sourceDesc: "Choosing a file to edit does not change whether it is applied. Each file keeps its own unsaved draft.",
     path: "Location",
@@ -85,6 +91,9 @@ export const personalizationText: Record<Locale, PersonalizationCopy> = {
     application: "채팅에 적용할 지침 파일",
     applicationDesc: "둘 다, 하나만, 또는 모두 미적용을 선택할 수 있습니다. 선택은 자동 저장되어 다음 새 채팅 턴부터 반영되며, 파일을 수정하거나 삭제하지 않습니다.",
     skillsNote: "AGENTS.md 적용 선택은 스킬 검색에 영향을 주지 않습니다. 스킬은 두 위치의 skills 폴더에서 찾으며, 같은 이름이면 ~/.aiolm의 스킬을 사용합니다.",
+    autoSkills: "스킬 자동 사용",
+    autoSkillsLabel: "모델이 스킬 목록을 훑어보고 필요한 스킬을 스스로 읽기",
+    autoSkillsDesc: "끄면 스킬 목록을 모델에 보내지 않고, /skills로 직접 고른 스킬만 그 턴에 적용합니다. 채팅의 ＋ 메뉴에서도 바꿀 수 있습니다.",
     source: "편집할 지침 파일",
     sourceDesc: "편집할 파일을 선택해도 채팅 적용 여부는 바뀌지 않습니다. 파일을 전환해도 각 파일의 저장하지 않은 초안은 유지됩니다.",
     path: "위치",
@@ -117,6 +126,9 @@ export const personalizationText: Record<Locale, PersonalizationCopy> = {
     application: "適用する指示ファイル",
     applicationDesc: "両方、片方のみ、どちらも適用しない、から選べます。選択は自動保存され、次の新しいチャットターンから反映されます。ファイルは変更・削除しません。",
     skillsNote: "AGENTS.mdの選択はスキルの検索に影響しません。両方の場所から検索し、同名のスキルがある場合は~/.aiolmのものを使います。",
+    autoSkills: "スキルの自動使用",
+    autoSkillsLabel: "モデルがスキル一覧を確認し、必要なスキルを自分で読み込む",
+    autoSkillsDesc: "オフにするとスキル一覧をモデルに送らず、/skillsで選んだスキルだけをそのターンに適用します。チャットの＋メニューからも切り替えられます。",
     source: "編集する指示ファイル",
     sourceDesc: "編集するファイルの選択は適用の有無を変更しません。各ファイルの未保存の下書きは保持されます。",
     path: "場所",
@@ -149,6 +161,9 @@ export const personalizationText: Record<Locale, PersonalizationCopy> = {
     application: "要应用的指令文件",
     applicationDesc: "可选择两个、仅一个或全部不应用。选择会自动保存，并从下一轮新聊天开始生效；不会修改或删除文件。",
     skillsNote: "AGENTS.md的选择不影响技能发现。仍从两个位置查找技能；两处有同名技能时使用~/.aiolm下的技能。",
+    autoSkills: "自动使用技能",
+    autoSkillsLabel: "让模型浏览技能列表并自行读取需要的技能",
+    autoSkillsDesc: "关闭后不会把技能列表发给模型，只有用 /skills 选择的技能会用于该轮。也可以在聊天的＋菜单中切换。",
     source: "要编辑的指令文件",
     sourceDesc: "选择要编辑的文件不会改变是否应用该文件。每个文件未保存的草稿都会保留。",
     path: "位置",

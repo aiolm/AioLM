@@ -22,9 +22,45 @@ export interface ChatHistoryMessage {
   /** An MCP call this reply requested was stopped or failed before its result was used. */
   toolRound?: "cancelled" | "failed";
   citations?: ChatCitation[];
+  /** Tool calls made while producing this reply, in order; shown, never resent. */
+  tools?: ChatToolActivity[];
   metrics?: ResponseMetrics;
   /** Only on an unfinished last reply: what Retry resends after a restart or conversation switch. */
   retry?: ChatRetrySnapshot;
+}
+
+export type ChatToolActivityStatus = "running" | "waiting" | "done" | "failed" | "rejected" | "cancelled";
+
+/** A web page a tool consulted, listed as a source under the reply. */
+export interface ChatToolLink {
+  title: string;
+  url: string;
+}
+
+/**
+ * One tool call of a reply as the conversation shows it. It records what was
+ * done and how it ended; the model's request history is kept separately.
+ */
+export interface ChatToolActivity {
+  /** The model's tool call id. */
+  id: string;
+  /** The function name the model called. */
+  name: string;
+  source: "builtin" | "web" | "mcp" | "skill";
+  /** What the call acted on: a path, a command, a query or a tool name. */
+  summary: string;
+  status: ChatToolActivityStatus;
+  startedAt?: number;
+  durationMs?: number;
+  /** The start of the result, shortened when the conversation is saved. */
+  output?: string;
+  error?: string;
+  /** Files the call created or changed. */
+  files?: string[];
+  links?: ChatToolLink[];
+  exitCode?: number;
+  /** What the model wrote just before this batch of calls. */
+  note?: string;
 }
 
 export type ChatRetryUnavailableReason = "not-saved" | "local-instructions" | "too-large" | "tools-not-saved";
@@ -68,6 +104,10 @@ export interface ChatThread {
   mediaBeforeText?: boolean;
   /** Last selected runtime session for this conversation. */
   sessionId?: string;
+  /** The project (folder) the conversation started in; absent for a plain chat. */
+  projectId?: string;
+  /** Shown in the sidebar's Pinned section. */
+  pinned?: boolean;
   createdAt: number;
   updatedAt: number;
   messages: ChatHistoryMessage[];

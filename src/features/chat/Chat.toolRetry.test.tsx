@@ -13,6 +13,7 @@ import { mcpToolDefinition } from './useChatMcpTools';
 import { chatText } from '../../shared/i18n/chatI18n';
 import { PanelFeedbackOutlet, PanelFeedbackProvider } from '../../shared/ui/PanelFeedback';
 import ActivityCenter from '../../shared/ui/centers/ActivityCenter';
+import { chooseThreadMenuItem } from './sidebar/sidebarTestUtils';
 
 vi.mock('../model-settings/ModelSettingsProvider', () => ({ useModelSettings: () => null }));
 vi.mock('../../shared/api/index', () => ({
@@ -126,7 +127,7 @@ it.each(['approve', 'reject'] as const)('keeps a pending tool turn with its conv
 
   // A blocked action produces a real owner-local error without ending approval.
   fireEvent.click(screen.getByRole('button', { name: 'Conversations' }));
-  fireEvent.click(screen.getByRole('button', { name: `Delete conversation: ${thread.title}` }));
+  chooseThreadMenuItem(thread.title, 'delete');
   expect(log.getByText(chatText.en.stopCurrentResponseFirst)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: other.title }));
   expect(screen.getByRole('heading', { name: other.title })).toBeInTheDocument();
@@ -305,7 +306,7 @@ it('shows clipboard copy failures in the visible alert banner and warns when del
 
     const toggle = screen.getByRole('button', { name: 'Conversations' });
     if (toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle);
-    fireEvent.click(screen.getByRole('button', { name: `Delete conversation: ${live.title}` }));
+    chooseThreadMenuItem(live.title, 'delete');
     expect(await screen.findByRole('alert')).toHaveTextContent(chatText.en.stopCurrentResponseFirst);
   } finally {
     if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);

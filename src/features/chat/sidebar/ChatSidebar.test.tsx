@@ -1,0 +1,208 @@
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChatProject } from "../../../shared/api/chatTools";
+import type { ChatThread } from "../../../shared/api/conversationTypes";
+import { createChatThread } from "../history/chatWorkspace";
+import ChatSidebar from "./ChatSidebar";
+import { moveId } from "./useProjectDrag";
+import type { ProjectActions } from "./ProjectGroup";
+import { useSidebarState } from "./sidebarState";
+import type { ThreadRowActions } from "./ThreadRow";
+
+const site: ChatProject = { id: "p-site", name: "site", path: "C:\\work\\site", exists: true, defaultMode: "ask" };
+const gone: ChatProject = { id: "p-gone", name: "gone", path: "C:\\work\\gone", exists: false, defaultMode: "workspace" };
+
+function threadsIn(count: number, projectId?: string): ChatThread[] {
+  return Array.from({ length: count }, (_, index) => ({
+    ...createChatThread(1_000 - index, `${projectId ?? "plain"}-${index}`, `${projectId ?? "Plain"} chat ${index + 1}`),
+    ...(projectId ? { projectId } : {}),
+  }));
+}
+
+function renderSidebar(threads: ChatThread[], projects: ChatProject[] | null = [site, gone], onReorderProjects = vi.fn(), query = "") {
+  const projectActions: ProjectActions = {
+    onNewChat: vi.fn(), onOpenFolder: vi.fn(), onCopyPath: vi.fn(), onRename: vi.fn(), onSetDefaultMode: vi.fn(), onRemove: vi.fn(),
+  };
+  const threadActions: ThreadRowActions = {
+    onSelect: vi.fn(), onRename: vi.fn(), onTogglePin: vi.fn(), onCopyMarkdown: vi.fn(), onExportMarkdown: vi.fn(), onDelete: vi.fn(),
+  };
+  const onAddProject = vi.fn();
+  const onNewPlainChat = vi.fn();
+  function Harness() {
+    const layout = useSidebarState();
+    return (
+      <ChatSidebar locale="en" label="Conversations" clearLabel="Clear" open={false} threads={threads} query={query} setQuery={() => undefined}
+        projects={projects} selectedId={threads[0]?.id ?? ""} fallbackTitle="New conversation"
+        live={{ liveThreadId: undefined, liveState: null, liveLabels: { generating: "Generating", approval: "Needs approval" } }}
+        layout={layout} onNewPlainChat={onNewPlainChat} onAddProject={onAddProject} onReorderProjects={onReorderProjects}
+        projectActions={projectActions} threadActions={threadActions} />
+    );
+  }
+  render(<Harness />);
+  return { projectActions, threadActions, onAddProject, onNewPlainChat, onReorderProjects };
+}
+
+beforeEach(() => window.localStorage.clear());
+
+describe("ChatSidebar", () => {
+  it("groups conversations under their project and starts a new one from its +", () => {
+    const { projectActions, onAddProject, onNewPlainChat } = renderSidebar([...threadsIn(2, "p-site"), ...threadsIn(1)]);
+    const sitePanel = screen.getByRole("button", { name: "site" }).closest("li")!;
+    expect(within(sitePanel).getByRole("button", { name: "p-site chat 1" })).toBeInTheDocument();
+    expect(within(sitePanel).queryByRole("button", { name: "Plain chat 1" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "New chat in site" }));
+    expect(projectActions.onNewChat).toHaveBeenCalledWith(site);
+    // A project whose folder is gone can still be read but not started in.
+    expect(screen.getByRole("button", { name: "New chat in gone" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Add project folder" }));
+    expect(onAddProject).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
+    expect(onNewPlainChat).toHaveBeenCalled();
+  });
+
+  it("shows the latest five of a project and folds it to its header", () => {
+    renderSidebar(threadsIn(7, "p-site"));
+    expect(screen.queryByRole("button", { name: "p-site chat 6" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show 2 more" }));
+    expect(screen.getByRole("button", { name: "p-site chat 7" })).toBeInTheDocument();
+    const header = screen.getByRole("button", { name: "site" });
+    expect(header).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(header);
+    expect(header).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "p-site chat 1" })).toBeNull();
+  });
+
+  it("offers the project's actions from its ⋯ menu, keyboard included", () => {
+    const { projectActions } = renderSidebar([]);
+    const more = screen.getByRole("button", { name: "More for site" });
+    fireEvent.click(more);
+    const menu = screen.getByRole("menu");
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(
+      ["New chat", "Open folder", "Copy path", "Rename", "Move up", "Move down", "Remove project"]);
+    expect(within(menu).getByRole("menuitemradio", { name: /^Ask$/ })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: /^Work folder$/ }));
+    expect(projectActions.onSetDefaultMode).toHaveBeenCalledWith(site, "workspace");
+
+    fireEvent.click(more);
+    const items = within(screen.getByRole("menu")).getAllByRole("menuitem");
+    expect(items[0]).toHaveFocus();
+    fireEvent.keyDown(items[0]!, { key: "ArrowDown" });
+    expect(items[1]).toHaveFocus();
+    fireEvent.keyDown(items[1]!, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(more).toHaveFocus();
+
+    fireEvent.click(more);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove project" }));
+    expect(projectActions.onRemove).toHaveBeenCalledWith(site);
+  });
+
+  it("renames a project in place", () => {
+    const { projectActions } = renderSidebar([]);
+    fireEvent.click(screen.getByRole("button", { name: "More for site" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+    const input = screen.getByRole("textbox", { name: "New name" });
+    fireEvent.change(input, { target: { value: "website" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(projectActions.onRename).toHaveBeenCalledWith(site, "website");
+  });
+
+  it("pins, renames, exports and deletes a conversation from its menu or a right click", () => {
+    const threads = threadsIn(1, "p-site").map((item) => ({ ...item, messages: [{ role: "user" as const, content: "Synthetic question" }] }));
+    const { threadActions } = renderSidebar(threads);
+    const row = screen.getByRole("button", { name: "p-site chat 1" });
+    act(() => { fireEvent.contextMenu(row, { clientX: 40, clientY: 40 }); });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }));
+    expect(threadActions.onTogglePin).toHaveBeenCalledWith(threads[0]);
+
+    fireEvent.click(screen.getByRole("button", { name: "More for p-site chat 1" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Save as Markdown…" }));
+    expect(threadActions.onExportMarkdown).toHaveBeenCalledWith(threads[0]);
+
+    fireEvent.click(screen.getByRole("button", { name: "More for p-site chat 1" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
+    const input = screen.getByRole("textbox", { name: "New name" });
+    fireEvent.change(input, { target: { value: "Login bug" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(threadActions.onRename).toHaveBeenCalledWith(threads[0], "Login bug");
+
+    fireEvent.click(screen.getByRole("button", { name: "More for p-site chat 1" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+    expect(threadActions.onDelete).toHaveBeenCalledWith(threads[0]);
+  });
+
+  it("cannot export a conversation with nothing in it", () => {
+    renderSidebar(threadsIn(1));
+    fireEvent.click(screen.getByRole("button", { name: "More for Plain chat 1" }));
+    expect(screen.getByRole("menuitem", { name: "Save as Markdown…" })).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("lists a pinned conversation under Pinned with its project", () => {
+    renderSidebar([{ ...threadsIn(1, "p-site")[0]!, pinned: true }]);
+    const pinned = screen.getByRole("region", { name: "Pinned" });
+    expect(within(pinned).getByRole("button", { name: "p-site chat 1" })).toHaveTextContent("site");
+    expect(screen.getByRole("button", { name: "site" }).closest("li")).toHaveTextContent("No conversations yet");
+  });
+
+  it("has no project section in the browser build", () => {
+    renderSidebar(threadsIn(1), null);
+    expect(screen.queryByRole("button", { name: "Add project folder" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Plain chat 1" })).toBeInTheDocument();
+  });
+
+  it("explains what the approval setting does in tooltips", () => {
+    renderSidebar([]);
+    fireEvent.click(screen.getByRole("button", { name: "More for site" }));
+    const menu = screen.getByRole("menu");
+    expect(within(menu).getByText("Approvals for new chats").parentElement).toHaveAttribute("title", expect.stringMatching(/asks before it edits files/));
+    expect(within(menu).getByRole("menuitemradio", { name: /^Ask$/ })).toHaveAttribute("title", expect.stringMatching(/ask first/));
+  });
+
+  it("moves a project with Alt+arrows or its menu", () => {
+    const { onReorderProjects } = renderSidebar([]);
+    fireEvent.keyDown(screen.getByRole("button", { name: "site" }), { key: "ArrowDown", altKey: true });
+    expect(onReorderProjects).toHaveBeenLastCalledWith(["p-gone", "p-site"]);
+    // The first project cannot move further up.
+    fireEvent.keyDown(screen.getByRole("button", { name: "site" }), { key: "ArrowUp", altKey: true });
+    expect(onReorderProjects).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "More for gone" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Move up" }));
+    expect(onReorderProjects).toHaveBeenLastCalledWith(["p-gone", "p-site"]);
+    fireEvent.click(screen.getByRole("button", { name: "More for site" }));
+    expect(screen.getByRole("menuitem", { name: "Move up" })).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("drags a project to a new place without folding it", () => {
+    const { onReorderProjects } = renderSidebar([]);
+    const rows = Array.from(document.querySelectorAll<HTMLElement>(".chat-side-project-row"));
+    rows.forEach((row, index) => {
+      row.getBoundingClientRect = () => ({ top: index * 30, bottom: index * 30 + 30, height: 30, left: 0, right: 200, width: 200, x: 0, y: index * 30, toJSON: () => ({}) });
+    });
+    const header = screen.getByRole("button", { name: "site" });
+    fireEvent.pointerDown(rows[0]!, { button: 0, pointerId: 1, clientX: 10, clientY: 10, pointerType: "mouse" });
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 10, clientY: 55 });
+    expect(rows[0]!.closest("li")).toHaveClass("is-dragging");
+    expect(rows[1]!.closest("li")).toHaveClass("is-drop-after");
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 10, clientY: 55 });
+    fireEvent.click(header);
+    expect(onReorderProjects).toHaveBeenCalledWith(["p-gone", "p-site"]);
+    expect(header).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("does not reorder while searching, when only some projects show", () => {
+    const { onReorderProjects } = renderSidebar([], [site, gone], vi.fn(), "site");
+    fireEvent.keyDown(screen.getByRole("button", { name: "site" }), { key: "ArrowDown", altKey: true });
+    fireEvent.click(screen.getByRole("button", { name: "More for site" }));
+    expect(screen.queryByRole("menuitem", { name: "Move down" })).toBeNull();
+    expect(onReorderProjects).not.toHaveBeenCalled();
+  });
+});
+
+describe("moveId", () => {
+  it("puts an id before the item at the target index", () => {
+    expect(moveId(["a", "b", "c"], "a", 3)).toEqual(["b", "c", "a"]);
+    expect(moveId(["a", "b", "c"], "c", 0)).toEqual(["c", "a", "b"]);
+    expect(moveId(["a", "b", "c"], "b", 1)).toEqual(["a", "b", "c"]);
+    expect(moveId(["a", "b", "c"], "x", 0)).toEqual(["a", "b", "c"]);
+  });
+});

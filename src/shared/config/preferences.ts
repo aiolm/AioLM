@@ -20,7 +20,11 @@ export interface AppPreferences {
   appearance: { reduceMotion: boolean; density: "comfortable" | "compact"; fontFamily: AppFontFamily; codeFontFamily: CodeFontFamily };
   advanced: { confirmDestructiveActions: boolean };
   notifications: NotificationPreferences;
-  personalization: { instructionSources: { agents: boolean; aiolm: boolean } };
+  /**
+   * `autoSkills`: the chat lists the skill catalog for the model, which reads
+   * the skills it needs on its own. Off, only skills chosen with /skills apply.
+   */
+  personalization: { instructionSources: { agents: boolean; aiolm: boolean }; autoSkills: boolean };
 }
 
 interface StoredPreferences { version: 1; values: AppPreferences }
@@ -36,7 +40,7 @@ export const defaultPreferences = (): AppPreferences => ({
   advanced: { confirmDestructiveActions: true },
   // Off until the user opts in, so an upgrade never starts raising OS alerts.
   notifications: { chat: false, downloads: false, benchmark: false },
-  personalization: { instructionSources: { agents: true, aiolm: true } },
+  personalization: { instructionSources: { agents: true, aiolm: true }, autoSkills: true },
 });
 
 const isLocale = (v: unknown): v is Locale => v === "ko" || v === "en" || v === "ja" || v === "zh";
@@ -73,6 +77,7 @@ export function validatePreferences(input: Partial<AppPreferences> | null | unde
         agents: strictBool(p.personalization?.instructionSources?.agents, d.personalization.instructionSources.agents),
         aiolm: strictBool(p.personalization?.instructionSources?.aiolm, d.personalization.instructionSources.aiolm),
       },
+      autoSkills: strictBool(p.personalization?.autoSkills, d.personalization.autoSkills),
     },
   };
 }

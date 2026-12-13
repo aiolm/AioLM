@@ -1,22 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import * as api from "../../../shared/api/index";
 import { isIpcErrorKind } from "../../../shared/api/ipcError";
-import { estimateChatTokens } from "../chatUtils";
 import { CHAT_WORKSPACE_CLEAR_EVENT, isChatWorkspaceClearing } from "../history/chatHistory";
 import { chatRetrySnapshot } from "./chatRetrySnapshot";
 import type { ChatHistoryMessage, ChatWorkspaceClearDetail } from "../../../shared/api/conversationTypes";
 import { retryTools } from "./chatRetryTools";
 import { appliedProfile, requestProfileFromApplication } from "../../model-settings/profiles/profileEditor";
-import type { FailedRequest, QueuedChatMessage } from "./chatSendTypes";
+import type { FailedRequest, QueuedChatMessage, ToolBatch } from "./chatSendTypes";
 import type { ResponseMetrics } from "../../../shared/lib/metrics";
 import { createStreamDeltaHandler, resolveDetectedToolCall, sameDocuments, sameImages } from "./chatSendHelpers";
 import { registerSessionActivityCancel, setSessionActivity, trackSessionActivityRelease } from "../../../shared/state/sessionActivity";
 import { notifyCompletion } from "../../../shared/lib/notifications";
-import { chatPersonalizationText, type ChatPersonalizationTextKey } from "../../../shared/i18n/chatPersonalizationText";
 import { translate } from "../../../shared/i18n/i18nUnified";
-import { answerSkillToolCall, hasPersonalization, SKILL_TOOL_NAME } from "../context/chatPersonalization";
+import { hasPersonalization } from "../context/chatPersonalization";
+import { fileToolDefinitions, webToolDefinitions } from "../context/builtinTools";
 import { canPrepareAttachment } from '../media/mediaPreprocessing';
-import { useChatToolApproval } from "./useChatToolApproval";
+import { toolSource, useChatToolRunner } from "./useChatToolRunner";
 import { useChatStreamingDraft } from "./useChatStreamingDraft";
 import { createHistoryConversionCache, type HistoryConversionCache } from "../history/chatHistoryConversion";
 import { buildTurnRequest, prepareTurnMedia, prepareTurnSkills, retrieveTurnDocuments } from "./chatTurnPreparation";
@@ -71,12 +70,11 @@ function reportChatTelemetry(
 // bubble alone. The draft flushes into `msgs` once per stream (completion, tool
 // call, or error), with pending animation frames cancelled at each transition.
 export function useChatSend({
-  store, effectiveConfig, modelProfile, engine, embeddingTarget, mediaPreprocessing, sessionId = "default", preferences, baseUrl, apiKey, model, activeThread, msgs, setMsgs,
+  store, effectiveConfig, modelProfile, engine, embeddingTarget, mediaPreprocessing, sessionId = "default", preferences, webTools: webToolsOn = false, fileTools: fileToolsOn = false, baseUrl, apiKey, model, activeThread, msgs, setMsgs,
   input, setInput, attachments, documents, setAttachments, setDocuments,
   mcpEntryByFunctionName, mcpDefinitions, atBottomRef, phase, setPhase,
   selectedSkillIds = [], onSkillsAccepted, onQueuedNotSent, locale = "en",
 }: UseChatSendOptions) {
-  const pt = (key: ChatPersonalizationTextKey, vars?: Record<string, string | number>) => chatPersonalizationText(locale, key, vars);
   const [error, setError] = useState<string | null>(null);
   const [contextWarning, setContextWarning] = useState<string | null>(null);
   const [personalizationWarnings, setPersonalizationWarnings] = useState<string[]>([]);
@@ -112,7 +110,7 @@ export function useChatSend({
     setSessionActivity(activity.sessionId, false);
     if (activity.started) endNativeActivity(activity.sessionId);
   };
-  const { pendingToolCall, setPendingToolCall, toolCallInProgress, setToolCallInProgress, approvePendingTool, rejectPendingTool } = useChatToolApproval({
+  const { pendingToolCall, setPendingToolCall, toolCallInProgress, setToolCallInProgress, batchRef, runToolBatch, approvePendingTool, rejectPendingTool } = useChatToolRunner({
     phase, ctrlRef, turnGeneration, failedRef, turnRef,
     releaseActivity, setAborting, setPhase, setMsgs, setError, locale,
     sendFollowup: history => send(false, history),
@@ -126,14 +124,19 @@ export function useChatSend({
     }
     if (!activityRef.current) return;
     setPendingToolCall(null);
+    batchRef.current = null;
     turnRef.current = null;
     failedRef.current = null;
     setMsgs((current) => {
       const last = current[current.length - 1];
       if (last?.role !== "assistant") return current;
-      if (!last.content && !last.reasoning) return current.slice(0, -1);
+      // A call that only waited for approval did nothing, so a reply with
+      // nothing else to show goes.
+      const acted = last.tools?.some((row) => row.status === "done" || row.status === "failed" || !!row.note);
+      if (!last.content && !last.reasoning && !acted) return current.slice(0, -1);
       const next = current.slice();
-      next[next.length - 1] = { ...last, interrupted: true };
+      const tools = last.tools?.map((row) => row.status === "waiting" || row.status === "running" ? { ...row, status: "cancelled" as const } : row);
+      next[next.length - 1] = { ...last, interrupted: true, ...(tools ? { tools } : {}) };
       return next;
     });
     setPhase("idle");
@@ -206,6 +209,7 @@ export function useChatSend({
       streamRef.current = { assistant: "", reasoning: "", toolCalls: [] };
       metricsRef.current = { preparationStartedAt: 0 };
       setPendingToolCall(null);
+      batchRef.current = null;
       setToolCallInProgress(false);
       setStreamingDraft(null);
       setAborting(false);
@@ -217,7 +221,7 @@ export function useChatSend({
     };
     window.addEventListener(CHAT_WORKSPACE_CLEAR_EVENT, onClear);
     return () => window.removeEventListener(CHAT_WORKSPACE_CLEAR_EVENT, onClear);
-  }, [failedRef, metricsRef, renderFrameRef, setPendingToolCall, setPhase, setStreamingDraft, setToolCallInProgress, streamRef, supersededRef]);
+  }, [batchRef, failedRef, metricsRef, renderFrameRef, setPendingToolCall, setPhase, setStreamingDraft, setToolCallInProgress, streamRef, supersededRef]);
 
   const executeSend = async ({
     retry = false,
@@ -300,6 +304,10 @@ export function useChatSend({
       if (!retry) supersededRef.current = lastMessage ?? null;
       const config = structuredClone(effectiveConfig ?? store.cfg);
       const profile = modelProfile !== undefined ? modelProfile : config ? requestProfileFromApplication(appliedProfile(config, sessionId)) : null;
+      // The file tools run natively in the folder the conversation started in.
+      const fileTools = fileToolsOn && !!activeThread?.id && api.isNativeRuntimeAvailable();
+      const webTools = webToolsOn && api.isNativeRuntimeAvailable();
+      const offered = retryToolsReady?.kind === "ready" ? retryToolsReady.tools : mcpDefinitions;
       turnRef.current = {
         config,
         engine: engine ? structuredClone(engine) : undefined,
@@ -308,9 +316,13 @@ export function useChatSend({
         baseUrl: baseUrl!, apiKey, model, sessionId,
         systemPrompt: activeThread?.systemPrompt.trim() || profile?.system_prompt.trim() || (activeThread?.useDefaultSystemPrompt === false ? "" : "You are a helpful assistant."),
         mediaBeforeText: activeThread?.mediaBeforeText === true,
-        tools: structuredClone(retryToolsReady?.kind === "ready" ? retryToolsReady.tools : mcpDefinitions),
+        tools: [...structuredClone(offered), ...(fileTools ? fileToolDefinitions() : []), ...(webTools ? webToolDefinitions() : [])],
         toolEntries: new Map(retryToolsReady?.kind === "ready" ? retryToolsReady.entries : mcpEntryByFunctionName),
         personalization: null,
+        threadId: activeThread?.id,
+        fileTools,
+        webTools,
+        toolRounds: 0,
       };
     }
     const turn = turnRef.current;
@@ -332,7 +344,7 @@ export function useChatSend({
     let awaitingTool = false;
     let assistantAppended = false;
     let replacedReply: Msg | undefined;
-    let skillFollowup: api.ChatMessage[] | null = null;
+    let toolBatch: ToolBatch | null = null;
     const skillIds = queued ? queued.skillIds.slice() : textOverride !== undefined || regenerate ? [] : selectedSkillIds.slice();
     // The composer stays editable during preparation. Clear only what this send
     // took from it, never a next message typed in the meantime.
@@ -357,7 +369,7 @@ export function useChatSend({
 
       if (!toolFollowup) {
         images = await prepareTurnMedia(turn, images, controller.signal);
-        await prepareTurnSkills(turn, skillIds, retry, failed, controller.signal, locale);
+        await prepareTurnSkills(turn, skillIds, retry, failed, controller.signal, locale, preferences?.personalization.autoSkills !== false);
       }
       const { documentContext, retrievalSources, retrievalCitations } = await retrieveTurnDocuments(turn, pendingDocuments, text, controller.signal);
       controller.signal.throwIfAborted();
@@ -393,7 +405,11 @@ export function useChatSend({
         const withoutDanglingAssistant = replaceAssistant ? current.slice(0, -1) : current;
         if (replaceAssistant && retry) replacedReply = last;
         // A reply is stamped when it finishes, so it carries no time while it streams.
-        const reply = { role: "assistant" as const, content: "", reasoning: "", model: turn.model, retry: retrySnapshot };
+        const reply = {
+          role: "assistant" as const, content: "", reasoning: "", model: turn.model, retry: retrySnapshot,
+          // A tool follow-up continues the same reply, so its tool rows stay with it.
+          ...(toolFollowup && replaceAssistant && last.tools?.length ? { tools: last.tools } : {}),
+        };
         if (toolFollowup) return [...withoutDanglingAssistant, reply];
         const previous = withoutDanglingAssistant[withoutDanglingAssistant.length - 1];
         // A saved snapshot always follows its own user bubble, whose stored copy may be shortened.
@@ -429,10 +445,10 @@ export function useChatSend({
       const responseMetrics = snapshotMetrics();
       reportCompletedChatTelemetry(turn.sessionId, responseMetrics);
 
-      const toolCall = streamRef.current.toolCalls[0];
+      const toolCalls = streamRef.current.toolCalls.filter((call): call is api.ChatToolCall => !!call);
       // A token limit may cut off a tool name or arguments even when the
       // partial JSON parses. Keep that response instead of offering execution.
-      if (toolCall && streamRef.current.finishReason !== 'length') {
+      if (toolCalls.length && streamRef.current.finishReason !== 'length') {
         const { assistant: toolCallAssistant, reasoning: toolCallReasoning } = streamRef.current;
         cancelScheduledRender();
         const finishedAt = Date.now();
@@ -445,25 +461,15 @@ export function useChatSend({
           return next;
         });
         setStreamingDraft(null);
-        if (toolCall.function.name === SKILL_TOOL_NAME && turn.personalization?.catalog.length && !turn.toolEntries.has(SKILL_TOOL_NAME)) {
-          // Reading a listed SKILL.md is read-only, so it runs without the MCP approval step.
-          setPhase("preparing");
-          const answer = await answerSkillToolCall(toolCall, turn.personalization);
-          controller.signal.throwIfAborted();
-          const followup: api.ChatMessage[] = [
-            ...bounded.messages,
-            { role: "assistant", content: "", tool_calls: [toolCall] },
-            { role: "tool", tool_call_id: toolCall.id, name: SKILL_TOOL_NAME, content: answer.content },
-          ];
-          const followupTokens = estimateChatTokens(followup);
-          if (!runtimeContext && followupTokens > maxContextTokens) throw new Error(pt("skillTooLarge", { name: answer.skill?.name ?? SKILL_TOOL_NAME, tokens: followupTokens, budget: maxContextTokens }));
-          skillFollowup = followup;
-          awaitingTool = true;
-          return;
-        }
-        setPendingToolCall(resolveDetectedToolCall(toolCall, turn.toolEntries));
+        // An MCP call to a tool the turn did not offer, or with arguments its
+        // schema rejects, fails the reply before anything runs.
+        for (const call of toolCalls) if (toolSource(call.function.name, turn) === "mcp") resolveDetectedToolCall(call, turn.toolEntries);
+        // Run once this request has settled; the batch then continues the reply.
+        toolBatch = {
+          history: bounded.messages, calls: toolCalls, next: 0, results: [], activityIds: [],
+          note: toolCallAssistant.trim(), runtimeContext, maxContextTokens,
+        };
         awaitingTool = true;
-        setPhase("idle");
         return;
       }
 
@@ -536,8 +542,8 @@ export function useChatSend({
         ctrlRef.current = null;
         setAborting(false);
         void store.refreshStatus();
-        // The read skill joins this turn's history and generation continues on the same snapshot.
-        if (skillFollowup) await send(false, skillFollowup);
+        // The tool results join this turn's history and generation continues on the same snapshot.
+        if (toolBatch) await runToolBatch(toolBatch);
       }
     }
   };

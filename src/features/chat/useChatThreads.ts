@@ -4,6 +4,8 @@ import { createChatThread, mergeHydratedWorkspace, threadMatchesQuery, titleFrom
 import { isPristineThread } from "./history/chatHistorySchema";
 import type { ChatHistoryMessage, ChatThread, ChatWorkspace, ChatWorkspaceClearDetail } from "../../shared/api/conversationTypes";
 import { removeDocumentVectorsForPaths } from "./context/documentIndex";
+import { chatWorkspaceForget } from "../../shared/api/chatTools";
+import { isNativeRuntimeAvailable } from "../../shared/api/transport";
 import { shouldConfirmDestructive } from "../../shared/config/preferences";
 import { trackInitialRead } from "../../shared/ui/initialLayout";
 import { displayChatTitle, isGeneratedChatTitle } from './history/chatThreadTitle';
@@ -185,15 +187,26 @@ export function useChatThreads({ phase, hasPendingTurn, requireIdle, onSwitchThr
     onSwitchThread();
   };
 
-  const newThread = () => {
-    // An untouched conversation already is a new one; opening it again beats
-    // creating a second copy that is indistinguishable from it.
-    const reusable = workspace.threads.find((item) => isPristineThread(item) && (!turnInProgress() || item.id !== msgsThreadId));
+  /** An untouched conversation in the same project, opened again instead of a copy. */
+  const reusableThread = (projectId?: string) => workspace.threads.find((item) => isPristineThread(item)
+    && item.projectId === projectId && (!turnInProgress() || item.id !== msgsThreadId));
+
+  /** An id no conversation uses yet, for linking a new one natively first. */
+  const nextThreadId = () => {
     const now = Date.now();
     let id = `thread-${now}`;
     let suffix = 1;
     while (workspace.threads.some((thread) => thread.id === id)) id = `thread-${now}-${suffix++}`;
-    const thread = reusable ?? createChatThread(now, id);
+    return id;
+  };
+
+  const newThread = ({ projectId, id }: { projectId?: string; id?: string } = {}) => {
+    // An untouched conversation already is a new one; opening it again beats
+    // creating a second copy that is indistinguishable from it.
+    const reusable = id ? undefined : reusableThread(projectId);
+    const now = Date.now();
+    const created = createChatThread(now, id ?? nextThreadId());
+    const thread = reusable ?? (projectId ? { ...created, projectId } : created);
     setWorkspace((current) => {
       const kept = current.threads.filter(keeping(thread.id));
       return { activeThreadId: thread.id, threads: reusable ? kept : [thread, ...kept] };
@@ -222,6 +235,8 @@ export function useChatThreads({ phase, hasPendingTurn, requireIdle, onSwitchThr
     // for documents nothing else references any more.
     const orphaned = orphanedDocumentPaths(thread, remaining);
     if (orphaned.length > 0) void removeDocumentVectorsForPaths(orphaned).catch(() => undefined);
+    // Its project link and mode go with it; the folder itself is never touched.
+    if (isNativeRuntimeAvailable()) void chatWorkspaceForget(thread.id).catch(() => undefined);
     if (thread.id !== workspace.activeThreadId) {
       setWorkspace((current) => ({ ...current, threads: remaining }));
       return;
@@ -232,6 +247,59 @@ export function useChatThreads({ phase, hasPendingTurn, requireIdle, onSwitchThr
     setMsgsThreadId(replacement.id);
     setBuffer(null);
     onSwitchThread();
+  };
+
+  /** Rename or pin any conversation from the sidebar, the live one included. */
+  const updateThread = (id: string, patch: Partial<Pick<ChatThread, "title" | "pinned">>) => {
+    setWorkspace((current) => ({
+      ...current,
+      threads: current.threads.map((thread) => {
+        if (thread.id !== id) return thread;
+        const next = { ...thread, ...patch };
+        if (patch.pinned === false) delete next.pinned;
+        return next;
+      }),
+    }));
+  };
+
+  /**
+   * A removed project's conversations become plain chats, or are deleted with
+   * it. Returns false, changing nothing, while one of them is taking a turn.
+   */
+  const releaseProject = (projectId: string, removeThreads: boolean) => {
+    const affected = workspace.threads.filter((thread) => thread.projectId === projectId);
+    if (affected.some((thread) => thread.id === msgsThreadId) && turnInProgress()) {
+      requireIdle();
+      return false;
+    }
+    if (!removeThreads) {
+      setWorkspace((current) => ({
+        ...current,
+        threads: current.threads.map((thread) => {
+          if (thread.projectId !== projectId) return thread;
+          const { projectId: _removed, ...rest } = thread;
+          return rest;
+        }),
+      }));
+      return true;
+    }
+    const removedIds = new Set(affected.map((thread) => thread.id));
+    const remaining = workspace.threads.filter((thread) => !removedIds.has(thread.id));
+    for (const thread of affected) {
+      const orphaned = orphanedDocumentPaths(thread, remaining);
+      if (orphaned.length > 0) void removeDocumentVectorsForPaths(orphaned).catch(() => undefined);
+      if (isNativeRuntimeAvailable()) void chatWorkspaceForget(thread.id).catch(() => undefined);
+    }
+    if (!removedIds.has(workspace.activeThreadId)) {
+      setWorkspace((current) => ({ ...current, threads: current.threads.filter((thread) => !removedIds.has(thread.id)) }));
+      return true;
+    }
+    const replacement = remaining[0] ?? createChatThread(Date.now(), nextThreadId());
+    setWorkspace({ activeThreadId: replacement.id, threads: remaining.length ? remaining : [replacement] });
+    setMsgsThreadId(replacement.id);
+    setBuffer(null);
+    onSwitchThread();
+    return true;
   };
 
   const updateActiveThread = (patch: Partial<Pick<ChatThread, "title" | "systemPrompt" | "useDefaultSystemPrompt" | "mediaBeforeText">>) => {
@@ -257,6 +325,7 @@ export function useChatThreads({ phase, hasPendingTurn, requireIdle, onSwitchThr
     saveFailed, retrySave: () => setSaveAttempt(attempt => attempt + 1),
     threadQuery, setThreadQuery, threadPanelOpen, setThreadPanelOpen,
     pendingDelete, setPendingDelete, visibleThreads,
-    selectThread, newThread, deleteThread, performDeleteThread, updateActiveThread,
+    selectThread, newThread, reusableThread, nextThreadId, deleteThread, performDeleteThread, updateActiveThread,
+    updateThread, releaseProject,
   };
 }

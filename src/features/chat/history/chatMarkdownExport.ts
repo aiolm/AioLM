@@ -1,6 +1,7 @@
 import type { ChatHistoryMessage } from "../../../shared/api/conversationTypes";
 import type { Locale } from "../../../shared/i18n/i18nCatalog";
 import { normalizeDisplayPath, normalizeDisplayText } from "../../../shared/lib/displayPaths";
+import { chatToolCopy } from "../copy/chatToolCopy";
 
 const ROLE_LABELS: Record<Locale, { user: string; assistant: string; attachments: string }> = {
   en: { user: "User", assistant: "Assistant", attachments: "Attachments" },
@@ -31,6 +32,14 @@ export function formatConversationMarkdown(
     const lines = [`## ${roleHeading}${modelSuffix}`];
     if (attachmentNames.length > 0) {
       lines.push(`_${labels.attachments}: ${attachmentNames.join(", ")}_`);
+    }
+    // Tool calls read as a list, with the text written before each batch.
+    for (const row of message.role === "assistant" ? message.tools ?? [] : []) {
+      const copy = chatToolCopy[locale] ?? chatToolCopy.en;
+      if (row.note?.trim()) lines.push(row.note.trim());
+      const name = row.source === "skill" ? copy.readSkill : row.source === "mcp" ? copy.mcpTool : copy.toolNames[row.name] ?? row.name;
+      const target = row.summary ? ` \`${normalizeDisplayText(row.summary).replace(/`/g, "'")}\`` : "";
+      lines.push(`- ${name}${target} · ${copy.status[row.status]}`);
     }
     const body = message.content.trim();
     if (body) lines.push(body);

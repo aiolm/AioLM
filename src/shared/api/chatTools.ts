@@ -1,0 +1,98 @@
+import { invoke } from "./transport.ts";
+
+/** How freely a conversation's built-in tools run; enforced natively. */
+export type ChatToolAccessMode = "ask" | "workspace" | "full";
+
+/** A folder the user added as a project; conversations started in it work there. */
+export interface ChatProject {
+  id: string;
+  name: string;
+  path: string;
+  /** False once the folder was moved or deleted. */
+  exists: boolean;
+  /** The mode new conversations in the project start with; never `full`. */
+  defaultMode: ChatToolAccessMode;
+}
+
+/** A conversation's project folder as the native side keeps it. */
+export interface ChatWorkspaceInfo {
+  projectId: string;
+  path: string;
+  name: string;
+  mode: ChatToolAccessMode;
+}
+
+/** What the approval card shows for a call waiting on the user. */
+export interface ChatToolApprovalRequest {
+  access: "read" | "write" | "execute";
+  path: string;
+  outside: boolean;
+  exists: boolean;
+  mode: ChatToolAccessMode;
+  /** What "keep allowing in this conversation" would allow; absent when it is not offered. */
+  keep?: ChatToolKeepOffer;
+}
+
+/** A rule kept in memory for one conversation: reads in a folder, or commands with a given start. */
+export type ChatToolKeepOffer =
+  | { kind: "read_folder"; path: string }
+  | { kind: "command"; prefix: string; exact: boolean };
+
+export type ChatToolOutcome =
+  | { status: "approval_required"; request: ChatToolApprovalRequest }
+  | { status: "done"; content: string; files?: string[]; exit_code?: number; timed_out?: boolean; duration_ms?: number };
+
+export const chatProjects = () => invoke<ChatProject[]>("chat_projects");
+/** Opens the native folder picker; `null` when cancelled. A folder added before returns its project. */
+export const chatProjectAdd = () => invoke<ChatProject | null>("chat_project_add");
+export const chatProjectRename = (projectId: string, name: string) => invoke<ChatProject>("chat_project_rename", { projectId, name });
+/** Raising the default asks natively first and rejects as `denied` when declined. */
+export const chatProjectSetDefaultMode = (projectId: string, mode: ChatToolAccessMode) =>
+  invoke<ChatProject>("chat_project_set_default_mode", { projectId, mode });
+/** The project's conversations lose the folder; the folder itself is untouched. */
+/** Arrange the projects; `projectIds` names every project once. */
+export const chatProjectReorder = (projectIds: string[]) => invoke<ChatProject[]>("chat_project_reorder", { projectIds });
+export const chatProjectRemove = (projectId: string) => invoke<void>("chat_project_remove", { projectId });
+export const chatWorkspaceInfo = (threadId: string) => invoke<ChatWorkspaceInfo | null>("chat_workspace_info", { threadId });
+/** Start a conversation in a project, by id only. */
+export const chatWorkspaceUse = (threadId: string, projectId: string) => invoke<ChatWorkspaceInfo>("chat_workspace_use", { threadId, projectId });
+/** Save Markdown through the native save dialog; `false` when cancelled. */
+export const chatExportMarkdown = (contents: string, title: string) => invoke<boolean>("chat_export_markdown", { contents, title });
+/** Raising the mode asks natively first and rejects as `denied` when declined. */
+export const chatWorkspaceSetMode = (threadId: string, mode: ChatToolAccessMode) =>
+  invoke<ChatWorkspaceInfo>("chat_workspace_set_mode", { threadId, mode });
+/** Forgets a deleted conversation's project and mode; the folder is untouched. */
+export const chatWorkspaceForget = (threadId: string) => invoke<void>("chat_workspace_forget", { threadId });
+/**
+ * Runs one built-in tool call. `confirmed` carries the in-app approval; a call
+ * that needs approval still asks natively. `keep` asks to keep allowing calls
+ * like it in this conversation, which the native prompt names before it applies.
+ * Stop it with `mcpCancelToolCall(callId)`.
+ */
+export const chatToolCall = (threadId: string, name: string, argumentsValue: Record<string, unknown>, callId: string, confirmed: boolean, keep = false) =>
+  invoke<ChatToolOutcome>("chat_tool_call", { threadId, name, arguments: argumentsValue, callId, confirmed, keep });
+
+export type ChatWebProvider = "duckduckgo" | "brave" | "tavily" | "searxng";
+
+/** Web search settings as the native side keeps them; keys themselves never leave it. */
+export interface ChatWebSettings {
+  enabled: boolean;
+  provider: ChatWebProvider;
+  searxngUrl: string | null;
+  /** Providers with an API key in the system credential store. */
+  keys: string[];
+}
+
+export interface ChatWebOutcome {
+  content: string;
+  links: { title: string; url: string }[];
+}
+
+export const chatWebSettings = () => invoke<ChatWebSettings>("chat_web_settings");
+export const chatWebUpdateSettings = (enabled: boolean, provider: ChatWebProvider, searxngUrl: string | null) =>
+  invoke<ChatWebSettings>("chat_web_update_settings", { enabled, provider, searxngUrl });
+export const chatWebSetKey = (provider: ChatWebProvider, key: string) => invoke<ChatWebSettings>("chat_web_set_key", { provider, key });
+export const chatWebClearKey = (provider: ChatWebProvider) => invoke<ChatWebSettings>("chat_web_clear_key", { provider });
+/** Runs one web search or page read; refused natively while web search is off. Stop it with `mcpCancelToolCall(callId)`. */
+export const chatWebCall = (name: string, argumentsValue: Record<string, unknown>, callId: string) =>
+  invoke<ChatWebOutcome>("chat_web_call", { name, arguments: argumentsValue, callId });

@@ -103,7 +103,7 @@ pub(super) fn listed_skill(
     source: Source,
     id: &str,
     [agents, aiolm]: &[Vec<(String, PathBuf)>; 2],
-) -> Option<(ChatSkill, String)> {
+) -> Option<(ChatSkill, String, PathBuf)> {
     let own = match source {
         Source::Agents => agents,
         Source::Aiolm => aiolm,
@@ -122,7 +122,7 @@ pub(super) fn listed_skill(
             .is_ok_and(|text| metadata(&text).is_ok_and(|(name, _)| name == skill.name))
     };
     let taken = own[..position].iter().chain(replacing).any(takes_name);
-    (!taken).then_some((skill, text))
+    (!taken).then_some((skill, text, folder.clone()))
 }
 
 /// Direct subfolders of `<root>/skills`, sorted by name. Linked folders are

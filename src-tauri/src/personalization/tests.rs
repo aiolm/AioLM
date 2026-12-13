@@ -906,3 +906,24 @@ fn a_linked_skill_folder_loads_but_its_skill_md_cannot_point_outside_it() {
     assert!(loaded.warnings[0].contains("outside its skill folder"));
     assert!(read_skill(&fixture.roots, "agents:escape").is_err());
 }
+
+#[test]
+fn a_catalog_skill_shows_and_serves_the_files_it_ships() {
+    let fixture = Fixture::new();
+    fixture.skill(Source::Agents, "guided", "guided", "Uses its guides");
+    fixture.write(
+        Source::Agents,
+        "skills/guided/guides/css/grid.md",
+        "# Grid\n",
+    );
+    let id = skill_id(Source::Agents, "guided");
+    let read = read_skill(&fixture.roots, &id).unwrap();
+    assert_eq!(read.bundled, vec!["guides/ (1 file)"]);
+    assert_eq!(
+        read_bundled_file(&fixture.roots, &id, "guides/css/grid.md", None, None).unwrap(),
+        "     1\t# Grid\n"
+    );
+    // Only catalog ids reach the folder, and only paths inside it are read.
+    assert!(read_bundled_file(&fixture.roots, "agents:../guided", "guides", None, None).is_err());
+    assert!(read_bundled_file(&fixture.roots, &id, "../guided/SKILL.md", None, None).is_err());
+}

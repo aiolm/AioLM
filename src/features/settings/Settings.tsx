@@ -483,7 +483,9 @@ export default function SettingsPanel({ preferences, update, reset, store, updat
         </Group>}
         {(normalizedQuery || section === "personalization") && <Group id="personalization" title={personalizationCopy.title}>
           <PersonalizationSettings editor={personalization} query={normalizedQuery} instructionSources={preferences.personalization.instructionSources}
-            onInstructionSourcesChange={instructionSources => patch({ personalization: { ...preferences.personalization, instructionSources } })} />
+            onInstructionSourcesChange={instructionSources => patch({ personalization: { ...preferences.personalization, instructionSources } })}
+            autoSkills={preferences.personalization.autoSkills}
+            onAutoSkillsChange={autoSkills => patch({ personalization: { ...preferences.personalization, autoSkills } })} />
         </Group>}
         {(normalizedQuery || section === "notifications") && <Group id="notifications" title={prefCopy.notifications}>
           <NotificationSettings preferences={preferences} patch={patch} />

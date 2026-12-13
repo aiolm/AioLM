@@ -4,6 +4,7 @@ import type { StreamMetrics, StreamTimings, StreamUsage } from "../../../shared/
 import type { ResponseMetrics } from "../../../shared/lib/metrics";
 import type { TurnPersonalization } from "../context/chatPersonalization";
 import type { ChatRetryTool } from "../../../shared/api/conversationTypes";
+import type { ChatToolApprovalRequest } from "../../../shared/api/chatTools";
 
 export type ChatPhase = "idle" | "preparing" | "prefill" | "decoding";
 
@@ -49,10 +50,45 @@ export interface StreamingDraft {
   metrics?: ResponseMetrics;
 }
 
-export interface PendingToolCall {
+/** An MCP call waiting for approval; every MCP call asks. */
+export interface PendingMcpToolCall {
+  kind?: "mcp";
   serverId: string;
   serverName: string;
   toolName: string;
   call: api.ChatToolCall;
   argumentsValue: Record<string, unknown>;
+}
+
+/** A built-in file or command call the native side asked to approve. */
+export interface PendingBuiltinToolCall {
+  kind: "builtin";
+  toolName: string;
+  call: api.ChatToolCall;
+  argumentsValue: Record<string, unknown>;
+  request: ChatToolApprovalRequest;
+}
+
+export type PendingToolCall = PendingMcpToolCall | PendingBuiltinToolCall;
+
+/**
+ * The tool calls of one model response, run in order. A call that waits for
+ * approval pauses the batch; the rest run once it is answered.
+ */
+export interface ToolBatch {
+  /** The request history the calls answer, before the assistant's tool calls. */
+  history: api.ChatMessage[];
+  calls: api.ChatToolCall[];
+  /** The next call to run. */
+  next: number;
+  /** One `tool` message per finished call, in call order. */
+  results: api.ChatMessage[];
+  /** The activity row of each call, by call position. */
+  activityIds: string[];
+  /** What the model wrote before the calls; shown on the first row. */
+  note: string;
+  /** The skill a call read, named if its result overflows the budget. */
+  skillName?: string;
+  runtimeContext: boolean;
+  maxContextTokens: number;
 }

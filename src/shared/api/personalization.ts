@@ -35,6 +35,8 @@ export interface ChatPersonalization {
 export interface SkillContent {
   skill: ChatSkill;
   content: string;
+  /** Top-level files and folders the skill ships besides SKILL.md, such as `guides/ (194 files)`. */
+  bundled?: string[];
 }
 
 /** Window event the settings UI dispatches after a successful save so the chat reloads. */
@@ -49,6 +51,9 @@ export function getChatPersonalization(): Promise<ChatPersonalization> {
 }
 
 export const readSkill = (id: string) => invoke<SkillContent>("personalization_read_skill", { id });
+/** Lists a folder or reads a file inside a catalog skill's folder, as numbered lines; read-only. */
+export const readSkillFile = (id: string, path: string, offset?: number, limit?: number) =>
+  invoke<string>("personalization_read_skill_file", { id, path, offset: offset ?? null, limit: limit ?? null });
 
 export const readAgentsFile = (source: PersonalizationSource) =>
   invoke<AgentInstructionsFile>("personalization_read_agents", { source });

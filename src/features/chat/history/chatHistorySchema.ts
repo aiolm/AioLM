@@ -1,6 +1,6 @@
 import type { ChatCitation, DocumentAttachment, ImageAttachment } from "../../../shared/api/mediaTypes.ts";
 import type { ChatContentPart, ChatMessage as ChatRequestMessage } from "../../../shared/api/types.ts";
-import type { ChatHistoryMessage, ChatRetryTool, ChatRetrySnapshot, ChatThread, ChatWorkspace } from "../../../shared/api/conversationTypes.ts";
+import type { ChatHistoryMessage, ChatRetryTool, ChatRetrySnapshot, ChatThread, ChatToolActivity, ChatToolActivityStatus, ChatToolLink, ChatWorkspace } from "../../../shared/api/conversationTypes.ts";
 import { sanitizeResponseMetrics } from "../../../shared/lib/metrics.ts";
 import { copyMediaPreparation, validMediaPreparation } from '../media/mediaPreparationHistory.ts';
 import { validMessageTime } from '../messageTime.ts';
@@ -28,6 +28,59 @@ const NATIVE_PERSIST_LIMITS: PersistLimits = {
   text: Infinity, reasoning: Infinity, messages: Infinity, attachments: Infinity, document: Infinity, citations: Infinity,
 };
 const persistLimits = (nativeRuntime: boolean) => nativeRuntime ? NATIVE_PERSIST_LIMITS : BROWSER_PERSIST_LIMITS;
+
+/** Tool rows keep the start of each result; the model never reads them back. */
+const TOOL_OUTPUT_LIMIT = 8 * 1024;
+const TOOL_ACTIVITY_LIMIT = 100;
+const TOOL_SOURCES = new Set<string>(["builtin", "web", "mcp", "skill"]);
+const TOOL_STATUSES = new Set<string>(["running", "waiting", "done", "failed", "rejected", "cancelled"]);
+
+const shortText = (value: unknown, limit: number): string | undefined =>
+  typeof value === "string" && value ? value.slice(0, limit) : undefined;
+
+const shortStrings = (value: unknown, count: number, limit: number): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && !!item).slice(0, count).map(item => item.slice(0, limit)) : [];
+
+function toolLinks(value: unknown): ChatToolLink[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((link): ChatToolLink[] => isRecord(link) && typeof link.url === "string" && /^https?:\/\//i.test(link.url)
+    ? [{ url: link.url.slice(0, 2048), title: typeof link.title === "string" && link.title ? link.title.slice(0, 512) : link.url.slice(0, 512) }]
+    : []).slice(0, 50);
+}
+
+/**
+ * Saved tool rows, with anything unreadable dropped. A row still running or
+ * waiting when the conversation was saved can no longer finish, so it reads
+ * as stopped.
+ */
+export function sanitizeToolActivities(value: unknown): ChatToolActivity[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const rows = value.slice(0, TOOL_ACTIVITY_LIMIT).flatMap((item): ChatToolActivity[] => {
+    if (!isRecord(item)) return [];
+    const { id, name, source, summary, status } = item;
+    if (typeof id !== "string" || typeof name !== "string" || typeof summary !== "string") return [];
+    if (typeof source !== "string" || !TOOL_SOURCES.has(source) || typeof status !== "string" || !TOOL_STATUSES.has(status)) return [];
+    const settled = (status === "running" || status === "waiting" ? "cancelled" : status) as ChatToolActivityStatus;
+    const row: ChatToolActivity = {
+      id: id.slice(0, 256), name: name.slice(0, 256), source: source as ChatToolActivity["source"], summary: summary.slice(0, 2048), status: settled,
+    };
+    if (typeof item.startedAt === "number" && Number.isFinite(item.startedAt)) row.startedAt = item.startedAt;
+    if (typeof item.durationMs === "number" && Number.isFinite(item.durationMs) && item.durationMs >= 0) row.durationMs = item.durationMs;
+    if (typeof item.exitCode === "number" && Number.isInteger(item.exitCode)) row.exitCode = item.exitCode;
+    const output = shortText(item.output, TOOL_OUTPUT_LIMIT);
+    if (output) row.output = output;
+    const error = shortText(item.error, 2048);
+    if (error) row.error = error;
+    const note = shortText(item.note, TOOL_OUTPUT_LIMIT);
+    if (note) row.note = note;
+    const files = shortStrings(item.files, 50, 4096);
+    if (files.length) row.files = files;
+    const links = toolLinks(item.links);
+    if (links.length) row.links = links;
+    return [row];
+  });
+  return rows.length ? rows : undefined;
+}
 
 function sanitizeSessionId(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined;
@@ -126,6 +179,11 @@ function validMessage(value: unknown): value is ChatHistoryMessage {
     && (message.citations === undefined || (Array.isArray(message.citations) && message.citations.every(validCitation)));
 }
 
+/** Project ids are native ids: short, plain characters only. */
+function validProjectId(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value);
+}
+
 export function normalizeThread(value: unknown): ChatThread | null {
   if (value === null || typeof value !== "object") return null;
   const thread = value as Partial<ChatThread>;
@@ -139,9 +197,17 @@ export function normalizeThread(value: unknown): ChatThread | null {
     ...(thread.useDefaultSystemPrompt === false ? { useDefaultSystemPrompt: false } : {}),
     ...(thread.mediaBeforeText === true ? { mediaBeforeText: true } : {}),
     ...(sessionId ? { sessionId } : {}),
+    ...(validProjectId(thread.projectId) ? { projectId: thread.projectId } : {}),
+    ...(thread.pinned === true ? { pinned: true } : {}),
     createdAt: typeof thread.createdAt === "number" ? thread.createdAt : Date.now(),
     updatedAt: typeof thread.updatedAt === "number" ? thread.updatedAt : Date.now(),
-    messages: thread.messages,
+    // Tool rows are display data: an unreadable one is dropped, not the conversation.
+    messages: thread.messages.map((message) => {
+      if (message.tools === undefined) return message;
+      const { tools: saved, ...rest } = message;
+      const tools = sanitizeToolActivities(saved);
+      return tools ? { ...rest, tools } : rest;
+    }),
   };
 }
 
@@ -208,6 +274,10 @@ export function safeThread(thread: ChatThread, nativeRuntime: boolean): ChatThre
         }));
       }
       if (message.citations !== undefined) safeMessage.citations = message.citations.slice(0, limits.citations);
+      if (message.role === "assistant") {
+        const tools = sanitizeToolActivities(message.tools);
+        if (tools) safeMessage.tools = tools;
+      }
       const metrics = sanitizeResponseMetrics(message.metrics);
       if (metrics) safeMessage.metrics = metrics;
       // Only the last reply can be retried; an earlier snapshot is superseded.
@@ -234,6 +304,7 @@ export function isPristineThread(thread: ChatThread): boolean {
     && !thread.systemPrompt.trim()
     && thread.useDefaultSystemPrompt !== false
     && thread.mediaBeforeText !== true
+    && thread.pinned !== true
     && thread.title === "New conversation";
 }
 

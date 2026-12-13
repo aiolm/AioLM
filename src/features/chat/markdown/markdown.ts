@@ -14,7 +14,13 @@ export type Inline =
   | { kind: "strong"; children: Inline[] }
   | { kind: "em"; children: Inline[] }
   | { kind: "del"; children: Inline[] }
-  | { kind: "link"; href: string; children: Inline[] };
+  | { kind: "link"; href: string; children: Inline[] }
+  /**
+   * A local file the answer points at. `code` marks one written as inline
+   * code, which keeps its code styling; a relative path needs the
+   * conversation's work folder to resolve against.
+   */
+  | { kind: "file"; path: string; line?: number; code: boolean; children: Inline[] };
 
 export type Alignment = "left" | "center" | "right";
 
@@ -36,6 +42,74 @@ const ITEM = /^( *)([-*+]|\d{1,9}[.)])[ \t]+(.*)$/;
 const WORD = /[\p{L}\p{N}]/u;
 /** Only schemes a local chat has any business following. */
 const SAFE_HREF = /^(?:https?:\/\/|mailto:)[^\s]+$/i;
+/** A bare web address in running text; trailing punctuation is trimmed after. */
+const BARE_URL = /^https?:\/\/[^\s<>"'`]+/i;
+const WINDOWS_ABSOLUTE = /^(?:[A-Za-z]:[\\/]|\\\\[^\\/\s]+[\\/])/;
+/**
+ * Absolute POSIX paths are recognized only under the usual top-level folders,
+ * so the path part of a URL or an API route (`/v1/chat`) does not become a file.
+ */
+const POSIX_ABSOLUTE = /^\/(?:home|Users|tmp|var|etc|opt|usr|mnt|srv|media|root|private|Volumes|Library|Applications|System|nix|run|data|workspaces?)(?:\/|$)/;
+/** A relative path needs a folder separator and a file extension to count. */
+const RELATIVE_FILE = /^(?:\.{1,2}[\\/])?(?:[^\s\\/:*?"<>|]+[\\/])+[^\s\\/:*?"<>|]*\.[A-Za-z0-9]{1,10}$/;
+const LINE_SUFFIX = /(?::(\d{1,7})(?::\d{1,7})?|#L(\d{1,7})(?:-L?\d{1,7})?)$/;
+
+/**
+ * The file a link target or inline code names, or `null` when it does not
+ * look like a local path. `file://` URLs are decoded to their path.
+ */
+export function fileReference(raw: string): { path: string; line?: number } | null {
+  let value = raw.trim();
+  if (!value || value.length > 1024 || /[\n\r\0]/.test(value)) return null;
+  if (/^file:\/\//i.test(value)) {
+    try {
+      const url = new URL(value);
+      if (url.host && url.host !== "localhost") return null;
+      let path = decodeURIComponent(url.pathname);
+      if (/^\/[A-Za-z]:\//.test(path)) path = path.slice(1);
+      return path && path !== "/" ? { path } : null;
+    } catch {
+      return null;
+    }
+  }
+  // Any other scheme (`https:`, `vscode:`) is not a local path; a drive letter is.
+  if (/^[A-Za-z][A-Za-z0-9+.-]+:/.test(value)) return null;
+  let line: number | undefined;
+  const suffix = LINE_SUFFIX.exec(value);
+  if (suffix) {
+    line = Number.parseInt(suffix[1] ?? suffix[2] ?? "", 10);
+    value = value.slice(0, suffix.index);
+  }
+  const isPath = WINDOWS_ABSOLUTE.test(value)
+    || POSIX_ABSOLUTE.test(value)
+    || /^~[\\/]./.test(value)
+    || (!value.startsWith("@") && !value.startsWith("/") && RELATIVE_FILE.test(value));
+  if (!isPath) return null;
+  return line === undefined || !Number.isFinite(line) ? { path: value } : { path: value, line };
+}
+
+/** Whether a path resolves only against a work folder. */
+export function isRelativeFilePath(path: string): boolean {
+  return !WINDOWS_ABSOLUTE.test(path) && !path.startsWith("/") && !/^~(?:[\\/]|$)/.test(path);
+}
+
+const CLOSING_PAIRS: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
+
+/** Drops sentence punctuation and unmatched closing brackets from a bare URL. */
+function trimBareUrl(url: string): string {
+  let end = url.length;
+  while (end > 0) {
+    const last = url.charAt(end - 1);
+    if (".,;:!?*_~'\"".includes(last)) { end -= 1; continue; }
+    const open = CLOSING_PAIRS[last];
+    if (open) {
+      const body = url.slice(0, end);
+      if (body.split(last).length > body.split(open).length) { end -= 1; continue; }
+    }
+    break;
+  }
+  return url.slice(0, end);
+}
 
 function startsBlock(line: string): boolean {
   return FENCE.test(line) || HEADING.test(line) || RULE.test(line) || QUOTE.test(line) || ITEM.test(line);
@@ -283,22 +357,52 @@ export function parseInline(source: string): Inline[] {
       const close = source.indexOf(run, at + run.length);
       if (close !== -1) {
         flush();
-        nodes.push({ kind: "code", value: source.slice(at + run.length, close).trim() });
+        const value = source.slice(at + run.length, close).trim();
+        const file = fileReference(value);
+        nodes.push(file ? { kind: "file", ...file, code: true, children: [{ kind: "text", value }] } : { kind: "code", value });
         at = close + run.length;
         continue;
       }
     }
 
     if (character === "[") {
-      const link = /^\[([^\][]*)\]\(\s*([^\s)]*)\s*\)/.exec(rest);
+      // `<...>` destinations may hold spaces, as Windows paths often do.
+      const link = /^\[([^\][]*)\]\(\s*(?:<([^<>\n]*)>|([^\s)]*))\s*\)/.exec(rest);
       if (link) {
         flush();
         // An unfollowable scheme keeps its markdown text rather than becoming a
         // link the app would refuse to open anyway.
-        const [, label = "", href = ""] = link;
-        if (SAFE_HREF.test(href)) nodes.push({ kind: "link", href, children: parseInline(label) });
+        const [, label = "", bracketed, plain] = link;
+        const href = bracketed ?? plain ?? "";
+        const file = SAFE_HREF.test(href) ? null : fileReference(href);
+        if (file) nodes.push({ kind: "file", ...file, code: false, children: parseInline(label || file.path) });
+        else if (SAFE_HREF.test(href)) nodes.push({ kind: "link", href, children: parseInline(label) });
         else nodes.push({ kind: "text", value: link[0] });
         at += link[0].length;
+        continue;
+      }
+    }
+
+    if (character === "<") {
+      const autolink = /^<((?:https?:\/\/|mailto:)[^\s<>]+)>/i.exec(rest);
+      if (autolink) {
+        flush();
+        const href = autolink[1]!;
+        nodes.push({ kind: "link", href, children: [{ kind: "text", value: href }] });
+        at += autolink[0].length;
+        continue;
+      }
+    }
+
+    // A bare address starts a link only at a word boundary, so `xhttps://`
+    // or a path segment never does.
+    if ((character === "h" || character === "H") && (at === 0 || !/[\p{L}\p{N}/]/u.test(source.charAt(at - 1)))) {
+      const bare = BARE_URL.exec(rest);
+      const href = bare ? trimBareUrl(bare[0]) : "";
+      if (/^https?:\/\/[^/?#\s]+/i.test(href)) {
+        flush();
+        nodes.push({ kind: "link", href, children: [{ kind: "text", value: href }] });
+        at += href.length;
         continue;
       }
     }

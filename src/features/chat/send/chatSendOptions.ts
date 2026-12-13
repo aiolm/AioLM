@@ -21,6 +21,10 @@ interface UseChatSendOptions {
   modelProfile?: ModelProfile | null;
   sessionId?: string;
   preferences?: AppPreferences;
+  /** Web search is turned on natively, so its tools are offered. */
+  webTools?: boolean;
+  /** Whether the conversation has a work folder for the file and command tools. */
+  fileTools?: boolean;
   baseUrl: string | null;
   apiKey: string;
   model: string;
@@ -61,6 +65,14 @@ export interface ChatTurnSnapshot {
   mediaBeforeText: boolean;
   tools: api.ChatToolDefinition[];
   toolEntries: Map<string, ChatMcpTool>;
+  /** The conversation the turn belongs to; built-in tools run against its work folder. */
+  threadId?: string;
+  /** The file and command tools were offered with this turn. */
+  fileTools: boolean;
+  /** Web search and page reading were offered with this turn. */
+  webTools: boolean;
+  /** Tool rounds this turn has run, so a looping model is stopped. */
+  toolRounds: number;
   /** Loaded once per new user turn; follow-ups and retries reuse it unchanged. */
   personalization: TurnPersonalization | null;
 }
