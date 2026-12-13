@@ -78,8 +78,8 @@ export function summaryModelBadges(badges: ModelBadge[], people: ReturnType<type
   }).sort((a, b) => priority(a) - priority(b)).slice(0, 5);
 }
 
-/** Fit a prefix into two rows, reserving space for the omitted-information count. */
-export function fittingModelBadgeCount(width: number, badgeWidths: number[], moreWidth: number, total: number, gap = 4): number {
+/** Fit a prefix into the allowed rows, reserving space for the omitted-information count. */
+export function fittingModelBadgeCount(width: number, badgeWidths: number[], moreWidth: number, total: number, gap = 4, maxRows = 2): number {
   if (width <= 0) return badgeWidths.length;
   for (let count = badgeWidths.length; count >= 0; count--) {
     const widths = badgeWidths.slice(0, count);
@@ -91,7 +91,7 @@ export function fittingModelBadgeCount(width: number, badgeWidths: number[], mor
       if (used && used + gap + size > width) { rows++; used = size; }
       else used += (used ? gap : 0) + size;
     }
-    if (rows <= 2) return count;
+    if (rows <= maxRows) return count;
   }
   return 0;
 }
@@ -105,7 +105,7 @@ function ModelBadgeItem({ badge }: { badge: ModelBadge }) {
   </Badge>;
 }
 
-function CompactModelBadges({ badges, total }: { badges: ModelBadge[]; total: number }) {
+function CompactModelBadges({ badges, total, rows }: { badges: ModelBadge[]; total: number; rows: number }) {
   const { t, locale } = useI18n();
   const measure = useRef<HTMLSpanElement>(null);
   const [fit, setFit] = useState<{ signature: string; count: number }>();
@@ -119,7 +119,7 @@ function CompactModelBadges({ badges, total }: { badges: ModelBadge[]; total: nu
     const update = () => {
       const widths = items.map(item => item.getBoundingClientRect().width);
       const gap = Number.parseFloat(getComputedStyle(node).columnGap) || 0;
-      const next = fittingModelBadgeCount(node.getBoundingClientRect().width, widths.slice(0, -1), widths.at(-1) ?? 0, total, gap);
+      const next = fittingModelBadgeCount(node.getBoundingClientRect().width, widths.slice(0, -1), widths.at(-1) ?? 0, total, gap, rows);
       setFit(previous => previous?.signature === signature && previous.count === next ? previous : { signature, count: next });
     };
     update();
@@ -131,7 +131,7 @@ function CompactModelBadges({ badges, total }: { badges: ModelBadge[]; total: nu
     observer.observe(node);
     for (const item of items) observer.observe(item);
     return () => observer.disconnect();
-  }, [signature, total, locale]);
+  }, [signature, total, rows, locale]);
   if (!total) return null;
   return <span className="model-badge-summary">
     <span className="model-badges">{badges.slice(0, count).map(badge => <ModelBadgeItem key={`${badge.kind}:${badge.value}`} badge={badge} />)}
@@ -144,8 +144,10 @@ function CompactModelBadges({ badges, total }: { badges: ModelBadge[]; total: nu
   </span>;
 }
 
-export default function ModelBadges({ model, metadata, artifact, localPath, tags, repository, mode = 'compact' }: {
+export default function ModelBadges({ model, metadata, artifact, localPath, tags, repository, mode = 'compact', rows = 2 }: {
   model: string; metadata?: ModelMetadata; artifact?: ModelArtifact; localPath?: string; tags?: string[]; repository?: string; mode?: 'compact' | 'detail';
+  /** Most rows the badge summary may wrap to before the rest collapse into the omitted count. */
+  rows?: number;
 }) {
   const { t, locale } = useI18n();
   const visible = useVisibleModelMetadata(metadata || artifact && artifact.format !== 'gguf' ? undefined : localPath);
@@ -161,7 +163,7 @@ export default function ModelBadges({ model, metadata, artifact, localPath, tags
     return localPath ? <span ref={visible.ref} className="sr-only" aria-hidden="true" /> : null;
   }
   const summary = <><ModelPublisher metadata={details} repository={repository ?? artifact?.repository} compact />
-    <CompactModelBadges badges={summaryModelBadges(badges, people)} total={badges.length + Math.max(0, people.length - 1)} /></>;
+    <CompactModelBadges badges={summaryModelBadges(badges, people)} total={badges.length + Math.max(0, people.length - 1)} rows={rows} /></>;
   if (mode === 'compact') return <span ref={visible.ref} className="model-information model-information--compact">{summary}</span>;
   return <div ref={node => { visible.ref.current = node; }} className="model-information model-information--detail">{summary}
     {(badges.length > 0 || people.length > 1) && <details className="model-metadata-details">

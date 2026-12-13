@@ -171,10 +171,9 @@
 .models-panel .models-model-name {
   grid-area: name;
   display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
   min-height: auto;
   padding: 2px 0;
   background: transparent;
@@ -185,15 +184,30 @@
   padding-inline-start: 0;
 }
 
+/* The publisher and the badges share one row under the name; the badge summary
+   measures the width left after the publisher and folds the rest into its count. */
 .models-panel .models-model-name > .model-information--compact {
-  inline-size: auto;
-  flex: 1 1 14rem;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  inline-size: 100%;
   min-inline-size: 0;
-  max-inline-size: 100%;
 }
 
 .models-panel .models-model-name .model-publishers {
-  margin-block-start: 0;
+  flex: 0 1 auto;
+  max-inline-size: 50%;
+  margin-block: 0;
+}
+
+.models-panel .models-model-name .model-badge-summary {
+  flex: 1 1 0;
+  min-inline-size: 0;
+}
+
+.models-panel .models-model-name .model-badges {
+  margin-block: 0;
 }
 
 .models-model-title {

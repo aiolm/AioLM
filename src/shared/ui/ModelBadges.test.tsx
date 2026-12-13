@@ -84,6 +84,12 @@ describe('model metadata badges', () => {
     expect(fittingModelBadgeCount(30, widths, 50, 9)).toBe(1);
     expect(fittingModelBadgeCount(90, [70, 70], 50, 2)).toBe(2);
   });
+  it('keeps a single-row summary to what fits beside the omitted count', () => {
+    const widths = [70, 70, 70, 70, 70];
+    expect(fittingModelBadgeCount(500, widths, 50, 9, 4, 1)).toBe(5);
+    expect(fittingModelBadgeCount(250, widths, 50, 9, 4, 1)).toBe(2);
+    expect(fittingModelBadgeCount(90, widths, 50, 9, 4, 1)).toBe(0);
+  });
   it('exposes the complete long values and attribution in a collapsible detail view', () => {
     const { container } = render(<I18nProvider initialLocale="ko"><ModelBadges mode="detail" model="Qwen3-8B-Q4_K_M.gguf"
       repository="community/model" metadata={{ author: 'Original Team', architecture: 'qwen3', context_length: 32768 }}
