@@ -1240,6 +1240,45 @@ summary.chat-tool-row-head:focus-visible {
   max-width: 100%;
 }
 
+.chat-response-metrics-requests {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* Opened, the per-request list takes its own line under the totals. */
+.chat-response-metrics-requests[open] {
+  flex-basis: 100%;
+}
+
+.chat-response-metrics-requests > summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.chat-response-metrics-requests > summary:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+
+.chat-response-metrics-requests > ol {
+  display: grid;
+  gap: 2px;
+  margin: 2px 0 0;
+  padding-inline-start: 12px;
+  list-style: none;
+}
+
+.chat-response-metrics-requests > ol > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  min-width: 0;
+}
+
+.chat-response-metrics-request-label {
+  font-weight: 600;
+}
+
 .chat-markdown,
 .chat-plain-text {
   line-height: var(--chat-prose-leading, 1.7);

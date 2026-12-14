@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { StreamTimings, StreamUsage } from "../api/sse";
-import { buildResponseMetrics, sanitizeResponseMetrics } from "./metrics";
+import { buildResponseMetrics, combineResponseMetrics, sanitizeResponseMetrics, type ResponseMetrics } from "./metrics";
 
 describe("response metrics", () => {
   it("keeps server phase counts and rates separate from client request time", () => {
@@ -126,4 +126,70 @@ describe("persisted response metrics", () => {
       expect(sanitizeResponseMetrics(value)).toBeUndefined();
     },
   );
+});
+
+describe("reply metrics across tool-call requests", () => {
+  const toolRequest: ResponseMetrics = {
+    pp: { tokens: 1000, durationMs: 500, tokensPerSecond: 2000 },
+    tg: { tokens: 40, durationMs: 800, tokensPerSecond: 50 },
+    preparationMs: 300, firstTokenMs: 520, requestMs: 1400, cachedTokens: 0, contextTokens: 1000,
+  };
+  const answerRequest: ResponseMetrics = {
+    pp: { tokens: 200, durationMs: 400, tokensPerSecond: 500 },
+    tg: { tokens: 60, durationMs: 1200, tokensPerSecond: 50 },
+    preparationMs: 0, firstTokenMs: 410, requestMs: 1700, cachedTokens: 1040, contextTokens: 1240,
+  };
+
+  it("shows a single request exactly as measured, without a breakdown", () => {
+    expect(combineResponseMetrics([], toolRequest)).toEqual(toolRequest);
+    expect(combineResponseMetrics([toolRequest])).toEqual(toolRequest);
+    expect(combineResponseMetrics([])).toBeUndefined();
+  });
+
+  it("adds up counts and durations, weighs rates by tokens and keeps each request", () => {
+    expect(combineResponseMetrics([toolRequest, answerRequest])).toEqual({
+      pp: { tokens: 1200, durationMs: 900, tokensPerSecond: 1200 / 0.9 },
+      tg: { tokens: 100, durationMs: 2000, tokensPerSecond: 50 },
+      preparationMs: 300, firstTokenMs: 520, requestMs: 3100, cachedTokens: 1040, contextTokens: 1240,
+      requests: [toolRequest, answerRequest],
+    });
+  });
+
+  it("weighs each request by its own reported rate rather than its duration", () => {
+    // vLLM-style decode: 11 tokens timed over 10 intervals reports 10 tok/s over 1 s.
+    const combined = combineResponseMetrics([
+      { pp: {}, tg: { tokens: 11, durationMs: 1000, tokensPerSecond: 10 } },
+      { pp: {}, tg: { tokens: 0, durationMs: 0, tokensPerSecond: 0 } },
+    ]);
+    expect(combined?.tg).toEqual({ tokens: 11, durationMs: 1000, tokensPerSecond: 10 });
+  });
+
+  it("leaves a total unknown when a finished request did not report its part", () => {
+    const combined = combineResponseMetrics([{ ...toolRequest, pp: { tokens: 1000 } }, answerRequest]);
+    expect(combined?.pp).toEqual({ tokens: 1200 });
+    expect(combined?.tg).toEqual({ tokens: 100, durationMs: 2000, tokensPerSecond: 50 });
+  });
+
+  it("keeps earlier totals while the current request has not reported a phase yet", () => {
+    const waiting: ResponseMetrics = { pp: {}, tg: {}, preparationMs: 0, requestMs: 150 };
+    const combined = combineResponseMetrics([toolRequest], waiting);
+    expect(combined?.pp).toEqual(toolRequest.pp);
+    expect(combined?.tg).toEqual(toolRequest.tg);
+    expect(combined?.requestMs).toBe(1550);
+    expect(combined?.requests).toEqual([toolRequest, waiting]);
+    const prefilled = combineResponseMetrics([toolRequest], { ...waiting, pp: { tokens: 200, durationMs: 400, tokensPerSecond: 500 } });
+    expect(prefilled?.tg).toEqual(toolRequest.tg);
+    expect(prefilled?.pp).toEqual({ tokens: 1200, durationMs: 900, tokensPerSecond: 1200 / 0.9 });
+  });
+
+  it("restores a stored breakdown and drops one that is malformed or oversized", () => {
+    const stored = combineResponseMetrics([toolRequest, answerRequest]);
+    expect(sanitizeResponseMetrics(JSON.parse(JSON.stringify(stored)))).toEqual(stored);
+    const { requests: _requests, ...totals } = stored!;
+    expect(sanitizeResponseMetrics({ ...stored, requests: [toolRequest, "broken"] })).toEqual(totals);
+    expect(sanitizeResponseMetrics({ ...stored, requests: [toolRequest] })).toEqual(totals);
+    expect(sanitizeResponseMetrics({ ...stored, requests: Array.from({ length: 65 }, () => toolRequest) })).toEqual(totals);
+    expect(sanitizeResponseMetrics({ ...stored, requests: [{ ...toolRequest, requests: [answerRequest] }, answerRequest] })?.requests)
+      .toEqual([toolRequest, answerRequest]);
+  });
 });

@@ -149,7 +149,11 @@ export function MessageBubble({
         {/* One closing row for the answer: measurements along the left, actions
             at the right edge. */}
         {message.role === "assistant" && (message.metrics || message.content || (showLastActions && (onRegenerate || (message.finishReason === 'length' && onContinue)))) && <div className="chat-message-footer">
-          {message.metrics && <ResponseMetrics metrics={message.metrics} locale={locale} />}
+          {message.metrics && <ResponseMetrics
+            metrics={message.metrics}
+            locale={locale}
+            pending={!!stream || activeReply || !!message.interrupted || !!message.failed}
+          />}
           <div className="chat-message-actions">
             {showLastActions && message.finishReason === 'length' && onContinue && (
               <button type="button" onClick={onContinue} disabled={regenerateDisabled} className="app-button app-button--ghost app-button--sm">

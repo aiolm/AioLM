@@ -320,7 +320,7 @@ describe("request-scoped response metrics", () => {
     expect(sessionHasActivity("metrics-session")).toBe(false);
   });
 
-  it("replaces tool-request metrics on follow-up while retaining the original session and settings", async () => {
+  it("adds the follow-up to the tool request's metrics while retaining the original session and settings", async () => {
     let finishTool!: (result: unknown) => void;
     vi.mocked(api.mcpCallTool).mockImplementationOnce(() => new Promise(resolve => { finishTool = resolve; }));
     const store = createTestStore({ temperature: 0.3 });
@@ -354,7 +354,9 @@ describe("request-scoped response metrics", () => {
     await act(async () => { finishTool({ content: "Tool result" }); });
     await waitFor(() => expect(api.chatStream).toHaveBeenCalledTimes(2));
     expect(result.current.phase).toBe("prefill");
-    expect(result.current.streamingDraft?.metrics?.firstTokenMs).toBeUndefined();
+    // Waiting on the follow-up keeps the tool request's measurements in view.
+    expect(result.current.streamingDraft?.metrics).toMatchObject({ tg: { tokens: 10, durationMs: 100 }, firstTokenMs: 100 });
+    expect(result.current.streamingDraft?.metrics?.requests).toHaveLength(2);
     stream.emit({ content: "Stale tool request output" });
     expect(result.current.phase).toBe("prefill");
     expect(result.current.streamingDraft?.content).toBe("");
@@ -370,12 +372,46 @@ describe("request-scoped response metrics", () => {
     await followup.finish("Final answer");
     expect(result.current.phase).toBe("idle");
     expect(result.current.msgs).toHaveLength(2);
-    expect(result.current.msgs.at(-1)?.metrics).toMatchObject({
-      pp: {}, tg: { tokens: 2, durationMs: 200, tokensPerSecond: 10 }, preparationMs: 0, firstTokenMs: 200, requestMs: 200,
+    expect(result.current.msgs.at(-1)?.metrics).toEqual({
+      pp: {}, tg: { tokens: 12, durationMs: 300, tokensPerSecond: 40 }, preparationMs: 0, firstTokenMs: 100, requestMs: 300,
+      contextTokens: 40,
+      requests: [
+        { pp: {}, tg: { tokens: 10, durationMs: 100, tokensPerSecond: 100 }, preparationMs: 0, firstTokenMs: 100, requestMs: 100 },
+        { pp: {}, tg: { tokens: 2, durationMs: 200, tokensPerSecond: 10 }, preparationMs: 0, firstTokenMs: 200, requestMs: 200, contextTokens: 40 },
+      ],
     });
     expect(vi.mocked(api.serverActivity).mock.calls).toEqual([["start", "metrics-session"], ["end", "metrics-session"]]);
     expect(store.updateConfig).not.toHaveBeenCalled();
     expect(sessionHasActivity("metrics-session")).toBe(false);
+  });
+
+  it("keeps the tool request's totals when its follow-up is stopped before reporting", async () => {
+    const stream = controlledStream();
+    const { result } = setup({
+      mcpEntryByFunctionName: new Map([["lookup", {
+        serverId: "catalog", serverName: "Catalog", tool: { name: "lookup", input_schema: { type: "object" } },
+      }]]),
+      mcpDefinitions: [{ type: "function", function: { name: "lookup", parameters: { type: "object" } } }],
+    });
+    act(() => { void result.current.send(); });
+    await waitFor(() => expect(api.chatStream).toHaveBeenCalledOnce());
+    now = 1100;
+    stream.emit({
+      tool_calls: [{ index: 0, id: "call-1", name: "lookup", arguments: "{}" }],
+      timings: { prompt_n: 50, prompt_ms: 100, predicted_n: 10, predicted_ms: 100 },
+    });
+    await stream.finish("");
+    controlledStream();
+    act(() => { void result.current.approvePendingTool(); });
+    await waitFor(() => expect(api.chatStream).toHaveBeenCalledTimes(2));
+    now = 1300;
+    await act(async () => result.current.stop());
+    const reply = result.current.msgs.at(-1);
+    expect(reply).toMatchObject({
+      interrupted: true,
+      metrics: { pp: { tokens: 50, durationMs: 100, tokensPerSecond: 500 }, tg: { tokens: 10, durationMs: 100, tokensPerSecond: 100 } },
+    });
+    expect(reply?.metrics?.requests).toHaveLength(2);
   });
 
   it("reports throttled live and completed inference throughput telemetry for native sessions", async () => {

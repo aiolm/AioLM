@@ -4,7 +4,7 @@ import { chatText } from "../../shared/i18n/chatI18n";
 import type { ResponseMetrics as ResponseMetricsData } from "../../shared/lib/metrics";
 import MessageBubble from "./MessageBubble";
 import ResponseMetrics from "./ResponseMetrics";
-import { responseMetricUnavailableCopy } from "./copy/responseMetricCopy";
+import { responseMetricRequestCopy, responseMetricRequestsCopy, responseMetricUnavailableCopy } from "./copy/responseMetricCopy";
 
 const metrics: ResponseMetricsData = {
   pp: { tokens: 1536, durationMs: 800, tokensPerSecond: 1920 },
@@ -83,5 +83,35 @@ describe("response metrics", () => {
     render(<MessageBubble {...bubbleProps} message={{ role: "assistant", content: "", reasoning, metrics }} />);
     expect(screen.getByRole("group", { name: "Response metrics" })).toBeVisible();
     expect(screen.getByText("64.0 tok/s")).toBeVisible();
+  });
+
+  it("does not blame the runtime for values that have not arrived or were cut short", () => {
+    const waiting: ResponseMetricsData = { pp: {}, tg: {}, preparationMs: 0, requestMs: 300 };
+    const { rerender } = render(<ResponseMetrics metrics={waiting} locale="en" pending />);
+    expect(screen.getAllByText("— tok/s")).toHaveLength(2);
+    expect(screen.queryByText(responseMetricUnavailableCopy.en)).not.toBeInTheDocument();
+    // Prefill of a reply still being written, its stage and the stopped or failed reply.
+    rerender(<MessageBubble {...bubbleProps} phase="prefill" message={{ role: "assistant", content: "", metrics: waiting }} />);
+    expect(screen.queryByText(responseMetricUnavailableCopy.en)).not.toBeInTheDocument();
+    rerender(<MessageBubble {...bubbleProps} message={{ role: "assistant", content: "", metrics: waiting, interrupted: true }} />);
+    expect(screen.queryByText(responseMetricUnavailableCopy.en)).not.toBeInTheDocument();
+    rerender(<MessageBubble {...bubbleProps} message={{ role: "assistant", content: "", metrics: waiting, failed: true }} />);
+    expect(screen.queryByText(responseMetricUnavailableCopy.en)).not.toBeInTheDocument();
+    rerender(<MessageBubble {...bubbleProps} message={{ role: "assistant", content: "Done", metrics: waiting, finishReason: "stop" }} />);
+    expect(screen.getByText(responseMetricUnavailableCopy.en)).toBeVisible();
+  });
+
+  it.each(["en", "ko", "ja", "zh"] as const)("adds up a reply's requests and lists each one in %s", locale => {
+    const first: ResponseMetricsData = { pp: { tokens: 1000, durationMs: 500, tokensPerSecond: 2000 }, tg: { tokens: 40, durationMs: 800, tokensPerSecond: 50 } };
+    const second: ResponseMetricsData = { pp: { tokens: 200, durationMs: 400, tokensPerSecond: 500 }, tg: { tokens: 60, durationMs: 1200, tokensPerSecond: 50 } };
+    render(<ResponseMetrics metrics={{ ...metrics, requests: [first, second] }} locale={locale} />);
+    const breakdown = screen.getByRole("group", { name: chatText[locale].metricsLabel }).querySelector("details");
+    expect(breakdown).not.toBeNull();
+    expect(within(breakdown!).getByText(responseMetricRequestsCopy[locale].replace("{count}", "2"))).toBeVisible();
+    expect(within(breakdown!).getByText(responseMetricRequestCopy[locale].replace("{index}", "1"))).toBeInTheDocument();
+    expect(within(breakdown!).getByText(responseMetricRequestCopy[locale].replace("{index}", "2"))).toBeInTheDocument();
+    expect(within(breakdown!).getAllByText("Prefill")).toHaveLength(2);
+    expect(breakdown!.textContent).toContain("2,000.0 tok/s");
+    expect(breakdown!.textContent).toContain("500.0 tok/s");
   });
 });

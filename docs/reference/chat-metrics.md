@@ -21,6 +21,11 @@ Missing, invalid, or unobservable values display as `—`. Zero counts and durat
 remain zero; a zero duration cannot supply a calculated rate. Counts are never
 estimated from response text.
 
+A note that the runtime did not provide a phase measurement appears only on a
+completed response. While a response is in progress, and on a stopped or failed
+response, `—` means the value has not arrived: llama.cpp, for example, reports
+Prefill timings with the first generated token, so Prefill shows `—` until then.
+
 The response also shows these details:
 
 - **Time to first token (TTFT):** time from starting the chat request to the first
@@ -54,10 +59,15 @@ does not indicate that input processing is still running.
 
 Partial responses retain measurements on Stop or a connection failure. A reply
 stopped before any output remains marked interrupted with its retry context.
-Retrying starts fresh measurements. An MCP request
-keeps its measurements while awaiting approval; its follow-up replaces them with
-the final answer request's measurements, without adding tool execution or approval
-wait time. The turn continues to use its original session and settings snapshot.
+Retrying starts fresh measurements. A tool request keeps its measurements while
+awaiting approval or execution. Each follow-up request adds to the same response,
+whose rows then show the total across its requests, and a list of each request's
+own Prefill/Decode values opens below them. Token counts, phase durations,
+preparation time, request time and cached tokens are summed; a phase rate divides
+the total tokens by the time each request's own rate implies; time to first token
+is the first request's. A total stays `—` when a completed request did not report
+its part. Tool execution and approval wait time are not included. The turn
+continues to use its original session and settings snapshot.
 
 The composer status distinguishes an MCP approval request, native tool execution
 (including its OS approval wait), a failed request, an interrupted response, and

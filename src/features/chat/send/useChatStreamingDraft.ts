@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { buildResponseMetrics } from "../../../shared/lib/metrics";
+import { buildResponseMetrics, combineResponseMetrics, type ResponseMetrics } from "../../../shared/lib/metrics";
 import type { RequestMetricsAccumulator } from "./chatSendTypes";
 import type { StreamAccumulator } from "./chatSendHelpers";
 import { createStreamingDraftStore } from "./streamingDraftStore";
@@ -11,6 +11,8 @@ export function useChatStreamingDraft() {
   const renderFrameRef = useRef<number | null>(null);
   const streamRef = useRef<StreamAccumulator>({ assistant: "", reasoning: "", toolCalls: [] });
   const metricsRef = useRef<RequestMetricsAccumulator>({ preparationStartedAt: 0 });
+  /** Finished earlier requests of the reply being written, when tool calls split it. */
+  const metricRoundsRef = useRef<ResponseMetrics[]>([]);
   const streamResponsesRef = useRef(true);
   const cancelScheduledRender = () => {
     if (renderFrameRef.current !== null) {
@@ -29,6 +31,10 @@ export function useChatStreamingDraft() {
     }, current.serverMetrics);
   };
 
+  /** The reply's measurements: earlier requests of this turn plus the current one. */
+  const snapshotMessageMetrics = (now = performance.now()) =>
+    combineResponseMetrics(metricRoundsRef.current, snapshotMetrics(now));
+
   const scheduleAssistantRender = () => {
     if (renderFrameRef.current !== null) return;
     renderFrameRef.current = window.requestAnimationFrame(() => {
@@ -37,10 +43,10 @@ export function useChatStreamingDraft() {
       setStreamingDraft({
         content: streamResponsesRef.current ? assistant : "",
         reasoning: streamResponsesRef.current ? reasoning : "",
-        metrics: snapshotMetrics(),
+        metrics: snapshotMessageMetrics(),
       });
     });
   };
 
-  return { streamingDraftStore, setStreamingDraft, renderFrameRef, streamRef, metricsRef, streamResponsesRef, cancelScheduledRender, snapshotMetrics, scheduleAssistantRender };
+  return { streamingDraftStore, setStreamingDraft, renderFrameRef, streamRef, metricsRef, metricRoundsRef, streamResponsesRef, cancelScheduledRender, snapshotMetrics, snapshotMessageMetrics, scheduleAssistantRender };
 }

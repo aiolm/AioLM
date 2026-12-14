@@ -15,7 +15,15 @@ export interface ResponseMetrics {
   cachedTokens?: number;
   /** The whole prompt in context, cached tokens included. */
   contextTokens?: number;
+  /**
+   * Each model request behind one reply, in order, when tool calls made it
+   * take more than one. The fields above then hold their combined values.
+   */
+  requests?: ResponseMetrics[];
 }
+
+/** A reply is capped at 25 tool rounds; this bounds what a stored history may carry. */
+const MAX_STORED_REQUESTS = 64;
 
 interface ObservedMetrics {
   preparationMs?: number;
@@ -85,6 +93,69 @@ export function buildResponseMetrics(
   };
 }
 
+function sum(values: (number | undefined)[]): number | undefined {
+  let total = 0;
+  for (const value of values) {
+    if (value === undefined) return undefined;
+    total += value;
+  }
+  return total;
+}
+
+function combinePhase(phases: PhaseMetrics[]): PhaseMetrics {
+  const tokens = sum(phases.map(phase => phase.tokens));
+  const durationMs = sum(phases.map(phase => phase.durationMs));
+  // Each request's own rate defines its time, so a runtime that times N-1
+  // decode intervals is weighed the way it reported itself.
+  const rateMs = sum(phases.map(phase => phase.tokens === 0 ? 0
+    : phase.tokens !== undefined && phase.tokensPerSecond !== undefined && phase.tokensPerSecond > 0
+      ? phase.tokens / phase.tokensPerSecond * 1000 : undefined));
+  const tokensPerSecond = tokens !== undefined && rateMs !== undefined && rateMs > 0
+    ? nonnegativeNumber(tokens / rateMs * 1000) : undefined;
+  return {
+    ...(tokens !== undefined ? { tokens } : {}),
+    ...(durationMs !== undefined ? { durationMs } : {}),
+    ...(tokensPerSecond !== undefined ? { tokensPerSecond } : {}),
+  };
+}
+
+function isEmptyPhase(phase: PhaseMetrics): boolean {
+  return phase.tokens === undefined && phase.durationMs === undefined && phase.tokensPerSecond === undefined;
+}
+
+/**
+ * Combines the model requests behind one reply. `completed` requests count
+ * as they are, so a value a runtime never reported stays unknown in the
+ * total. The `current` request may still be running or have been stopped:
+ * a phase it has not reported anything for has not happened yet and is left
+ * out, so earlier requests keep showing their totals.
+ */
+export function combineResponseMetrics(completed: ResponseMetrics[], current?: ResponseMetrics): ResponseMetrics | undefined {
+  const requests = (current ? [...completed, current] : completed).map(({ requests: _nested, ...request }) => request);
+  if (requests.length <= 1) return requests[0];
+  const phase = (stage: "pp" | "tg") => combinePhase([
+    ...completed.map(request => request[stage]),
+    ...(current && !isEmptyPhase(current[stage]) ? [current[stage]] : []),
+  ]);
+  const first = requests[0]!;
+  const last = requests[requests.length - 1]!;
+  const preparationMs = sum(requests.map(request => request.preparationMs));
+  const requestMs = sum(requests.map(request => request.requestMs));
+  const cachedTokens = sum(requests.map(request => request.cachedTokens));
+  return {
+    pp: phase("pp"),
+    tg: phase("tg"),
+    ...(preparationMs !== undefined ? { preparationMs } : {}),
+    // The reply first showed output during its first request.
+    ...(first.firstTokenMs !== undefined ? { firstTokenMs: first.firstTokenMs } : {}),
+    ...(requestMs !== undefined ? { requestMs } : {}),
+    ...(cachedTokens !== undefined ? { cachedTokens } : {}),
+    // The context is what the latest request held, not a sum.
+    ...(last.contextTokens !== undefined ? { contextTokens: last.contextTokens } : {}),
+    requests,
+  };
+}
+
 function sanitizePhase(value: unknown): PhaseMetrics {
   const record = asRecord(value);
   const tokens = tokenCount(record.tokens);
@@ -97,8 +168,7 @@ function sanitizePhase(value: unknown): PhaseMetrics {
   };
 }
 
-export function sanitizeResponseMetrics(value: unknown): ResponseMetrics | undefined {
-  const record = asRecord(value);
+function sanitizeRequest(record: Record<string, unknown>): ResponseMetrics | undefined {
   const result: ResponseMetrics = { pp: sanitizePhase(record.pp), tg: sanitizePhase(record.tg) };
   for (const key of ["preparationMs", "firstTokenMs", "requestMs"] as const) {
     const duration = nonnegativeNumber(record[key]);
@@ -110,4 +180,17 @@ export function sanitizeResponseMetrics(value: unknown): ResponseMetrics | undef
   }
   return Object.keys(result.pp).length || Object.keys(result.tg).length || Object.keys(result).length > 2
     ? result : undefined;
+}
+
+export function sanitizeResponseMetrics(value: unknown): ResponseMetrics | undefined {
+  const record = asRecord(value);
+  const result = sanitizeRequest(record);
+  if (!result || !Array.isArray(record.requests)) return result;
+  // A breakdown is kept only whole: a dropped request would leave the totals
+  // above describing requests the list no longer shows.
+  const requests = record.requests.slice(0, MAX_STORED_REQUESTS + 1).map(request => sanitizeRequest(asRecord(request)));
+  if (requests.length > 1 && requests.length <= MAX_STORED_REQUESTS && requests.every(request => request !== undefined)) {
+    result.requests = requests;
+  }
+  return result;
 }

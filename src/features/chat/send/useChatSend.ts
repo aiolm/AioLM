@@ -7,7 +7,7 @@ import type { ChatHistoryMessage, ChatWorkspaceClearDetail } from "../../../shar
 import { retryTools } from "./chatRetryTools";
 import { appliedProfile, requestProfileFromApplication } from "../../model-settings/profiles/profileEditor";
 import type { FailedRequest, QueuedChatMessage, ToolBatch } from "./chatSendTypes";
-import type { ResponseMetrics } from "../../../shared/lib/metrics";
+import { combineResponseMetrics, type ResponseMetrics } from "../../../shared/lib/metrics";
 import { createStreamDeltaHandler, resolveDetectedToolCall, sameDocuments, sameImages } from "./chatSendHelpers";
 import { registerSessionActivityCancel, setSessionActivity, trackSessionActivityRelease } from "../../../shared/state/sessionActivity";
 import { notifyCompletion } from "../../../shared/lib/notifications";
@@ -80,8 +80,8 @@ export function useChatSend({
   const [personalizationWarnings, setPersonalizationWarnings] = useState<string[]>([]);
   const [contextSources, setContextSources] = useState<string[]>([]);
   const [aborting, setAborting] = useState(false);
-  const { streamingDraftStore, setStreamingDraft, renderFrameRef, streamRef, metricsRef, streamResponsesRef,
-    cancelScheduledRender, snapshotMetrics, scheduleAssistantRender } = useChatStreamingDraft();
+  const { streamingDraftStore, setStreamingDraft, renderFrameRef, streamRef, metricsRef, metricRoundsRef, streamResponsesRef,
+    cancelScheduledRender, snapshotMetrics, snapshotMessageMetrics, scheduleAssistantRender } = useChatStreamingDraft();
   const reportCompletedChatTelemetry = (sessionId: string, metrics: ResponseMetrics | undefined) => {
     const { firstTokenAt, lastTokenAt } = metricsRef.current;
     const { assistant, reasoning } = streamRef.current;
@@ -208,6 +208,7 @@ export function useChatSend({
       supersededRef.current = null;
       streamRef.current = { assistant: "", reasoning: "", toolCalls: [] };
       metricsRef.current = { preparationStartedAt: 0 };
+      metricRoundsRef.current = [];
       setPendingToolCall(null);
       batchRef.current = null;
       setToolCallInProgress(false);
@@ -221,7 +222,7 @@ export function useChatSend({
     };
     window.addEventListener(CHAT_WORKSPACE_CLEAR_EVENT, onClear);
     return () => window.removeEventListener(CHAT_WORKSPACE_CLEAR_EVENT, onClear);
-  }, [batchRef, failedRef, metricsRef, renderFrameRef, setPendingToolCall, setPhase, setStreamingDraft, setToolCallInProgress, streamRef, supersededRef]);
+  }, [batchRef, failedRef, metricRoundsRef, metricsRef, renderFrameRef, setPendingToolCall, setPhase, setStreamingDraft, setToolCallInProgress, streamRef, supersededRef]);
 
   const executeSend = async ({
     retry = false,
@@ -341,6 +342,9 @@ export function useChatSend({
     cancelScheduledRender();
     setStreamingDraft(null);
     metricsRef.current = { preparationStartedAt: performance.now() };
+    // A tool follow-up continues the same reply, whose measurements add up its
+    // requests; anything else, a retry included, starts the reply's afresh.
+    if (!toolFollowup) metricRoundsRef.current = [];
     let awaitingTool = false;
     let assistantAppended = false;
     let replacedReply: Msg | undefined;
@@ -438,18 +442,21 @@ export function useChatSend({
         }
       };
       metricsRef.current.requestStartedAt = performance.now();
-      setStreamingDraft({ content: "", reasoning: "", metrics: snapshotMetrics(metricsRef.current.requestStartedAt) });
+      setStreamingDraft({ content: "", reasoning: "", metrics: snapshotMessageMetrics(metricsRef.current.requestStartedAt) });
       setPhase("prefill");
       const full = await api.chatStream(turn.baseUrl, turn.apiKey, turn.model, bounded.messages, sampling, onDelta, controller.signal);
       if (!isCurrent()) return;
+      // Telemetry stays per request; the reply shows all of its requests.
       const responseMetrics = snapshotMetrics();
       reportCompletedChatTelemetry(turn.sessionId, responseMetrics);
+      const replyMetrics = combineResponseMetrics([...metricRoundsRef.current, ...(responseMetrics ? [responseMetrics] : [])]);
 
       const toolCalls = streamRef.current.toolCalls.filter((call): call is api.ChatToolCall => !!call);
       // A token limit may cut off a tool name or arguments even when the
       // partial JSON parses. Keep that response instead of offering execution.
       if (toolCalls.length && streamRef.current.finishReason !== 'length') {
         const { assistant: toolCallAssistant, reasoning: toolCallReasoning } = streamRef.current;
+        if (responseMetrics) metricRoundsRef.current = [...metricRoundsRef.current, responseMetrics];
         cancelScheduledRender();
         const finishedAt = Date.now();
         setMsgs((current) => {
@@ -457,7 +464,7 @@ export function useChatSend({
           const last = current[current.length - 1];
           if (last?.role !== "assistant") return current;
           const next = current.slice();
-          next[next.length - 1] = { ...last, content: toolCallAssistant, reasoning: toolCallReasoning, metrics: responseMetrics, finishReason: streamRef.current.finishReason, createdAt: finishedAt };
+          next[next.length - 1] = { ...last, content: toolCallAssistant, reasoning: toolCallReasoning, metrics: replyMetrics, finishReason: streamRef.current.finishReason, createdAt: finishedAt };
           return next;
         });
         setStreamingDraft(null);
@@ -486,7 +493,7 @@ export function useChatSend({
           content: full,
           reasoning: streamRef.current.reasoning,
           citations: retrievalCitations.length ? retrievalCitations : undefined,
-          metrics: responseMetrics,
+          metrics: replyMetrics,
           finishReason: streamRef.current.finishReason,
         };
         return next;
@@ -505,7 +512,8 @@ export function useChatSend({
       if (queued && !assistantAppended) onQueuedNotSent?.(queued);
       const isAbort = controller.signal.aborted || isIpcErrorKind(caught, "cancelled") || (caught instanceof DOMException && caught.name === "AbortError");
       cancelScheduledRender();
-      const responseMetrics = snapshotMetrics();
+      // The stopped request's phases that never began leave earlier totals intact.
+      const responseMetrics = snapshotMessageMetrics();
       const stoppedAt = Date.now();
       if (assistantAppended) {
         const partialAssistant = streamRef.current.assistant;
