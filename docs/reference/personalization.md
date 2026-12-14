@@ -55,7 +55,9 @@ Identify the main idea and the details needed to understand it.
 ```
 
 When both roots contain the same skill name, the AioLM-specific skill is used.
-Discovery reads the catalog's names and descriptions first. Chat can request the
+When several folders in one root declare the same name, the first folder in
+name order is used. Neither case is reported, because the name still resolves
+to a working skill. Discovery reads the catalog's names and descriptions first. Chat can request the
 full entry point through the read-only `aiolm_read_skill` tool when it needs a
 skill. When the running engine does not declare tool-call support, chat leaves
 the catalog and this tool out so messages still work. For manual invocation,
@@ -71,7 +73,10 @@ stays within the configured skill entry points. Individual instruction and skill
 files are limited to 64 KiB; the effective catalog is limited to 128 skills.
 Descriptions longer than 1,024 characters are shortened in the catalog; the
 skill stays available and its full entry point can still be read. Skipped
-entries are reported.
+entries are reported in the skill picker. After a message is sent, problems with
+instruction files are always shown, while skipped skills are shown only when
+that message offered the skill catalog (automatic skills on) or used a chosen
+skill.
 
 AGENTS.md and loaded skill text become part of the request to the selected chat
 endpoint. They are not copied into the conversation's stored system prompt or

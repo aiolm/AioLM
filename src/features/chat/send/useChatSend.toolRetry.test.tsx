@@ -30,7 +30,7 @@ vi.mock("../../../shared/api/index", () => ({
   }),
 }));
 vi.mock("../../../shared/api/personalization", () => ({
-  getChatPersonalization: vi.fn(async () => ({ instructions: [], skills: [], warnings: [] })),
+  getChatPersonalization: vi.fn(async () => ({ instructions: [], skills: [], warnings: [], skill_warnings: [] })),
   readSkill: vi.fn(),
   PERSONALIZATION_CHANGED_EVENT: "aiolm-personalization-changed",
 }));
@@ -328,7 +328,7 @@ describe("D17: Retry of a saved MCP tool turn needs the tools it was offered", (
   });
 
   it("still saves no snapshot, and so no tool definitions, for a tool turn that used local instructions", async () => {
-    personalizationMock.mockResolvedValueOnce({ instructions: [{ source: "aiolm", path: "synthetic/AGENTS.md", exists: true, content: "SYNTHETIC-RULE", revision: "r1" }], skills: [], warnings: [] });
+    personalizationMock.mockResolvedValueOnce({ instructions: [{ source: "aiolm", path: "synthetic/AGENTS.md", exists: true, content: "SYNTHETIC-RULE", revision: "r1" }], skills: [], warnings: [], skill_warnings: [] });
     const { result, unmount } = await cancelledToolTurn();
     const restored = reloaded(result.current.msgs);
     unmount();

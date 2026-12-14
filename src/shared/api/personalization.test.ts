@@ -21,7 +21,7 @@ beforeEach(() => {
 describe('personalization commands', () => {
   it('gives the browser preview an empty context without calling the native runtime', async () => {
     vi.mocked(isNativeRuntimeAvailable).mockReturnValue(false);
-    await expect(getChatPersonalization()).resolves.toEqual({ instructions: [], skills: [], warnings: [] });
+    await expect(getChatPersonalization()).resolves.toEqual({ instructions: [], skills: [], warnings: [], skill_warnings: [] });
     expect(invoke).not.toHaveBeenCalled();
   });
 });

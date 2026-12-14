@@ -22,7 +22,7 @@ vi.mock('../../shared/api/transport', async (importOriginal) => ({
 
 vi.mock('../../shared/api/personalization', async (importOriginal) => ({
   ...await importOriginal<typeof import('../../shared/api/personalization')>(),
-  getChatPersonalization: vi.fn(async () => ({ instructions: [], skills: [], warnings: [] })),
+  getChatPersonalization: vi.fn(async () => ({ instructions: [], skills: [], warnings: [], skill_warnings: [] })),
   readSkill: vi.fn(),
 }));
 
@@ -278,7 +278,7 @@ describe('Chat UX improvements', () => {
       { id: 's1', name: 'review', description: 'Review diff', source: 'agents', path: 'synthetic/review' },
       { id: 's2', name: 'pdf', description: 'PDF helper', source: 'aiolm', path: 'synthetic/pdf' },
     ];
-    vi.mocked(getChatPersonalization).mockResolvedValue({ instructions: [], skills, warnings: [] });
+    vi.mocked(getChatPersonalization).mockResolvedValue({ instructions: [], skills, warnings: [], skill_warnings: [] });
 
     vi.mocked(api.mcpListTools)
       .mockResolvedValueOnce([])

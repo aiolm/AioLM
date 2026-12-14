@@ -111,7 +111,14 @@ export function buildTurnRequest({ turn, text, images, documentContext, supplied
     tools: turn.tools,
   };
   // Instruction and skill warnings stay separate so the composer can let the
-  // user dismiss them; the other warnings describe this turn only.
-  const personalizationWarnings = turn.personalization?.warnings ?? [];
+  // user dismiss them; the other warnings describe this turn only. Skill
+  // warnings matter only when the turn offers or invokes skills, so a turn
+  // with automatic skills off and none chosen stays quiet about them.
+  const personalization = turn.personalization;
+  const usesSkills = !!(personalization?.catalog.length || personalization?.invoked.length);
+  const personalizationWarnings = [
+    ...personalization?.warnings ?? [],
+    ...(usesSkills ? personalization?.skillWarnings ?? [] : []),
+  ];
   return { bounded, runtimeContext, maxContextTokens, warnings, personalizationWarnings, sampling };
 }

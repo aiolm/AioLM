@@ -92,7 +92,7 @@ describe("ChatPanel simplified CLI composer triggers and pickers", () => {
     vi.clearAllMocks();
     vi.mocked(isNativeRuntimeAvailable).mockReturnValue(false);
     vi.mocked(api.isNativeRuntimeAvailable).mockReturnValue(false);
-    vi.mocked(getChatPersonalization).mockResolvedValue({ instructions: [], skills: [skillPdf, skillReview], warnings: [] });
+    vi.mocked(getChatPersonalization).mockResolvedValue({ instructions: [], skills: [skillPdf, skillReview], warnings: [], skill_warnings: [] });
     vi.mocked(readSkill).mockImplementation(async (id) => ({
       skill: [skillPdf, skillReview].find((item) => item.id === id)!,
       content: `Skill body ${id}`,

@@ -30,7 +30,7 @@ vi.mock("../../../shared/api/index", () => ({
   }),
 }));
 vi.mock("../../../shared/api/personalization", () => ({
-  getChatPersonalization: vi.fn(async () => ({ instructions: [], skills: [], warnings: [] })),
+  getChatPersonalization: vi.fn(async () => ({ instructions: [], skills: [], warnings: [], skill_warnings: [] })),
   readSkill: vi.fn(),
   PERSONALIZATION_CHANGED_EVENT: "aiolm-personalization-changed",
 }));
@@ -167,7 +167,7 @@ describe("D09a: Retry for an interrupted reply survives a restart or conversatio
   });
 
   it("never rereads local instructions for a saved turn, and explains why it cannot retry it exactly", async () => {
-    personalizationMock.mockResolvedValueOnce({ instructions: [{ source: "aiolm", path: "synthetic/AGENTS.md", exists: true, content: "SYNTHETIC-RULE", revision: "r1" }], skills: [], warnings: [] });
+    personalizationMock.mockResolvedValueOnce({ instructions: [{ source: "aiolm", path: "synthetic/AGENTS.md", exists: true, content: "SYNTHETIC-RULE", revision: "r1" }], skills: [], warnings: [], skill_warnings: [] });
     streamsReasoningUntilStopped("Partial");
     const first = setup();
     let sending!: Promise<void>;
@@ -412,7 +412,7 @@ describe("Recovery when an issued request produced no output", () => {
   it("keeps the draft and never issues or snapshots a request when a new message is stopped during preparation", async () => {
     let release!: () => void;
     personalizationMock.mockImplementationOnce(() => new Promise((resolve) => {
-      release = () => resolve({ instructions: [], skills: [], warnings: [] });
+      release = () => resolve({ instructions: [], skills: [], warnings: [], skill_warnings: [] });
     }));
     const earlier: ChatHistoryMessage[] = [{ role: "user", content: "Earlier" }, { role: "assistant", content: "Earlier answer", finishReason: "stop" }];
     const { result } = setup({ initial: earlier, input: "Draft that is still preparing" });
@@ -436,7 +436,7 @@ describe("Recovery when an issued request produced no output", () => {
 
     let release!: () => void;
     personalizationMock.mockImplementationOnce(() => new Promise((resolve) => {
-      release = () => resolve({ instructions: [], skills: [], warnings: [] });
+      release = () => resolve({ instructions: [], skills: [], warnings: [], skill_warnings: [] });
     }));
     const next = setup({ initial: restored, input: "A newer draft" });
     let sending!: Promise<void>;

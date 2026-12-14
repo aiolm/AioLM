@@ -96,7 +96,12 @@ pub(crate) struct ChatSkill {
 pub(crate) struct ChatPersonalization {
     pub instructions: Vec<AgentInstructionsFile>,
     pub skills: Vec<ChatSkill>,
+    /// Unusable roots and selected instruction files.
     pub warnings: Vec<String>,
+    /// Skill folders and `SKILL.md` files that were left out of `skills`.
+    /// Kept apart so the chat can stay quiet about them on turns that use no
+    /// skills.
+    pub skill_warnings: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -146,8 +151,9 @@ impl Roots {
 }
 
 /// Selected instructions and all skills the chat starts with. Missing roots
-/// and files are normal and produce no warning; unusable selected instruction
-/// files and skill files are named in `warnings` and left out. Roots are always
+/// and files are normal and produce no warning; unusable roots and selected
+/// instruction files are named in `warnings`, unusable skill folders and files
+/// in `skill_warnings`, and all of them are left out. Roots are always
 /// resolved for skills, even when their instructions are not selected.
 pub(crate) fn load(roots: &Roots, instruction_sources: &[Source]) -> ChatPersonalization {
     let mut warnings = Vec::new();
@@ -169,7 +175,8 @@ pub(crate) fn load(roots: &Roots, instruction_sources: &[Source]) -> ChatPersona
             Err(error) => warnings.push(error.to_string()),
         }
     }
-    let skills = catalog(roots, Some(&mut warnings))
+    let mut skill_warnings = Vec::new();
+    let skills = catalog(roots, Some(&mut skill_warnings))
         .into_iter()
         .map(|entry| entry.skill)
         .collect();
@@ -177,6 +184,7 @@ pub(crate) fn load(roots: &Roots, instruction_sources: &[Source]) -> ChatPersona
         instructions,
         skills,
         warnings,
+        skill_warnings,
     }
 }
 

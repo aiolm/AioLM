@@ -73,7 +73,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   resetPersonalizationWarningDismissalForTests();
   nativeMock.mockReturnValue(true);
-  loadMock.mockResolvedValue({ instructions: [], skills: [pdf, review], warnings: [] });
+  loadMock.mockResolvedValue({ instructions: [], skills: [pdf, review], warnings: [], skill_warnings: [] });
   readMock.mockImplementation(async (id) => ({ skill: [pdf, review].find((skill) => skill.id === id)!, content: `BODY-OF-${id}` }));
 });
 
@@ -127,7 +127,7 @@ describe("chat /skills picker", () => {
 
   it("lets a skill warning that returns on every refresh and send be dismissed until it changes", async () => {
     const skipped = "Skill skipped: synthetic/huge/SKILL.md is larger than 64 KiB.";
-    loadMock.mockResolvedValue({ instructions: [], skills: [pdf], warnings: [skipped] });
+    loadMock.mockResolvedValue({ instructions: [], skills: [pdf], warnings: [], skill_warnings: [skipped] });
     renderPanel();
     await screen.findByRole("log", { name: "Conversation" });
     const { textarea, list } = openSkillsView();
@@ -162,11 +162,11 @@ describe("chat /skills picker", () => {
     fireEvent.keyDown(textarea, { key: "Escape" });
 
     // A different problem is news and shows again.
-    const duplicate = "Skill skipped: synthetic/pdf2/SKILL.md uses the name \"pdf\" already used by the pdf folder.";
-    loadMock.mockResolvedValue({ instructions: [], skills: [pdf], warnings: [duplicate] });
+    const unreadable = "Skill skipped: synthetic/pdf2/SKILL.md is not UTF-8 text.";
+    loadMock.mockResolvedValue({ instructions: [], skills: [pdf], warnings: [], skill_warnings: [unreadable] });
     const updated = openSkillsView();
     const updatedPalette = updated.list.closest(".chat-cli-palette") as HTMLElement;
-    expect(await within(updatedPalette).findByText(`Local instructions: ${duplicate}`)).toBeInTheDocument();
+    expect(await within(updatedPalette).findByText(`Local instructions: ${unreadable}`)).toBeInTheDocument();
   });
 
   it("keeps the draft and selection when a selected skill is no longer available", async () => {
@@ -176,7 +176,7 @@ describe("chat /skills picker", () => {
     await within(list).findByRole("option", { name: "pdf" });
     fireEvent.keyDown(textarea, { key: " " });
     fireEvent.keyDown(textarea, { key: "Escape" });
-    loadMock.mockResolvedValueOnce({ instructions: [], skills: [review], warnings: [] });
+    loadMock.mockResolvedValueOnce({ instructions: [], skills: [review], warnings: [], skill_warnings: [] });
     fireEvent.change(textarea, { target: { value: "Use pdf please" } });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     expect(await screen.findByText(/A selected skill is no longer available: aiolm:pdf/)).toBeInTheDocument();
@@ -206,13 +206,13 @@ describe("chat /skills picker", () => {
 
     let resolveStale!: (value: Awaited<ReturnType<typeof getChatPersonalization>>) => void;
     loadMock.mockReturnValueOnce(new Promise((resolve) => { resolveStale = resolve; }));
-    loadMock.mockResolvedValueOnce({ instructions: [], skills: [pdf], warnings: ["agents/skills/bad: unreadable"] });
+    loadMock.mockResolvedValueOnce({ instructions: [], skills: [pdf], warnings: [], skill_warnings: ["agents/skills/bad: unreadable"] });
     const changed = () => window.dispatchEvent(new CustomEvent("aiolm-personalization-changed", { detail: { source: "agents" } }));
     await act(changed);
     await act(changed);
     await waitFor(() => expect(within(list).queryByRole("option", { name: "review" })).not.toBeInTheDocument());
     expect(within(palette).getByText(/unreadable/)).toBeInTheDocument();
-    await act(async () => { resolveStale({ instructions: [], skills: [], warnings: [] }); });
+    await act(async () => { resolveStale({ instructions: [], skills: [], warnings: [], skill_warnings: [] }); });
     expect(within(list).getByRole("option", { name: "pdf" })).toBeInTheDocument();
   });
 });

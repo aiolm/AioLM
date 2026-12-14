@@ -26,7 +26,8 @@ export function useChatSkills() {
       const context = await getChatPersonalization();
       if (request !== requestRef.current) return;
       setCatalog(context.skills.filter((skill) => isSafeSkillId(skill.id)));
-      setWarnings(context.warnings);
+      // The picker is where skills are chosen, so it names skill problems too.
+      setWarnings([...context.warnings, ...context.skill_warnings]);
       setLoadError(null);
       loadedRef.current = true;
       setLoaded(true);

@@ -63,6 +63,11 @@ fn missing_roots_load_as_empty_without_warnings_or_side_effects() {
     let fixture = Fixture::new();
     let loaded = load(&fixture.roots, &[Source::Agents, Source::Aiolm]);
     assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    assert!(
+        loaded.skill_warnings.is_empty(),
+        "{:?}",
+        loaded.skill_warnings
+    );
     assert!(loaded.skills.is_empty());
     let sources = loaded
         .instructions
@@ -184,6 +189,11 @@ fn oversized_or_non_utf8_instructions_are_reported_not_truncated() {
     fixture.write(Source::Aiolm, "AGENTS.md", [0xff, 0xfe, 0x00]);
     let loaded = load(&fixture.roots, &[Source::Agents, Source::Aiolm]);
     assert!(loaded.instructions.is_empty());
+    assert!(
+        loaded.skill_warnings.is_empty(),
+        "{:?}",
+        loaded.skill_warnings
+    );
     assert_eq!(loaded.warnings.len(), 2, "{:?}", loaded.warnings);
     assert!(loaded.warnings[0].contains("larger than 64 KiB"));
     assert!(loaded.warnings[1].contains("not UTF-8"));
@@ -230,7 +240,11 @@ fn skills_remain_a_sorted_catalog_with_aiolm_precedence_when_no_instructions_are
     fixture.skill(Source::Aiolm, "my-review", "review", "AioLM review.");
     let loaded = load(&fixture.roots, &[]);
     assert!(loaded.instructions.is_empty());
-    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    assert!(
+        loaded.skill_warnings.is_empty(),
+        "{:?}",
+        loaded.skill_warnings
+    );
     assert_eq!(
         names(&loaded),
         vec![("plan", Source::Agents), ("review", Source::Aiolm)]
@@ -246,16 +260,24 @@ fn skills_remain_a_sorted_catalog_with_aiolm_precedence_when_no_instructions_are
     assert!(read_skill(&fixture.roots, "agents:review").is_err());
 }
 
+/// Tools that install the same skill under two folder names leave a repeated
+/// name the user has no reason to fix in AioLM, so it is not reported.
 #[test]
-fn a_repeated_name_within_one_root_keeps_the_first_folder_and_warns() {
+fn a_repeated_name_within_one_root_keeps_the_first_folder_quietly() {
     let fixture = Fixture::new();
     fixture.skill(Source::Aiolm, "a", "dup", "First.");
     fixture.skill(Source::Aiolm, "b", "dup", "Second.");
     let loaded = load(&fixture.roots, &[Source::Agents, Source::Aiolm]);
     assert_eq!(loaded.skills.len(), 1);
     assert_eq!(loaded.skills[0].id, "aiolm:a");
-    assert_eq!(loaded.warnings.len(), 1);
-    assert!(loaded.warnings[0].contains("already used by the a folder"));
+    assert_eq!(loaded.skills[0].description, "First.");
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    assert!(
+        loaded.skill_warnings.is_empty(),
+        "{:?}",
+        loaded.skill_warnings
+    );
+    assert!(read_skill(&fixture.roots, "aiolm:b").is_err());
 }
 
 /// Every skill folder of both roots reads through `read_skill` exactly
@@ -372,7 +394,7 @@ fn read_skill_refuses_a_folder_past_the_per_root_folder_limit() {
     }
     let last = format!("agents:skill-{MAX_SKILL_DIRECTORIES:03}");
     assert!(
-        load(&fixture.roots, &[Source::Agents, Source::Aiolm]).warnings[0]
+        load(&fixture.roots, &[Source::Agents, Source::Aiolm]).skill_warnings[0]
             .contains("skill folders")
     );
     assert!(read_skill(&fixture.roots, &last).is_err());
@@ -415,7 +437,11 @@ fn long_descriptions_are_shortened_and_the_skill_stays_available() {
     fixture.skill(Source::Agents, "exact", "exact", &exact);
     fixture.skill(Source::Agents, "long", "long", &long);
     let loaded = load(&fixture.roots, &[Source::Agents, Source::Aiolm]);
-    assert!(loaded.warnings.is_empty(), "{:#?}", loaded.warnings);
+    assert!(
+        loaded.skill_warnings.is_empty(),
+        "{:#?}",
+        loaded.skill_warnings
+    );
     let description = |name: &str| {
         loaded
             .skills
@@ -457,10 +483,16 @@ fn malformed_and_oversized_skills_are_reported_and_left_out() {
     let loaded = load(&fixture.roots, &[Source::Agents, Source::Aiolm]);
     assert_eq!(names(&loaded), vec![("good", Source::Aiolm)]);
     // One warning per unusable folder; the plain file and hidden folder
-    // are not skills at all.
-    assert_eq!(loaded.warnings.len(), 6, "{:#?}", loaded.warnings);
+    // are not skills at all. None of them is an instruction warning.
+    assert!(loaded.warnings.is_empty(), "{:#?}", loaded.warnings);
+    assert_eq!(
+        loaded.skill_warnings.len(),
+        6,
+        "{:#?}",
+        loaded.skill_warnings
+    );
     assert!(loaded
-        .warnings
+        .skill_warnings
         .iter()
         .any(|w| w.contains("larger than 64 KiB")));
 }
@@ -533,7 +565,11 @@ fn unusual_folder_names_get_stable_opaque_ids_that_resolve_only_through_the_cata
     }
 
     let loaded = load(&fixture.roots, &[Source::Agents, Source::Aiolm]);
-    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    assert!(
+        loaded.skill_warnings.is_empty(),
+        "{:?}",
+        loaded.skill_warnings
+    );
     assert_eq!(loaded.skills.len(), folders.len());
     let id_of = |name: &str| {
         loaded
@@ -587,8 +623,9 @@ fn the_catalog_is_capped_with_a_warning_naming_what_was_left_out() {
     }
     let loaded = load(&fixture.roots, &[Source::Agents, Source::Aiolm]);
     assert_eq!(loaded.skills.len(), MAX_SKILLS);
-    assert_eq!(loaded.warnings.len(), 1);
-    assert!(loaded.warnings[0].contains("1 more were left out: skill-128."));
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    assert_eq!(loaded.skill_warnings.len(), 1);
+    assert!(loaded.skill_warnings[0].contains("1 more were left out: skill-128."));
     // A skill the cap left out cannot be read either.
     assert!(read_skill(&fixture.roots, "aiolm:skill-128").is_err());
     assert_eq!(
@@ -887,7 +924,11 @@ fn a_linked_skill_folder_loads_but_its_skill_md_cannot_point_outside_it() {
         return;
     }
     let loaded = load(&fixture.roots, &[Source::Agents, Source::Aiolm]);
-    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    assert!(
+        loaded.skill_warnings.is_empty(),
+        "{:?}",
+        loaded.skill_warnings
+    );
     assert_eq!(names(&loaded), vec![("deploy", Source::Agents)]);
     assert_eq!(loaded.skills[0].id, "agents:deploy");
     let read = read_skill(&fixture.roots, "agents:deploy").unwrap();
@@ -902,8 +943,13 @@ fn a_linked_skill_folder_loads_but_its_skill_md_cannot_point_outside_it() {
     }
     let loaded = load(&fixture.roots, &[Source::Agents, Source::Aiolm]);
     assert_eq!(names(&loaded), vec![("deploy", Source::Agents)]);
-    assert_eq!(loaded.warnings.len(), 1, "{:?}", loaded.warnings);
-    assert!(loaded.warnings[0].contains("outside its skill folder"));
+    assert_eq!(
+        loaded.skill_warnings.len(),
+        1,
+        "{:?}",
+        loaded.skill_warnings
+    );
+    assert!(loaded.skill_warnings[0].contains("outside its skill folder"));
     assert!(read_skill(&fixture.roots, "agents:escape").is_err());
 }
 

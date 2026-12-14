@@ -244,7 +244,7 @@ it('reports native deletion failure and keeps its surviving conversation usable'
   vi.mocked(invoke).mockImplementation(async command => {
     if (command === 'conversations_clear') throw new Error('Synthetic storage unavailable');
     if (command === 'conversations_load') return { threads: original.threads, warnings: [] };
-    if (command === 'chat_personalization') return { instructions: [], skills: [], warnings: [] };
+    if (command === 'chat_personalization') return { instructions: [], skills: [], warnings: [], skill_warnings: [] };
     return undefined;
   });
   mount();

@@ -66,7 +66,7 @@ describe("skill tool calls", () => {
   });
 
   it("reads a skill's file natively and reports a failure to the model", async () => {
-    const turn = { instructions: [], catalog: [pdf], invoked: [], warnings: [], reads: new Map<string, string>() };
+    const turn = { instructions: [], catalog: [pdf], invoked: [], warnings: [], skillWarnings: [], reads: new Map<string, string>() };
     vi.mocked(readSkillFile).mockResolvedValueOnce("     1\t# Grid\n").mockRejectedValueOnce(new Error("that path leads outside the skill folder"));
     await expect(answerSkillToolCall(call('{"id":"aiolm:pdf","path":"guides/grid.md","offset":2}'), turn))
       .resolves.toEqual({ skill: pdf, path: "guides/grid.md", content: "Skill file: pdf (aiolm:pdf) guides/grid.md\n\n     1\t# Grid\n" });

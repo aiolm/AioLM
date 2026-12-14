@@ -33,7 +33,10 @@ export interface TurnPersonalization {
   catalog: ChatSkill[];
   /** Skills selected by the user via `/skills`, resolved before the request. */
   invoked: InvokedSkill[];
+  /** Instruction warnings, shown for every turn. */
   warnings: string[];
+  /** Skill catalog warnings, shown only for turns that offer or invoke skills. */
+  skillWarnings: string[];
   /** Skill bodies already read in this turn, so a retry or follow-up never re-reads a changed file. */
   reads: Map<string, string>;
 }
@@ -213,7 +216,7 @@ export async function prepareTurnPersonalization(selectedIds: string[], signal: 
     reads.set(skill.id, content);
     invoked.push({ skill, content });
   }
-  return { instructions: orderedInstructions(context.instructions), catalog, invoked, warnings: context.warnings, reads };
+  return { instructions: orderedInstructions(context.instructions), catalog, invoked, warnings: context.warnings, skillWarnings: context.skill_warnings, reads };
 }
 
 /** Answers one `aiolm_read_skill` call. Invalid or unknown ids never reach the native reader; the model gets the error as the tool result. */

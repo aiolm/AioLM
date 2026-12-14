@@ -42,6 +42,7 @@ function context(overrides: Partial<ChatPersonalization> = {}): ChatPersonalizat
     ],
     skills: [pdf, review],
     warnings: [],
+    skill_warnings: [],
     ...overrides,
   };
 }
@@ -125,7 +126,7 @@ describe("chat personalization", () => {
   });
 
   it("sends the conversation prompt unchanged when there is nothing local", async () => {
-    loadMock.mockResolvedValue({ instructions: [{ source: "agents", path: "synthetic/a", exists: false, content: "", revision: null }], skills: [], warnings: [] });
+    loadMock.mockResolvedValue({ instructions: [{ source: "agents", path: "synthetic/a", exists: false, content: "", revision: null }], skills: [], warnings: [], skill_warnings: [] });
     answers("Done");
     const { result } = setup();
     await act(async () => { await result.current.send(); });
@@ -194,13 +195,34 @@ describe("chat personalization", () => {
   });
 
   it("surfaces unreadable or oversized file warnings", async () => {
-    loadMock.mockResolvedValue(context({ warnings: ["skills/huge/SKILL.md exceeds 64 KiB and was skipped."] }));
+    loadMock.mockResolvedValue(context({ warnings: ["synthetic/AGENTS.md is not UTF-8 text."], skill_warnings: ["skills/huge/SKILL.md exceeds 64 KiB and was skipped."] }));
     answers("Done");
     const { result } = setup();
     await act(async () => { await result.current.send(); });
-    expect(result.current.personalizationWarnings).toEqual(["skills/huge/SKILL.md exceeds 64 KiB and was skipped."]);
+    expect(result.current.personalizationWarnings).toEqual(["synthetic/AGENTS.md is not UTF-8 text.", "skills/huge/SKILL.md exceeds 64 KiB and was skipped."]);
     // Kept apart from the per-turn warnings so the composer can offer a dismiss.
     expect(result.current.contextWarning).toBeNull();
+  });
+
+  it("names skill problems only for turns that offer or invoke skills", async () => {
+    const skillProblem = "skills/huge/SKILL.md exceeds 64 KiB and was skipped.";
+    loadMock.mockResolvedValue(context({ skill_warnings: [skillProblem] }));
+    answers("Done");
+    const off = setup({ autoSkills: false });
+    await act(async () => { await off.result.current.send(); });
+    expect(off.result.current.personalizationWarnings).toEqual([]);
+
+    answers("Done");
+    const chosen = setup({ input: "Use the pdf helper", selected: ["aiolm:pdf"], autoSkills: false });
+    await act(async () => { await chosen.result.current.send(); });
+    expect(chosen.result.current.personalizationWarnings).toEqual([skillProblem]);
+
+    // Instruction problems apply to every turn.
+    loadMock.mockResolvedValue(context({ warnings: ["synthetic/AGENTS.md is not UTF-8 text."], skill_warnings: [skillProblem] }));
+    answers("Done");
+    const instructions = setup({ autoSkills: false });
+    await act(async () => { await instructions.result.current.send(); });
+    expect(instructions.result.current.personalizationWarnings).toEqual(["synthetic/AGENTS.md is not UTF-8 text."]);
   });
 
   it("reads a catalog skill automatically, continues the stream and announces only the final answer", async () => {

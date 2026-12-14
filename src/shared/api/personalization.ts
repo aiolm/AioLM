@@ -29,7 +29,10 @@ export interface ChatPersonalization {
   instructions: AgentInstructionsFile[];
   /** Metadata only; same-name skills resolve to the AioLM one. */
   skills: ChatSkill[];
+  /** Unusable roots and selected instruction files. */
   warnings: string[];
+  /** Skill folders and SKILL.md files left out of `skills`; they matter only to turns that use skills. */
+  skill_warnings: string[];
 }
 
 export interface SkillContent {
@@ -44,7 +47,7 @@ export const PERSONALIZATION_CHANGED_EVENT = "aiolm-personalization-changed";
 
 /** The browser preview has no files to read, so it chats without personalization. */
 export function getChatPersonalization(): Promise<ChatPersonalization> {
-  if (!isNativeRuntimeAvailable()) return Promise.resolve({ instructions: [], skills: [], warnings: [] });
+  if (!isNativeRuntimeAvailable()) return Promise.resolve({ instructions: [], skills: [], warnings: [], skill_warnings: [] });
   const selected = loadPreferences().personalization.instructionSources;
   const instructionSources = (["agents", "aiolm"] as const).filter(source => selected[source]);
   return invoke<ChatPersonalization>("chat_personalization", { instructionSources });

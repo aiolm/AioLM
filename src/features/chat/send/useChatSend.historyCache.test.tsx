@@ -32,7 +32,7 @@ vi.mock("../../../shared/api/index", () => ({
   serverActivity: vi.fn(async () => undefined),
 }));
 vi.mock("../../../shared/api/personalization", () => ({
-  getChatPersonalization: vi.fn(async () => ({ instructions: [], skills: [], warnings: [] })),
+  getChatPersonalization: vi.fn(async () => ({ instructions: [], skills: [], warnings: [], skill_warnings: [] })),
   readSkill: vi.fn(),
   PERSONALIZATION_CHANGED_EVENT: "aiolm-personalization-changed",
 }));

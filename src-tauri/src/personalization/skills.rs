@@ -9,7 +9,7 @@ use super::{
 };
 use crate::error::AppError;
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -20,8 +20,11 @@ pub(super) struct CatalogEntry {
 }
 
 /// The skills offered to the chat, sorted by name. A skill in AioLM's root
-/// replaces a shared skill of the same name. Body reads omit diagnostics,
-/// but still validate every candidate that determines the catalog.
+/// replaces a shared skill of the same name, and within one root the first
+/// folder by name keeps a name that later folders repeat. Both happen
+/// quietly: the name still resolves to a working skill, so there is nothing
+/// for the user to fix. Body reads omit diagnostics, but still validate every
+/// candidate that determines the catalog.
 pub(super) fn catalog(roots: &Roots, mut warnings: Option<&mut Vec<String>>) -> Vec<CatalogEntry> {
     let mut by_name = BTreeMap::new();
     for source in [Source::Agents, Source::Aiolm] {
@@ -29,7 +32,7 @@ pub(super) fn catalog(roots: &Roots, mut warnings: Option<&mut Vec<String>>) -> 
             // `load` has already reported the missing root.
             continue;
         };
-        let mut seen = BTreeMap::new();
+        let mut seen = BTreeSet::new();
         for (folder_name, folder) in skill_folders(root, warnings.as_deref_mut()) {
             let skill = match read_entry(source, &folder_name, &folder) {
                 Ok((skill, _)) => skill,
@@ -41,16 +44,9 @@ pub(super) fn catalog(roots: &Roots, mut warnings: Option<&mut Vec<String>>) -> 
                 }
             };
             let name = skill.name.clone();
-            if let Some(first) = seen.get(&name) {
-                if let Some(warnings) = &mut warnings {
-                    warnings.push(format!(
-                        "Skill skipped: {} uses the name \"{name}\" already used by the {first} folder.",
-                        skill.path
-                    ));
-                }
+            if !seen.insert(name.clone()) {
                 continue;
             }
-            seen.insert(name.clone(), folder_name.clone());
             by_name.insert(name, CatalogEntry { skill, folder });
         }
     }
