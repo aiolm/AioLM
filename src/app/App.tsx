@@ -229,11 +229,11 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
 
   // Applied as root custom properties so open panels restyle in place; nothing
   // remounts, so chat drafts and scroll positions survive a font change.
-  const { fontFamily, codeFontFamily } = preferences.appearance;
+  const { fontFamily } = preferences.appearance;
   const { lineSpacing } = preferences.chat;
   useEffect(() => {
-    applyTypography(document.documentElement, { appearance: { fontFamily, codeFontFamily }, chat: { lineSpacing } });
-  }, [fontFamily, codeFontFamily, lineSpacing]);
+    applyTypography(document.documentElement, { appearance: { fontFamily }, chat: { lineSpacing } });
+  }, [fontFamily, lineSpacing]);
 
   useEffect(() => {
     if (preferences.locale !== locale) {

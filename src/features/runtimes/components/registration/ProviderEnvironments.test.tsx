@@ -7,7 +7,6 @@ import * as api from '@/shared/api/index';
 import { notifyCompletion } from '@/shared/lib/notifications';
 import { getTaskSnapshot, removeTask } from '@/shared/state/taskRegistry';
 import TaskStrip from '@/shared/components/tasks/TaskStrip';
-import { defaultPreferences, savePreferences } from '@/shared/config/preferences';
 import { testConfig } from '@/testing/appStore';
 import { IpcError } from '@/shared/api/ipcError';
 
@@ -148,14 +147,6 @@ describe('provider runtime removal', () => {
     expect(cfg).toEqual(before);
   });
 
-  it('intentionally removes without a dialog when destructive confirmation is disabled', async () => {
-    savePreferences({ ...defaultPreferences(), advanced: { confirmDestructiveActions: false } });
-    renderPanel();
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
-    await waitFor(() => expect(mocked.providerRemove).toHaveBeenCalledExactlyOnceWith('vllm', 'portable-0-31-0-synthetic'));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  });
-
   it('installs with AioLM\'s own Python by default and keeps a self-installed Python behind the advanced section', async () => {
     mocked.providerInstall.mockResolvedValue(runtime());
     renderPanel();
@@ -173,7 +164,6 @@ describe('provider runtime removal', () => {
   });
 
   it('removes an installed runtime while a new environment downloads, but not during an export', async () => {
-    savePreferences({ ...defaultPreferences(), advanced: { confirmDestructiveActions: false } });
     const install = deferred<api.PortableRuntimeManifest>();
     mocked.providerInstall.mockReturnValue(install.promise);
     renderPanel();
@@ -182,6 +172,7 @@ describe('provider runtime removal', () => {
     const remove = screen.getByRole('button', { name: 'Remove' });
     expect(remove).toBeEnabled();
     fireEvent.click(remove);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(mocked.providerRemove).toHaveBeenCalledExactlyOnceWith('vllm', 'portable-0-31-0-synthetic'));
     // The install keeps running and still owns its cancel.
     expect(environmentTask()?.state).toBe('running');

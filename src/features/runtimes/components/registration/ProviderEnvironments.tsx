@@ -13,7 +13,6 @@ import { notifyRuntimeInventoryChanged, useRuntimeInventoryRevision } from '@/sh
 import { buildPhaseLabelKey } from '@/shared/runtime/runtimeUtils';
 import { adapterCatalogCopy } from '../../copy/adapterCatalogCopy';
 import { runtimeInstanceLabel } from '@/shared/i18n/copy/runtimeInstanceCopy';
-import { shouldConfirmDestructive } from '@/shared/config/preferences';
 import ConfirmDialog from '@/shared/components/feedback/ConfirmDialog';
 import { providerRuntimeReferences } from '../../lib/runtimeReferences';
 import { RuntimeRemovalTargets } from '../RuntimeRemovalNotice';
@@ -138,8 +137,7 @@ export default function ProviderEnvironments({ active, provider: selectedProvide
   };
   const requestRemoval = (runtime: api.RuntimeInstance) => {
     if (!removalAllowed) return;
-    if (shouldConfirmDestructive()) setPendingRemoval(runtime);
-    else void removeRuntime(runtime);
+    setPendingRemoval(runtime);
   };
   const headingId = useId();
   const managed = !selectedProvider || !isExternalProvider(selectedProvider);

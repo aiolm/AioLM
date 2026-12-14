@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import * as api from "@/shared/api/index";
 import { IpcError } from "@/shared/api/ipcError";
 import { settingsForSession } from "@/shared/config/executionSettings";
-import { shouldConfirmDestructive } from "@/shared/config/preferences";
 import { profileTargetKey } from "@/shared/config/profiles/settingsProfiles";
 import { useI18n } from "@/shared/i18n/i18n";
 import { modelDisplayName } from "@/shared/lib/displayPaths";
@@ -352,8 +351,7 @@ export function useLoadedModelsController({ store, poll, refresh }: LoadedModels
       setFailure(t("ui.sessionActiveResponseRemove"));
       return;
     }
-    if (shouldConfirmDestructive()) setPendingDelete(definition);
-    else void remove(definition);
+    setPendingDelete(definition);
   };
   const controlsDisabled = busyId !== null || savingId !== null || store.busy;
   return { allDefinitions, t, locale, copy, cfg, definitions, selectedId, setSelectedId, detailsOpen, setDetailsOpen, editing, setEditing, busyId, loadingId, failure, setFailure, pendingNavigation, setPendingNavigation, pendingDelete, setPendingDelete, definitionsById, performSelection, selectDefinition, saveDefinition, addDefinition, requestNewDefinition, load, stop, cancelLoad, remove, requestRemove, updateEditing, currentDefinition, closeDetails, openSettings, rowFor, controlsDisabled, modelSettings };

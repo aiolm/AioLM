@@ -14,8 +14,8 @@ import { localeOptions, useI18n } from "@/shared/i18n/i18n";
 import { profileDisplayName } from "@/shared/i18n/copy/profileNames";
 import { clearChatWorkspace } from "@/features/chat/lib/history/chatHistory";
 import { clearDocumentIndex } from "@/features/chat/lib/context/documentIndex";
-import { defaultPreferences, exportPreferences, importPreferences, type AppFontFamily, type AppPreferences, type ChatBusySubmit, type ChatLineSpacing, type CodeFontFamily, type NotificationPreferences } from "@/shared/config/preferences";
-import { appFontFamilyValue, chatLineHeights, codeFontFamilyValue } from "@/shared/config/typography";
+import type { AppFontFamily, AppPreferences, ChatBusySubmit, ChatLineSpacing, NotificationPreferences } from "@/shared/config/preferences";
+import { appFontFamilyValue, chatLineHeights } from "@/shared/config/typography";
 import { preferenceText } from "@/shared/i18n/copy/preferenceCopy";
 import { getNotificationPermission, requestNotificationPermission, sendTestNotification, type NotificationPermission } from "@/shared/lib/notifications";
 import { useModelSettings } from "@/shared/state/modelSettingsContext";
@@ -28,11 +28,10 @@ import HfTokenSettings from "./components/HfTokenSettings";
 import PersonalizationSettings, { usePersonalizationEditor } from "./components/PersonalizationSettings";
 import { personalizationText } from "@/shared/i18n/copy/personalizationCopy";
 import { useFlashMessage } from "@/shared/hooks/useFlashMessage";
-import { controlChoiceCopy } from '@/shared/i18n/copy/controlChoiceCopy';
 import { useInitialSurfaceReady } from "@/shared/components/feedback/InitialSurface";
-import { autoStartTargetText, closeToTrayText, launchAtLoginText, startApiOnLaunchText } from "./copy/settingsCopy";
+import { autoStartTargetText, closeToTrayText, launchAtLoginText, resetText, startApiOnLaunchText } from "./copy/settingsCopy";
 
-export type SettingsSection = "general" | "appearance" | "chat" | "personalization" | "notifications" | "server" | "advanced";
+export type SettingsSection = "general" | "appearance" | "chat" | "personalization" | "notifications" | "startup" | "advanced";
 export type SettingsNavigationRequest = { section: SettingsSection; focusId?: string; revision: number };
 
 interface Props {
@@ -123,8 +122,13 @@ function ActionRow({ id, label, description, danger = false, children }: { id: s
   </div>;
 }
 
-/** Shows the saved default configuration used by "Load model on app launch" and lets users configure or clear it. */
-function AutoStartTargetRow({ store, enabled, onSaved }: { store: AppStore; enabled: boolean; onSaved: () => void }) {
+/**
+ * "Load model on app launch" and the startup setup it loads share one row: the
+ * switch, a summary of the saved default configuration, and the buttons that
+ * configure or clear it. The switch is an app preference; the setup lives in
+ * the backend configuration.
+ */
+function AutoStartRow({ store, enabled, onChange, onSaved }: { store: AppStore; enabled: boolean; onChange: (value: boolean) => void; onSaved: () => void }) {
   const { locale, t } = useI18n();
   const query = useContext(SearchContext);
   const modelSettings = useModelSettings();
@@ -143,7 +147,7 @@ function AutoStartTargetRow({ store, enabled, onSaved }: { store: AppStore; enab
   const [clearing, setClearing] = useState(false);
   const [clearError, setClearError] = useState<string | null>(null);
 
-  if (!matches(query, copy.label, copy.empty, t("settings.autoStart"), t("settings.autoStartDesc"), modelName, profileLabel)) {
+  if (!matches(query, copy.empty, t("settings.autoStart"), t("settings.autoStartDesc"), modelName, profileLabel)) {
     return null;
   }
 
@@ -166,43 +170,46 @@ function AutoStartTargetRow({ store, enabled, onSaved }: { store: AppStore; enab
     }
   };
 
+  const hasSetup = hasModel || hasRuntime;
   return (
-    <div className="settings-row" data-setting="">
+    <div className="settings-row settings-auto-start" data-setting="">
       <div className="settings-copy">
-        <strong id="settings-auto-start-target-label">{copy.label}</strong>
-        {hasModel || hasRuntime ? (
-          <p id="settings-auto-start-target-description">
+        <label id="settings-auto-start-label" htmlFor="settings-auto-start">{t("settings.autoStart")}</label>
+        <p id="settings-auto-start-description">{t("settings.autoStartDesc")}</p>
+        <p id="settings-auto-start-target">
+          {hasSetup ? <>
             <span>{copy.modelLabel}: {hasModel ? normalizeDisplayText(modelName) : copy.notSet}</span>
             {" · "}
             <span>{copy.runtimeLabel}: {hasRuntime ? <RuntimeSelectionLabel config={cfg} separator=" · " /> : copy.notSet}</span>
             {profileLabel ? <>{" · "}<span>{copy.profileLabel}: {normalizeDisplayText(profileLabel)}</span></> : null}
-          </p>
-        ) : (
-          <p id="settings-auto-start-target-description">{copy.empty}</p>
-        )}
+          </> : copy.empty}
+        </p>
+        {(modelSettings || hasSetup) && <div className="settings-actions" role="group" aria-labelledby="settings-auto-start-label" aria-describedby="settings-auto-start-target">
+          {modelSettings && (
+            <button
+              type="button"
+              className="app-button app-button--secondary"
+              onClick={() => modelSettings.open({ target: { kind: "default" }, section: "runtime", config: cfg })}
+            >
+              {hasModel ? copy.change : copy.configure}
+            </button>
+          )}
+          {hasSetup && (
+            <button
+              type="button"
+              className="app-button app-button--ghost"
+              disabled={clearing || store.busy || ["starting", "stopping"].includes(store.status.state)}
+              onClick={() => { void clearStartupTarget(); }}
+            >
+              {copy.clear}
+            </button>
+          )}
+        </div>}
         {enabled && (!hasModel || !hasRuntime) && <FeedbackBanner tone="warning">{copy.missingWarning}</FeedbackBanner>}
         {clearError && <FeedbackBanner tone="error">{normalizeDisplayText(clearError)}</FeedbackBanner>}
       </div>
-      <div className="settings-control settings-actions" role="group" aria-labelledby="settings-auto-start-target-label" aria-describedby="settings-auto-start-target-description">
-        {modelSettings && (
-          <button
-            type="button"
-            className="app-button app-button--secondary"
-            onClick={() => modelSettings.open({ target: { kind: "default" }, section: "runtime", config: cfg })}
-          >
-            {hasModel ? copy.change : copy.configure}
-          </button>
-        )}
-        {(hasModel || hasRuntime) && (
-          <button
-            type="button"
-            className="app-button app-button--ghost"
-            disabled={clearing || store.busy || ["starting", "stopping"].includes(store.status.state)}
-            onClick={() => { void clearStartupTarget(); }}
-          >
-            {copy.clear}
-          </button>
-        )}
+      <div className="settings-control">
+        <Switch id="settings-auto-start" aria-labelledby="settings-auto-start-label" aria-describedby="settings-auto-start-description settings-auto-start-target" checked={enabled} onChange={onChange} />
       </div>
     </div>
   );
@@ -325,9 +332,7 @@ export default function SettingsPanel({ preferences, update, reset, store, updat
   const normalizedQuery = query.trim().toLocaleLowerCase();
   const search = searchText[locale];
   const [confirmReset, setConfirmReset] = useState(false);
-  const [resetScope, setResetScope] = useState<'all' | 'chat' | 'server' | 'appearance' | 'advanced' | 'notifications'>('all');
-  const resetCopy = controlChoiceCopy[locale];
-  const [ioError, setIoError] = useState<string | null>(null);
+  const resetCopy = resetText[locale];
   const [saveState, showSaved] = useFlashMessage(1800);
   const [confirmWipe, setConfirmWipe] = useState(false);
   const [wiping, setWiping] = useState(false);
@@ -381,47 +386,20 @@ export default function SettingsPanel({ preferences, update, reset, store, updat
   };
   const sections: TabNavItem<Section>[] = [
     { id: "general", label: t("settings.general") }, { id: "appearance", label: t("settings.appearance") },
-    { id: "chat", label: t("settings.chat") }, { id: "personalization", label: personalizationCopy.title }, { id: "notifications", label: prefCopy.notifications }, { id: "server", label: t("settings.server") }, { id: "advanced", label: t("settings.advanced") },
+    { id: "chat", label: t("settings.chat") }, { id: "personalization", label: personalizationCopy.title }, { id: "notifications", label: prefCopy.notifications }, { id: "startup", label: t("settings.startup") }, { id: "advanced", label: t("settings.advanced") },
   ];
   const patch = (next: Partial<AppPreferences>) => {
     update(next);
     showSaved("saved");
   };
   const restorePreferences = () => {
-    if (resetScope === 'all') {
-      reset();
-      showSaved("saved");
-    } else {
-      const defaults = defaultPreferences();
-      patch(resetScope === 'appearance' ? { appearance: defaults.appearance, theme: defaults.theme } : { [resetScope]: defaults[resetScope] });
-    }
+    reset();
+    showSaved("saved");
     setConfirmReset(false);
   };
-  const toggle = (key: "enterToSend" | "streamResponses" | "compactMessages" | "expandReasoning", value: boolean) => patch({ chat: { ...preferences.chat, [key]: value } });
+  const toggle = (key: "enterToSend" | "expandReasoning", value: boolean) => patch({ chat: { ...preferences.chat, [key]: value } });
   const bool = (id: string, checked: boolean, onChange: (value: boolean) => void) => <Switch id={id} {...settingAria(id)} checked={checked} onChange={onChange} />;
-  const downloadExport = () => {
-    const blob = new Blob([exportPreferences(preferences)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "aiolm-settings.json";
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
-  };
-  const importFile = async (file: File | undefined) => {
-    if (!file) return;
-    try {
-      const next = importPreferences(await file.text());
-      update(next);
-      setLocale(next.locale);
-      setIoError(null);
-      showSaved("saved");
-    } catch (error) {
-      setIoError(error instanceof Error ? error.message : String(error));
-    }
-  };
+  const setAutoStart = (value: boolean) => patch({ server: { ...preferences.server, autoStart: value } });
 
   return <div className="app-page-scroll settings-page">
     <header className="app-page-header settings-header"><div><h1 className="app-page-title">{t("settings.title")}</h1><p className="app-page-description">{t("settings.subtitle")}</p></div><span className={`settings-save-slot ${saveState === "saved" ? "" : "is-empty"}`} role={saveState === "saved" ? "status" : undefined} aria-live={saveState === "saved" ? "polite" : undefined} aria-hidden={saveState === "saved" ? undefined : true}><StatusBadge label={t("common.saved")} tone="success" /></span></header>
@@ -457,12 +435,8 @@ export default function SettingsPanel({ preferences, update, reset, store, updat
           <Row id="settings-font-family" label={prefCopy.appFont} description={prefCopy.appFontDesc}>
             <CustomSelect<AppFontFamily> id="settings-font-family" {...settingAria("settings-font-family")} value={preferences.appearance.fontFamily} options={[{ value: "default", label: prefCopy.fontDefault }, { value: "system", label: prefCopy.fontSystem }, { value: "serif", label: prefCopy.fontSerif }]} onChange={(fontFamily) => patch({ appearance: { ...preferences.appearance, fontFamily } })} triggerClassName="settings-select" />
           </Row>
-          <Row id="settings-code-font" label={prefCopy.codeFont} description={prefCopy.codeFontDesc}>
-            <CustomSelect<CodeFontFamily> id="settings-code-font" {...settingAria("settings-code-font")} value={preferences.appearance.codeFontFamily} options={[{ value: "default", label: prefCopy.codeFontDefault }, { value: "system", label: prefCopy.codeFontSystem }]} onChange={(codeFontFamily) => patch({ appearance: { ...preferences.appearance, codeFontFamily } })} triggerClassName="settings-select" />
-          </Row>
           {!normalizedQuery && <figure className="settings-preview" aria-label={prefCopy.fontPreview}>
             <p style={{ fontFamily: appFontFamilyValue(preferences.appearance.fontFamily) }}>{prefCopy.fontPreviewText}</p>
-            <pre className="settings-preview-code"><code style={{ fontFamily: codeFontFamilyValue(preferences.appearance.codeFontFamily) }}>{"const reply = await model.generate(prompt);\nconsole.log(reply.text); // 0O 1lI"}</code></pre>
           </figure>}
           <Row id="settings-reduce-motion" label={t("settings.reduceMotion")} description={t("settings.reduceMotionDesc")}>{bool("settings-reduce-motion", preferences.appearance.reduceMotion, (value) => patch({ appearance: { ...preferences.appearance, reduceMotion: value } }))}</Row>
         </Group>}
@@ -471,8 +445,6 @@ export default function SettingsPanel({ preferences, update, reset, store, updat
           <Row id="settings-chat-busy-submit" label={prefCopy.busySubmit} description={prefCopy.busySubmitDesc}>
             <CustomSelect<ChatBusySubmit> id="settings-chat-busy-submit" {...settingAria("settings-chat-busy-submit")} value={preferences.chat.busySubmit} options={[{ value: "queue", label: prefCopy.busySubmitQueue }, { value: "steer", label: prefCopy.busySubmitSteer }]} onChange={(busySubmit) => patch({ chat: { ...preferences.chat, busySubmit } })} triggerClassName="settings-select" />
           </Row>
-          <Row id="settings-stream"label={t("settings.stream")} description={t("settings.streamDesc")}>{bool("settings-stream", preferences.chat.streamResponses, (value) => toggle("streamResponses", value))}</Row>
-          <Row id="settings-compact-messages" label={t("settings.compactMessages")} description={t("settings.compactMessagesDesc")}>{bool("settings-compact-messages", preferences.chat.compactMessages, (value) => toggle("compactMessages", value))}</Row>
           <Row id="settings-expand-reasoning" label={prefCopy.expandReasoning} description={prefCopy.expandReasoningDesc}>{bool("settings-expand-reasoning", preferences.chat.expandReasoning, (value) => toggle("expandReasoning", value))}</Row>
           <Row id="settings-chat-line-spacing" label={prefCopy.lineSpacing} description={prefCopy.lineSpacingDesc}>
             <CustomSelect<ChatLineSpacing> id="settings-chat-line-spacing" {...settingAria("settings-chat-line-spacing")} value={preferences.chat.lineSpacing} options={[{ value: "compact", label: prefCopy.lineSpacingCompact }, { value: "normal", label: prefCopy.lineSpacingNormal }, { value: "relaxed", label: prefCopy.lineSpacingRelaxed }]} onChange={(lineSpacing) => patch({ chat: { ...preferences.chat, lineSpacing } })} triggerClassName="settings-select" />
@@ -490,10 +462,11 @@ export default function SettingsPanel({ preferences, update, reset, store, updat
         {(normalizedQuery || section === "notifications") && <Group id="notifications" title={prefCopy.notifications}>
           <NotificationSettings preferences={preferences} patch={patch} />
         </Group>}
-        {(normalizedQuery || section === "server") && <Group id="server" title={t("settings.server")}>
+        {(normalizedQuery || section === "startup") && <Group id="startup" title={t("settings.startup")}>
           {isNativeRuntimeAvailable() && <LaunchAtLoginRow onSaved={() => showSaved("saved")} />}
-          <Row id="settings-auto-start" label={t("settings.autoStart")} description={t("settings.autoStartDesc")}>{bool("settings-auto-start", preferences.server.autoStart, (value) => patch({ server: { ...preferences.server, autoStart: value } }))}</Row>
-          {isNativeRuntimeAvailable() && store?.cfg && <AutoStartTargetRow store={store} enabled={preferences.server.autoStart} onSaved={() => showSaved("saved")} />}
+          {isNativeRuntimeAvailable() && store?.cfg
+            ? <AutoStartRow store={store} enabled={preferences.server.autoStart} onChange={setAutoStart} onSaved={() => showSaved("saved")} />
+            : <Row id="settings-auto-start" label={t("settings.autoStart")} description={t("settings.autoStartDesc")}>{bool("settings-auto-start", preferences.server.autoStart, setAutoStart)}</Row>}
           {isNativeRuntimeAvailable() && store?.cfg && <Row id="settings-start-api-on-launch" label={apiLaunchCopy.label} description={apiLaunchCopy.description}>
             <div className="settings-control-stack">
               <Switch id="settings-start-api-on-launch" {...settingAria("settings-start-api-on-launch")} checked={store.cfg.start_api_on_launch === true} disabled={apiLaunchSaving} onChange={(value) => { void saveStartApiOnLaunch(value); }} />
@@ -509,19 +482,11 @@ export default function SettingsPanel({ preferences, update, reset, store, updat
           {isNativeRuntimeAvailable() && <div className="settings-note"><strong>{t("ui.exitCleanupTitle")}</strong><p>{t("ui.exitCleanupDescription")}</p></div>}
         </Group>}
         {(normalizedQuery || section === "advanced") && <Group id="advanced" title={t("settings.advanced")}>
-          <Row id="settings-confirm-destructive" label={t("settings.confirmDestructive")} description={t("settings.confirmDestructiveDesc")}>{bool("settings-confirm-destructive", preferences.advanced.confirmDestructiveActions, (value) => patch({ advanced: { ...preferences.advanced, confirmDestructiveActions: value } }))}</Row>
-          <ActionRow id="settings-backup" label={t("settings.backupTitle")} description={t("settings.backupDescription")}>
-            <button id="settings-backup-export" type="button" className="app-button app-button--secondary" data-icon="download" onClick={downloadExport}>{t("settings.export")}</button>
-            <label data-icon="upload" className="app-button app-button--secondary settings-file-button">{t("settings.import")}
-              <input type="file" accept="application/json,.json" className="sr-only" onChange={(event) => { void importFile(event.target.files?.[0]); event.currentTarget.value = ""; }} />
-            </label>
-          </ActionRow>
-          {ioError && <FeedbackBanner tone="error" className="settings-row-feedback">{normalizeDisplayText(ioError)}</FeedbackBanner>}
           {isNativeRuntimeAvailable() && <HfTokenSettings query={normalizedQuery} />}
           <div className="settings-danger-zone" role="group" aria-labelledby="settings-danger-title">
             <h3 id="settings-danger-title">{dangerText[locale].title}</h3>
-            <ActionRow id="settings-reset" label={t("settings.resetAction")} description={resetCopy.resetHint} danger>
-              <button id="settings-reset-action" type="button" className="app-button app-button--danger" data-icon="reset" onClick={() => { setResetScope('all'); setConfirmReset(true); }}>{t("settings.resetAction")}</button>
+            <ActionRow id="settings-reset" label={t("settings.resetAction")} description={resetCopy.description} danger>
+              <button id="settings-reset-action" type="button" className="app-button app-button--danger" data-icon="reset" onClick={() => setConfirmReset(true)}>{t("settings.resetAction")}</button>
             </ActionRow>
             <ActionRow id="settings-wipe" label={t("ui.wipeDataTitle")} description={t("ui.wipeDataDescription")} danger>
               <button id="settings-wipe-action" type="button" className="app-button app-button--danger" data-icon="delete" disabled={wiping} onClick={() => setConfirmWipe(true)}>{t("ui.wipeDataAction")}</button>
@@ -544,12 +509,6 @@ export default function SettingsPanel({ preferences, update, reset, store, updat
       onConfirm={() => void wipeConversationData()}
       onCancel={() => { if (!wiping) setConfirmWipe(false); }}
     />
-    <ConfirmDialog open={confirmReset} title={t("settings.resetAction")} description={<>
-      <p>{resetCopy.resetHint}</p><fieldset className="grid gap-2 mt-3"><legend>{resetCopy.scope}</legend>
-        {(['all', 'chat', 'server', 'appearance', 'advanced', 'notifications'] as const).map(scope => <label key={scope} className="settings-reset-choice flex items-center gap-2">
-          <input type="radio" name="settings-reset-scope" value={scope} checked={resetScope === scope} onChange={() => setResetScope(scope)} />{resetCopy[scope]}
-        </label>)}
-      </fieldset>
-    </>} confirmLabel={t("settings.resetAction")} onConfirm={restorePreferences} onCancel={() => setConfirmReset(false)} />
+    <ConfirmDialog open={confirmReset} title={resetCopy.confirmTitle} description={resetCopy.description} confirmLabel={t("settings.resetAction")} onConfirm={restorePreferences} onCancel={() => setConfirmReset(false)} />
   </div>;
 }

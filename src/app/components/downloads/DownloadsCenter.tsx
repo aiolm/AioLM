@@ -1,6 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { PendingDownload, PendingRuntimeDownload } from "@/shared/api/types";
-import { shouldConfirmDestructive } from "@/shared/config/preferences";
 import { useI18n } from "@/shared/i18n/i18n";
 import { formatModelLabel } from "@/shared/lib/displayPaths";
 import { isDownloadTaskActive } from "@/shared/state/modelDownloadTask";
@@ -219,19 +218,11 @@ export default function DownloadsCenter({
   const hasReadyDot = badgeCount === 0 && !hasErrorBadge && completedCount > 0;
 
   const requestDiscard = (entry: PendingDownload) => {
-    if (shouldConfirmDestructive()) {
-      setPendingDiscard({ kind: "hf", entry });
-      return;
-    }
-    void discardPendingDownload(entry.id);
+    setPendingDiscard({ kind: "hf", entry });
   };
 
   const requestRuntimeDiscard = (entry: PendingRuntimeDownload) => {
-    if (shouldConfirmDestructive()) {
-      setPendingDiscard({ kind: "runtime", entry });
-      return;
-    }
-    void discardRuntimeDownload(entry.id);
+    setPendingDiscard({ kind: "runtime", entry });
   };
 
   // Clear-all drops failed and completed history without touching active or paused transfers.

@@ -1,6 +1,5 @@
 import { memo, useMemo } from "react";
 import type { McpTool } from "@/shared/api/index";
-import { shouldConfirmDestructive } from "@/shared/config/preferences";
 import { useI18n } from "@/shared/i18n/i18n";
 import { normalizeDisplayPath, normalizeDisplayPathLines, normalizeDisplayText } from "@/shared/lib/displayPaths";
 import Badge from "@/shared/components/display/Badge";
@@ -68,7 +67,7 @@ export default function McpView({ controller }: { controller: McpController }) {
                   <span className="mcp-server-row__name">{normalizeDisplayText(server.name)}</span>
                   <StatusBadge label={server.enabled ? t("ui.enabled") : t("ui.disabled")} tone={server.enabled ? "success" : "neutral"} />
                 </button>
-                <button type="button" ref={(element) => { deleteButtonRefs.current[server.id] = element; }} aria-busy={removingIds.has(server.id) || undefined} onClick={() => { if (shouldConfirmDestructive()) openDeleteDialog(server); else void doRemove(server); }} aria-label={t("ui.removeNamed", { name: normalizeDisplayText(server.name) })} className="app-icon-button app-icon-button--danger"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M4.5 4.5 11.5 11.5M11.5 4.5 4.5 11.5" /></svg></button>
+                <button type="button" ref={(element) => { deleteButtonRefs.current[server.id] = element; }} aria-busy={removingIds.has(server.id) || undefined} onClick={() => openDeleteDialog(server)} aria-label={t("ui.removeNamed", { name: normalizeDisplayText(server.name) })} className="app-icon-button app-icon-button--danger"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M4.5 4.5 11.5 11.5M11.5 4.5 4.5 11.5" /></svg></button>
               </li>)}
             </ul>}
         </aside>

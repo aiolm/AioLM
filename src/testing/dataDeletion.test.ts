@@ -2,7 +2,6 @@ import { describe, expect, it, beforeEach, vi } from "vitest";
 import { clearChatWorkspace, dropLegacyChatWorkspace, loadChatWorkspace, saveChatWorkspace } from "@/features/chat/lib/history/chatHistory";
 import type { ChatWorkspace } from "@/shared/api/types/conversations";
 import { indexRecordsForChunks, removeDocumentVectorsForPaths } from "@/features/chat/lib/context/documentIndex";
-import { defaultPreferences, savePreferences, shouldConfirmDestructive } from "@/shared/config/preferences";
 import { defined } from './assertDefined';
 
 const LEGACY_KEY = "aiolm.chat-workspace.v1";
@@ -107,18 +106,5 @@ describe("orphaned document embeddings", () => {
     expect(await removeDocumentVectorsForPaths([])).toBe(0);
     expect(await removeDocumentVectorsForPaths(["C:\\missing.md"])).toBe(0);
     expect(storedPaths()).toEqual(["C:\\a.md"]);
-  });
-});
-
-describe("destructive-action confirmation preference", () => {
-  it("defaults to asking", () => {
-    expect(shouldConfirmDestructive()).toBe(true);
-  });
-
-  it("reports the stored choice so panels can skip the dialog", () => {
-    savePreferences({ ...defaultPreferences(), advanced: { confirmDestructiveActions: false } });
-    expect(shouldConfirmDestructive()).toBe(false);
-    savePreferences({ ...defaultPreferences(), advanced: { confirmDestructiveActions: true } });
-    expect(shouldConfirmDestructive()).toBe(true);
   });
 });

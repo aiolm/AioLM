@@ -5,7 +5,6 @@ import { defaultPrBackendForDevice, formatRuntimeVersion } from "@/shared/runtim
 import { publishInstalledRuntimes } from "@/shared/runtime/installedRuntimes";
 import { notifyRuntimeInventoryChanged } from "@/shared/runtime/runtimeInventoryEvents";
 import { useI18n } from "@/shared/i18n/i18n";
-import { shouldConfirmDestructive } from "@/shared/config/preferences";
 import { isServerBusy } from "@/shared/runtime/serverLifecycle";
 import { useSessionPolling } from "@/shared/hooks/useSessionPolling";
 import { useSessionTransitionInProgress } from "@/shared/state/sessionTransitions";
@@ -265,8 +264,7 @@ export function useRuntimesController(store: AppStore, active: boolean, native =
       flashT(t("ui.stopBeforeRemoveRuntime"));
       return;
     }
-    if (shouldConfirmDestructive()) setPendingUninstall({ backend, build });
-    else void performUninstall(backend, build);
+    setPendingUninstall({ backend, build });
   };
 
   const confirmUninstall = async () => {

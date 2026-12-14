@@ -4,7 +4,6 @@ import * as api from '@/shared/api/index';
 import { I18nProvider } from '@/shared/i18n/i18n';
 import { createTestStore } from '@/testing/appStore';
 import { defined } from '@/testing/assertDefined';
-import { defaultPreferences, savePreferences } from '@/shared/config/preferences';
 import McpPanel from './Mcp';
 
 vi.mock('@/shared/api/index', () => ({
@@ -146,21 +145,6 @@ describe('MCP removal ownership', () => {
     await act(async () => beta.resolve([]));
     expect(screen.queryByText('alpha tools')).not.toBeInTheDocument();
     expect(screen.queryByText('beta tools')).not.toBeInTheDocument();
-  });
-
-  it('does not duplicate removal when destructive confirmations are explicitly disabled', async () => {
-    const preferences = defaultPreferences(); preferences.advanced.confirmDestructiveActions = false;
-    savePreferences(preferences);
-    const pending = deferred<api.McpServer[]>();
-    vi.mocked(api.mcpRemoveServer).mockReturnValue(pending.promise);
-    await openPanel();
-    const remove = screen.getByRole('button', { name: 'Remove alpha tools' });
-    fireEvent.click(remove); fireEvent.click(remove);
-    expect(screen.queryByRole('dialog', { name: 'Delete MCP server?' })).not.toBeInTheDocument();
-    await act(async () => pending.resolve([defined(servers[1])]));
-    expect(api.mcpRemoveServer).toHaveBeenCalledTimes(1);
-    expect(screen.queryByText('alpha tools')).not.toBeInTheDocument();
-    expect(screen.getByText('beta tools')).toBeVisible();
   });
 
   it('clears the actually removed current target after selection moved away and back', async () => {

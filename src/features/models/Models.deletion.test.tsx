@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '@/shared/api/index';
 import { IpcError } from '@/shared/api/ipcError';
 import type { AppConfig, ModelDeletionPlan } from '@/shared/api/types';
-import { loadPreferences, savePreferences } from '@/shared/config/preferences';
 import type { AppStore } from '@/shared/state/store';
 import { createConfigSaveQueue, type ConfigSaveOptions } from '@/shared/state/configSaveQueue';
 import { I18nProvider } from '@/shared/i18n/i18n';
@@ -241,13 +240,10 @@ describe('model deletion beside downloads', () => {
 
 describe('model deletion and current saved selection', () => {
   it('confirms what a release changes and saves it before the native deletion starts', async () => {
-    const preferences = loadPreferences();
-    savePreferences({ ...preferences, advanced: { ...preferences.advanced, confirmDestructiveActions: false } });
     const f = fixture(); render(<f.View />);
     const remove = await screen.findByRole('button', { name: 'Delete: alpha.gguf' });
     await waitFor(() => expect(remove).toBeEnabled());
     fireEvent.click(remove);
-    // Releasing saved settings is confirmed even with confirmations turned off.
     const dialog = await screen.findByRole('dialog', { name: 'Release the selection and delete?' });
     await waitFor(() => expect(dialog).toBeVisible());
     expect(within(dialog).getByText('The default model selection is cleared.')).toBeVisible();

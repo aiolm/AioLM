@@ -24,7 +24,6 @@ interface MessageBubbleProps {
   stream?: object;
   phase: ChatPhase;
   copied: boolean;
-  compact: boolean;
   /** Reasoning starts open; the reader can still fold it away. */
   expandReasoning?: boolean;
   locale: Locale;
@@ -47,7 +46,7 @@ interface MessageBubbleProps {
 // verify the memoization contract itself, by re-wrapping this in `memo()` and
 // spying on calls — see MessageBubble.perf.test.tsx.
 export function MessageBubble({
-  message, index, isLast, stream, phase, copied, compact, expandReasoning = false, locale, onCopy,
+  message, index, isLast, stream, phase, copied, expandReasoning = false, locale, onCopy,
   onEditMessage, editDisabled = false, onRegenerate, onContinue, regenerateDisabled = false,
 }: MessageBubbleProps) {
   const text = (key: ChatTextKey) => translate(locale, `chat.${key}`);
@@ -62,7 +61,7 @@ export function MessageBubble({
     && !message.interrupted && !message.failed && !message.toolRound && message.finishReason !== 'tool_calls';
   return (
     <div className={`chat-message-row ${!stream && !activeReply ? "chat-message-completed " : ""}flex ${isUser ? "justify-end" : "justify-start"}`}>
-      <div className={`chat-message ${compact ? "chat-message-compact " : ""}${isUser ? "chat-message-user" : "chat-message-assistant"}`}>
+      <div className={`chat-message ${isUser ? "chat-message-user" : "chat-message-assistant"}`}>
         <div className={isUser ? "chat-bubble-user min-w-0" : "chat-bubble-assistant min-w-0"}>
         {message.role === "assistant" && message.reasoning && (
           // React applies `open` only when the setting changes, so a block the

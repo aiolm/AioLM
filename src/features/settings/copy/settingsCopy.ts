@@ -67,9 +67,32 @@ export const startApiOnLaunchText = {
   },
 } as const;
 
+/**
+ * Resetting returns the preferences the interface stores for itself to their
+ * defaults. Settings held in the backend configuration, the operating system,
+ * or files on disk stay as they are, and the description names them.
+ */
+export const resetText = {
+  en: {
+    description: "Returns language, theme, display, chat, personalization choices, notifications, and \"Load model on app launch\" to their defaults. Engine profiles, the startup setup, conversations and their instructions, personal instruction files, and the login, API server, and tray settings are kept.",
+    confirmTitle: "Reset app preferences?",
+  },
+  ko: {
+    description: "언어, 테마, 화면, 채팅, 개인화 선택, 알림과 '앱 시작 시 모델 로드'를 기본값으로 되돌립니다. 엔진 프로필, 시작 구성, 대화와 대화 지침, 개인화 지침 파일, 컴퓨터 시작·API 서버·트레이 설정은 유지합니다.",
+    confirmTitle: "앱 환경설정을 초기화할까요?",
+  },
+  ja: {
+    description: "言語、テーマ、画面、チャット、個人設定の選択、通知、「起動時にモデルを読み込む」を既定値に戻します。エンジンプロファイル、起動構成、会話と会話指示、個人設定の指示ファイル、自動起動・APIサーバー・トレイの設定は保持します。",
+    confirmTitle: "アプリ環境設定をリセットしますか？",
+  },
+  zh: {
+    description: "将语言、主题、显示、聊天、个性化选择、通知和“应用启动时加载模型”恢复为默认值。引擎配置、启动配置、对话及对话指令、个性化指令文件，以及开机启动、API服务器和托盘设置均会保留。",
+    confirmTitle: "重置应用偏好？",
+  },
+} as const;
+
 export const autoStartTargetText = {
   en: {
-    label: "Startup model setup",
     empty: "No startup model is configured yet. Choose a setup here to load a model automatically when the app opens.",
     missingWarning: "Select both a runtime and a model before enabling auto-load on launch.",
     modelLabel: "Model",
@@ -82,7 +105,6 @@ export const autoStartTargetText = {
     clearFailed: "The startup setup could not be cleared.",
   },
   ko: {
-    label: "시작 시 자동 로드 구성",
     empty: "설정된 시작 구성이 없습니다. 앱을 열 때 자동으로 로드할 모델을 여기에서 설정하세요.",
     missingWarning: "자동 로드가 동작하려면 런타임과 모델이 모두 설정되어 있어야 합니다.",
     modelLabel: "모델",
@@ -95,7 +117,6 @@ export const autoStartTargetText = {
     clearFailed: "시작 구성을 초기화하지 못했습니다.",
   },
   ja: {
-    label: "起動時に読み込む構成",
     empty: "起動時の構成はまだ設定されていません。アプリの起動時に自動で読み込むモデルをここで設定してください。",
     missingWarning: "起動時の自動読み込みを行うには、ランタイムとモデルの両方を設定してください。",
     modelLabel: "モデル",
@@ -108,7 +129,6 @@ export const autoStartTargetText = {
     clearFailed: "起動構成をクリアできませんでした。",
   },
   zh: {
-    label: "启动时加载配置",
     empty: "尚未配置启动模型。请在此设置应用启动时自动加载的模型。",
     missingWarning: "若要在启动时自动加载，请同时配置运行时和模型。",
     modelLabel: "模型",

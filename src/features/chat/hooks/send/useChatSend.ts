@@ -80,7 +80,7 @@ export function useChatSend({
   const [personalizationWarnings, setPersonalizationWarnings] = useState<string[]>([]);
   const [contextSources, setContextSources] = useState<string[]>([]);
   const [aborting, setAborting] = useState(false);
-  const { streamingDraftStore, setStreamingDraft, renderFrameRef, streamRef, metricsRef, metricRoundsRef, streamResponsesRef,
+  const { streamingDraftStore, setStreamingDraft, renderFrameRef, streamRef, metricsRef, metricRoundsRef,
     cancelScheduledRender, snapshotMetrics, snapshotMessageMetrics, scheduleAssistantRender } = useChatStreamingDraft();
   const reportCompletedChatTelemetry = (sessionId: string, metrics: ResponseMetrics | undefined) => {
     const { firstTokenAt, lastTokenAt } = metricsRef.current;
@@ -422,9 +422,7 @@ export function useChatSend({
         return [...withoutDanglingAssistant, ...(hasUserBubble ? [] : [{ role: "user" as const, content: text, createdAt: sentAt, images, documents: pendingDocuments }]), reply];
       });
       assistantAppended = true;
-      const streamResponses = preferences?.chat.streamResponses ?? true;
-      streamResponsesRef.current = streamResponses;
-      const handleDelta = createStreamDeltaHandler({ streamRef, metricsRef, streamResponses, setPhase, scheduleAssistantRender });
+      const handleDelta = createStreamDeltaHandler({ streamRef, metricsRef, setPhase, scheduleAssistantRender });
       let lastLiveTelemetryAt = Number.NEGATIVE_INFINITY;
       const onDelta = (delta: api.ChatDelta) => {
         if (isCurrent() && !controller.signal.aborted && ctrlRef.current === controller) {
@@ -603,7 +601,6 @@ export function useChatSend({
       const handleDelta = createStreamDeltaHandler({
         streamRef,
         metricsRef,
-        streamResponses: false,
         setPhase,
         scheduleAssistantRender: () => {},
       });

@@ -6,7 +6,6 @@ import type { ChatHistoryMessage, ChatThread, ChatWorkspace, ChatWorkspaceClearD
 import { removeDocumentVectorsForPaths } from "../../lib/context/documentIndex";
 import { chatWorkspaceForget } from "@/shared/api/chatTools";
 import { isNativeRuntimeAvailable } from "@/shared/api/transport";
-import { shouldConfirmDestructive } from "@/shared/config/preferences";
 import { trackInitialRead } from "@/shared/api/initialLayout";
 import { displayChatTitle, isGeneratedChatTitle } from '../../lib/history/chatThreadTitle';
 
@@ -206,8 +205,7 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
 
   const deleteThread = (thread: ChatThread) => {
     if (!requireIdle(thread.id)) return;
-    if (shouldConfirmDestructive()) setPendingDelete(thread);
-    else performDeleteThread(thread);
+    setPendingDelete(thread);
   };
 
   const performDeleteThread = (thread: ChatThread) => {

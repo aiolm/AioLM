@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
-import { defaultPreferences, exportPreferences, importPreferences, loadPreferences, resetPreferences, savePreferences, validatePreferences, type AppPreferences } from "./preferences";
+import { defaultPreferences, loadPreferences, resetPreferences, savePreferences, validatePreferences, type AppPreferences } from "./preferences";
 import { storedLocale } from '../i18n/i18nCatalog';
 
 describe("preferences persistence", () => {
@@ -46,10 +46,6 @@ describe("preferences persistence", () => {
     savePreferences(values);
     expect(loadPreferences()).toMatchObject({ locale: "ko", theme: "dark" });
   });
-
-  it("rejects unsupported export envelopes", () => {
-    expect(() => importPreferences(JSON.stringify({ schemaVersion: 2, preferences: {} }))).toThrow(/Unsupported/);
-  });
 });
 
 describe("personalization instruction source preferences", () => {
@@ -61,17 +57,11 @@ describe("personalization instruction source preferences", () => {
 
     localStorage.setItem("aiolm-preferences", JSON.stringify({ version: 1, values: {
       locale: "ja", theme: "dark",
-      chat: { enterToSend: false, streamResponses: false, compactMessages: true, lineSpacing: "relaxed" },
+      chat: { enterToSend: false, lineSpacing: "relaxed" },
     } }));
     expect(loadPreferences()).toMatchObject({
       locale: "ja", theme: "dark",
-      chat: { enterToSend: false, streamResponses: false, compactMessages: true, lineSpacing: "relaxed" },
-      personalization: { instructionSources: { agents: true, aiolm: true } },
-    });
-
-    const imported = importPreferences(JSON.stringify({ schemaVersion: 1, preferences: { locale: "ko", theme: "light" } }));
-    expect(imported).toMatchObject({
-      locale: "ko", theme: "light",
+      chat: { enterToSend: false, lineSpacing: "relaxed" },
       personalization: { instructionSources: { agents: true, aiolm: true } },
     });
   });
@@ -81,19 +71,11 @@ describe("personalization instruction source preferences", () => {
     { agents: true, aiolm: false },
     { agents: false, aiolm: true },
     { agents: false, aiolm: false },
-  ])("preserves agents=$agents and aiolm=$aiolm through storage and backup roundtrips", (instructionSources) => {
+  ])("preserves agents=$agents and aiolm=$aiolm through storage roundtrips", (instructionSources) => {
     const values: AppPreferences = { ...defaultPreferences(), personalization: { instructionSources, autoSkills: !instructionSources.agents } };
     savePreferences(values);
     expect(loadPreferences()).toEqual(values);
     expect(JSON.parse(localStorage.getItem("aiolm-preferences")!)).toHaveProperty("version", 1);
-
-    const backup = exportPreferences(loadPreferences());
-    expect(JSON.parse(backup)).toHaveProperty("schemaVersion", 1);
-    const imported = importPreferences(backup);
-    expect(imported).toEqual(values);
-    localStorage.clear();
-    savePreferences(imported);
-    expect(loadPreferences()).toEqual(values);
   });
 
   it("restores both sources when resetting preferences", () => {
@@ -123,10 +105,9 @@ describe("personalization instruction source preferences", () => {
 
     localStorage.setItem("aiolm-preferences", JSON.stringify({ version: 1, values }));
     expect(loadPreferences().personalization).toEqual({ instructionSources: expected, autoSkills: true });
-    expect(importPreferences(JSON.stringify({ schemaVersion: 1, preferences: values })).personalization).toEqual({ instructionSources: expected, autoSkills: true });
   });
 
-  it("stores and exports only booleans, not instruction paths or contents", () => {
+  it("stores only booleans, not instruction paths or contents", () => {
     const values = {
       ...defaultPreferences(),
       personalization: {
@@ -138,7 +119,6 @@ describe("personalization instruction source preferences", () => {
     const expected = { instructionSources: { agents: false, aiolm: true }, autoSkills: true };
     savePreferences(values);
     expect(JSON.parse(localStorage.getItem("aiolm-preferences")!)).toHaveProperty("values.personalization", expected);
-    expect(JSON.parse(exportPreferences(values))).toHaveProperty("preferences.personalization", expected);
   });
 });
 
@@ -148,7 +128,7 @@ describe("typography and notification preferences", () => {
   it("starts with the shipped typography and every notification category off", () => {
     expect(loadPreferences()).toMatchObject({
       chat: { lineSpacing: "normal" },
-      appearance: { fontFamily: "default", codeFontFamily: "default" },
+      appearance: { fontFamily: "default" },
       notifications: { chat: false, downloads: false, benchmark: false },
     });
   });
@@ -156,14 +136,14 @@ describe("typography and notification preferences", () => {
   it("upgrades version 1 preferences saved before these settings existed", () => {
     localStorage.setItem("aiolm-preferences", JSON.stringify({ version: 1, values: {
       locale: "ja", theme: "dark",
-      chat: { enterToSend: false, showTimestamps: true, streamResponses: true, compactMessages: true },
+      chat: { enterToSend: false },
       appearance: { reduceMotion: true, density: "compact" },
     } }));
     expect(loadPreferences()).toMatchObject({
       locale: "ja", theme: "dark",
       // Saved before the busy-submit choice existed: queueing never interrupts a reply.
-      chat: { enterToSend: false, compactMessages: true, lineSpacing: "normal", busySubmit: "queue", expandReasoning: false },
-      appearance: { reduceMotion: true, density: "compact", fontFamily: "default", codeFontFamily: "default" },
+      chat: { enterToSend: false, lineSpacing: "normal", busySubmit: "queue", expandReasoning: false },
+      appearance: { reduceMotion: true, density: "compact", fontFamily: "default" },
       notifications: { chat: false, downloads: false, benchmark: false },
     });
   });
@@ -173,62 +153,56 @@ describe("typography and notification preferences", () => {
     const parsed = validatePreferences({
       ...d,
       chat: { ...d.chat, lineSpacing: "double", busySubmit: "interrupt", expandReasoning: "yes" },
-      appearance: { ...d.appearance, fontFamily: "Comic Sans MS", codeFontFamily: "serif" },
+      appearance: { ...d.appearance, fontFamily: "Comic Sans MS" },
       notifications: { chat: "true", downloads: 1, benchmark: true },
     } as unknown as AppPreferences);
     expect(parsed.chat.lineSpacing).toBe("normal");
     expect(parsed.chat.busySubmit).toBe("queue");
     expect(parsed.chat.expandReasoning).toBe(false);
-    expect(parsed.appearance).toMatchObject({ fontFamily: "default", codeFontFamily: "default" });
+    expect(parsed.appearance).toMatchObject({ fontFamily: "default" });
     expect(parsed.notifications).toEqual({ chat: false, downloads: false, benchmark: true });
     expect(validatePreferences({ notifications: "all" } as unknown as AppPreferences).notifications).toEqual(d.notifications);
     expect(validatePreferences({ notifications: null } as unknown as AppPreferences).notifications).toEqual(d.notifications);
   });
 
-  it("persists, exports and imports the new settings", () => {
+  it("persists and resets the new settings", () => {
     const d = defaultPreferences();
     const values: AppPreferences = {
       ...d,
       chat: { ...d.chat, lineSpacing: "relaxed", busySubmit: "steer", expandReasoning: true },
-      appearance: { ...d.appearance, fontFamily: "serif", codeFontFamily: "system" },
+      appearance: { ...d.appearance, fontFamily: "serif" },
       notifications: { chat: true, downloads: false, benchmark: true },
     };
     savePreferences(values);
     expect(loadPreferences()).toEqual(values);
-    expect(importPreferences(exportPreferences(values))).toEqual(values);
     expect(resetPreferences()).toEqual(d);
     expect(loadPreferences()).toEqual(d);
   });
 
-  it("drops only retired preferences from older saves and imports, keeping real choices and unrelated keys", () => {
-    // Synthetic export written before the frontend unload hook, the developer
-    // mode switch, the timestamp switch, and the status polling interval were
-    // retired. The extra* keys stand in for backup data this version does not
-    // know about.
-    const legacy = JSON.stringify({ schemaVersion: 1, preferences: {
+  it("drops only retired preferences from older saves, keeping real choices and unrelated keys", () => {
+    // Synthetic save written before the frontend unload hook, the developer
+    // mode switch, the timestamp switch, the status polling interval, response
+    // streaming, compact messages, the code font, and the destructive action
+    // confirmation were retired. The extra* keys stand in for data saved by a
+    // newer version that this one does not know about.
+    localStorage.setItem("aiolm-preferences", JSON.stringify({ version: 1, values: {
       locale: "ko", theme: "dark",
-      chat: { enterToSend: false, showTimestamps: true, streamResponses: false, extraChat: "kept" },
+      chat: { enterToSend: false, showTimestamps: true, streamResponses: false, compactMessages: true, extraChat: "kept" },
       server: { autoStart: true, autoStopOnExit: true, pollIntervalMs: 2000, extraServer: { nested: 1 } },
-      advanced: { developerMode: true, confirmDestructiveActions: false, extraAdvanced: true },
-    } });
+      appearance: { density: "compact", codeFontFamily: "system", extraAppearance: true },
+      advanced: { developerMode: true, confirmDestructiveActions: false },
+    } }));
     const kept = (values: unknown) => {
       expect(values).toMatchObject({
-        chat: { enterToSend: false, streamResponses: false, extraChat: "kept" },
+        chat: { enterToSend: false, extraChat: "kept" },
         server: { autoStart: true, extraServer: { nested: 1 } },
-        advanced: { confirmDestructiveActions: false, extraAdvanced: true },
+        appearance: { density: "compact", extraAppearance: true },
       });
-      for (const path of ["chat.showTimestamps", "server.autoStopOnExit", "server.pollIntervalMs", "advanced.developerMode"]) {
+      for (const path of ["chat.showTimestamps", "chat.streamResponses", "chat.compactMessages", "server.autoStopOnExit", "server.pollIntervalMs", "appearance.codeFontFamily", "advanced"]) {
         expect(values).not.toHaveProperty(path);
       }
     };
 
-    const imported = importPreferences(legacy);
-    kept(imported);
-    kept(importPreferences(exportPreferences(imported)));
-
-    const legacyEnvelope: unknown = JSON.parse(legacy);
-    if (!legacyEnvelope || typeof legacyEnvelope !== "object" || !("preferences" in legacyEnvelope)) throw new Error("Missing legacy preference values.");
-    localStorage.setItem("aiolm-preferences", JSON.stringify({ version: 1, values: legacyEnvelope.preferences }));
     kept(loadPreferences());
     savePreferences(loadPreferences());
     const stored: unknown = JSON.parse(localStorage.getItem("aiolm-preferences")!);

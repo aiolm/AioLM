@@ -150,12 +150,13 @@
   color: var(--ui-ink);
 }
 
-.chat-message-compact {
+/* Compact interface density also tightens chat messages. */
+:root[data-density="compact"] .chat-message {
   padding-block: 2px;
 }
 
-.chat-message-compact .chat-bubble-user,
-.chat-message-compact .chat-bubble-assistant {
+:root[data-density="compact"] .chat-bubble-user,
+:root[data-density="compact"] .chat-bubble-assistant {
   padding: 8px 13px;
 }
 

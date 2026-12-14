@@ -5,7 +5,7 @@ import type { ChatHistoryMessage } from '@/shared/api/types/conversations'
 import type { ChatPhase } from '../../lib/send/chatSendTypes';
 
 function bubble(message: ChatHistoryMessage, phase: ChatPhase, isLast = true) {
-  return <MessageBubble message={message} index={0} isLast={isLast} phase={phase} copied={false} compact={false} locale="ko" onCopy={vi.fn()} />;
+  return <MessageBubble message={message} index={0} isLast={isLast} phase={phase} copied={false} locale="ko" onCopy={vi.fn()} />;
 }
 
 it('keeps progress visible before answer text, including reasoning-only decoding, then clears it on completion', () => {
@@ -54,7 +54,7 @@ it('keeps reasoning selectable and offers its collapse action as a native button
 });
 
 it('opens reasoning automatically when the setting is on, from the first streamed reasoning, and keeps the reader\'s choice', () => {
-  const props = { index: 0, isLast: true, copied: false, compact: false, locale: 'en' as const, onCopy: vi.fn() };
+  const props = { index: 0, isLast: true, copied: false, locale: 'en' as const, onCopy: vi.fn() };
   const streaming: ChatHistoryMessage = { role: 'assistant', content: '', reasoning: 'First step.' };
   const view = render(<MessageBubble {...props} message={streaming} phase="decoding" expandReasoning />);
   const details = view.container.querySelector('details')!;

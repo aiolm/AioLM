@@ -5,7 +5,6 @@ import * as api from "@/shared/api/index";
 import { IpcError } from "@/shared/api/ipcError";
 import { I18nProvider } from "@/shared/i18n/i18n";
 import type { AppStore } from "@/shared/state/store";
-import { defaultPreferences, savePreferences } from "@/shared/config/preferences";
 import { SESSION_STATUS_CHANGED_EVENT } from "@/shared/runtime/sessionUtils";
 import { useModelSettings, type ModelSettingsContext } from "@/shared/state/modelSettingsContext";
 import { registerSessionActivityCancel, setSessionActivity } from "@/shared/state/sessionActivity";
@@ -741,7 +740,7 @@ describe("loaded model and saved session controls", () => {
     setSessionActivity("work", false);
   });
 
-  it("cancelling Remove confirmation keeps the saved session and skips confirmation when destructive prompts are off", async () => {
+  it("cancelling Remove confirmation keeps the saved session and confirming it removes the session", async () => {
     const store = renderPanel();
     await selectWork();
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
@@ -751,11 +750,9 @@ describe("loaded model and saved session controls", () => {
     expect(store.updateConfig).not.toHaveBeenCalled();
     expect(store.cfg!.sessions).toEqual([definition]);
 
-    const prefs = defaultPreferences();
-    prefs.advanced.confirmDestructiveActions = false;
-    savePreferences(prefs);
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
-    expect(screen.queryByRole("dialog", { name: "Remove saved session?" })).not.toBeInTheDocument();
+    const confirm = screen.getByRole("dialog", { name: "Remove saved session?" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(store.cfg!.sessions).toEqual([]));
   });
 

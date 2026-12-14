@@ -33,7 +33,7 @@ beforeEach(() => {
   loadPreferences.mockReturnValue({
     locale: "ko", theme: "dark",
     chat: { lineSpacing: "normal" },
-    appearance: { density: "compact", reduceMotion: true, fontFamily: "default", codeFontFamily: "default" },
+    appearance: { density: "compact", reduceMotion: true, fontFamily: "default" },
   });
   vi.stubGlobal("__TAURI_INTERNALS__", {});
   vi.spyOn(navigator, "language", "get").mockReturnValue("en-US");
@@ -112,7 +112,7 @@ describe("Bootstrap migration boundary", () => {
       locale: "ko",
       theme: "dark",
       chat: { lineSpacing: "normal" },
-      appearance: { density: "compact", reduceMotion: true, fontFamily: "default", codeFontFamily: "default" },
+      appearance: { density: "compact", reduceMotion: true, fontFamily: "default" },
     });
     expect(document.documentElement).toHaveAttribute("lang", "ko");
     expect(document.documentElement).toHaveAttribute("data-density", "compact");

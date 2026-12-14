@@ -2,7 +2,6 @@ import { createElement, useCallback, useEffect, useRef, useState, useSyncExterna
 import * as api from "@/shared/api/index";
 import { ipcErrorCode } from "@/shared/api/ipcError";
 import { runtimeCatalogSnapshot, subscribeRuntimeCatalog } from '@/shared/api/providers';
-import { shouldConfirmDestructive } from "@/shared/config/preferences";
 import { useFlashMessage } from "@/shared/hooks/useFlashMessage";
 import { useSessionPolling } from '@/shared/hooks/useSessionPolling';
 import { executionText } from '@/shared/i18n/copy/executionCopy';
@@ -402,7 +401,7 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
   const selectAndStart = async (model: api.GgufModel) => {
     if (modelUpdates.isUpdating(model.path) || model.shards?.missing.length) return;
     const switching = serverRunning && liveModel !== model.path;
-    if (switching && shouldConfirmDestructive()) {
+    if (switching) {
       setPendingConfirm({
         title: t("panel.restartSwitchQuestion"),
         description: t("ui.switchModelBody", { name: formatModelLabel(model.name) }),
@@ -526,7 +525,6 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
       });
       return;
     }
-    if (!shouldConfirmDestructive()) { void remove(); return; }
     setPendingConfirm({
       title: t("ui.deleteModelTitle"),
       description: model.shards ? t("ui.deleteSplitModelBody", { name: formatModelLabel(model.name), count: model.shards.files.length }) : t("ui.deleteModelBody", { name: formatModelLabel(model.name) }),

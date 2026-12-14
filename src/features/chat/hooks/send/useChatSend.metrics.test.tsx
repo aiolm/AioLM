@@ -2,7 +2,6 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "@/shared/api/index";
-import { defaultPreferences } from "@/shared/config/preferences";
 import { sessionHasActivity } from "@/shared/state/sessionActivity";
 import { createTestStore } from "@/testing/appStore";
 import { defined } from "@/testing/assertDefined";
@@ -130,9 +129,7 @@ describe("request-scoped response metrics", () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it.each([true, false])("tracks first output independently of text streaming (%s)", async streamResponses => {
-    const preferences = defaultPreferences();
-    preferences.chat.streamResponses = streamResponses;
+  it("starts decoding at the first generated output, not at empty or statistics-only frames", async () => {
     const firstOutputs: api.ChatDelta[] = [
       { content: "Answer" },
       { reasoning: "Reasoning before the final answer" },
@@ -142,7 +139,7 @@ describe("request-scoped response metrics", () => {
     for (const delta of firstOutputs) {
       now = 1000;
       const stream = controlledStream();
-      const { result, unmount } = setup({ preferences });
+      const { result, unmount } = setup();
       act(() => { void result.current.send(); });
       await waitFor(() => expect(result.current.phase).toBe("prefill"));
       stream.emit({});
@@ -153,7 +150,6 @@ describe("request-scoped response metrics", () => {
       now = 1200;
       stream.emit(delta);
       expect(result.current.phase).toBe("decoding");
-      if (!streamResponses) expect(result.current.streamingDraft).toMatchObject({ content: "", reasoning: "" });
       now = 1400;
       stream.emit(delta);
       stream.emit({ usage: { completion_tokens: 2 } });
@@ -196,20 +192,18 @@ describe("request-scoped response metrics", () => {
     expect(sessionHasActivity("metrics-session")).toBe(false);
   });
 
-  it("keeps text buffered when streaming is disabled while accepting statistics", async () => {
-    const preferences = defaultPreferences();
-    preferences.chat.streamResponses = false;
+  it("shows text as it arrives together with its statistics", async () => {
     const stream = controlledStream();
-    const { result } = setup({ preferences });
+    const { result } = setup();
     act(() => { void result.current.send(); });
     await waitFor(() => expect(api.chatStream).toHaveBeenCalledOnce());
     expect(result.current.phase).toBe("prefill");
     now = 1200;
-    stream.emit({ content: "Buffered answer", usage: { completion_tokens: 4 } });
+    stream.emit({ content: "Streamed answer", reasoning: "Thinking", usage: { completion_tokens: 4 } });
     expect(result.current.phase).toBe("decoding");
-    expect(result.current.streamingDraft).toMatchObject({ content: "", reasoning: "", metrics: { tg: { tokens: 4 } } });
-    await stream.finish("Buffered answer");
-    expect(result.current.msgs.at(-1)).toMatchObject({ content: "Buffered answer", metrics: { tg: { tokens: 4 } } });
+    expect(result.current.streamingDraft).toMatchObject({ content: "Streamed answer", reasoning: "Thinking", metrics: { tg: { tokens: 4 } } });
+    await stream.finish("Streamed answer");
+    expect(result.current.msgs.at(-1)).toMatchObject({ content: "Streamed answer", metrics: { tg: { tokens: 4 } } });
     expect(result.current.phase).toBe("idle");
   });
 
@@ -233,21 +227,19 @@ describe("request-scoped response metrics", () => {
     });
   });
 
-  it("accepts backend telemetry when text rendering is buffered", async () => {
-    const preferences = defaultPreferences();
-    preferences.chat.streamResponses = false;
+  it("accepts backend telemetry that arrives after the text", async () => {
     const stream = controlledStream();
-    const { result } = setup({ preferences });
+    const { result } = setup();
     act(() => { void result.current.send(); });
     await waitFor(() => expect(api.chatStream).toHaveBeenCalledOnce());
     now = 1200;
-    stream.emit({ content: "Buffered answer", usage: { completion_tokens: 3 } });
+    stream.emit({ content: "Streamed answer", usage: { completion_tokens: 3 } });
     now = 1300;
     stream.emit({ metrics: { generation_time_ms: 100 } });
     expect(result.current.streamingDraft).toMatchObject({
-      content: "", metrics: { tg: { tokens: 3, durationMs: 100, tokensPerSecond: 20 } },
+      content: "Streamed answer", metrics: { tg: { tokens: 3, durationMs: 100, tokensPerSecond: 20 } },
     });
-    await stream.finish("Buffered answer");
+    await stream.finish("Streamed answer");
     expect(result.current.msgs.at(-1)?.metrics?.tg).toEqual({ tokens: 3, durationMs: 100, tokensPerSecond: 20 });
   });
 

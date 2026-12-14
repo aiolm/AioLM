@@ -14,7 +14,7 @@ const EARLIER_THIS_YEAR = new Date(2026, 2, 9, 9, 30).getTime();
 const LAST_YEAR = new Date(2025, 11, 31, 23, 59).getTime();
 
 function bubble(message: ChatHistoryMessage) {
-  return <MessageBubble message={message} index={0} isLast phase="idle" copied={false} compact={false} locale="en" onCopy={vi.fn()} />;
+  return <MessageBubble message={message} index={0} isLast phase="idle" copied={false} locale="en" onCopy={vi.fn()} />;
 }
 
 afterEach(() => vi.useRealTimers());

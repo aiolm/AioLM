@@ -3,8 +3,7 @@ import type { Locale } from "../i18nCatalog";
 /** Copy for the typography and notification preferences in Settings. */
 export interface PreferenceCopy {
   appFont: string; appFontDesc: string;
-  codeFont: string; codeFontDesc: string;
-  fontDefault: string; fontSystem: string; fontSerif: string; codeFontDefault: string; codeFontSystem: string;
+  fontDefault: string; fontSystem: string; fontSerif: string;
   fontPreview: string; fontPreviewText: string;
   lineSpacing: string; lineSpacingDesc: string;
   lineSpacingCompact: string; lineSpacingNormal: string; lineSpacingRelaxed: string;
@@ -26,8 +25,7 @@ export interface PreferenceCopy {
 export const preferenceText: Record<Locale, PreferenceCopy> = {
   en: {
     appFont: "App font", appFontDesc: "Typeface for interface text and chat.",
-    codeFont: "Code font", codeFontDesc: "Typeface for code in chat answers and technical values.",
-    fontDefault: "AioLM default", fontSystem: "System sans-serif", fontSerif: "Serif", codeFontDefault: "AioLM default", codeFontSystem: "System monospace",
+    fontDefault: "AioLM default", fontSystem: "System sans-serif", fontSerif: "Serif",
     fontPreview: "Font preview", fontPreviewText: "The quick brown fox jumps over the lazy dog. 0123456789",
     lineSpacing: "Chat line spacing", lineSpacingDesc: "Space between lines in messages and reasoning. Code keeps its layout.",
     lineSpacingCompact: "Compact", lineSpacingNormal: "Normal", lineSpacingRelaxed: "Relaxed",
@@ -53,8 +51,7 @@ export const preferenceText: Record<Locale, PreferenceCopy> = {
   },
   ko: {
     appFont: "앱 글꼴", appFontDesc: "인터페이스와 채팅에 쓰는 글꼴입니다.",
-    codeFont: "코드 글꼴", codeFontDesc: "채팅 답변의 코드와 기술 값에 쓰는 글꼴입니다.",
-    fontDefault: "AioLM 기본", fontSystem: "시스템 산세리프", fontSerif: "세리프", codeFontDefault: "AioLM 기본", codeFontSystem: "시스템 고정폭",
+    fontDefault: "AioLM 기본", fontSystem: "시스템 산세리프", fontSerif: "세리프",
     fontPreview: "글꼴 미리보기", fontPreviewText: "다람쥐 헌 쳇바퀴에 타고파. The quick brown fox 0123456789",
     lineSpacing: "채팅 줄 간격", lineSpacingDesc: "메시지와 추론 과정의 줄 사이 간격입니다. 코드는 원래 배치를 유지합니다.",
     lineSpacingCompact: "좁게", lineSpacingNormal: "보통", lineSpacingRelaxed: "넓게",
@@ -80,8 +77,7 @@ export const preferenceText: Record<Locale, PreferenceCopy> = {
   },
   ja: {
     appFont: "アプリのフォント", appFontDesc: "インターフェースとチャットに使う書体です。",
-    codeFont: "コードのフォント", codeFontDesc: "チャット回答のコードや技術的な値に使う書体です。",
-    fontDefault: "AioLM 標準", fontSystem: "システムのゴシック体", fontSerif: "明朝・セリフ体", codeFontDefault: "AioLM 標準", codeFontSystem: "システムの等幅",
+    fontDefault: "AioLM 標準", fontSystem: "システムのゴシック体", fontSerif: "明朝・セリフ体",
     fontPreview: "フォントのプレビュー", fontPreviewText: "いろはにほへと ちりぬるを。The quick brown fox 0123456789",
     lineSpacing: "チャットの行間", lineSpacingDesc: "メッセージと推論の行の間隔です。コードは元のレイアウトを保ちます。",
     lineSpacingCompact: "狭い", lineSpacingNormal: "標準", lineSpacingRelaxed: "広い",
@@ -107,8 +103,7 @@ export const preferenceText: Record<Locale, PreferenceCopy> = {
   },
   zh: {
     appFont: "应用字体", appFontDesc: "界面文字和聊天使用的字体。",
-    codeFont: "代码字体", codeFontDesc: "聊天回答中的代码和技术数值使用的字体。",
-    fontDefault: "AioLM 默认", fontSystem: "系统无衬线", fontSerif: "衬线", codeFontDefault: "AioLM 默认", codeFontSystem: "系统等宽",
+    fontDefault: "AioLM 默认", fontSystem: "系统无衬线", fontSerif: "衬线",
     fontPreview: "字体预览", fontPreviewText: "本地模型的回答显示在这里。The quick brown fox 0123456789",
     lineSpacing: "聊天行距", lineSpacingDesc: "消息和推理过程的行间距。代码保持原有排版。",
     lineSpacingCompact: "紧凑", lineSpacingNormal: "标准", lineSpacingRelaxed: "宽松",

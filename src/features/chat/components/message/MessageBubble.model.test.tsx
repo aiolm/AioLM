@@ -7,7 +7,7 @@ import { defaultChatWorkspace } from '../../lib/history/chatWorkspace';
 import type { ChatHistoryMessage } from '@/shared/api/types/conversations';
 
 function bubble(message: ChatHistoryMessage) {
-  return <MessageBubble message={message} index={0} isLast phase="idle" copied={false} compact={false} locale="ko" onCopy={vi.fn()} />;
+  return <MessageBubble message={message} index={0} isLast phase="idle" copied={false} locale="ko" onCopy={vi.fn()} />;
 }
 
 it('displays the recorded model and icon with a readable filename', () => {

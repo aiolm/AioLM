@@ -16,7 +16,7 @@ it('keeps the output limit notice with the saved partial answer after reloading'
   const storage = { getItem: () => raw, setItem: (_key: string, value: string) => { raw = value; } };
   saveChatWorkspace(workspace, storage);
   const message = defined(defined(loadChatWorkspace(storage).threads[0]).messages[0]);
-  render(<MessageBubble message={message} index={0} isLast phase="idle" copied={false} compact={false} locale="ko" onCopy={vi.fn()} />);
+  render(<MessageBubble message={message} index={0} isLast phase="idle" copied={false} locale="ko" onCopy={vi.fn()} />);
   expect(screen.getByText(/출력 토큰 한도에 도달/)).toBeVisible();
   expect(screen.getByText('Partial answer')).toBeVisible();
   expect(screen.getByRole('button', { name: '복사' })).toBeEnabled();

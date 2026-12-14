@@ -21,7 +21,7 @@ describe("desktop settings", () => {
   it("keeps API port configuration on the API server page", () => {
     const store = createTestStore({ port: 8080 });
     render(<I18nProvider initialLocale="en"><SettingsPanel preferences={defaultPreferences()} update={vi.fn()} reset={vi.fn()} store={store} /></I18nProvider>);
-    fireEvent.click(screen.getByRole("tab", { name: "Server" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Startup and exit" }));
     expect(screen.queryByRole("spinbutton", { name: "API port" })).not.toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Load model on app launch" })).toBeInTheDocument();
     expect(store.updateConfig).not.toHaveBeenCalled();
@@ -30,7 +30,7 @@ describe("desktop settings", () => {
   it("closes to the tray by default, saves a change before applying it, and keeps the old value when saving fails", async () => {
     const store = createTestStore();
     render(<I18nProvider initialLocale="en"><SettingsPanel preferences={defaultPreferences()} update={vi.fn()} reset={vi.fn()} store={store} /></I18nProvider>);
-    fireEvent.click(screen.getByRole("tab", { name: "Server" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Startup and exit" }));
     const toggle = screen.getByRole("switch", { name: "Close to system tray" });
     const description = "Closing the window hides AioLM in the system tray and leaves running servers up. Use the tray icon to bring the window back or to quit.";
     expect(toggle).toHaveAccessibleDescription(description);
@@ -52,7 +52,7 @@ describe("desktop settings", () => {
   it("leaves the API stopped at launch by default, saves the opt-in, and keeps the old value when saving fails", async () => {
     const store = createTestStore();
     render(<I18nProvider initialLocale="en"><SettingsPanel preferences={defaultPreferences()} update={vi.fn()} reset={vi.fn()} store={store} /></I18nProvider>);
-    fireEvent.click(screen.getByRole("tab", { name: "Server" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Startup and exit" }));
     const toggle = () => screen.getByRole("switch", { name: "Start API server on app launch" });
     // A configuration without the field takes the backend default: off.
     expect(toggle()).toHaveAttribute("aria-checked", "false");
@@ -70,7 +70,7 @@ describe("desktop settings", () => {
     vi.mocked(api.getLaunchAtLogin).mockResolvedValueOnce(false);
     vi.mocked(api.setLaunchAtLogin).mockResolvedValueOnce(true).mockRejectedValueOnce(new Error("access denied"));
     render(<I18nProvider initialLocale="en"><SettingsPanel preferences={defaultPreferences()} update={vi.fn()} reset={vi.fn()} /></I18nProvider>);
-    fireEvent.click(screen.getByRole("tab", { name: "Server" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Startup and exit" }));
     const toggle = () => screen.getByRole("switch", { name: "Start when the computer starts" });
     await waitFor(() => expect(toggle()).toBeEnabled());
     expect(toggle()).toHaveAttribute("aria-checked", "false");
@@ -84,7 +84,7 @@ describe("desktop settings", () => {
 
   it("offers the tray setting only where a real tray exists", () => {
     render(<I18nProvider initialLocale="en"><SettingsPanel preferences={defaultPreferences()} update={vi.fn()} reset={vi.fn()} /></I18nProvider>);
-    fireEvent.click(screen.getByRole("tab", { name: "Server" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Startup and exit" }));
     // Without a saved configuration to write to there is nothing to toggle.
     expect(screen.queryByRole("switch", { name: "Close to system tray" })).not.toBeInTheDocument();
   });
@@ -92,41 +92,28 @@ describe("desktop settings", () => {
   it("explains mandatory exit cleanup instead of offering a nonfunctional toggle", () => {
     const update = vi.fn();
     render(<I18nProvider initialLocale="en"><SettingsPanel preferences={defaultPreferences()} update={update} reset={vi.fn()} /></I18nProvider>);
-    fireEvent.click(screen.getByRole("tab", { name: "Server" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Startup and exit" }));
     expect(screen.queryByRole("switch", { name: "Unload model on app exit" })).not.toBeInTheDocument();
     expect(screen.getByText("Managed processes stop on exit")).toBeInTheDocument();
     expect(screen.getByText(/switching tabs does not stop them/i)).toBeInTheDocument();
     expect(update).not.toHaveBeenCalled();
   });
 
-  it("hides Windows path prefixes in settings import failures", async () => {
-    const update = vi.fn();
-    const { container } = render(<I18nProvider initialLocale="en"><SettingsPanel preferences={defaultPreferences()} update={update} reset={vi.fn()} /></I18nProvider>);
-    fireEvent.click(screen.getByRole("tab", { name: "Advanced" }));
-    const file = new File(["{}"], "settings.json", { type: "application/json" });
-    Object.defineProperty(file, "text", { value: vi.fn().mockRejectedValue(new Error(String.raw`Cannot read \\?\UNC\server\settings.json`)) });
-    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } });
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(String.raw`Cannot read \\server\settings.json`);
-    expect(screen.getByRole("alert")).not.toHaveTextContent(String.raw`\\?\UNC`);
-    expect(update).not.toHaveBeenCalled();
-  });
-
-  it("keeps Close to system tray enabled while store.busy is true and shows Saved on valid settings import", async () => {
+  it("keeps Close to system tray enabled while store.busy is true", () => {
     const store = createTestStore();
     store.busy = true;
-    const update = vi.fn();
-    const { container } = render(<I18nProvider initialLocale="en"><SettingsPanel preferences={defaultPreferences()} update={update} reset={vi.fn()} store={store} /></I18nProvider>);
-    fireEvent.click(screen.getByRole("tab", { name: "Server" }));
+    render(<I18nProvider initialLocale="en"><SettingsPanel preferences={defaultPreferences()} update={vi.fn()} reset={vi.fn()} store={store} /></I18nProvider>);
+    fireEvent.click(screen.getByRole("tab", { name: "Startup and exit" }));
     expect(screen.getByRole("switch", { name: "Close to system tray" })).toBeEnabled();
+  });
 
+  it("offers no way to skip destructive confirmations and no preferences backup", () => {
+    const { container } = render(<I18nProvider initialLocale="en"><SettingsPanel preferences={defaultPreferences()} update={vi.fn()} reset={vi.fn()} store={createTestStore()} /></I18nProvider>);
     fireEvent.click(screen.getByRole("tab", { name: "Advanced" }));
-    const payload = JSON.stringify({ schemaVersion: 1, preferences: defaultPreferences() });
-    const file = new File([payload], "settings.json", { type: "application/json" });
-    Object.defineProperty(file, "text", { value: async () => payload });
-    fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } });
-    await waitFor(() => expect(update).toHaveBeenCalledOnce());
-    expect(screen.getByRole("status")).toHaveTextContent("Saved");
+    expect(screen.queryByRole("switch", { name: "Confirm destructive actions" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Export settings" })).not.toBeInTheDocument();
+    expect(container.querySelector('input[type="file"]')).toBeNull();
+    expect(screen.getByRole("button", { name: "Reset settings" })).toBeVisible();
   });
 
   it("deep-links to a specific setting section, clears local search, focuses the control, and highlights the row", async () => {
@@ -154,7 +141,7 @@ describe("desktop settings", () => {
     expect(toggle.closest("[data-setting]")).toHaveClass("settings-row--highlighted");
   });
 
-  it("displays, configures, and clears the startup model setup alongside the auto-start toggle", async () => {
+  it("shows the auto-start switch and the startup model setup it loads in one row", async () => {
     const custom = captureProfile(createTestStore({ temperature: 0.3 }).cfg!, "Fast setup", "global", "");
     const store = createTestStore({
       active_provider: "llama.cpp",
@@ -185,13 +172,14 @@ describe("desktop settings", () => {
         </modelSettingsContext.Provider>
       </I18nProvider>,
     );
-    fireEvent.click(screen.getByRole("tab", { name: "Server" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Startup and exit" }));
 
-    expect(screen.getByRole("switch", { name: "Load model on app launch" })).toHaveAccessibleDescription(
-      "Automatically load the default startup setup (runtime, profile, and model) shown below when the desktop app opens.",
-    );
-    const startupGroup = screen.getByRole("group", { name: "Startup model setup" });
-    const row = startupGroup.closest("[data-setting]") as HTMLElement;
+    expect(screen.getAllByRole("switch", { name: "Load model on app launch" })).toHaveLength(1);
+    const toggle = screen.getByRole("switch", { name: "Load model on app launch" });
+    // The switch is described by its explanation and by the setup it will load.
+    expect(toggle).toHaveAccessibleDescription(/^Automatically load the default startup setup \(runtime, profile, and model\) shown below when the desktop app opens\. Model: qwen-3\.gguf/);
+    const row = toggle.closest("[data-setting]") as HTMLElement;
+    expect(screen.getByRole("group", { name: "Load model on app launch" }).closest("[data-setting]")).toBe(row);
     expect(row).toHaveTextContent("Model: qwen-3.gguf");
     expect(row).toHaveTextContent("Runtime: llama.cpp · vulkan · b456");
     expect(row).toHaveTextContent("Profile: Fast setup");

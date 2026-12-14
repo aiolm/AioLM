@@ -42,7 +42,6 @@ describe("MessageBubble memoization under streaming (P1-7)", () => {
         isLast: index === msgs.length - 1,
         phase: index === msgs.length - 1 ? "decoding" as const : "idle" as const,
         copied: false,
-        compact: false,
         locale: "en" as const,
         onCopy,
       })

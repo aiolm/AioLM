@@ -13,7 +13,6 @@ export function useChatStreamingDraft() {
   const metricsRef = useRef<RequestMetricsAccumulator>({ preparationStartedAt: 0 });
   /** Finished earlier requests of the reply being written, when tool calls split it. */
   const metricRoundsRef = useRef<ResponseMetrics[]>([]);
-  const streamResponsesRef = useRef(true);
   const cancelScheduledRender = () => {
     if (renderFrameRef.current !== null) {
       window.cancelAnimationFrame(renderFrameRef.current);
@@ -41,12 +40,12 @@ export function useChatStreamingDraft() {
       renderFrameRef.current = null;
       const { assistant, reasoning } = streamRef.current;
       setStreamingDraft({
-        content: streamResponsesRef.current ? assistant : "",
-        reasoning: streamResponsesRef.current ? reasoning : "",
+        content: assistant,
+        reasoning,
         metrics: snapshotMessageMetrics(),
       });
     });
   };
 
-  return { streamingDraftStore, setStreamingDraft, renderFrameRef, streamRef, metricsRef, metricRoundsRef, streamResponsesRef, cancelScheduledRender, snapshotMetrics, snapshotMessageMetrics, scheduleAssistantRender };
+  return { streamingDraftStore, setStreamingDraft, renderFrameRef, streamRef, metricsRef, metricRoundsRef, cancelScheduledRender, snapshotMetrics, snapshotMessageMetrics, scheduleAssistantRender };
 }

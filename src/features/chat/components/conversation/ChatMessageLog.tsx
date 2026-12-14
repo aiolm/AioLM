@@ -33,7 +33,6 @@ export interface ChatMessageLogMessages {
   onDraftRendered: () => void;
   phase: ChatPhase;
   copiedIndex: number | null;
-  compact: boolean;
   /** Reasoning blocks start open instead of collapsed. */
   expandReasoning?: boolean;
 }
@@ -119,7 +118,6 @@ function ChatMessageLog({
     onDraftRendered,
     phase,
     copiedIndex,
-    compact: compactMessages,
     expandReasoning = false,
   } = messages;
   const {
@@ -204,7 +202,7 @@ function ChatMessageLog({
             const bubbleProps = {
               message, index, isLast,
               phase: isLast && phase !== 'preparing' ? phase : 'idle' as const,
-              copied: copiedIndex === index, compact: compactMessages, expandReasoning, locale, onCopy,
+              copied: copiedIndex === index, expandReasoning, locale, onCopy,
               onEditMessage, editDisabled,
               onRegenerate: isLast ? onRegenerate : undefined,
               onContinue: isLast ? onContinue : undefined,

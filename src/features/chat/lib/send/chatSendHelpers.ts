@@ -112,11 +112,10 @@ export interface StreamAccumulator {
 export function createStreamDeltaHandler(options: {
   streamRef: { current: StreamAccumulator };
   metricsRef: { current: RequestMetricsAccumulator };
-  streamResponses: boolean;
   setPhase: (phase: ChatPhase) => void;
   scheduleAssistantRender: () => void;
 }) {
-  const { streamRef, metricsRef, streamResponses, setPhase, scheduleAssistantRender } = options;
+  const { streamRef, metricsRef, setPhase, scheduleAssistantRender } = options;
   return (delta: api.ChatDelta) => {
     const generated = delta.content || delta.reasoning || delta.tool_calls?.some((tool) => tool.name || tool.arguments);
     if (generated) {
@@ -146,7 +145,7 @@ export function createStreamDeltaHandler(options: {
       if (toolDelta.arguments) current.function.arguments += toolDelta.arguments;
       streamRef.current.toolCalls[toolDelta.index] = current;
     }
-    if (streamResponses || delta.usage || delta.timings || delta.metrics) scheduleAssistantRender();
+    scheduleAssistantRender();
   };
 }
 

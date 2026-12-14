@@ -57,7 +57,7 @@ describe('chat path presentation', () => {
       documents: [{ name: raw, path: raw, text: 'Notes' }],
       images: [{ name: raw, dataUrl: 'data:image/png;base64,AA==' }],
     };
-    render(<MessageBubble message={message} index={0} isLast phase="idle" copied={false} compact={false} locale="en" onCopy={vi.fn()} />);
+    render(<MessageBubble message={message} index={0} isLast phase="idle" copied={false} locale="en" onCopy={vi.fn()} />);
     expect(screen.getByText(`Document · ${display}`)).toBeInTheDocument();
     expect(screen.getByRole('img')).toHaveAttribute('alt', display);
     expect(screen.getByText(message.content)).toBeInTheDocument();

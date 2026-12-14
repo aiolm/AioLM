@@ -17,66 +17,48 @@ const mount = (preferences: AppPreferences = defaultPreferences(), locale: AppPr
   render(<I18nProvider initialLocale={locale}><SettingsPanel preferences={preferences} update={update} reset={vi.fn()} /></I18nProvider>);
   return update;
 };
-function resetCategory(value: string) {
-  fireEvent.click(screen.getByRole('button', { name: 'Reset settings' }));
-  const dialog = screen.getByRole('dialog', { name: 'Reset settings' });
-  fireEvent.click(within(dialog).getByDisplayValue(value));
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Reset settings' }));
-}
 const choose = (combobox: string, option: string) => {
   fireEvent.click(screen.getByRole("combobox", { name: combobox }));
   fireEvent.click(screen.getByRole("option", { name: option }));
 };
 
-describe("typography preferences", () => {
-  it.each(['chat', 'server', 'appearance', 'advanced', 'notifications'] as const)('confirms only the %s preference scope and leaves other settings untouched', scope => {
-    const preferences = defaultPreferences();
-    const original = structuredClone(preferences);
-    const update = vi.fn(); const reset = vi.fn();
-    render(<I18nProvider initialLocale="en"><SettingsPanel preferences={preferences} update={update} reset={reset} /></I18nProvider>);
-    fireEvent.click(screen.getByRole('tab', { name: 'Advanced' }));
-    expect(screen.queryByRole('button', { name: 'Reset chat' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Reset notifications' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Reset settings' }));
-    const dialog = screen.getByRole('dialog', { name: 'Reset settings' });
-    fireEvent.click(within(dialog).getByDisplayValue(scope));
-    expect(update).not.toHaveBeenCalled(); expect(reset).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(update).not.toHaveBeenCalled(); expect(reset).not.toHaveBeenCalled();
-    resetCategory(scope);
-    expect(update).toHaveBeenCalledExactlyOnceWith(scope === 'appearance'
-      ? { appearance: original.appearance, theme: original.theme } : { [scope]: original[scope] });
-    expect(reset).not.toHaveBeenCalled();
-    expect(preferences).toEqual(original);
-  });
-
-  it('restores all app preferences only when that scope is confirmed', () => {
+describe("resetting preferences", () => {
+  it("asks once, without a scope choice, before restoring every app preference", () => {
     const update = vi.fn(); const reset = vi.fn();
     render(<I18nProvider initialLocale="en"><SettingsPanel preferences={defaultPreferences()} update={update} reset={reset} /></I18nProvider>);
     fireEvent.click(screen.getByRole('tab', { name: 'Advanced' }));
-    resetCategory('all');
+    fireEvent.click(screen.getByRole('button', { name: 'Reset settings' }));
+    const dialog = screen.getByRole('dialog', { name: 'Reset app preferences?' });
+    expect(within(dialog).queryByRole('radio')).not.toBeInTheDocument();
+    // Settings held by the backend or the operating system are named as kept.
+    expect(dialog).toHaveTextContent(/the login, API server, and tray settings are kept/);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(reset).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reset settings' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Reset app preferences?' })).getByRole('button', { name: 'Reset settings' }));
     expect(reset).toHaveBeenCalledOnce(); expect(update).not.toHaveBeenCalled();
     expect(screen.getByRole('status')).toHaveTextContent('Saved');
   });
-  it("patches the app and code fonts and previews them immediately", () => {
-    const update = mount({ ...defaultPreferences(), appearance: { ...defaultPreferences().appearance, fontFamily: "serif", codeFontFamily: "system" } });
+});
+
+describe("typography preferences", () => {
+  it("patches the app font and previews it immediately, with no code font choice", () => {
+    const update = mount({ ...defaultPreferences(), appearance: { ...defaultPreferences().appearance, fontFamily: "serif" } });
     fireEvent.click(screen.getByRole("tab", { name: "Appearance" }));
     const preview = screen.getByRole("figure", { name: "Font preview" });
     expect(preview.querySelector("p")!.style.fontFamily).toMatch(/serif$/);
-    expect(preview.querySelector("code")!.style.fontFamily).toMatch(/monospace$/);
+    expect(screen.queryByRole("combobox", { name: "Code font" })).not.toBeInTheDocument();
 
     choose("App font", "System sans-serif");
-    expect(update).toHaveBeenLastCalledWith({ appearance: expect.objectContaining({ fontFamily: "system", codeFontFamily: "system", density: "comfortable" }) as unknown });
-    choose("Code font", "AioLM default");
-    expect(update).toHaveBeenLastCalledWith({ appearance: expect.objectContaining({ fontFamily: "serif", codeFontFamily: "default" }) as unknown });
+    expect(update).toHaveBeenLastCalledWith({ appearance: expect.objectContaining({ fontFamily: "system", density: "comfortable" }) as unknown });
   });
 
-  it("previews the default fonts through the stylesheet tokens", () => {
+  it("previews the default font through the stylesheet token", () => {
     mount();
     fireEvent.click(screen.getByRole("tab", { name: "Appearance" }));
     const preview = screen.getByRole("figure", { name: "Font preview" });
     expect(preview.querySelector("p")!.style.fontFamily).toBe("var(--font-sans)");
-    expect(preview.querySelector("code")!.style.fontFamily).toBe("var(--font-chat-code)");
   });
 
   it("patches chat line spacing and previews the chosen leading", () => {
@@ -104,13 +86,13 @@ describe("typography preferences", () => {
     expect(update).toHaveBeenLastCalledWith({ chat: { ...defaultPreferences().chat, busySubmit: "steer" } });
   });
 
-  it("resets typography through the existing appearance and chat resets", () => {
-    const update = mount();
-    fireEvent.click(screen.getByRole("tab", { name: "Advanced" }));
-    resetCategory('appearance');
-    expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ appearance: expect.objectContaining({ fontFamily: "default", codeFontFamily: "default" }) as unknown }));
-    resetCategory('chat');
-    expect(update).toHaveBeenLastCalledWith({ chat: expect.objectContaining({ lineSpacing: "normal" }) as unknown });
+  it("leaves streaming and message spacing out of the chat settings", () => {
+    mount();
+    fireEvent.click(screen.getByRole("tab", { name: "Chat" }));
+    expect(screen.queryByRole("switch", { name: "Stream responses" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: "Compact messages" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "General" }));
+    expect(screen.getByText("Adjust spacing across settings, panels, and chat messages.")).toBeInTheDocument();
   });
 });
 
@@ -207,13 +189,6 @@ describe("notification preferences", () => {
     expect(update).toHaveBeenLastCalledWith({ notifications: { chat: false, downloads: true, benchmark: false } });
     fireEvent.click(screen.getByRole("switch", { name: "Benchmarks" }));
     expect(update).toHaveBeenLastCalledWith({ notifications: { chat: false, downloads: false, benchmark: true } });
-  });
-
-  it("resets notification categories to off", () => {
-    const update = mount({ ...defaultPreferences(), notifications: { chat: true, downloads: true, benchmark: true } });
-    fireEvent.click(screen.getByRole("tab", { name: "Advanced" }));
-    resetCategory('notifications');
-    expect(update).toHaveBeenLastCalledWith({ notifications: { chat: false, downloads: false, benchmark: false } });
   });
 
   it("is localized", async () => {

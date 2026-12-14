@@ -1,10 +1,9 @@
 import type { SettingsNavigationRequest, SettingsSection } from "@/features/settings/Settings";
-import { closeToTrayText, launchAtLoginText, startApiOnLaunchText } from "@/features/settings/copy/settingsCopy";
+import { closeToTrayText, launchAtLoginText, resetText, startApiOnLaunchText } from "@/features/settings/copy/settingsCopy";
 import { updateText } from "@/features/updates/copy/updateCopy";
 import type { AppConfig } from "@/shared/api/types";
 import type { AppPreferences } from "@/shared/config/preferences";
 import type { CommandPaletteCopy } from "../copy/commandPaletteCopy";
-import { controlChoiceCopy } from "@/shared/i18n/copy/controlChoiceCopy";
 import { hfTokenCopy } from "@/shared/i18n/copy/hfTokenCopy";
 import { localeOptions, type Locale, type TranslateFn } from "@/shared/i18n/i18n";
 import { personalizationText } from "@/shared/i18n/copy/personalizationCopy";
@@ -34,7 +33,7 @@ export function buildSettingsPaletteItems({
   const persCopy = personalizationText[locale];
   const updCopy = updateText[locale];
   const hfCopy = hfTokenCopy[locale];
-  const resetCopy = controlChoiceCopy[locale];
+  const resetCopy = resetText[locale];
   const trayCopy = closeToTrayText[locale];
   const launchCopy = launchAtLoginText[locale];
   const apiLaunchCopy = startApiOnLaunchText[locale];
@@ -45,7 +44,7 @@ export function buildSettingsPaletteItems({
     chat: t("settings.chat"),
     personalization: persCopy.title,
     notifications: prefCopy.notifications,
-    server: t("settings.server"),
+    startup: t("settings.startup"),
     advanced: t("settings.advanced"),
   };
 
@@ -81,9 +80,6 @@ export function buildSettingsPaletteItems({
     : preferences.appearance.fontFamily === "serif"
       ? prefCopy.fontSerif
       : prefCopy.fontDefault;
-  const currentCodeFont = preferences.appearance.codeFontFamily === "system"
-    ? prefCopy.codeFontSystem
-    : prefCopy.codeFontDefault;
   const currentBusySubmit = preferences.chat.busySubmit === "steer"
     ? prefCopy.busySubmitSteer
     : prefCopy.busySubmitQueue;
@@ -108,7 +104,7 @@ export function buildSettingsPaletteItems({
       "general",
       "settings-density",
       t("settings.density"),
-      `${t("settings.densityDesc")} density compact comfortable UI 밀도`,
+      `${t("settings.densityDesc")} density compact comfortable UI chat message bubble spacing 밀도 간격`,
       currentDensity,
     ),
     item(
@@ -137,14 +133,6 @@ export function buildSettingsPaletteItems({
       currentFont,
     ),
     item(
-      "code-font",
-      "appearance",
-      "settings-code-font",
-      prefCopy.codeFont,
-      `${prefCopy.codeFontDesc} code monospace font 코드 고정폭 폰트`,
-      currentCodeFont,
-    ),
-    item(
       "reduce-motion",
       "appearance",
       "settings-reduce-motion",
@@ -169,22 +157,6 @@ export function buildSettingsPaletteItems({
       prefCopy.busySubmit,
       `${prefCopy.busySubmitDesc} queue steer busy reply 대기열 중단`,
       currentBusySubmit,
-    ),
-    item(
-      "stream",
-      "chat",
-      "settings-stream",
-      t("settings.stream"),
-      `${t("settings.streamDesc")} stream token response 스트리밍`,
-      stateText(preferences.chat.streamResponses),
-    ),
-    item(
-      "compact-messages",
-      "chat",
-      "settings-compact-messages",
-      t("settings.compactMessages"),
-      `${t("settings.compactMessagesDesc")} compact message bubble spacing 간결`,
-      stateText(preferences.chat.compactMessages),
     ),
     item(
       "expand-reasoning",
@@ -245,38 +217,23 @@ export function buildSettingsPaletteItems({
       stateText(preferences.notifications.benchmark),
     ),
 
-    // Server behavior
+    // Startup and exit
     item(
       "auto-start",
-      "server",
+      "startup",
       "settings-auto-start",
       t("settings.autoStart"),
-      `${t("settings.autoStartDesc")} auto start model launch`,
+      `${t("settings.autoStartDesc")} auto start model launch startup setup`,
       stateText(preferences.server.autoStart),
     ),
 
     // Advanced
     item(
-      "confirm-destructive",
-      "advanced",
-      "settings-confirm-destructive",
-      t("settings.confirmDestructive"),
-      `${t("settings.confirmDestructiveDesc")} confirm delete destructive`,
-      stateText(preferences.advanced.confirmDestructiveActions),
-    ),
-    item(
-      "backup",
-      "advanced",
-      "settings-backup-export",
-      t("settings.backupTitle"),
-      `${t("settings.backupDescription")} ${t("settings.export")} ${t("settings.import")} backup json export import 백업 내보내기 가져오기`,
-    ),
-    item(
       "reset-preferences",
       "advanced",
       "settings-reset-action",
       t("settings.resetAction"),
-      `${resetCopy.resetHint} reset default preferences 초기화`,
+      `${resetCopy.description} reset default preferences 초기화`,
     ),
     item(
       "wipe-data",
@@ -298,7 +255,7 @@ export function buildSettingsPaletteItems({
       ),
       item(
         "launch-at-login",
-        "server",
+        "startup",
         "settings-launch-at-login",
         launchCopy.label,
         `${launchCopy.description} startup boot login 시작 프로그램`,
@@ -315,7 +272,7 @@ export function buildSettingsPaletteItems({
       items.push(
         item(
           "start-api-on-launch",
-          "server",
+          "startup",
           "settings-start-api-on-launch",
           apiLaunchCopy.label,
           `${apiLaunchCopy.description} api server launch autostart`,
@@ -323,7 +280,7 @@ export function buildSettingsPaletteItems({
         ),
         item(
           "close-to-tray",
-          "server",
+          "startup",
           "settings-close-to-tray",
           trayCopy.label,
           `${trayCopy.description} system tray hide close minimize 시스템 트레이`,

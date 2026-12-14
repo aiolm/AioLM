@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { I18nProvider } from '@/shared/i18n/i18n';
-import { defaultPreferences, savePreferences } from '@/shared/config/preferences';
 import { getTaskSnapshot, registerTask, removeTask } from '@/shared/state/taskRegistry';
 import { createTestStore } from '@/testing/appStore';
 import * as api from '@/shared/api/index';
@@ -29,9 +28,6 @@ describe('model library replacement launches', () => {
     vi.mocked(api.listModels).mockResolvedValue({ models: [{ name: 'next.gguf', path: 'models/next.gguf', size_mb: 1, is_vision: false }], truncated: false });
     vi.mocked(api.sessionList).mockResolvedValue([]);
     vi.mocked(modelApi.hfCheckModelUpdates).mockResolvedValue([]);
-    const preferences = defaultPreferences();
-    preferences.advanced.confirmDestructiveActions = false;
-    savePreferences(preferences);
   });
 
   afterEach(() => {
@@ -47,6 +43,8 @@ describe('model library replacement launches', () => {
     else vi.mocked(store.start).mockRejectedValueOnce(new Error('Synthetic preflight failure'));
     render(<I18nProvider initialLocale="en"><ModelsPanel store={store} /></I18nProvider>);
     fireEvent.click(await screen.findByRole('button', { name: 'Restart (switch model): next.gguf' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Unload and switch model?' });
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Unload and switch' }));
     await waitFor(() => expect(screen.getByText(new RegExp(`Synthetic ${failure} failure`))).toBeVisible());
     expect(store.stop).not.toHaveBeenCalled();
     if (failure === 'save') expect(store.start).not.toHaveBeenCalled();

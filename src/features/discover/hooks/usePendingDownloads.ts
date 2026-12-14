@@ -1,6 +1,5 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import * as api from '@/shared/api/index';
-import { shouldConfirmDestructive } from '@/shared/config/preferences';
 import {
   discardPendingDownload,
   findActiveDownloadForPending,
@@ -69,8 +68,7 @@ export function usePendingDownloads({
   };
 
   const requestDiscard = (entry: api.PendingDownload) => {
-    if (shouldConfirmDestructive()) setDiscarding(entry);
-    else void discardPending(entry);
+    setDiscarding(entry);
   };
 
   const discardBusy = discarding ? discardingIds.has(discarding.id) : false;

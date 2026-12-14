@@ -190,6 +190,12 @@
   max-width: none;
 }
 
+/* The startup setup sits under the switch description it belongs to. */
+.settings-auto-start .settings-copy > .settings-actions,
+.settings-auto-start .settings-copy > .app-feedback {
+  margin-top: 10px;
+}
+
 .settings-notification-feedback {
   grid-column: 1 / -1;
 }
@@ -255,15 +261,6 @@
   flex: 1 1 100%;
 }
 
-.settings-file-button {
-  cursor: pointer;
-}
-
-.settings-file-button:focus-within {
-  outline: 2px solid var(--ui-focus);
-  outline-offset: 2px;
-}
-
 .settings-danger-zone {
   margin-top: 16px;
   border: 1px solid var(--ui-border);
@@ -311,21 +308,6 @@
   max-width: 72ch;
   color: var(--ui-ink);
   font-size: var(--ui-text);
-}
-
-.settings-preview-code {
-  margin-top: 10px;
-  padding: 10px 12px;
-  border-radius: var(--ui-radius-control);
-  background: var(--ui-input);
-  color: var(--ui-ink);
-  font-size: var(--ui-text);
-  line-height: 1.5;
-  overflow-x: auto;
-}
-
-.settings-preview-code > code {
-  white-space: pre;
 }
 
 /* Checkboxes apply files to chat; radio buttons choose the active editor. */
@@ -764,8 +746,7 @@
 
 @media (pointer: coarse) {
   .settings-personalization-check,
-  .settings-personalization-choice,
-  .settings-reset-choice {
+  .settings-personalization-choice {
     min-height: 44px;
   }
 

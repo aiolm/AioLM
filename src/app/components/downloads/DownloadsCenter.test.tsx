@@ -2,7 +2,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as api from '@/shared/api';
 import { IpcError } from '@/shared/api/ipcError';
-import { defaultPreferences, savePreferences } from '@/shared/config/preferences';
 import { I18nProvider } from '@/shared/i18n/i18n';
 import {
   getPendingDownloadsSnapshot,
@@ -137,7 +136,6 @@ describe('DownloadsCenter', () => {
   });
 
   it('resumes and discards paused items while another download is active', async () => {
-    savePreferences({ ...defaultPreferences(), advanced: { confirmDestructiveActions: false } });
     const pendingBeta: api.PendingDownload = {
       id: 'pending-beta',
       repo_id: 'owner/beta',
@@ -204,6 +202,9 @@ describe('DownloadsCenter', () => {
     );
 
     fireEvent.click(within(popover).getByRole('button', { name: 'Discard: gamma.gguf' }));
+    const discardDialog = await screen.findByRole('dialog', { name: 'Discard this paused download?' });
+    expect(api.hfDiscardDownload).not.toHaveBeenCalled();
+    fireEvent.click(within(discardDialog).getByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(api.hfDiscardDownload).toHaveBeenCalledWith('pending-gamma'));
 
     fireEvent.click(within(popover).getByRole('button', { name: 'Resume: beta.gguf' }));
@@ -756,7 +757,6 @@ describe('DownloadsCenter', () => {
   };
 
   it('lists an interrupted engine download and resumes the recorded build', async () => {
-    savePreferences({ ...defaultPreferences(), advanced: { confirmDestructiveActions: false } });
     vi.mocked(api.rtPendingDownloads).mockResolvedValueOnce([cudaInterrupted]);
 
     render(
