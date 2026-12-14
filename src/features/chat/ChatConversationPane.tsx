@@ -1,0 +1,377 @@
+import { useCallback, useMemo, type ReactNode } from "react";
+import { CustomSelect } from '../../shared/ui/CustomSelect';
+import ChatStatusBar from "./ChatStatusBar";
+import ChatConversationHeader from "./ChatConversationHeader";
+import ChatMessageLog from "./ChatMessageLog";
+import ChatComposer from "./ChatComposer";
+import { providerCopy } from '../../shared/i18n/providerCopy';
+import { modelSettingsCopy } from "../../shared/i18n/modelSettingsCopy";
+import { formatModelLabel, isModelFilePath, normalizeDisplayPath } from "../../shared/lib/displayPaths";
+import { chatRetryCopy, chatRetryToolsCopy } from "./copy/chatRetryCopy";
+import { dismissPersonalizationWarnings, useVisiblePersonalizationWarnings } from "./context/personalizationWarningDismissal";
+import { embeddingSessionLabel, embeddingSessionPath } from './context/embeddingTarget';
+import { embeddingTargetCopy } from './copy/embeddingTargetCopy';
+import { mediaPreparationCopy } from './copy/mediaPreparationCopy';
+import { fillSidebarCopy, chatSidebarCopy } from "./copy/chatSidebarCopy";
+import FeedbackBanner from '../../shared/ui/FeedbackBanner';
+import PanelFeedback from '../../shared/ui/PanelFeedback';
+import { LocalTaskCancelButton } from '../../shared/ui/TaskCancellation';
+import type { ChatThread } from "../../shared/api/conversationTypes";
+import type { ChatProject } from "../../shared/api/chatTools";
+import type { AppPreferences } from "../../shared/config/preferences";
+import { useChatConversationController, type ChatConversationShared } from './useChatConversationController';
+import ChatAddMenu from './tools/ChatAddMenu';
+import { ChatFileBaseContext } from './markdown/FileReference';
+
+/** The panel's own parts of a conversation's column, shown around it. */
+export interface ChatConversationFrame {
+  onPreferencesChange?: (patch: Partial<AppPreferences>) => void;
+  onDiscoverModels?: () => void;
+  sidebarShown: boolean;
+  setThreadPanelOpen: (updater: (open: boolean) => boolean) => void;
+  onToggleSidebar: () => void;
+  onRename: (title: string) => void;
+  /** The conversation's row menu, for the one on screen. */
+  menu?: ReactNode;
+  onNewThread: () => void;
+  /** Banners about the panel rather than this conversation. */
+  feedback: ReactNode;
+}
+
+/**
+ * One conversation. It stays mounted while it holds a turn so its reply
+ * keeps arriving, and renders nothing while another conversation is shown.
+ */
+export default function ChatConversationPane({ thread, visible, project, shared, frame }: {
+  thread: ChatThread;
+  visible: boolean;
+  project?: ChatProject;
+  shared: ChatConversationShared;
+  frame: ChatConversationFrame;
+}) {
+  const {
+    t, locale, ct, pt, modelSettings, phase, input, setInput, copied, composerDropRef, isDragOver,
+    session: {
+      selectedSessionId, selectedStatus, sessionOptions,
+      embeddingSelection, setEmbeddingSelection, availableEmbeddingSessions,
+      audioSessionId, setAudioSessionId, videoFrames, setVideoFrames, speechSessions,
+      serverOn, visionReady, configuredModel, model,
+    },
+    sessionLoad: { startingSession, sessionLoadNotice, openModelSettings, startSelectedSession, cancelSelectedSessionLoad },
+    attachmentState: { attachments, documents, attachmentStatus, addAttachment, attachTypedPath, addPastedImages, removeAttachment, removeDocument },
+    skills, msgs,
+    turn: {
+      contextWarning, personalizationWarnings, contextSources, error, aborting, pendingToolCall, toolCallInProgress, streamingDraftStore,
+      canRetry, retryUnavailable, setError, send, approvePendingTool, rejectPendingTool,
+    },
+    scroll: { scrollRef, onDraftRendered, onScrollAtBottomChange, showScrollToBottom, scrollToBottom },
+    toolWorkspace, nativeTools,
+    retry: { retryTools, restoreRetryTools },
+    uiError, setUiError, requireIdle, incompatibleMedia, chatSupported, generates,
+    chatUnavailable, canSend, canEditMessages, canRegenerate, disabled, loadingModel,
+    copyMessage, editUserMessage, regenerateLast, continueLast, sendMessage, selectChatSession, updateActiveThread,
+    settingsOpenRevision, openConversationSettings, composerNotice, copyConversation, compactConversation,
+    canRegenerateLast, canContinueLast, canCompact,
+    enterToSend, onKeyDown, lastMessage, responseState, recoverable, queueState,
+  } = useChatConversationController({ thread, visible, shared });
+  const { store, preferences, mcp, webSearch, composerTextareaRef } = shared;
+  const { mcpCatalog, mcpCatalogLoaded, selectedMcpTools, loadingMcpTools, refreshMcpTools, toggleMcpTool, selectAllMcpTools, clearMcpTools, mcpDefinitions } = mcp;
+  const sideCopy = chatSidebarCopy[locale];
+  const embeddingCopy = embeddingTargetCopy[locale];
+  const mediaCopy = mediaPreparationCopy[locale];
+  const pickerWarnings = useVisiblePersonalizationWarnings(skills.warnings);
+  const turnWarnings = useVisiblePersonalizationWarnings(personalizationWarnings);
+  const handleStartSelectedSession = useCallback(() => {
+    void startSelectedSession();
+  }, [startSelectedSession]);
+  const handleDismissError = useCallback(() => setError(null), [setError]);
+  const handleRetry = useCallback(() => {
+    if (recoverable && canRetry) void send(true);
+  }, [recoverable, canRetry, send]);
+  const handleRestoreRetryTools = useCallback(() => {
+    void restoreRetryTools();
+  }, [restoreRetryTools]);
+  const canGenerate = chatSupported && generates;
+  const openModelsHandler = modelSettings || shared.onOpenModels ? openModelSettings : undefined;
+  const discoverModelsHandler = selectedSessionId === "default" && !configuredModel ? frame.onDiscoverModels : undefined;
+  const modelSettingsTitle = modelSettings ? modelSettingsCopy[locale].title : undefined;
+  const startingSelectedSession = store.busy || startingSession;
+  const retryToolsAction = useMemo(
+    () =>
+      retryTools
+        ? {
+            notice: chatRetryToolsCopy[locale][retryTools.state].replace(
+              '{tools}',
+              retryTools.tools.map((tool) => `${tool.serverName} · ${tool.toolName}`).join(', '),
+            ),
+            label: chatRetryToolsCopy[locale].reload,
+            onClick: handleRestoreRetryTools,
+            disabled: loadingMcpTools,
+          }
+        : null,
+    [retryTools, locale, handleRestoreRetryTools, loadingMcpTools],
+  );
+  const logRuntime = useMemo(
+    () => ({
+      disabled,
+      status: selectedStatus,
+      model,
+      serverOn,
+      canGenerate,
+      starting: startingSelectedSession,
+      onStart: handleStartSelectedSession,
+      onOpenModels: openModelsHandler,
+      onDiscoverModels: discoverModelsHandler,
+      modelSettingsLabel: modelSettingsTitle,
+    }),
+    [
+      disabled,
+      selectedStatus,
+      model,
+      serverOn,
+      canGenerate,
+      startingSelectedSession,
+      handleStartSelectedSession,
+      openModelsHandler,
+      discoverModelsHandler,
+      modelSettingsTitle,
+    ],
+  );
+  const logMessages = useMemo(
+    () => ({
+      items: msgs,
+      streamingDraftStore,
+      onDraftRendered,
+      phase,
+      copiedIndex: copied,
+      compact: preferences?.chat.compactMessages ?? false,
+      expandReasoning: preferences?.chat.expandReasoning ?? false,
+    }),
+    [
+      msgs,
+      streamingDraftStore,
+      onDraftRendered,
+      phase,
+      copied,
+      preferences?.chat.compactMessages,
+      preferences?.chat.expandReasoning,
+    ],
+  );
+  const logActions = useMemo(
+    () => ({
+      onCopy: copyMessage,
+      onEditMessage: editUserMessage,
+      editDisabled: !canEditMessages,
+      onRegenerate: regenerateLast,
+      onContinue: continueLast,
+      regenerateDisabled: !canRegenerate,
+    }),
+    [copyMessage, editUserMessage, canEditMessages, regenerateLast, continueLast, canRegenerate],
+  );
+  const logRecovery = useMemo(
+    () => ({
+      error,
+      onDismissError: handleDismissError,
+      canRetry,
+      recoverable,
+      retryNotice: retryUnavailable ? chatRetryCopy[locale][retryUnavailable] : null,
+      retryToolsAction,
+      onRetry: handleRetry,
+    }),
+    [error, handleDismissError, canRetry, recoverable, retryUnavailable, locale, retryToolsAction, handleRetry],
+  );
+
+  if (!visible) return null;
+  return (
+    <div className="chat-conversation">
+      <ChatConversationHeader
+        threadPanelOpen={frame.sidebarShown}
+        setThreadPanelOpen={frame.setThreadPanelOpen}
+        onToggleSidebar={frame.onToggleSidebar}
+        toggleLabel={frame.sidebarShown ? sideCopy.collapse : sideCopy.expand}
+        project={project ? { name: project.name, path: normalizeDisplayPath(project.path) } : undefined}
+        onRename={frame.onRename}
+        renameLabel={sideCopy.rename}
+        menu={frame.menu}
+        activeThread={thread}
+        phase={phase}
+        targetBusy={pendingToolCall !== null || startingSession}
+        threadFieldsLocked={phase !== 'idle' || pendingToolCall !== null}
+        openSettingsRevision={settingsOpenRevision}
+        onUpdateThread={updateActiveThread}
+        embedding={(serverOn && selectedStatus.engine) || availableEmbeddingSessions.length ? {
+          label: embeddingCopy.label, hint: embeddingCopy.hint, value: embeddingSelection,
+          options: [{ value: 'auto', label: embeddingCopy.auto }, { value: 'lexical', label: embeddingCopy.lexical },
+            ...availableEmbeddingSessions.map(session => ({ value: session.id, label: embeddingSessionLabel(session), description: embeddingSessionPath(session) })),
+            ...(!['auto', 'lexical'].includes(embeddingSelection) && !availableEmbeddingSessions.some(session => session.id === embeddingSelection)
+              ? [{ value: embeddingSelection, label: `${embeddingCopy.unavailable} · ${embeddingSelection}` }] : [])],
+          onChange: value => { if (requireIdle()) setEmbeddingSelection(value); },
+        } : undefined}
+        ct={ct}
+        mediaControls={
+          <fieldset className="chat-media-controls" aria-describedby="chat-media-preprocessing-hint">
+            <legend>{mediaCopy.label}</legend>
+            <p id="chat-media-preprocessing-hint" className="text-xs ui-color-muted">{mediaCopy.hint}</p>
+            <label className="chat-media-target text-xs ui-color-muted">
+              {mediaCopy.audio}
+              <CustomSelect value={audioSessionId} disabled={phase !== 'idle' || pendingToolCall !== null}
+                onChange={setAudioSessionId} ariaLabel={mediaCopy.audio}
+                options={[{ value: '', label: mediaCopy.native },
+                  ...speechSessions.map(session => {
+                    const rawModel = session.model ?? '';
+                    const shortened = isModelFilePath(rawModel);
+                    const modelLabel = formatModelLabel(rawModel) || rawModel;
+                    return {
+                      value: session.id,
+                      label: `${session.name || session.id} · ${modelLabel}`,
+                      description: shortened ? normalizeDisplayPath(rawModel) : undefined,
+                      title: shortened ? normalizeDisplayPath(rawModel) : undefined,
+                    };
+                  }),
+                  ...(audioSessionId && !speechSessions.some(session => session.id === audioSessionId)
+                    ? [{ value: audioSessionId, label: `${audioSessionId} · ${t('ui.sessionStopped')}`, disabled: true }] : [])]} />
+            </label>
+            <label className="chat-media-video flex items-center gap-2 text-xs ui-color-ink">
+              <input type="checkbox" checked={videoFrames} disabled={!visionReady || phase !== 'idle' || pendingToolCall !== null}
+                onChange={event => setVideoFrames(event.target.checked)} />
+              {mediaCopy.video}
+            </label>
+          </fieldset>
+        }
+      />
+      {startingSession && <div className="chat-session-status flex items-center gap-2 text-xs ui-color-muted" role="status">
+        <span>{t('ui.sessionStarting')}</span>
+        <LocalTaskCancelButton taskId={`session-load-${selectedSessionId}`} onClick={() => void cancelSelectedSessionLoad()}>{t('common.cancel')}</LocalTaskCancelButton>
+      </div>}
+      {sessionLoadNotice && <p className="chat-session-status text-xs ui-color-muted" role="status">{t('ui.taskCancelled')}</p>}
+      <ChatFileBaseContext.Provider value={toolWorkspace.info?.path}>
+      <ChatMessageLog
+        scrollRef={scrollRef}
+        onScrollAtBottomChange={onScrollAtBottomChange}
+        showScrollToBottom={showScrollToBottom}
+        onScrollToBottom={scrollToBottom}
+        locale={locale}
+        ct={ct}
+        runtime={logRuntime}
+        messages={logMessages}
+        actions={logActions}
+        recovery={logRecovery}
+        emptyHeading={project ? {
+          title: fillSidebarCopy(sideCopy.emptyInProject, { name: project.name }),
+          description: normalizeDisplayPath(project.path),
+        } : undefined}
+      />
+      </ChatFileBaseContext.Provider>
+
+      <PanelFeedback>
+        {frame.feedback}
+        {uiError && <FeedbackBanner tone="error" onDismiss={() => setUiError(null)}>{uiError}</FeedbackBanner>}
+      </PanelFeedback>
+      <ChatComposer
+        addMenu={nativeTools ? (attach) => <ChatAddMenu locale={locale} attach={attach} web={webSearch.settings ? webSearch : undefined}
+          skills={preferences && frame.onPreferencesChange ? {
+            on: preferences.personalization.autoSkills,
+            onToggle: (autoSkills) => frame.onPreferencesChange?.({ personalization: { ...preferences.personalization, autoSkills } }),
+          } : undefined} /> : undefined}
+        dropTargetRef={composerDropRef}
+        isDragOver={isDragOver}
+        textareaRef={composerTextareaRef}
+        onPasteImages={(files) => void addPastedImages(files)}
+        locale={locale}
+        contextWarning={[contextWarning, incompatibleMedia ? providerCopy[locale].blocked : null, chatUnavailable].filter(Boolean).join(' ') || null}
+        personalizationWarning={turnWarnings.length > 0 ? pt("instructionWarnings", { warnings: turnWarnings.join(" ") }) : null}
+        onDismissPersonalizationWarning={() => dismissPersonalizationWarnings(personalizationWarnings)}
+        contextSources={contextSources}
+        mcpCatalog={mcpCatalog}
+        mcpCatalogLoaded={mcpCatalogLoaded}
+        selectedMcpTools={selectedMcpTools}
+        toggleMcpTool={toggleMcpTool}
+        onSelectAllMcpTools={selectAllMcpTools}
+        onClearMcpTools={clearMcpTools}
+        loadingMcpTools={loadingMcpTools}
+        refreshMcpTools={() => void refreshMcpTools()}
+        mcpDefinitions={mcpDefinitions}
+        pendingToolCall={pendingToolCall}
+        toolCallInProgress={toolCallInProgress}
+        onApproveTool={(keep) => { void approvePendingTool(keep); }}
+        onRejectTool={() => { rejectPendingTool(); }}
+        attachments={attachments}
+        onRemoveAttachment={removeAttachment}
+        attachmentStatus={attachmentStatus}
+        documents={documents}
+        onRemoveDocument={removeDocument}
+        input={input}
+        setInput={setInput}
+        onKeyDown={onKeyDown}
+        enterToSend={enterToSend}
+        disabled={disabled}
+        phase={phase}
+        loadingModel={loadingModel}
+        onAddAttachment={() => addAttachment()}
+        onStop={queueState.stopByUser}
+        aborting={aborting}
+        onSend={sendMessage}
+        canSend={canSend}
+        msgsLength={msgs.length}
+        responseState={responseState}
+        responseWithoutOutput={lastMessage?.role === 'assistant' && !lastMessage.content && !lastMessage.reasoning}
+        responseFinishReason={lastMessage?.finishReason}
+        ct={ct}
+        skills={{
+          native: skills.native,
+          catalog: skills.catalog,
+          warnings: pickerWarnings,
+          loadError: skills.loadError,
+          loading: skills.loading,
+          loaded: skills.loaded,
+          selectedSkillIds: skills.selectedSkillIds,
+          onToggleSkill: skills.toggleSkill,
+          onRefresh: () => void skills.refreshSkills(),
+          onDismissWarnings: () => dismissPersonalizationWarnings(skills.warnings),
+          pt,
+        }}
+        selectedSkills={skills.selectedSkills}
+        onRemoveSkill={skills.toggleSkill}
+        skillsLocked={phase !== "idle" || pendingToolCall !== null}
+        selectedSkillsLabel={pt("selectedSkills")}
+        removeSkillLabel={pt("removeSkill")}
+        onAttachPath={nativeTools ? (path) => void attachTypedPath(path) : undefined}
+        commands={{
+          onNewThread: frame.onNewThread,
+          onRetry: handleRetry,
+          canRetry: recoverable && canRetry,
+          onRegenerate: regenerateLast,
+          canRegenerate: canRegenerateLast,
+          onContinue: continueLast,
+          canContinue: canContinueLast,
+          onOpenSettings: openConversationSettings,
+          onCopyConversation: () => void copyConversation(),
+          canCopyConversation: msgs.length > 0,
+          onCompact: (focus) => void compactConversation(focus),
+          canCompact,
+        }}
+        composerNotice={composerNotice}
+        queue={queueState.queue}
+        steering={queueState.steering}
+        queuePaused={queueState.queuePaused}
+        queuePauseReason={queueState.queuePauseReason}
+        modelUnavailable={queueState.modelUnavailable}
+        canQueue={queueState.canQueue}
+        busySubmit={queueState.busySubmit}
+        onQueue={queueState.queueMessage}
+        onSteer={queueState.steerMessage}
+        onSteerQueued={queueState.steerQueued}
+        onRemoveQueued={queueState.removeQueued}
+        onResumeQueue={queueState.resumeQueue}
+        sessionTarget={{
+          label: t("ui.sessionsTitle"),
+          options: sessionOptions,
+          value: selectedSessionId,
+          disabled: startingSession,
+          onChange: selectChatSession,
+        }}
+      />
+      {nativeTools && <ChatStatusBar locale={locale} workspace={toolWorkspace} />}
+    </div>
+  );
+}

@@ -65,8 +65,7 @@
 .chat-message-content,
 .chat-composer,
 .chat-conversation-heading,
-.chat-session-status,
-.chat-owner-banner {
+.chat-session-status {
   width: 100%;
   max-width: none;
   margin-inline: 0;
@@ -74,10 +73,6 @@
 
 .chat-session-status {
   padding-bottom: 8px;
-}
-
-.chat-owner-banner {
-  margin-bottom: 12px;
 }
 
 .chat-empty-conversation,

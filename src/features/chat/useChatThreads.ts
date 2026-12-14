@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type SetStateAction } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CHAT_WORKSPACE_CLEAR_EVENT, isChatWorkspaceClearing, loadChatWorkspace, loadChatWorkspaceAsync, saveChatWorkspaceAsync } from "./history/chatHistory";
 import { createChatThread, mergeHydratedWorkspace, threadMatchesQuery, titleFromMessage } from "./history/chatWorkspace";
 import { isPristineThread } from "./history/chatHistorySchema";
@@ -9,19 +9,33 @@ import { isNativeRuntimeAvailable } from "../../shared/api/transport";
 import { shouldConfirmDestructive } from "../../shared/config/preferences";
 import { trackInitialRead } from "../../shared/ui/initialLayout";
 import { displayChatTitle, isGeneratedChatTitle } from './history/chatThreadTitle';
-import type { ChatPhase } from "./send/chatSendTypes";
 
 type Msg = ChatHistoryMessage;
 
+/** What a conversation that is open in the panel reports about its own turn. */
+export interface ChatThreadLive {
+  /** Shown beside the conversation in the sidebar while it takes a turn. */
+  state: "generating" | "approval" | null;
+  /**
+   * The conversation holds work that must outlive the reader leaving it: a
+   * turn, an approval, queued messages, or a reply not yet written back.
+   */
+  keepAlive: boolean;
+  /** The turn's messages while they are ahead of the stored conversation. */
+  messages: Msg[] | null;
+}
+
+export type ChatThreadPatch = Partial<Pick<ChatThread, "title" | "pinned" | "systemPrompt" | "useDefaultSystemPrompt" | "mediaBeforeText" | "sessionId">>;
+
 interface UseChatThreadsOptions {
   defaultThreadTitle?: string;
-  phase: ChatPhase;
-  /** Read after rendering: MCP approval keeps a turn alive while its stream is idle. */
-  hasPendingTurn?: () => boolean;
-  /** True (and proceeds) only when the panel is idle; otherwise surfaces an error and blocks the action. */
-  requireIdle: () => boolean;
-  /** Resets composer-local state (input, attachments, context warnings) after a thread switch. */
-  onSwitchThread: () => void;
+  /** Read when needed: the conversations open in the panel, by thread id. */
+  liveThreads?: () => ReadonlyMap<string, ChatThreadLive>;
+  /**
+   * True when `threadId` may be deleted or moved now; otherwise its own
+   * conversation explains why and the action is not taken.
+   */
+  requireIdle?: (threadId: string) => boolean;
 }
 
 /** Document paths this thread used that no remaining thread still needs. */
@@ -33,35 +47,39 @@ function orphanedDocumentPaths(removed: ChatThread, remaining: ChatThread[]): st
   return [...pathsOf([removed])].filter((path) => !kept.has(path));
 }
 
-export function useChatThreads({ phase, hasPendingTurn, requireIdle, onSwitchThread, defaultThreadTitle = 'New conversation' }: UseChatThreadsOptions) {
+/** A finished turn's messages, with the automatic title its first message gives. */
+function withMessages(thread: ChatThread, messages: Msg[]): ChatThread {
+  const firstUser = messages.find((message) => message.role === "user");
+  const title = isGeneratedChatTitle(thread.title) && firstUser ? titleFromMessage(firstUser.content) : thread.title;
+  return { ...thread, messages, title, updatedAt: thread.messages === messages ? thread.updatedAt : Date.now() };
+}
+
+const noLiveThreads = () => new Map<string, ChatThreadLive>();
+
+/**
+ * The conversations and which one is being read. Each conversation open in
+ * the panel takes its own turns and keeps its uncommitted messages itself;
+ * they reach the workspace through `commitMessages` once a turn settles.
+ */
+export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () => true, defaultThreadTitle = 'New conversation' }: UseChatThreadsOptions = {}) {
   const [workspace, setWorkspace] = useState<ChatWorkspace>(() => loadChatWorkspace());
   const activeThread = workspace.threads.find((thread) => thread.id === workspace.activeThreadId) ?? workspace.threads[0];
-  // Only uncommitted turn messages live outside the persisted workspace.
-  // Browsing another conversation never changes this buffer's owner.
-  const [buffer, setBuffer] = useState<{ threadId: string; messages: Msg[] } | null>(null);
-  const [msgsThreadId, setMsgsThreadId] = useState(() => activeThread?.id ?? "");
-  const liveThread = workspace.threads.find((thread) => thread.id === msgsThreadId);
-  const msgs = buffer?.messages ?? liveThread?.messages ?? [];
   const [threadQuery, setThreadQuery] = useState("");
   const [threadPanelOpen, setThreadPanelOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<ChatThread | null>(null);
   const [clearingWorkspace, setClearingWorkspace] = useState(isChatWorkspaceClearing);
   const [saveFailed, setSaveFailed] = useState(false);
   const [saveAttempt, setSaveAttempt] = useState(0);
+  // Counts the reader's own moves to another conversation. Hydration can
+  // replace the conversation on screen without the reader moving, and that
+  // must not discard what they started typing.
+  const [switchRevision, setSwitchRevision] = useState(0);
+  const switched = () => setSwitchRevision((revision) => revision + 1);
   const hydratedRef = useRef(false);
   const initialWorkspaceRef = useRef(workspace);
-  const currentRef = useRef({ workspace, buffer, msgsThreadId, phase, hasPendingTurn, onSwitchThread });
-  currentRef.current = { workspace, buffer, msgsThreadId, phase, hasPendingTurn, onSwitchThread };
-  const setMsgs = useCallback((action: SetStateAction<Msg[]>) => {
-    setBuffer(current => {
-      const snapshot = currentRef.current;
-      const threadId = current?.threadId ?? snapshot.msgsThreadId;
-      const messages = current?.messages ?? snapshot.workspace.threads.find(thread => thread.id === threadId)?.messages ?? [];
-      const next = typeof action === "function" ? action(messages) : action;
-      return next === messages ? current : { threadId, messages: next };
-    });
-  }, []);
-  const turnInProgress = () => phase !== 'idle' || hasPendingTurn?.() === true;
+  const currentRef = useRef({ workspace, liveThreads });
+  currentRef.current = { workspace, liveThreads };
+  const isLive = (id: string) => liveThreads().get(id)?.keepAlive === true;
 
   useEffect(() => {
     let cancelled = false;
@@ -73,26 +91,21 @@ export function useChatThreads({ phase, hasPendingTurn, requireIdle, onSwitchThr
         const snapshot = currentRef.current;
         const current = snapshot.workspace;
         let merged = mergeHydratedWorkspace(persisted, current, initialWorkspaceRef.current);
-        const preserveBuffer = snapshot.buffer !== null || snapshot.phase !== 'idle' || snapshot.hasPendingTurn?.() === true;
-        const owner = preserveBuffer ? current.threads.find(thread => thread.id === snapshot.msgsThreadId) : undefined;
-        if (owner) {
-          const messages = snapshot.buffer?.messages ?? owner.messages;
-          const firstUser = messages.find(message => message.role === 'user');
-          const bufferedOwner = { ...owner, messages,
-            title: isGeneratedChatTitle(owner.title) && firstUser ? titleFromMessage(firstUser.content) : owner.title,
-            updatedAt: owner.messages === messages ? owner.updatedAt : Date.now() };
-          // Disk hydration must not move a reply into the reader's conversation,
-          // or discard an initial conversation still preparing its first request.
-          merged = { ...merged,
+        // Disk hydration must not move a reply into another conversation, or
+        // discard a conversation still preparing its first request.
+        for (const [id, live] of snapshot.liveThreads()) {
+          const owner = live.keepAlive ? current.threads.find((thread) => thread.id === id) : undefined;
+          if (!owner) continue;
+          const buffered = withMessages(owner, live.messages ?? owner.messages);
+          merged = {
             activeThreadId: current.activeThreadId === owner.id ? owner.id : merged.activeThreadId,
-            threads: merged.threads.some(thread => thread.id === owner.id)
-              ? merged.threads.map(thread => thread.id === owner.id ? bufferedOwner : thread)
-              : [...merged.threads, bufferedOwner] };
+            threads: merged.threads.some((thread) => thread.id === owner.id)
+              ? merged.threads.map((thread) => thread.id === owner.id ? buffered : thread)
+              : [...merged.threads, buffered],
+          };
         }
-        const nextActive = merged.threads.find((thread) => thread.id === merged.activeThreadId) ?? merged.threads[0];
         hydratedRef.current = true;
         setWorkspace(merged);
-        if (!owner) setMsgsThreadId(nextActive?.id ?? "");
       });
     };
     const onClear = (event: Event) => {
@@ -101,16 +114,13 @@ export function useChatThreads({ phase, hasPendingTurn, requireIdle, onSwitchThr
         hydrationRevision += 1;
         hydratedRef.current = false;
         setClearingWorkspace(true);
-        currentRef.current.onSwitchThread();
       } else if (detail.state === "cleared") {
         const fresh = detail.workspace;
-        const thread = fresh.threads[0];
         initialWorkspaceRef.current = fresh;
-        currentRef.current = { ...currentRef.current, workspace: fresh, buffer: null, msgsThreadId: thread?.id ?? "", phase: "idle" };
+        currentRef.current = { ...currentRef.current, workspace: fresh };
         hydratedRef.current = true;
         setWorkspace(fresh);
-        setMsgsThreadId(thread?.id ?? "");
-        setBuffer(null);
+        switched();
         setPendingDelete(null);
         setClearingWorkspace(false);
         setSaveFailed(false);
@@ -136,33 +146,15 @@ export function useChatThreads({ phase, hasPendingTurn, requireIdle, onSwitchThr
     return () => { cancelled = true; };
   }, [workspace, saveAttempt]);
 
-  useEffect(() => {
-    if (phase !== "idle" || clearingWorkspace || !buffer) return;
+  /** Writes a settled turn back into its own conversation, wherever the reader is. */
+  const commitMessages = useCallback((threadId: string, messages: Msg[]) => {
+    if (isChatWorkspaceClearing()) return;
     setWorkspace((current) => {
-      const thread = current.threads.find((item) => item.id === buffer.threadId);
-      if (!thread || thread.messages === buffer.messages) return current;
-      const msgs = buffer.messages;
-      const firstUser = msgs.find((message) => message.role === "user");
-      const nextTitle = isGeneratedChatTitle(thread.title) && firstUser ? titleFromMessage(firstUser.content) : thread.title;
-      return {
-        ...current,
-        threads: current.threads.map((item) => item.id === thread.id
-          ? { ...item, messages: msgs, title: nextTitle, updatedAt: Date.now() }
-          : item),
-      };
+      const thread = current.threads.find((item) => item.id === threadId);
+      if (!thread || thread.messages === messages) return current;
+      return { ...current, threads: current.threads.map((item) => item.id === threadId ? withMessages(item, messages) : item) };
     });
-    setBuffer(null);
-  }, [buffer, phase, clearingWorkspace]);
-
-  // The turn is over and the reader is somewhere else: the buffer follows them,
-  // now that the reply it was holding has been written back above.
-  // Approval can end without changing the idle phase or messages, so its
-  // callback also participates in handing the buffer to the reader.
-  useEffect(() => {
-    if (clearingWorkspace || phase !== 'idle' || hasPendingTurn?.() || !activeThread || msgsThreadId === activeThread.id) return;
-    setMsgsThreadId(activeThread.id);
-    currentRef.current.onSwitchThread();
-  }, [phase, msgsThreadId, activeThread, hasPendingTurn, clearingWorkspace]);
+  }, []);
 
   // A search scans every message and attached document, so it must not rerun on
   // each composer keystroke or streaming tick, which leave the threads unchanged.
@@ -171,25 +163,22 @@ export function useChatThreads({ phase, hasPendingTurn, requireIdle, onSwitchThr
       || displayChatTitle(thread.title, defaultThreadTitle).toLowerCase().includes(threadQuery.trim().toLowerCase()))
     .sort((left, right) => right.updatedAt - left.updatedAt), [workspace.threads, threadQuery, defaultThreadTitle]);
 
-  // Reading another conversation is always allowed. Only the buffer stays put
-  // while a reply is arriving; the view is free to move.
-  const keeping = (keepId: string) => (item: ChatThread) => item.id === keepId || item.id === msgsThreadId || !isPristineThread(item);
+  // Untouched conversations the reader leaves are dropped, but never one that
+  // is taking a turn or still holds one.
+  const keeping = (keepId: string) => (item: ChatThread) => item.id === keepId || isLive(item.id) || !isPristineThread(item);
 
+  // Reading another conversation is always allowed: each one keeps its own
+  // turn, so a reply still arriving stays with the conversation that asked.
   const selectThread = (thread: ChatThread) => {
     setThreadPanelOpen(false);
-    // Reselecting the reader's conversation must keep its unsent composer and
-    // the current reply owner intact; only a different conversation switches.
     if (thread.id === workspace.activeThreadId) return;
     setWorkspace((current) => ({ activeThreadId: thread.id, threads: current.threads.filter(keeping(thread.id)) }));
-    if (turnInProgress()) return;
-    setMsgsThreadId(thread.id);
-    setBuffer(null);
-    onSwitchThread();
+    switched();
   };
 
   /** An untouched conversation in the same project, opened again instead of a copy. */
   const reusableThread = (projectId?: string) => workspace.threads.find((item) => isPristineThread(item)
-    && item.projectId === projectId && (!turnInProgress() || item.id !== msgsThreadId));
+    && item.projectId === projectId && !isLive(item.id));
 
   /** An id no conversation uses yet, for linking a new one natively first. */
   const nextThreadId = () => {
@@ -211,22 +200,19 @@ export function useChatThreads({ phase, hasPendingTurn, requireIdle, onSwitchThr
       const kept = current.threads.filter(keeping(thread.id));
       return { activeThreadId: thread.id, threads: reusable ? kept : [thread, ...kept] };
     });
+    switched();
     setThreadPanelOpen(false);
-    if (turnInProgress()) return;
-    setMsgsThreadId(thread.id);
-    setBuffer(null);
-    onSwitchThread();
   };
 
   const deleteThread = (thread: ChatThread) => {
-    if (thread.id === msgsThreadId && !requireIdle()) return;
+    if (!requireIdle(thread.id)) return;
     if (shouldConfirmDestructive()) setPendingDelete(thread);
     else performDeleteThread(thread);
   };
 
   const performDeleteThread = (thread: ChatThread) => {
-    if (thread.id === msgsThreadId && turnInProgress()) {
-      requireIdle();
+    if (!requireIdle(thread.id)) {
+      setPendingDelete(null);
       return;
     }
     setPendingDelete(null);
@@ -238,29 +224,24 @@ export function useChatThreads({ phase, hasPendingTurn, requireIdle, onSwitchThr
     // Its project link and mode go with it; the folder itself is never touched.
     if (isNativeRuntimeAvailable()) void chatWorkspaceForget(thread.id).catch(() => undefined);
     if (thread.id !== workspace.activeThreadId) {
-      setWorkspace((current) => ({ ...current, threads: remaining }));
+      setWorkspace((current) => ({ ...current, threads: current.threads.filter((item) => item.id !== thread.id) }));
       return;
     }
     const replacement = remaining[0] ?? createChatThread(Date.now(), `thread-${Date.now()}`);
     setWorkspace({ activeThreadId: replacement.id, threads: remaining.length ? remaining : [replacement] });
-    if (turnInProgress()) return;
-    setMsgsThreadId(replacement.id);
-    setBuffer(null);
-    onSwitchThread();
+    switched();
   };
 
-  /** Rename or pin any conversation from the sidebar, the live one included. */
-  const updateThread = (id: string, patch: Partial<Pick<ChatThread, "title" | "pinned">>) => {
-    setWorkspace((current) => ({
-      ...current,
-      threads: current.threads.map((thread) => {
-        if (thread.id !== id) return thread;
-        const next = { ...thread, ...patch };
-        if (patch.pinned === false) delete next.pinned;
-        return next;
-      }),
-    }));
-  };
+  /** Changes any conversation's own fields, the ones taking turns included. */
+  const updateThread = useCallback((id: string, patch: ChatThreadPatch, touch = false) => {
+    setWorkspace((current) => {
+      const target = current.threads.find((thread) => thread.id === id);
+      if (!target) return current;
+      const next = { ...target, ...patch, ...(touch ? { updatedAt: Date.now() } : {}) };
+      if (patch.pinned === false) delete next.pinned;
+      return { ...current, threads: current.threads.map((thread) => thread.id === id ? next : thread) };
+    });
+  }, []);
 
   /**
    * A removed project's conversations become plain chats, or are deleted with
@@ -268,10 +249,7 @@ export function useChatThreads({ phase, hasPendingTurn, requireIdle, onSwitchThr
    */
   const releaseProject = (projectId: string, removeThreads: boolean) => {
     const affected = workspace.threads.filter((thread) => thread.projectId === projectId);
-    if (affected.some((thread) => thread.id === msgsThreadId) && turnInProgress()) {
-      requireIdle();
-      return false;
-    }
+    if (!affected.every((thread) => requireIdle(thread.id))) return false;
     if (!removeThreads) {
       setWorkspace((current) => ({
         ...current,
@@ -296,36 +274,16 @@ export function useChatThreads({ phase, hasPendingTurn, requireIdle, onSwitchThr
     }
     const replacement = remaining[0] ?? createChatThread(Date.now(), nextThreadId());
     setWorkspace({ activeThreadId: replacement.id, threads: remaining.length ? remaining : [replacement] });
-    setMsgsThreadId(replacement.id);
-    setBuffer(null);
-    onSwitchThread();
+    switched();
     return true;
   };
 
-  const updateActiveThread = (patch: Partial<Pick<ChatThread, "title" | "systemPrompt" | "useDefaultSystemPrompt" | "mediaBeforeText">>) => {
-    if (!activeThread || (activeThread.id === msgsThreadId && !requireIdle())) return;
-    setWorkspace((current) => ({
-      ...current,
-      threads: current.threads.map((thread) => thread.id === current.activeThreadId
-        ? { ...thread, ...patch, updatedAt: Date.now() }
-        : thread),
-    }));
-  };
-
-  // What the log renders: the live buffer for the conversation that owns it,
-  // and the stored messages for any other one the reader opens meanwhile.
-  const viewingLiveThread = msgsThreadId === activeThread?.id;
-  const viewMessages = viewingLiveThread ? msgs : activeThread?.messages ?? [];
-
   return {
-    workspace, setWorkspace, activeThread, liveThread, msgsThreadId, msgs, setMsgs, viewMessages, viewingLiveThread, clearingWorkspace,
-    // A finished turn's messages are still on their way into the workspace.
-    // A turn started now would rebuild its history from the older copy.
-    writeBackPending: buffer !== null && phase === 'idle',
+    workspace, setWorkspace, activeThread, clearingWorkspace, commitMessages, switchRevision,
     saveFailed, retrySave: () => setSaveAttempt(attempt => attempt + 1),
     threadQuery, setThreadQuery, threadPanelOpen, setThreadPanelOpen,
     pendingDelete, setPendingDelete, visibleThreads,
-    selectThread, newThread, reusableThread, nextThreadId, deleteThread, performDeleteThread, updateActiveThread,
+    selectThread, newThread, reusableThread, nextThreadId, deleteThread, performDeleteThread,
     updateThread, releaseProject,
   };
 }

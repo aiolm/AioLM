@@ -2,7 +2,12 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 import type { ChatHistoryMessage } from '../../shared/api/conversationTypes';
 import type { ChatPhase } from './send/chatSendTypes';
 
-export function useChatScroll(viewMessages: ChatHistoryMessage[], visiblePhase: ChatPhase, atBottomRef: RefObject<boolean>, activeThreadId = '') {
+/**
+ * `logKey` names the log on screen: it changes when another conversation is
+ * shown, or when a conversation's log is shown again after it was hidden, and
+ * is empty while nothing is shown.
+ */
+export function useChatScroll(viewMessages: ChatHistoryMessage[], visiblePhase: ChatPhase, atBottomRef: RefObject<boolean>, logKey = '') {
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrollViewportRef = useRef<{ width: number; height: number } | null>(null);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
@@ -25,7 +30,7 @@ export function useChatScroll(viewMessages: ChatHistoryMessage[], visiblePhase: 
     setShowScrollToBottom(false);
     const element = scrollRef.current;
     if (element && followLatestRef.current) pinToBottom(element);
-  }, [activeThreadId, atBottomRef, pinToBottom]);
+  }, [logKey, atBottomRef, pinToBottom]);
 
   useEffect(() => {
     const element = scrollRef.current;
@@ -44,7 +49,7 @@ export function useChatScroll(viewMessages: ChatHistoryMessage[], visiblePhase: 
     observer.observe(element);
     if (element.firstElementChild) observer.observe(element.firstElementChild);
     return () => observer.disconnect();
-  }, [atBottomRef, pinToBottom]);
+  }, [logKey, atBottomRef, pinToBottom]);
 
   useEffect(() => {
     const element = scrollRef.current;
@@ -59,7 +64,7 @@ export function useChatScroll(viewMessages: ChatHistoryMessage[], visiblePhase: 
     };
     element.addEventListener('wheel', onWheel, { passive: true });
     return () => element.removeEventListener('wheel', onWheel);
-  }, [atBottomRef]);
+  }, [logKey, atBottomRef]);
 
   useEffect(() => {
     const element = scrollRef.current;

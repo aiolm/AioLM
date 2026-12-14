@@ -728,11 +728,11 @@ describe("ChatPanel document context warning", () => {
     expect(list().getAllByRole("listitem")).toHaveLength(2);
   });
 
-  it("lets another conversation be read while a reply is still arriving, and lands the reply in the one that asked", async () => {
-    // Blocking the switch used to be the only way to keep a reply attached to
-    // its conversation. The message buffer stays pinned to the conversation that
-    // asked instead, so the view is free to move while the answer streams in.
+  it("answers in one conversation while another one is used, and lands each reply in the conversation that asked", async () => {
+    // Each conversation takes its own turns: a reply still arriving in one
+    // leaves another free to send, stream and finish on its own.
     const answer = "Answer for the first conversation";
+    const secondAnswer = "Answer for the second conversation";
     let finish!: () => void;
     mocked.chatStream.mockImplementationOnce(async (_url: string, _key: string, _model: string, _messages: unknown, _sampling: unknown, onDelta: (delta: { content?: string }) => void) => {
       onDelta({ content: answer });
@@ -752,26 +752,41 @@ describe("ChatPanel document context warning", () => {
     expect(log().queryByText("Question")).not.toBeInTheDocument();
     expect(log().queryByText(answer)).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.queryByRole("status", { name: "Context warning" })).not.toBeInTheDocument();
     expect(screen.queryByText("owner-context.txt", { exact: false })).not.toBeInTheDocument();
-    expect(screen.queryByRole("textbox", { name: "Chat message" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Stop generation" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Send message" })).not.toBeInTheDocument();
+    // The first conversation is still answering, and says so in the sidebar.
+    expect(within(screen.getByRole("button", { name: "Question" })).getByText("Generating")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Return to ongoing conversation" }));
+    // The new conversation sends and finishes while the first one streams.
+    respondWithText(secondAnswer);
+    await sendMessage("Second question");
+    await waitFor(() => expect(log().getByText(secondAnswer)).toBeInTheDocument());
+    expect(log().queryByText(answer)).not.toBeInTheDocument();
+    expect(mocked.chatStream).toHaveBeenCalledTimes(2);
+
+    // Back in the first conversation its reply is still arriving and can be stopped.
+    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
+    fireEvent.click(screen.getByRole("button", { name: "Question" }));
     expect(log().getByText(answer)).toBeInTheDocument();
+    expect(log().queryByText(secondAnswer)).not.toBeInTheDocument();
     await expectWholeDocumentSearched();
     expect(screen.getByRole("button", { name: "Stop generation" })).toBeEnabled();
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
 
+    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
+    fireEvent.click(screen.getByRole("button", { name: "Second question" }));
     await act(async () => { finish(); });
-    // The conversation being read stays empty; the answer belongs to the older one.
+    // The conversation being read keeps its own reply; the answer belongs to the older one.
+    expect(log().getByText(secondAnswer)).toBeInTheDocument();
     expect(log().queryByText(answer)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
     fireEvent.click(await screen.findByRole("button", { name: "Question" }));
     await waitFor(() => expect(log().getByText(answer)).toBeInTheDocument());
+    await waitFor(() => {
+      const stored = loadChatWorkspace().threads;
+      expect(stored.find(thread => thread.title === "Question")?.messages.at(-1)?.content).toBe(answer);
+      expect(stored.find(thread => thread.title === "Second question")?.messages.at(-1)?.content).toBe(secondAnswer);
+    });
   });
 
   it("captures request settings before asynchronous preparation", async () => {
@@ -1827,7 +1842,7 @@ describe("ChatPanel per-conversation session memory", () => {
     expect(defined(loadChatWorkspace().threads.find(thread => thread.id === saved.id)).sessionId).toBe("work");
   });
 
-  it("keeps a live stream on its starting session while browsing another conversation, then restores the browsed session once idle", async () => {
+  it("streams each conversation on its own session at the same time", async () => {
     const threadA = { ...createChatThread(1, "thread-a", "Streaming thread"), sessionId: "work", updatedAt: 2 };
     const threadB = { ...createChatThread(2, "thread-b", "Vision thread"), sessionId: "vision", updatedAt: 1 };
     saveChatWorkspace({ activeThreadId: threadA.id, threads: [threadA, threadB] });
@@ -1841,15 +1856,23 @@ describe("ChatPanel per-conversation session memory", () => {
     await sendMessage("Long streaming request");
     await waitFor(() => expect(mocked.chatStream).toHaveBeenCalledOnce());
     expect(mocked.chatStream.mock.calls[0]?.slice(0, 3)).toEqual(["http://127.0.0.1:8091", "work-key", "models/work.gguf"]);
+    expect(sessionHasActivity("work")).toBe(true);
 
-    // Browsing threadB during streaming hides the composer and avoids mutating the live request target.
+    // The other conversation opens on its own session while the first one streams.
     fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
     fireEvent.click(screen.getByRole("button", { name: "Vision thread" }));
-    expect(screen.queryByLabelText("Loaded sessions")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Return to ongoing conversation" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText("Loaded sessions")).toHaveTextContent("vision.gguf"));
+    respondWithText("Done on vision");
+    await sendMessage("Vision request");
+    await screen.findByText("Done on vision", { exact: true });
+    expect(mocked.chatStream.mock.calls[1]?.slice(0, 3)).toEqual(["http://127.0.0.1:8092", "vision-key", "models/vision.gguf"]);
+    expect(sessionHasActivity("vision")).toBe(false);
+    expect(sessionHasActivity("work")).toBe(true);
 
     await act(async () => { finishStream("Done on work"); });
-    await waitFor(() => expect(screen.getByLabelText("Loaded sessions")).toHaveTextContent("vision.gguf"));
     await waitFor(() => expect(mocked.serverActivity).toHaveBeenLastCalledWith("end", "work"));
+    expect(sessionHasActivity("work")).toBe(false);
+    expect(screen.getByLabelText("Loaded sessions")).toHaveTextContent("vision.gguf");
+    await waitFor(() => expect(loadChatWorkspace().threads.find(thread => thread.id === threadA.id)?.messages.at(-1)?.content).toBe("Done on work"));
   });
 });

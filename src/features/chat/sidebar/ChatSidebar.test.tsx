@@ -33,7 +33,7 @@ function renderSidebar(threads: ChatThread[], projects: ChatProject[] | null = [
     return (
       <ChatSidebar locale="en" label="Conversations" clearLabel="Clear" open={false} threads={threads} query={query} setQuery={() => undefined}
         projects={projects} selectedId={threads[0]?.id ?? ""} fallbackTitle="New conversation"
-        live={{ liveThreadId: undefined, liveState: null, liveLabels: { generating: "Generating", approval: "Needs approval" } }}
+        live={{ states: new Map(), buffered: new Set(), liveLabels: { generating: "Generating", approval: "Needs approval" } }}
         layout={layout} onNewPlainChat={onNewPlainChat} onAddProject={onAddProject} onReorderProjects={onReorderProjects}
         projectActions={projectActions} threadActions={threadActions} />
     );

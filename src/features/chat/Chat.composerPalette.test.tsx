@@ -180,17 +180,19 @@ describe("ChatPanel simplified CLI composer triggers and pickers", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     await waitFor(() => expect(screen.getByRole("heading", { name: "New conversation" })).toBeInTheDocument());
     expect(api.chatStream).not.toHaveBeenCalled();
-    expect(composer).toHaveValue("");
+    // The new conversation opens with its own, empty composer.
+    const newComposer = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Chat message" });
+    expect(newComposer).toHaveValue("");
     expect(within(slashListFallback()).queryByRole("option", { name: "/regenerate" })).not.toBeInTheDocument();
 
     function slashListFallback() {
-      fireEvent.change(composer, { target: { value: "/" } });
+      fireEvent.change(newComposer, { target: { value: "/" } });
       return screen.getByRole("listbox", { name: "Chat commands" });
     }
 
     // `/set` runs `/settings` and opens header settings popover.
-    fireEvent.change(composer, { target: { value: "/set" } });
-    fireEvent.keyDown(composer, { key: "Enter" });
+    fireEvent.change(newComposer, { target: { value: "/set" } });
+    fireEvent.keyDown(newComposer, { key: "Enter" });
     const settingsButton = screen.getByLabelText("Conversation settings", { selector: "summary" });
     expect(settingsButton.closest("details")).toHaveAttribute("open");
     expect(screen.getByLabelText("Title")).toHaveFocus();

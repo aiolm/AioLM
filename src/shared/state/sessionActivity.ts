@@ -1,9 +1,15 @@
-const active = new Set<string>();
+// Several conversations can take turns on the same session at once, so each
+// session counts its turns and stays busy until the last one ends.
+const active = new Map<string, number>();
 const pendingReleases = new Map<string, Set<Promise<void>>>();
 const cancelHandlers = new Map<string, Set<() => void>>();
 
+/** Counts one turn in (`true`) or out (`false`); every `true` is paired with one `false`. */
 export function setSessionActivity(id: string, busy: boolean): void {
-  if (busy) active.add(id); else active.delete(id);
+  const count = active.get(id) ?? 0;
+  if (busy) active.set(id, count + 1);
+  else if (count <= 1) active.delete(id);
+  else active.set(id, count - 1);
 }
 export function sessionHasActivity(id: string): boolean { return active.has(id); }
 export function anySessionActivity(): boolean { return active.size > 0; }

@@ -21,9 +21,36 @@ export interface ChatSessionOption {
   disabled?: boolean;
 }
 
+/** The sessions the chat can answer with, read once for every open conversation. */
+export interface ChatSessionList {
+  sessions: api.SessionStatus[];
+  loaded: boolean;
+}
+
+/**
+ * Polls the session list while the chat is open. The panel holds it, so a
+ * conversation opened later starts from the list already read.
+ */
+export function useChatSessionList(active: boolean): ChatSessionList {
+  const [sessions, setSessions] = useState<api.SessionStatus[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  // The shared poller also refreshes on session status changes, and serves an
+  // open model settings dialog from the same session_list request.
+  useSessionPolling({
+    active,
+    details: true,
+    onData: (items) => {
+      setSessions(items.filter((item) => item.id !== 'default'));
+      setLoaded(true);
+    },
+    onError: () => setLoaded(true),
+  });
+  return useMemo(() => ({ sessions, loaded }), [sessions, loaded]);
+}
+
 export interface ChatSessionOptions {
   store: AppStore;
-  active: boolean;
+  sessionList: ChatSessionList;
   modelSettings: ModelSettingsContext | null;
   preferredSessionId?: string;
   t: (key: UnifiedKey, vars?: TranslationVars) => string;
@@ -39,25 +66,12 @@ const isErrorState = (state: api.SessionStatus['state']) =>
 const isChatCapable = (status: Pick<api.SessionStatus, 'engine'>) =>
   status.engine?.chat_supported !== false && (status.engine?.tasks?.includes('generate') ?? true);
 
-export function useChatSession({ store, active, modelSettings, preferredSessionId, t, locale }: ChatSessionOptions) {
-  const [sessions, setSessions] = useState<api.SessionStatus[]>([]);
-  const [sessionsLoaded, setSessionsLoaded] = useState(false);
+export function useChatSession({ store, sessionList, modelSettings, preferredSessionId, t, locale }: ChatSessionOptions) {
+  const { sessions, loaded: sessionsLoaded } = sessionList;
   const [selectedSessionId, setSelectedSessionId] = useState(() => preferredSessionId || 'default');
   const [embeddingSelection, setEmbeddingSelection] = useState('auto');
   const [audioSessionId, setAudioSessionId] = useState('');
   const [videoFrames, setVideoFrames] = useState(false);
-
-  // The shared poller also refreshes on session status changes, and serves an
-  // open model settings dialog from the same session_list request.
-  useSessionPolling({
-    active,
-    details: true,
-    onData: (items) => {
-      setSessions(items.filter((item) => item.id !== 'default'));
-      setSessionsLoaded(true);
-    },
-    onError: () => setSessionsLoaded(true),
-  });
 
   const savedSessions = store.cfg?.sessions;
   const namedSessions = useMemo(() => {

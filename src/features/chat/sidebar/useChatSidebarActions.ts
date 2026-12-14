@@ -24,14 +24,13 @@ export interface ProjectRemoval {
  * What the sidebar's rows do. Kept out of the panel so the panel only lays
  * the chat out; every action here goes through the thread and project hooks.
  */
-export function useChatSidebarActions({ locale, fallbackTitle, threads, liveThreadId, liveMessages, projects, onSelect, onDelete,
+export function useChatSidebarActions({ locale, fallbackTitle, threads, liveMessages, projects, onSelect, onDelete,
   onUpdateThread, onReleaseProject, onNewChat, notify, fail }: {
   locale: Locale;
   fallbackTitle: string;
   threads: ChatThread[];
-  liveThreadId: string;
-  /** The live conversation's messages, which may be ahead of its saved copy. */
-  liveMessages: readonly ChatHistoryMessage[];
+  /** A conversation's messages while a turn keeps them ahead of its saved copy. */
+  liveMessages: (threadId: string) => readonly ChatHistoryMessage[] | null;
   projects: ChatProjectsState;
   onSelect: (thread: ChatThread) => void;
   onDelete: (thread: ChatThread) => void;
@@ -46,7 +45,7 @@ export function useChatSidebarActions({ locale, fallbackTitle, threads, liveThre
 
   const markdownOf = (thread: ChatThread) => formatConversationMarkdown(
     displayChatTitle(thread.title, fallbackTitle),
-    thread.id === liveThreadId ? liveMessages : thread.messages,
+    liveMessages(thread.id) ?? thread.messages,
     locale,
   );
 

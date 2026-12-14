@@ -1,38 +1,40 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject, type SetStateAction } from 'react';
 import { errorMessage } from '../../shared/api/errors';
 import type { AppStore } from '../../shared/state/store';
 import type { AppPreferences } from '../../shared/config/preferences';
+import type { ChatHistoryMessage, ChatThread, ChatWorkspaceClearDetail } from '../../shared/api/conversationTypes';
 import { useI18n } from '../../shared/i18n/i18n';
 import type { ChatTextKey } from '../../shared/i18n/chatI18n';
 import { chatPersonalizationText, type ChatPersonalizationTextKey } from '../../shared/i18n/chatPersonalizationText';
 import { useFlashMessage } from '../../shared/hooks/useFlashMessage';
 import { useModelSettings } from '../model-settings/ModelSettingsProvider';
-import { useChatThreads } from './useChatThreads';
 import { useChatAttachments } from './media/useChatAttachments';
 import { useNativeAttachmentDrop } from './media/useNativeAttachmentDrop';
-import { useChatMcpTools } from './useChatMcpTools';
+import type { useChatMcpTools } from './useChatMcpTools';
 import { useChatSend } from './send/useChatSend';
-import { useChatWebSettings } from './tools/useChatWebSettings';
+import type { ChatWebState } from './tools/useChatWebSettings';
 import { useChatWorkspace } from './tools/useChatWorkspace';
-import { useChatProjects } from './sidebar/useChatProjects';
-import { chatWorkspaceUse } from '../../shared/api/chatTools';
 import { isNativeRuntimeAvailable } from '../../shared/api/transport';
 import type { ChatPhase, QueuedChatMessage } from './send/chatSendTypes';
 import type { ChatBusySubmit } from '../../shared/config/preferences';
 import { chatQueueCopy } from './copy/chatQueueCopy';
 import { titleFromMessage } from './history/chatWorkspace';
+import { CHAT_WORKSPACE_CLEAR_EVENT } from './history/chatHistory';
 import { unfinishedReply } from './send/chatRetrySnapshot';
-import { useChatSkills } from './useChatSkills';
+import { useChatSkills, type ChatSkillCatalog } from './useChatSkills';
 import { canPrepareAttachment } from './media/mediaPreprocessing';
 import { chatTemplateCopy } from './copy/chatTemplateCopy';
 import { chatTaskCopy } from './copy/chatTaskCopy';
 import { displayChatTitle, isGeneratedChatTitle } from './history/chatThreadTitle';
-import { useChatSession } from './useChatSession';
+import { useChatSession, type ChatSessionList } from './useChatSession';
 import { useChatSessionLoad } from './useChatSessionLoad';
 import { useChatScroll } from './useChatScroll';
 import { useChatRetryTools } from './send/useChatRetryTools';
 import { formatConversationMarkdown } from './history/chatMarkdownExport';
 import { chatComposerPaletteCopy } from './copy/chatComposerPaletteCopy';
+import type { ChatThreadLive, ChatThreadPatch } from './useChatThreads';
+
+type Msg = ChatHistoryMessage;
 
 export interface ChatPanelProps {
   store: AppStore;
@@ -46,7 +48,43 @@ export interface ChatPanelProps {
   threadRequest?: { id: string; revision: number } | null;
 }
 
-export function useChatPanelController({ store, preferences, onOpenModels, active = true, preferredSessionId, threadRequest = null }: ChatPanelProps) {
+/** What every conversation open in the panel uses from the panel itself. */
+export interface ChatConversationShared {
+  store: AppStore;
+  preferences?: AppPreferences;
+  onOpenModels?: () => void;
+  /** The chat page is the one on screen. */
+  active: boolean;
+  preferredSessionId?: string;
+  sessionList: ChatSessionList;
+  mcp: ReturnType<typeof useChatMcpTools>;
+  skillCatalog: ChatSkillCatalog;
+  webSearch: ChatWebState;
+  clearingWorkspace: boolean;
+  commitMessages: (threadId: string, messages: Msg[]) => void;
+  updateThread: (id: string, patch: ChatThreadPatch, touch?: boolean) => void;
+  /** The composer on screen; only the conversation being read renders one. */
+  composerTextareaRef: RefObject<HTMLTextAreaElement | null>;
+  composerNotice: string | null;
+  showNotice: (message: string) => void;
+  /** Reports this conversation's turn to the panel, and `null` once it closes. */
+  onLive: (threadId: string, live: ChatThreadLive | null) => void;
+  /** Lets the panel ask this conversation to explain why it cannot change now. */
+  registerRequireIdle: (threadId: string, requireIdle: ((elsewhere: (message: string) => void) => boolean) | null) => void;
+}
+
+/**
+ * One conversation: its composer, queue, turn, approval and the messages a
+ * turn keeps ahead of the workspace. The panel keeps a conversation open
+ * while it holds a turn, so several conversations can answer at once while
+ * the reader moves between them; `visible` says whether it is the one shown.
+ */
+export function useChatConversationController({ thread, visible, shared }: { thread: ChatThread; visible: boolean; shared: ChatConversationShared }) {
+  const {
+    store, preferences, onOpenModels, active, preferredSessionId, mcp, webSearch, clearingWorkspace, commitMessages, updateThread,
+    composerTextareaRef, composerNotice, showNotice: showComposerNotice, onLive, registerRequireIdle,
+  } = shared;
+  const shown = active && visible;
   const { t, locale } = useI18n();
   const modelSettings = useModelSettings();
   const ct = useCallback((key: ChatTextKey) => t(`chat.${key}`), [t]);
@@ -54,7 +92,7 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
   const [phase, setPhase] = useState<ChatPhase>('idle');
   const [input, setInput] = useState('');
   const [uiError, setUiError] = useState<string | null>(null);
-  // Messages written while a turn could not start yet. They belong to the live
+  // Messages written while a turn could not start yet. They belong to this
   // conversation; `steering` goes first and interrupts whatever is running.
   const [queue, setQueue] = useState<QueuedChatMessage[]>([]);
   const [steering, setSteering] = useState<QueuedChatMessage | null>(null);
@@ -67,41 +105,78 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
   const queueCopy = chatQueueCopy[locale];
   const [copiedMessage, showCopied] = useFlashMessage(1800);
   const copied = copiedMessage === null ? null : Number(copiedMessage);
-  const [composerNotice, showComposerNotice] = useFlashMessage(2400);
   const [settingsOpenRevision, setSettingsOpenRevision] = useState(0);
   const openConversationSettings = useCallback(() => setSettingsOpenRevision((revision) => revision + 1), []);
-  const session = useChatSession({ store, active, modelSettings, preferredSessionId, t, locale });
+  const session = useChatSession({ store, sessionList: shared.sessionList, modelSettings, preferredSessionId, t, locale });
   const {
     selectedSessionId, setSelectedSessionId, autoSelectSessionId, resolveThreadSessionId, selectedStatus, embeddingSelection, embeddingChoice,
     mediaOptions, serverOn, modalities, visionReady, baseUrl, apiKey, model, effectiveConfig,
   } = session;
   const composerDropRef = useRef<HTMLDivElement>(null);
-  const composerTextareaRef = useRef<HTMLTextAreaElement>(null);
   const atBottomRef = useRef(true);
-  const viewingLiveThreadRef = useRef(true);
+  const threadRef = useRef(thread);
+  threadRef.current = thread;
 
   const attachmentState = useChatAttachments({ visionReady, modalities, locale,
     audioPreprocessAvailable: !!mediaOptions.audioSessionId, videoPreprocessAvailable: session.videoFrames && visionReady,
     setError: setUiError });
   const { attachments, documents, attachmentStatus, setAttachments, setDocuments, addDroppedAttachments, clearComposerAttachments } = attachmentState;
-  const mcp = useChatMcpTools();
   const { mcpCatalog, mcpCatalogLoaded, selectedMcpTools, setSelectedMcpTools, mcpSelectionRevision, refreshMcpTools, mcpEntryByFunctionName, mcpDefinitions } = mcp;
-  const skills = useChatSkills();
+  const skills = useChatSkills(shared.skillCatalog);
 
-  const requireIdle = () => {
+  /** `elsewhere` reports the reason while another conversation is on screen. */
+  const requireIdle = (elsewhere?: (message: string) => void) => {
     if (phase === 'idle' && !pendingToolCall && !hasQueued) return true;
-    if (phase === 'idle' && !pendingToolCall) {
-      // Not a turn failure: it must not pause the queue it is asking about.
-      setUiError(queueCopy.clearQueueFirst);
-      return false;
-    }
-    const message = ct('stopCurrentResponseFirst');
-    if (viewingLiveThreadRef.current) setError(message);
-    else setUiError(message);
+    const queued = phase === 'idle' && !pendingToolCall;
+    const message = queued ? queueCopy.clearQueueFirst : ct('stopCurrentResponseFirst');
+    if (elsewhere && !visible) elsewhere(message);
+    // Not a turn failure: waiting messages must not pause the queue asked about.
+    else if (queued) setUiError(message);
+    else setError(message);
     return false;
   };
 
-  const resetComposer = () => {
+  // Only uncommitted turn messages live outside the persisted workspace.
+  const [buffer, setBuffer] = useState<Msg[] | null>(null);
+  const msgs = buffer ?? thread.messages;
+  const setMsgs = useCallback((action: SetStateAction<Msg[]>) => {
+    setBuffer((current) => {
+      const messages = current ?? threadRef.current.messages;
+      const next = typeof action === 'function' ? action(messages) : action;
+      return next === messages ? current : next;
+    });
+  }, []);
+  useEffect(() => {
+    if (phase !== 'idle' || clearingWorkspace || buffer === null) return;
+    commitMessages(thread.id, buffer);
+    setBuffer(null);
+  }, [buffer, phase, clearingWorkspace, commitMessages, thread.id]);
+  // A finished turn's messages are still on their way into the workspace.
+  // A turn started now would rebuild its history from the older copy.
+  const writeBackPending = buffer !== null && phase === 'idle';
+
+  // Read once the conversation opens; the browser build has no web tools.
+  const nativeTools = isNativeRuntimeAvailable();
+  // The conversation works in its own folder, if it has one; the file and
+  // command tools are offered only then.
+  const toolWorkspace = useChatWorkspace(thread.id, nativeTools, thread.projectId);
+  const turn = useChatSend({
+    store, effectiveConfig, engine: selectedStatus.engine, mediaPreprocessing: mediaOptions,
+    embeddingTarget: embeddingChoice ? { model: embeddingChoice.engine!.embedding_model!, baseUrl: embeddingChoice.url!, apiKey: embeddingChoice.api_key ?? '',
+      namespace: embeddingChoice.engine!.embedding_namespace ?? `${embeddingChoice.engine!.provider}:${embeddingChoice.model}` }
+      : selectedStatus.engine || embeddingSelection !== 'auto' ? { model: '', baseUrl: '', apiKey: '', namespace: '' } : undefined,
+    sessionId: selectedSessionId, preferences, webTools: webSearch.settings?.enabled ?? false, fileTools: toolWorkspace.info !== null, baseUrl, apiKey, model, activeThread: thread, msgs, setMsgs,
+    modelProfile: effectiveConfig ? modelSettings?.getRequestProfile(selectedSessionId, effectiveConfig) : undefined,
+    input, setInput, attachments, documents, setAttachments, setDocuments,
+    mcpEntryByFunctionName, mcpDefinitions, atBottomRef, phase, setPhase,
+    selectedSkillIds: skills.selectedSkillIds, onSkillsAccepted: skills.clearSelectedSkills, locale,
+    onQueuedNotSent: (message) => restoreUnsentRef.current(message),
+  });
+  const { setError, error, aborting, pendingToolCall, toolCallInProgress, retryToolsMissing, sendQueued, regenerate, continueResponse, compact, stop, rejectPendingTool, resetChatState } = turn;
+
+  // Erasing every conversation ends this one's turn, queue and draft too.
+  const resetComposerRef = useRef(() => undefined as void);
+  resetComposerRef.current = () => {
     setUiError(null);
     setInput('');
     clearComposerAttachments();
@@ -111,90 +186,63 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
     setQueuePaused(false);
     resetChatState();
   };
-
-  const threads = useChatThreads({ phase, hasPendingTurn: () => pendingToolCall !== null || hasQueued, requireIdle, onSwitchThread: resetComposer, defaultThreadTitle: ct('newConversation') });
-  const {
-    workspace, setWorkspace, activeThread, liveThread, msgsThreadId, msgs, setMsgs, viewMessages,
-    viewingLiveThread, clearingWorkspace, setThreadPanelOpen, updateActiveThread, writeBackPending,
-  } = threads;
-  viewingLiveThreadRef.current = viewingLiveThread;
-  const handledThreadRequestRef = useRef(0);
-  const selectThreadRef = useRef(threads.selectThread);
-  selectThreadRef.current = threads.selectThread;
   useEffect(() => {
-    if (!threadRequest || threadRequest.revision === handledThreadRequestRef.current) return;
-    const match = workspace.threads.find((thread) => thread.id === threadRequest.id);
-    if (!match) return;
-    handledThreadRequestRef.current = threadRequest.revision;
-    selectThreadRef.current(match);
-    window.requestAnimationFrame(() => composerTextareaRef.current?.focus());
-  }, [threadRequest, workspace.threads]);
-  // Read once the chat opens; the browser build has no web tools.
-  const webSearch = useChatWebSettings(isNativeRuntimeAvailable());
-  // The conversation that takes the turn works in its own folder, if it has
-  // one; the file and command tools are offered only then.
-  const toolWorkspace = useChatWorkspace(liveThread?.id, isNativeRuntimeAvailable(), liveThread?.projectId);
-  // Projects are read when the chat opens; the browser build has none.
-  const projects = useChatProjects(isNativeRuntimeAvailable());
-  const turn = useChatSend({
-    store, effectiveConfig, engine: selectedStatus.engine, mediaPreprocessing: mediaOptions,
-    embeddingTarget: embeddingChoice ? { model: embeddingChoice.engine!.embedding_model!, baseUrl: embeddingChoice.url!, apiKey: embeddingChoice.api_key ?? '',
-      namespace: embeddingChoice.engine!.embedding_namespace ?? `${embeddingChoice.engine!.provider}:${embeddingChoice.model}` }
-      : selectedStatus.engine || embeddingSelection !== 'auto' ? { model: '', baseUrl: '', apiKey: '', namespace: '' } : undefined,
-    sessionId: selectedSessionId, preferences, webTools: webSearch.settings?.enabled ?? false, fileTools: toolWorkspace.info !== null, baseUrl, apiKey, model, activeThread: liveThread, msgs, setMsgs,
-    modelProfile: effectiveConfig ? modelSettings?.getRequestProfile(selectedSessionId, effectiveConfig) : undefined,
-    input, setInput, attachments, documents, setAttachments, setDocuments,
-    mcpEntryByFunctionName, mcpDefinitions, atBottomRef, phase, setPhase,
-    selectedSkillIds: skills.selectedSkillIds, onSkillsAccepted: skills.clearSelectedSkills, locale,
-    onQueuedNotSent: (message) => restoreUnsentRef.current(message),
-  });
-  const { setError, error, aborting, pendingToolCall, toolCallInProgress, retryToolsMissing, sendQueued, regenerate, continueResponse, compact, stop, rejectPendingTool, resetChatState } = turn;
+    const onClear = (event: Event) => {
+      if ((event as CustomEvent<ChatWorkspaceClearDetail>).detail.state !== 'clearing') return;
+      setBuffer(null);
+      resetComposerRef.current();
+    };
+    window.addEventListener(CHAT_WORKSPACE_CLEAR_EVENT, onClear);
+    return () => window.removeEventListener(CHAT_WORKSPACE_CLEAR_EVENT, onClear);
+  }, []);
 
-  const visiblePhase = viewingLiveThread ? phase : 'idle';
-  const visibleError = viewingLiveThread ? error : null;
-  const ownerTitle = displayChatTitle(liveThread?.title, ct('newConversation'));
   const sessionLoad = useChatSessionLoad({
     store, modelSettings, t, selectedSessionId, selectedSession: session.selectedSession,
     selectedDefinition: session.selectedDefinition, targetConfig: session.targetConfig,
     onOpenModels, requireIdle, setError, ct,
   });
   const { startingSession } = sessionLoad;
+
+  // The panel shows this conversation's turn in the sidebar, and keeps the
+  // conversation open while it holds work that must outlive the reader leaving.
+  const liveState = pendingToolCall !== null ? 'approval' : phase !== 'idle' ? 'generating' : null;
+  const keepAlive = phase !== 'idle' || pendingToolCall !== null || toolCallInProgress || aborting || hasQueued || buffer !== null || startingSession;
+  useEffect(() => {
+    onLive(thread.id, { state: liveState, keepAlive, messages: buffer });
+  }, [onLive, thread.id, liveState, keepAlive, buffer]);
+  useEffect(() => () => onLive(thread.id, null), [onLive, thread.id]);
+  const requireIdleRef = useRef(requireIdle);
+  requireIdleRef.current = requireIdle;
+  useEffect(() => {
+    registerRequireIdle(thread.id, (elsewhere) => requireIdleRef.current(elsewhere));
+    return () => registerRequireIdle(thread.id, null);
+  }, [registerRequireIdle, thread.id]);
+
   const sessionSelectionLocked = phase !== 'idle' || pendingToolCall !== null || startingSession;
   const restoredForThreadRef = useRef<{ threadId: string; sessionId: string | undefined } | null>(null);
-  const rememberThreadSession = (threadId: string, sessionId: string) => {
+  const rememberThreadSession = (sessionId: string) => {
     const normalized = sessionId.trim();
-    if (!threadId || !normalized) return;
-    if (threadId === msgsThreadId) {
-      restoredForThreadRef.current = { threadId, sessionId: normalized };
-    }
-    setWorkspace((current) => {
-      const target = current.threads.find((thread) => thread.id === threadId);
-      if (!target || target.sessionId === normalized) return current;
-      return {
-        ...current,
-        threads: current.threads.map((thread) => thread.id === threadId
-          ? { ...thread, sessionId: normalized }
-          : thread),
-      };
-    });
+    if (!normalized) return;
+    restoredForThreadRef.current = { threadId: thread.id, sessionId: normalized };
+    if (threadRef.current.sessionId !== normalized) updateThread(thread.id, { sessionId: normalized });
   };
   const selectChatSession = (id: string) => {
     if (startingSession || !requireIdle()) return;
-    restoredForThreadRef.current = { threadId: msgsThreadId, sessionId: id };
+    restoredForThreadRef.current = { threadId: thread.id, sessionId: id };
     setSelectedSessionId(id);
     skills.clearSelectedSkills();
-    rememberThreadSession(msgsThreadId, id);
+    rememberThreadSession(id);
   };
-  const liveThreadSessionId = liveThread?.sessionId;
+  const threadSessionId = thread.sessionId;
   useEffect(() => {
-    if (sessionSelectionLocked || !msgsThreadId) return;
+    if (sessionSelectionLocked) return;
     const previous = restoredForThreadRef.current;
-    if (previous && previous.threadId === msgsThreadId && previous.sessionId === liveThreadSessionId) return;
-    restoredForThreadRef.current = { threadId: msgsThreadId, sessionId: liveThreadSessionId };
-    if (!liveThreadSessionId) return;
-    const nextSessionId = resolveThreadSessionId(liveThreadSessionId);
+    if (previous && previous.threadId === thread.id && previous.sessionId === threadSessionId) return;
+    restoredForThreadRef.current = { threadId: thread.id, sessionId: threadSessionId };
+    if (!threadSessionId) return;
+    const nextSessionId = resolveThreadSessionId(threadSessionId);
     if (nextSessionId !== selectedSessionId) setSelectedSessionId(nextSessionId);
-  }, [sessionSelectionLocked, msgsThreadId, liveThreadSessionId, resolveThreadSessionId, selectedSessionId, setSelectedSessionId]);
+  }, [sessionSelectionLocked, thread.id, threadSessionId, resolveThreadSessionId, selectedSessionId, setSelectedSessionId]);
   useEffect(() => {
     if (!sessionSelectionLocked && autoSelectSessionId && autoSelectSessionId !== selectedSessionId) {
       setSelectedSessionId(autoSelectSessionId);
@@ -208,87 +256,54 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
   const generates = selectedStatus.engine?.tasks?.includes('generate') ?? true;
   // A session that serves only other tasks (embeddings, transcription) is explained by those tasks, not as a missing chat template.
   const chatUnavailable = !serverOn ? null : !generates ? chatTaskCopy(locale, selectedStatus.engine?.tasks ?? []) : !chatSupported ? chatTemplateCopy[locale] : null;
-  // Whether the live conversation can start a turn now, whoever is viewing it.
+  // Whether this conversation can start a turn now, whether or not it is on screen.
   const turnReady = serverOn && chatSupported && !startingSession && !clearingWorkspace && generates && !!apiKey && !!model && phase === 'idle' && !pendingToolCall && !aborting && !store.busy;
   const composerReady = !incompatibleMedia && attachmentStatus !== 'reading' && (!!input.trim() || attachments.length > 0 || documents.length > 0);
-  const canSend = viewingLiveThread && turnReady && composerReady;
+  const canSend = visible && turnReady && composerReady;
   const loadingModel = !serverOn && selectedStatus.state !== 'failed' && selectedStatus.state !== 'crashed' && (selectedStatus.state === 'starting' || store.busy || startingSession);
   // No model is loaded and none is on its way, so nothing would ever start the queue.
   const modelUnavailable = !serverOn && !loadingModel;
   // A message can wait for a reply, an approval or a model load, but not for a
   // session that cannot chat at all or for a model nobody is loading: it would
   // never leave the queue.
-  const canQueue = viewingLiveThread && !clearingWorkspace && composerReady && !chatUnavailable && !modelUnavailable;
+  const canQueue = visible && !clearingWorkspace && composerReady && !chatUnavailable && !modelUnavailable;
   const turnBusy = phase !== 'idle' || pendingToolCall !== null;
   const busySubmit: ChatBusySubmit = preferences?.chat.busySubmit ?? 'queue';
-  const canEditMessages = viewingLiveThread && phase === 'idle' && !pendingToolCall && !toolCallInProgress && !aborting;
-  const canRegenerate = viewingLiveThread && serverOn && chatSupported && !startingSession && !clearingWorkspace && generates && !!apiKey && !!model && phase === 'idle' && !pendingToolCall && !toolCallInProgress && !aborting && !store.busy;
+  const canEditMessages = visible && phase === 'idle' && !pendingToolCall && !toolCallInProgress && !aborting;
+  const canRegenerate = visible && serverOn && chatSupported && !startingSession && !clearingWorkspace && generates && !!apiKey && !!model && phase === 'idle' && !pendingToolCall && !toolCallInProgress && !aborting && !store.busy;
   const disabled = !serverOn || !model || !apiKey;
-  const { isDragOver } = useNativeAttachmentDrop({ targetRef: composerDropRef, active,
-    enabled: viewingLiveThread && phase === 'idle' && pendingToolCall === null && attachmentStatus !== 'reading',
+  const { isDragOver } = useNativeAttachmentDrop({ targetRef: composerDropRef, active: shown,
+    enabled: shown && phase === 'idle' && pendingToolCall === null && attachmentStatus !== 'reading',
     onDrop: addDroppedAttachments, setError: setUiError, locale });
 
-  const scroll = useChatScroll(viewMessages, visiblePhase, atBottomRef, activeThread?.id ?? '');
-  const closeThreadPanel = useCallback(() => setThreadPanelOpen(false), [setThreadPanelOpen]);
-
-  /**
-   * A new conversation, in a project or as a plain chat. One in a project is
-   * linked natively before it exists, so it never appears without its folder.
-   */
-  const startChatRef = useRef<(projectId?: string) => Promise<void>>(async () => undefined);
-  startChatRef.current = async (projectId) => {
-    const focus = () => window.requestAnimationFrame(() => composerTextareaRef.current?.focus());
-    if (!projectId || threads.reusableThread(projectId)) {
-      threads.newThread({ projectId });
-      focus();
-      return;
-    }
-    const id = threads.nextThreadId();
-    try {
-      await chatWorkspaceUse(id, projectId);
-    } catch (caught) {
-      setUiError(caught instanceof Error ? caught.message : String(caught));
-      projects.refresh();
-      return;
-    }
-    threads.newThread({ projectId, id });
-    focus();
-  };
-  const startChat = useCallback((projectId?: string) => { void startChatRef.current(projectId); }, []);
-  // Ctrl+N and the sidebar's New chat stay in the project being read, if it still exists.
-  const startNewThreadRef = useRef<() => void>(() => undefined);
-  startNewThreadRef.current = () => {
-    const projectId = activeThread?.projectId;
-    const usable = projectId && projects.projects?.some((project) => project.id === projectId && project.exists);
-    startChat(usable ? projectId : undefined);
-  };
-  const startNewThread = useCallback(() => startNewThreadRef.current(), []);
+  // The log mounts again whenever the conversation is shown again.
+  const scroll = useChatScroll(msgs, phase, atBottomRef, visible ? thread.id : '');
 
   useEffect(() => {
-    if (!active) return;
+    if (!shown) return;
     const onGlobalKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       if (document.querySelector('dialog[open], details[open], [role="listbox"]')) return;
-      if (!viewingLiveThreadRef.current || phase === 'idle' || aborting) return;
+      if (phase === 'idle' || aborting) return;
       event.preventDefault();
       stopRef.current();
     };
-    const onShortcutNewThread = () => startNewThreadRef.current();
     window.addEventListener('keydown', onGlobalKeyDown);
-    window.addEventListener('aiolm:chat-new-thread', onShortcutNewThread);
-    return () => {
-      window.removeEventListener('keydown', onGlobalKeyDown);
-      window.removeEventListener('aiolm:chat-new-thread', onShortcutNewThread);
-    };
-  }, [active, phase, aborting]);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+  }, [shown, phase, aborting]);
+
+  const updateActiveThread = (patch: Partial<Pick<ChatThread, 'title' | 'systemPrompt' | 'useDefaultSystemPrompt' | 'mediaBeforeText'>>) => {
+    if (!requireIdle()) return;
+    updateThread(thread.id, patch, true);
+  };
 
   const bubbleActionRef = useRef({
     canEditMessages, canRegenerate, msgs, setMsgs, setInput, setAttachments, setDocuments,
-    resetChatState, setUiError, regenerate, continueResponse, updateActiveThread,
+    resetChatState, setUiError, regenerate, continueResponse,
   });
   bubbleActionRef.current = {
     canEditMessages, canRegenerate, msgs, setMsgs, setInput, setAttachments, setDocuments,
-    resetChatState, setUiError, regenerate, continueResponse, updateActiveThread,
+    resetChatState, setUiError, regenerate, continueResponse,
   };
 
   // Stable identity (not the inline `ct` closure) so MessageBubble's memo bailout
@@ -316,7 +331,7 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
     state.setAttachments(target.images ?? []);
     state.setDocuments(target.documents ?? []);
     window.requestAnimationFrame(() => composerTextareaRef.current?.focus());
-  }, []);
+  }, [composerTextareaRef]);
 
   const regenerateLast = useCallback(() => {
     const state = bubbleActionRef.current;
@@ -334,15 +349,11 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
 
   // Resolve the full automatic title with the user's action, before retrieval
   // or generation can finish and resize the conversation heading later. Queued
-  // messages may start while another conversation is open, so this names the
-  // live conversation, not the one on screen.
-  const retitleLiveThread = (text: string) => {
-    if (!text.trim() || !isGeneratedChatTitle(liveThread?.title)) return;
-    setWorkspace((current) => ({
-      ...current,
-      threads: current.threads.map((thread) => thread.id === msgsThreadId && isGeneratedChatTitle(thread.title)
-        ? { ...thread, title: titleFromMessage(text), updatedAt: Date.now() } : thread),
-    }));
+  // messages may start while the reader is elsewhere; the title is still this
+  // conversation's.
+  const retitleThread = (text: string) => {
+    if (!text.trim() || !isGeneratedChatTitle(threadRef.current.title)) return;
+    updateThread(thread.id, { title: titleFromMessage(text) }, true);
   };
 
   // The draft leaves the composer as soon as it is sent, so the composer is
@@ -351,8 +362,8 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
     if (!canSend) return;
     scroll.followLatest();
     setUiError(null);
-    retitleLiveThread(input);
-    rememberThreadSession(msgsThreadId, selectedSessionId);
+    retitleThread(input);
+    rememberThreadSession(selectedSessionId);
     void sendQueued(takeComposer());
   };
 
@@ -462,8 +473,8 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
     if (steering) setSteering(null);
     else setQueue((current) => current.filter((candidate) => candidate.id !== next.id));
     setUiError(null);
-    retitleLiveThread(next.text);
-    rememberThreadSession(msgsThreadId, selectedSessionId);
+    retitleThread(next.text);
+    rememberThreadSession(selectedSessionId);
     void sendQueued(next);
   };
   // Started only after the finished turn is written back: the next turn's
@@ -495,47 +506,47 @@ export function useChatPanelController({ store, preferences, onOpenModels, activ
     }
   };
 
-  const lastMessage = viewMessages.at(-1);
-  const canRegenerateLast = canRegenerate && viewMessages.length >= 2 && lastMessage?.role === 'assistant';
+  const lastMessage = msgs.at(-1);
+  const canRegenerateLast = canRegenerate && msgs.length >= 2 && lastMessage?.role === 'assistant';
   const canContinueLast = canRegenerate && lastMessage?.role === 'assistant' && lastMessage.finishReason === 'length';
-  const canCompact = viewingLiveThread && turnReady && msgs.length >= 2;
+  const canCompact = visible && turnReady && msgs.length >= 2;
   const copyConversation = useCallback(async () => {
-    if (viewMessages.length === 0) return;
+    if (msgs.length === 0) return;
     try {
-      const markdown = formatConversationMarkdown(displayChatTitle(activeThread?.title, ct('newConversation')), viewMessages, locale);
+      const markdown = formatConversationMarkdown(displayChatTitle(thread.title, ct('newConversation')), msgs, locale);
       await navigator.clipboard.writeText(markdown);
       showComposerNotice(chatComposerPaletteCopy[locale].conversationCopied);
     } catch (caught) {
       setUiError(`${t('chat.requestFailed')}: ${errorMessage(caught)}`);
     }
-  }, [activeThread?.title, ct, locale, showComposerNotice, t, viewMessages]);
+  }, [thread.title, ct, locale, showComposerNotice, t, msgs]);
   const compactConversation = async (focus?: string) => {
-    if (!viewingLiveThread || !turnReady || msgs.length < 2) return;
+    if (!visible || !turnReady || msgs.length < 2) return;
     setUiError(null);
-    rememberThreadSession(msgsThreadId, selectedSessionId);
+    rememberThreadSession(selectedSessionId);
     const compactedCount = await compact(focus);
     if (compactedCount !== null) {
       showComposerNotice(chatComposerPaletteCopy[locale].compactedNotice.replace('{count}', String(compactedCount)));
     }
   };
-  const responseState: 'failed' | 'interrupted' | 'tool-request' | 'complete' | 'none' = visibleError || lastMessage?.failed ? 'failed'
+  const responseState: 'failed' | 'interrupted' | 'tool-request' | 'complete' | 'none' = error || lastMessage?.failed ? 'failed'
     : lastMessage?.interrupted ? 'interrupted'
     : lastMessage?.finishReason === 'tool_calls' || lastMessage?.toolRound ? 'tool-request'
     : lastMessage?.role === 'assistant' ? 'complete' : 'none';
-  // Retry belongs to the conversation that owns the live buffer, once nothing is running or awaiting approval.
-  const recoverable = viewingLiveThread && phase === 'idle' && !pendingToolCall && !toolCallInProgress && unfinishedReply(lastMessage);
+  // Retry belongs to this conversation, once nothing is running or awaiting approval.
+  const recoverable = visible && phase === 'idle' && !pendingToolCall && !toolCallInProgress && unfinishedReply(lastMessage);
   const retry = useChatRetryTools({
     retryToolsMissing, mcpCatalog, selectedMcpTools, mcpCatalogLoaded,
-    threadId: workspace.activeThreadId, reply: msgs.at(-1), viewingLiveThread,
+    threadId: thread.id, reply: msgs.at(-1), viewingLiveThread: visible,
     requireIdle, setSelectedMcpTools, mcpSelectionRevision, refreshMcpTools,
   });
 
   return {
-    t, locale, ct, pt, modelSettings, phase, input, setInput, copied, composerDropRef, composerTextareaRef, isDragOver,
-    session, sessionLoad, attachmentState, mcp, skills, threads, msgsThreadId, turn, scroll, retry, webSearch, toolWorkspace, projects, startChat, showNotice: showComposerNotice,
-    visiblePhase, visibleError, uiError, setUiError, ownerTitle, requireIdle, incompatibleMedia, chatSupported, generates,
-    chatUnavailable, canSend, canEditMessages, canRegenerate, disabled, loadingModel, closeThreadPanel, startNewThread,
-    copyMessage, editUserMessage, regenerateLast, continueLast, sendMessage, selectChatSession,
+    t, locale, ct, pt, modelSettings, phase, input, setInput, copied, composerDropRef, isDragOver,
+    session, sessionLoad, attachmentState, skills, msgs, turn, scroll, retry, toolWorkspace, nativeTools,
+    uiError, setUiError, requireIdle, incompatibleMedia, chatSupported, generates,
+    chatUnavailable, canSend, canEditMessages, canRegenerate, disabled, loadingModel,
+    copyMessage, editUserMessage, regenerateLast, continueLast, sendMessage, selectChatSession, updateActiveThread,
     settingsOpenRevision, openConversationSettings, composerNotice, copyConversation, compactConversation,
     canRegenerateLast, canContinueLast, canCompact,
     enterToSend, onKeyDown, lastMessage, responseState, recoverable,

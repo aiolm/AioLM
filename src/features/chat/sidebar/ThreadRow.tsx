@@ -16,9 +16,10 @@ export interface ThreadRowActions {
 }
 
 export interface ThreadRowLive {
-  liveThreadId?: string;
-  /** "generating" or "approval" while the live conversation is taking a turn. */
-  liveState?: "generating" | "approval" | null;
+  /** "generating" or "approval" for each conversation taking a turn, by thread id. */
+  states: ReadonlyMap<string, "generating" | "approval">;
+  /** Conversations whose messages are ahead of their saved copy while a turn runs. */
+  buffered: ReadonlySet<string>;
   liveLabels: { generating: string; approval: string };
 }
 
@@ -58,7 +59,8 @@ export default function ThreadRow({ thread, locale, fallbackTitle, selected, act
   const [renaming, setRenaming] = useState(false);
   const menuRef = useRef<RowMenuHandle>(null);
   const title = displayChatTitle(thread.title, fallbackTitle);
-  const liveState = thread.id === live.liveThreadId ? live.liveState : null;
+  const liveState = live.states.get(thread.id) ?? null;
+  const empty = thread.messages.length === 0 && !live.buffered.has(thread.id);
 
   return (
     <li className={`chat-side-row chat-side-thread${selected ? " is-selected" : ""}`}
@@ -92,8 +94,8 @@ export default function ThreadRow({ thread, locale, fallbackTitle, selected, act
           { id: "rename", label: copy.rename, onSelect: () => setRenaming(true) },
           { id: "pin", label: thread.pinned ? copy.unpin : copy.pin, onSelect: () => actions.onTogglePin(thread) },
           { kind: "separator", id: "s1" },
-          { id: "copy", label: copy.copyMarkdown, onSelect: () => actions.onCopyMarkdown(thread), disabled: thread.messages.length === 0 && thread.id !== live.liveThreadId },
-          { id: "export", label: copy.exportMarkdown, onSelect: () => actions.onExportMarkdown(thread), disabled: thread.messages.length === 0 && thread.id !== live.liveThreadId },
+          { id: "copy", label: copy.copyMarkdown, onSelect: () => actions.onCopyMarkdown(thread), disabled: empty },
+          { id: "export", label: copy.exportMarkdown, onSelect: () => actions.onExportMarkdown(thread), disabled: empty },
           { kind: "separator", id: "s2" },
           { id: "delete", label: copy.delete, danger: true, onSelect: () => actions.onDelete(thread) },
         ]} />

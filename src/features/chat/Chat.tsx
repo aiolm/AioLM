@@ -1,79 +1,151 @@
 import "./chat.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ConfirmDialog from "../../shared/ui/ConfirmDialog";
-import { CustomSelect } from '../../shared/ui/CustomSelect';
 import ChatSidebar from "./sidebar/ChatSidebar";
 import { useSidebarState } from "./sidebar/sidebarState";
 import { useChatSidebarActions } from "./sidebar/useChatSidebarActions";
 import RowMenu from "./sidebar/RowMenu";
-import ChatStatusBar from "./ChatStatusBar";
 import { chatSidebarCopy, fillSidebarCopy } from "./copy/chatSidebarCopy";
-import ChatConversationHeader from "./ChatConversationHeader";
-import ChatMessageLog from "./ChatMessageLog";
-import ChatComposer from "./ChatComposer";
-import { providerCopy } from '../../shared/i18n/providerCopy';
-import { modelSettingsCopy } from "../../shared/i18n/modelSettingsCopy";
-import { formatModelLabel, isModelFilePath, normalizeDisplayPath } from "../../shared/lib/displayPaths";
-import { chatRetryCopy, chatRetryToolsCopy } from "./copy/chatRetryCopy";
-import { dismissPersonalizationWarnings, useVisiblePersonalizationWarnings } from "./context/personalizationWarningDismissal";
-import { embeddingSessionLabel, embeddingSessionPath } from './context/embeddingTarget';
-import { embeddingTargetCopy } from './copy/embeddingTargetCopy';
-import { mediaPreparationCopy } from './copy/mediaPreparationCopy';
 import FeedbackBanner from '../../shared/ui/FeedbackBanner';
-import PanelFeedback from '../../shared/ui/PanelFeedback';
 import { displayChatTitle } from './history/chatThreadTitle';
 import { chatPersistenceCopy } from './copy/chatPersistenceCopy';
-import { LocalTaskCancelButton } from '../../shared/ui/TaskCancellation';
-import { chatTurnOwnerCopy } from './copy/chatTurnOwnerCopy';
-import { useChatPanelController, type ChatPanelProps } from './useChatPanelController';
+import { useI18n } from '../../shared/i18n/i18n';
+import type { ChatTextKey } from '../../shared/i18n/chatI18n';
+import { useFlashMessage } from '../../shared/hooks/useFlashMessage';
 import { isNativeRuntimeAvailable } from '../../shared/api/transport';
-import ChatAddMenu from './tools/ChatAddMenu';
-import { ChatFileBaseContext } from './markdown/FileReference';
+import { chatWorkspaceUse } from '../../shared/api/chatTools';
+import { useChatThreads, type ChatThreadLive } from './useChatThreads';
+import { useChatMcpTools } from './useChatMcpTools';
+import { useChatSkillCatalog } from './useChatSkills';
+import { useChatWebSettings } from './tools/useChatWebSettings';
+import { useChatProjects } from './sidebar/useChatProjects';
+import { useChatSessionList } from './useChatSession';
+import type { ChatConversationShared, ChatPanelProps } from './useChatConversationController';
+import ChatConversationPane from './ChatConversationPane';
 
 export default function ChatPanel({ store, preferences, onPreferencesChange, onOpenModels, onDiscoverModels, active = true, preferredSessionId, threadRequest = null }: ChatPanelProps) {
-  const {
-    t, locale, ct, pt, modelSettings, phase, input, setInput, copied, composerDropRef, composerTextareaRef, isDragOver,
-    session: {
-      selectedSessionId, selectedStatus, sessionOptions,
-      embeddingSelection, setEmbeddingSelection, availableEmbeddingSessions,
-      audioSessionId, setAudioSessionId, videoFrames, setVideoFrames, speechSessions,
-      serverOn, visionReady, configuredModel, model,
-    },
-    sessionLoad: { startingSession, sessionLoadNotice, openModelSettings, startSelectedSession, cancelSelectedSessionLoad },
-    attachmentState: { attachments, documents, attachmentStatus, addAttachment, attachTypedPath, addPastedImages, removeAttachment, removeDocument },
-    mcp: { mcpCatalog, mcpCatalogLoaded, selectedMcpTools, loadingMcpTools, mcpError, dismissMcpError, refreshMcpTools, toggleMcpTool, selectAllMcpTools, clearMcpTools, mcpDefinitions },
-    skills,
-    threads: {
-      workspace, activeThread, liveThread, msgs, viewMessages, viewingLiveThread, saveFailed, retrySave,
-      threadQuery, setThreadQuery, threadPanelOpen, setThreadPanelOpen, pendingDelete, setPendingDelete,
-      visibleThreads, selectThread, deleteThread, performDeleteThread, updateActiveThread, updateThread, releaseProject,
-    },
-    msgsThreadId,
-    turn: {
-      contextWarning, personalizationWarnings, contextSources, aborting, pendingToolCall, toolCallInProgress, streamingDraftStore,
-      canRetry, retryUnavailable, setError, send, approvePendingTool, rejectPendingTool,
-    },
-    scroll: { scrollRef, onDraftRendered, onScrollAtBottomChange, showScrollToBottom, scrollToBottom }, webSearch, toolWorkspace, projects, startChat, showNotice,
-    retry: { retryTools, restoreRetryTools },
-    visiblePhase, visibleError, uiError, setUiError, requireIdle, incompatibleMedia, chatSupported, generates,
-    chatUnavailable, canSend, canEditMessages, canRegenerate, disabled, loadingModel, closeThreadPanel, startNewThread,
-    copyMessage, editUserMessage, regenerateLast, continueLast, sendMessage, selectChatSession,
-    settingsOpenRevision, openConversationSettings, composerNotice, copyConversation, compactConversation,
-    canRegenerateLast, canContinueLast, canCompact,
-    enterToSend, onKeyDown, lastMessage, responseState, recoverable, queueState,
-  } = useChatPanelController({ store, preferences, onOpenModels, active, preferredSessionId, threadRequest });
+  const { t, locale } = useI18n();
+  const ct = useCallback((key: ChatTextKey) => t(`chat.${key}`), [t]);
   // The file and web tools run natively; the browser build never offers them.
   const nativeTools = isNativeRuntimeAvailable();
   const sideCopy = chatSidebarCopy[locale];
-  const sidebarLayout = useSidebarState();
-  const [sidebarError, setSidebarError] = useState<string | null>(null);
   const fallbackTitle = ct('newConversation');
+
+  // Each conversation open in the panel takes its own turns and reports them
+  // here. One that holds a turn stays open while the reader is elsewhere, so
+  // several conversations can be answered at the same time.
+  const [panelError, setPanelError] = useState<string | null>(null);
+  const liveRef = useRef<ReadonlyMap<string, ChatThreadLive>>(new Map());
+  const [liveThreads, setLiveThreads] = useState<ReadonlyMap<string, ChatThreadLive>>(() => new Map());
+  const onLive = useCallback((threadId: string, live: ChatThreadLive | null) => {
+    const current = liveRef.current.get(threadId);
+    if (live === null ? !current
+      : current && current.state === live.state && current.keepAlive === live.keepAlive && current.messages === live.messages) return;
+    const next = new Map(liveRef.current);
+    if (live) next.set(threadId, live);
+    else next.delete(threadId);
+    liveRef.current = next;
+    setLiveThreads(next);
+  }, []);
+  const paneKeysRef = useRef(new Map<string, string>());
+  const idleChecks = useRef(new Map<string, (elsewhere: (message: string) => void) => boolean>());
+  const registerRequireIdle = useCallback((threadId: string, check: ((elsewhere: (message: string) => void) => boolean) | null) => {
+    if (check) idleChecks.current.set(threadId, check);
+    else idleChecks.current.delete(threadId);
+  }, []);
+  // A conversation that is not open holds no turn, so it can always change.
+  // One that is busy off screen explains itself in the conversation on screen.
+  const requireThreadIdle = useCallback((threadId: string) => idleChecks.current.get(threadId)?.(setPanelError) ?? true, []);
+
+  const threads = useChatThreads({ liveThreads: () => liveRef.current, requireIdle: requireThreadIdle, defaultThreadTitle: fallbackTitle });
+  const {
+    workspace, activeThread, clearingWorkspace, commitMessages, switchRevision, updateThread, saveFailed, retrySave,
+    threadQuery, setThreadQuery, threadPanelOpen, setThreadPanelOpen, pendingDelete, setPendingDelete,
+    visibleThreads, selectThread, deleteThread, performDeleteThread, releaseProject,
+  } = threads;
+
+  // Shared by every conversation: the sessions to answer with, the tools and
+  // skills on offer, web search settings and project folders.
+  const sessionList = useChatSessionList(active);
+  const mcp = useChatMcpTools();
+  const skillCatalog = useChatSkillCatalog();
+  // Read once the chat opens; the browser build has no web tools.
+  const webSearch = useChatWebSettings(nativeTools);
+  // Projects are read when the chat opens; the browser build has none.
+  const projects = useChatProjects(nativeTools);
+  const [composerNotice, showNotice] = useFlashMessage(2400);
+  const composerTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const focusComposer = useCallback(() => {
+    window.requestAnimationFrame(() => composerTextareaRef.current?.focus());
+  }, []);
+
+  const handledThreadRequestRef = useRef(0);
+  const selectThreadRef = useRef(selectThread);
+  selectThreadRef.current = selectThread;
+  useEffect(() => {
+    if (!threadRequest || threadRequest.revision === handledThreadRequestRef.current) return;
+    const match = workspace.threads.find((thread) => thread.id === threadRequest.id);
+    if (!match) return;
+    handledThreadRequestRef.current = threadRequest.revision;
+    selectThreadRef.current(match);
+    focusComposer();
+  }, [threadRequest, workspace.threads, focusComposer]);
+
+  /**
+   * A new conversation, in a project or as a plain chat. One in a project is
+   * linked natively before it exists, so it never appears without its folder.
+   */
+  const startChatRef = useRef<(projectId?: string) => Promise<void>>(async () => undefined);
+  startChatRef.current = async (projectId) => {
+    if (!projectId || threads.reusableThread(projectId)) {
+      threads.newThread({ projectId });
+      focusComposer();
+      return;
+    }
+    const id = threads.nextThreadId();
+    try {
+      await chatWorkspaceUse(id, projectId);
+    } catch (caught) {
+      setPanelError(caught instanceof Error ? caught.message : String(caught));
+      projects.refresh();
+      return;
+    }
+    threads.newThread({ projectId, id });
+    focusComposer();
+  };
+  const startChat = useCallback((projectId?: string) => { void startChatRef.current(projectId); }, []);
+  // Ctrl+N and the sidebar's New chat stay in the project being read, if it still exists.
+  const startNewThreadRef = useRef<() => void>(() => undefined);
+  startNewThreadRef.current = () => {
+    const projectId = activeThread?.projectId;
+    const usable = projectId && projects.projects?.some((project) => project.id === projectId && project.exists);
+    startChat(usable ? projectId : undefined);
+  };
+  const startNewThread = useCallback(() => startNewThreadRef.current(), []);
+  useEffect(() => {
+    if (!active) return;
+    const onShortcutNewThread = () => startNewThreadRef.current();
+    window.addEventListener('aiolm:chat-new-thread', onShortcutNewThread);
+    return () => window.removeEventListener('aiolm:chat-new-thread', onShortcutNewThread);
+  }, [active]);
+
+  const liveMessages = useCallback((threadId: string) => liveThreads.get(threadId)?.messages ?? null, [liveThreads]);
+  const sidebarLayout = useSidebarState();
   const sidebar = useChatSidebarActions({
-    locale, fallbackTitle, threads: workspace.threads, liveThreadId: msgsThreadId, liveMessages: msgs, projects,
+    locale, fallbackTitle, threads: workspace.threads, liveMessages, projects,
     onSelect: selectThread, onDelete: deleteThread, onUpdateThread: updateThread, onReleaseProject: releaseProject,
-    onNewChat: startChat, notify: showNotice, fail: setSidebarError,
+    onNewChat: startChat, notify: showNotice, fail: setPanelError,
   });
-  const activeProject = activeThread?.projectId ? projects.projects?.find((project) => project.id === activeThread.projectId) : undefined;
+  const sidebarLive = useMemo(() => {
+    const states = new Map<string, 'generating' | 'approval'>();
+    const buffered = new Set<string>();
+    for (const [id, live] of liveThreads) {
+      if (live.state) states.set(id, live.state);
+      if (live.messages) buffered.add(id);
+    }
+    return { states, buffered, liveLabels: { generating: ct('generating'), approval: ct('mcpApprovalRequired') } };
+  }, [liveThreads, ct]);
+
   // The sidebar docks beside the chat from the same width the styles use;
   // below it, it opens over the chat instead.
   const pageRef = useRef<HTMLDivElement>(null);
@@ -90,139 +162,42 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
     if (docked) sidebarLayout.toggleCollapsed();
     else setThreadPanelOpen((value) => !value);
   };
+  const closeThreadPanel = useCallback(() => setThreadPanelOpen(false), [setThreadPanelOpen]);
+  const activeMessages = activeThread ? liveMessages(activeThread.id) ?? activeThread.messages : [];
   const activeMenu = activeThread && <RowMenu label={fillSidebarCopy(sideCopy.threadMenu, { title: displayChatTitle(activeThread.title, fallbackTitle) })} items={[
     { id: 'pin', label: activeThread.pinned ? sideCopy.unpin : sideCopy.pin, onSelect: () => sidebar.threadActions.onTogglePin(activeThread) },
-    { id: 'copy', label: sideCopy.copyMarkdown, disabled: viewMessages.length === 0, onSelect: () => sidebar.threadActions.onCopyMarkdown(activeThread) },
-    ...(nativeTools ? [{ id: 'export', label: sideCopy.exportMarkdown, disabled: viewMessages.length === 0, onSelect: () => sidebar.threadActions.onExportMarkdown(activeThread) }] : []),
+    { id: 'copy', label: sideCopy.copyMarkdown, disabled: activeMessages.length === 0, onSelect: () => sidebar.threadActions.onCopyMarkdown(activeThread) },
+    ...(nativeTools ? [{ id: 'export', label: sideCopy.exportMarkdown, disabled: activeMessages.length === 0, onSelect: () => sidebar.threadActions.onExportMarkdown(activeThread) }] : []),
     { kind: 'separator' as const, id: 's1' },
     { id: 'delete', label: sideCopy.delete, danger: true, onSelect: () => deleteThread(activeThread) },
   ]} />;
-  const embeddingCopy = embeddingTargetCopy[locale];
-  const mediaCopy = mediaPreparationCopy[locale];
-  const ownerCopy = chatTurnOwnerCopy[locale];
-  const pickerWarnings = useVisiblePersonalizationWarnings(skills.warnings);
-  const turnWarnings = useVisiblePersonalizationWarnings(personalizationWarnings);
-  const handleStartSelectedSession = useCallback(() => {
-    void startSelectedSession();
-  }, [startSelectedSession]);
-  const handleDismissError = useMemo(
-    () => (viewingLiveThread ? () => setError(null) : undefined),
-    [viewingLiveThread, setError],
-  );
-  const handleRetry = useCallback(() => {
-    if (viewingLiveThread && recoverable && canRetry) void send(true);
-  }, [viewingLiveThread, recoverable, canRetry, send]);
-  const handleRestoreRetryTools = useCallback(() => {
-    void restoreRetryTools();
-  }, [restoreRetryTools]);
-  const canGenerate = chatSupported && generates;
-  const openModelsHandler = modelSettings || onOpenModels ? openModelSettings : undefined;
-  const discoverModelsHandler = selectedSessionId === "default" && !configuredModel ? onDiscoverModels : undefined;
-  const modelSettingsTitle = modelSettings ? modelSettingsCopy[locale].title : undefined;
-  const startingSelectedSession = store.busy || startingSession;
-  const retryToolsAction = useMemo(
-    () =>
-      viewingLiveThread && retryTools
-        ? {
-            notice: chatRetryToolsCopy[locale][retryTools.state].replace(
-              '{tools}',
-              retryTools.tools.map((tool) => `${tool.serverName} · ${tool.toolName}`).join(', '),
-            ),
-            label: chatRetryToolsCopy[locale].reload,
-            onClick: handleRestoreRetryTools,
-            disabled: loadingMcpTools,
-          }
-        : null,
-    [viewingLiveThread, retryTools, locale, handleRestoreRetryTools, loadingMcpTools],
-  );
-  const logRuntime = useMemo(
-    () => ({
-      disabled,
-      status: selectedStatus,
-      model,
-      serverOn,
-      canGenerate,
-      starting: startingSelectedSession,
-      onStart: handleStartSelectedSession,
-      onOpenModels: openModelsHandler,
-      onDiscoverModels: discoverModelsHandler,
-      modelSettingsLabel: modelSettingsTitle,
-    }),
-    [
-      disabled,
-      selectedStatus,
-      model,
-      serverOn,
-      canGenerate,
-      startingSelectedSession,
-      handleStartSelectedSession,
-      openModelsHandler,
-      discoverModelsHandler,
-      modelSettingsTitle,
-    ],
-  );
-  const logMessages = useMemo(
-    () => ({
-      items: viewMessages,
-      streamingDraftStore: viewingLiveThread ? streamingDraftStore : null,
-      onDraftRendered,
-      phase: visiblePhase,
-      copiedIndex: copied,
-      compact: preferences?.chat.compactMessages ?? false,
-      expandReasoning: preferences?.chat.expandReasoning ?? false,
-    }),
-    [
-      viewMessages,
-      viewingLiveThread,
-      streamingDraftStore,
-      onDraftRendered,
-      visiblePhase,
-      copied,
-      preferences?.chat.compactMessages,
-      preferences?.chat.expandReasoning,
-    ],
-  );
-  const logActions = useMemo(
-    () => ({
-      onCopy: copyMessage,
-      onEditMessage: viewingLiveThread ? editUserMessage : undefined,
-      editDisabled: !canEditMessages,
-      onRegenerate: viewingLiveThread ? regenerateLast : undefined,
-      onContinue: viewingLiveThread ? continueLast : undefined,
-      regenerateDisabled: !canRegenerate,
-    }),
-    [
-      copyMessage,
-      viewingLiveThread,
-      editUserMessage,
-      canEditMessages,
-      regenerateLast,
-      continueLast,
-      canRegenerate,
-    ],
-  );
-  const logRecovery = useMemo(
-    () => ({
-      error: visibleError,
-      onDismissError: handleDismissError,
-      canRetry: viewingLiveThread && canRetry,
-      recoverable,
-      retryNotice: viewingLiveThread && retryUnavailable ? chatRetryCopy[locale][retryUnavailable] : null,
-      retryToolsAction,
-      onRetry: handleRetry,
-    }),
-    [
-      visibleError,
-      handleDismissError,
-      viewingLiveThread,
-      canRetry,
-      recoverable,
-      retryUnavailable,
-      locale,
-      retryToolsAction,
-      handleRetry,
-    ],
-  );
+
+  const shared: ChatConversationShared = {
+    store, preferences, onOpenModels, active, preferredSessionId, sessionList, mcp, skillCatalog, webSearch, clearingWorkspace,
+    commitMessages, updateThread, composerTextareaRef, composerNotice, showNotice, onLive, registerRequireIdle,
+  };
+  // Banners about the panel itself, shown in the conversation on screen.
+  const feedback = [
+    saveFailed && <FeedbackBanner key="save" tone="error" action={{ label: chatPersistenceCopy[locale].retry, onClick: retrySave }}>{chatPersistenceCopy[locale].failed}</FeedbackBanner>,
+    panelError && <FeedbackBanner key="panel" tone="error" onDismiss={() => setPanelError(null)}>{panelError}</FeedbackBanner>,
+    projects.error && <FeedbackBanner key="projects" tone="error" onDismiss={projects.clearError}>{projects.error}</FeedbackBanner>,
+    mcp.mcpError && <FeedbackBanner key="mcp" tone="error" onDismiss={mcp.dismissMcpError}>{mcp.mcpError}</FeedbackBanner>,
+  ].filter(Boolean);
+  // The conversation on screen, and every other one still holding a turn.
+  const openThreads = workspace.threads.filter((thread) => thread.id === activeThread?.id || liveThreads.get(thread.id)?.keepAlive);
+  // A conversation keeps its pane for as long as it stays open. The one on
+  // screen starts a fresh pane only when the reader moves to it; when
+  // hydration replaces it instead, its pane and draft carry over.
+  const paneKeys = new Map<string, string>();
+  for (const thread of openThreads) {
+    const kept = paneKeysRef.current.get(thread.id);
+    if (kept) paneKeys.set(thread.id, kept);
+  }
+  const viewKey = `view-${switchRevision}`;
+  if (activeThread && !paneKeys.has(activeThread.id)) {
+    paneKeys.set(activeThread.id, [...paneKeys.values()].includes(viewKey) ? `thread-${activeThread.id}` : viewKey);
+  }
+  paneKeysRef.current = paneKeys;
 
   return (
     <div ref={pageRef} className="app-page-scroll chat-page">
@@ -242,11 +217,7 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
           projects={nativeTools ? projects.projects ?? [] : null}
           selectedId={workspace.activeThreadId}
           fallbackTitle={fallbackTitle}
-          live={{
-            liveThreadId: msgsThreadId,
-            liveState: pendingToolCall !== null ? 'approval' : phase !== 'idle' ? 'generating' : null,
-            liveLabels: { generating: ct('generating'), approval: ct('mcpApprovalRequired') },
-          }}
+          live={sidebarLive}
           layout={sidebarLayout}
           onNewPlainChat={() => startChat()}
           onReorderProjects={(ids) => void projects.reorder(ids)}
@@ -256,204 +227,16 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
           onCollapse={sidebarLayout.toggleCollapsed}
         />
 
-        <div className="chat-conversation">
-          <ChatConversationHeader
-            threadPanelOpen={sidebarShown}
-            setThreadPanelOpen={setThreadPanelOpen}
-            onToggleSidebar={toggleSidebar}
-            toggleLabel={sidebarShown ? sideCopy.collapse : sideCopy.expand}
-            project={activeProject ? { name: activeProject.name, path: normalizeDisplayPath(activeProject.path) } : undefined}
-            onRename={(title) => { if (activeThread) updateThread(activeThread.id, { title }); }}
-            renameLabel={sideCopy.rename}
-            menu={activeMenu}
-            activeThread={activeThread}
-            phase={phase}
-            targetBusy={pendingToolCall !== null || startingSession}
-            threadFieldsLocked={viewingLiveThread && (phase !== 'idle' || pendingToolCall !== null)}
-            openSettingsRevision={settingsOpenRevision}
-            onUpdateThread={updateActiveThread}
-            embedding={(serverOn && selectedStatus.engine) || availableEmbeddingSessions.length ? {
-              label: embeddingCopy.label, hint: embeddingCopy.hint, value: embeddingSelection,
-              options: [{ value: 'auto', label: embeddingCopy.auto }, { value: 'lexical', label: embeddingCopy.lexical },
-                ...availableEmbeddingSessions.map(session => ({ value: session.id, label: embeddingSessionLabel(session), description: embeddingSessionPath(session) })),
-                ...(!['auto', 'lexical'].includes(embeddingSelection) && !availableEmbeddingSessions.some(session => session.id === embeddingSelection)
-                  ? [{ value: embeddingSelection, label: `${embeddingCopy.unavailable} · ${embeddingSelection}` }] : [])],
-              onChange: value => { if (requireIdle()) setEmbeddingSelection(value); },
-            } : undefined}
-            ct={ct}
-            mediaControls={
-              <fieldset className="chat-media-controls" aria-describedby="chat-media-preprocessing-hint">
-                <legend>{mediaCopy.label}</legend>
-                <p id="chat-media-preprocessing-hint" className="text-xs ui-color-muted">{mediaCopy.hint}</p>
-                <label className="chat-media-target text-xs ui-color-muted">
-                  {mediaCopy.audio}
-                  <CustomSelect value={audioSessionId} disabled={phase !== 'idle' || pendingToolCall !== null}
-                    onChange={setAudioSessionId} ariaLabel={mediaCopy.audio}
-                    options={[{ value: '', label: mediaCopy.native },
-                      ...speechSessions.map(session => {
-                        const rawModel = session.model ?? '';
-                        const shortened = isModelFilePath(rawModel);
-                        const modelLabel = formatModelLabel(rawModel) || rawModel;
-                        return {
-                          value: session.id,
-                          label: `${session.name || session.id} · ${modelLabel}`,
-                          description: shortened ? normalizeDisplayPath(rawModel) : undefined,
-                          title: shortened ? normalizeDisplayPath(rawModel) : undefined,
-                        };
-                      }),
-                      ...(audioSessionId && !speechSessions.some(session => session.id === audioSessionId)
-                        ? [{ value: audioSessionId, label: `${audioSessionId} · ${t('ui.sessionStopped')}`, disabled: true }] : [])]} />
-                </label>
-                <label className="chat-media-video flex items-center gap-2 text-xs ui-color-ink">
-                  <input type="checkbox" checked={videoFrames} disabled={!visionReady || phase !== 'idle' || pendingToolCall !== null}
-                    onChange={event => setVideoFrames(event.target.checked)} />
-                  {mediaCopy.video}
-                </label>
-              </fieldset>
-            }
-          />
-          {startingSession && <div className="chat-session-status flex items-center gap-2 text-xs ui-color-muted" role="status">
-            <span>{t('ui.sessionStarting')}</span>
-            <LocalTaskCancelButton taskId={`session-load-${selectedSessionId}`} onClick={() => void cancelSelectedSessionLoad()}>{t('common.cancel')}</LocalTaskCancelButton>
-          </div>}
-          {sessionLoadNotice && <p className="chat-session-status text-xs ui-color-muted" role="status">{t('ui.taskCancelled')}</p>}
-          <ChatFileBaseContext.Provider value={viewingLiveThread ? toolWorkspace.info?.path : undefined}>
-          <ChatMessageLog
-            scrollRef={scrollRef}
-            onScrollAtBottomChange={onScrollAtBottomChange}
-            showScrollToBottom={showScrollToBottom}
-            onScrollToBottom={scrollToBottom}
-            locale={locale}
-            ct={ct}
-            runtime={logRuntime}
-            messages={logMessages}
-            actions={logActions}
-            recovery={logRecovery}
-            emptyHeading={activeProject ? {
-              title: fillSidebarCopy(sideCopy.emptyInProject, { name: activeProject.name }),
-              description: normalizeDisplayPath(activeProject.path),
-            } : undefined}
-          />
-          </ChatFileBaseContext.Provider>
-
-          <PanelFeedback>
-            {saveFailed && <FeedbackBanner tone="error" action={{ label: chatPersistenceCopy[locale].retry, onClick: retrySave }}>{chatPersistenceCopy[locale].failed}</FeedbackBanner>}
-            {sidebarError && <FeedbackBanner tone="error" onDismiss={() => setSidebarError(null)}>{sidebarError}</FeedbackBanner>}
-            {projects.error && <FeedbackBanner tone="error" onDismiss={projects.clearError}>{projects.error}</FeedbackBanner>}
-            {uiError && <FeedbackBanner tone="error" onDismiss={() => setUiError(null)}>{uiError}</FeedbackBanner>}
-            {mcpError && <FeedbackBanner tone="error" onDismiss={dismissMcpError}>{mcpError}</FeedbackBanner>}
-          </PanelFeedback>
-          {!viewingLiveThread && liveThread && <div className="chat-owner-banner">
-            <button type="button" className="app-button app-button--secondary" onClick={() => selectThread(liveThread)}>{ownerCopy.returnTo}</button>
-          </div>}
-          {/* The composer and its approval/context state belong to the live buffer,
-              not the conversation being browsed. Keep that buffer intact on return. */}
-          {viewingLiveThread && <ChatComposer
-            addMenu={nativeTools ? (attach) => <ChatAddMenu locale={locale} attach={attach} web={webSearch.settings ? webSearch : undefined}
-              skills={preferences && onPreferencesChange ? {
-                on: preferences.personalization.autoSkills,
-                onToggle: (autoSkills) => onPreferencesChange({ personalization: { ...preferences.personalization, autoSkills } }),
-              } : undefined} /> : undefined}
-            dropTargetRef={composerDropRef}
-            isDragOver={isDragOver}
-            textareaRef={composerTextareaRef}
-            onPasteImages={(files) => void addPastedImages(files)}
-            locale={locale}
-            contextWarning={[contextWarning, incompatibleMedia ? providerCopy[locale].blocked : null, chatUnavailable].filter(Boolean).join(' ') || null}
-            personalizationWarning={turnWarnings.length > 0 ? pt("instructionWarnings", { warnings: turnWarnings.join(" ") }) : null}
-            onDismissPersonalizationWarning={() => dismissPersonalizationWarnings(personalizationWarnings)}
-            contextSources={contextSources}
-            mcpCatalog={mcpCatalog}
-            mcpCatalogLoaded={mcpCatalogLoaded}
-            selectedMcpTools={selectedMcpTools}
-            toggleMcpTool={toggleMcpTool}
-            onSelectAllMcpTools={selectAllMcpTools}
-            onClearMcpTools={clearMcpTools}
-            loadingMcpTools={loadingMcpTools}
-            refreshMcpTools={() => void refreshMcpTools()}
-            mcpDefinitions={mcpDefinitions}
-            pendingToolCall={pendingToolCall}
-            toolCallInProgress={toolCallInProgress}
-            onApproveTool={(keep) => { if (viewingLiveThread) void approvePendingTool(keep); }}
-            onRejectTool={() => { if (viewingLiveThread) rejectPendingTool(); }}
-            attachments={attachments}
-            onRemoveAttachment={removeAttachment}
-            attachmentStatus={attachmentStatus}
-            documents={documents}
-            onRemoveDocument={removeDocument}
-            input={input}
-            setInput={setInput}
-            onKeyDown={onKeyDown}
-            enterToSend={enterToSend}
-            disabled={disabled}
-            phase={phase}
-            loadingModel={loadingModel}
-            onAddAttachment={() => addAttachment()}
-            onStop={queueState.stopByUser}
-            aborting={aborting}
-            onSend={sendMessage}
-            canSend={canSend}
-            msgsLength={viewMessages.length}
-            responseState={responseState}
-            responseWithoutOutput={lastMessage?.role === 'assistant' && !lastMessage.content && !lastMessage.reasoning}
-            responseFinishReason={lastMessage?.finishReason}
-            ct={ct}
-            skills={{
-              native: skills.native,
-              catalog: skills.catalog,
-              warnings: pickerWarnings,
-              loadError: skills.loadError,
-              loading: skills.loading,
-              loaded: skills.loaded,
-              selectedSkillIds: skills.selectedSkillIds,
-              onToggleSkill: skills.toggleSkill,
-              onRefresh: () => void skills.refreshSkills(),
-              onDismissWarnings: () => dismissPersonalizationWarnings(skills.warnings),
-              pt,
-            }}
-            selectedSkills={skills.selectedSkills}
-            onRemoveSkill={skills.toggleSkill}
-            skillsLocked={phase !== "idle" || pendingToolCall !== null}
-            selectedSkillsLabel={pt("selectedSkills")}
-            removeSkillLabel={pt("removeSkill")}
-            onAttachPath={isNativeRuntimeAvailable() ? (path) => void attachTypedPath(path) : undefined}
-            commands={{
-              onNewThread: startNewThread,
-              onRetry: handleRetry,
-              canRetry: viewingLiveThread && recoverable && canRetry,
-              onRegenerate: regenerateLast,
-              canRegenerate: canRegenerateLast,
-              onContinue: continueLast,
-              canContinue: canContinueLast,
-              onOpenSettings: openConversationSettings,
-              onCopyConversation: () => void copyConversation(),
-              canCopyConversation: viewMessages.length > 0,
-              onCompact: (focus) => void compactConversation(focus),
-              canCompact,
-            }}
-            composerNotice={composerNotice}
-            queue={queueState.queue}
-            steering={queueState.steering}
-            queuePaused={queueState.queuePaused}
-            queuePauseReason={queueState.queuePauseReason}
-            modelUnavailable={queueState.modelUnavailable}
-            canQueue={queueState.canQueue}
-            busySubmit={queueState.busySubmit}
-            onQueue={queueState.queueMessage}
-            onSteer={queueState.steerMessage}
-            onSteerQueued={queueState.steerQueued}
-            onRemoveQueued={queueState.removeQueued}
-            onResumeQueue={queueState.resumeQueue}
-            sessionTarget={{
-              label: t("ui.sessionsTitle"),
-              options: sessionOptions,
-              value: selectedSessionId,
-              disabled: startingSession,
-              onChange: selectChatSession,
-            }}
-          />}
-          {viewingLiveThread && nativeTools && <ChatStatusBar locale={locale} workspace={toolWorkspace} />}
-        </div>
+        {openThreads.map((thread) => {
+          const visible = thread.id === activeThread?.id;
+          return <ChatConversationPane key={paneKeys.get(thread.id)} thread={thread} visible={visible} shared={shared}
+            project={thread.projectId ? projects.projects?.find((project) => project.id === thread.projectId) : undefined}
+            frame={{
+              onPreferencesChange, onDiscoverModels, sidebarShown, setThreadPanelOpen, onToggleSidebar: toggleSidebar,
+              onRename: (title) => updateThread(thread.id, { title }),
+              menu: visible ? activeMenu : undefined, onNewThread: startNewThread, feedback,
+            }} />;
+        })}
       </div>
 
       <ConfirmDialog

@@ -115,71 +115,80 @@ it('after a restart, offers to reload the tools a saved tool turn used instead o
   expect(defined(streamMock.mock.calls[1])[3].at(-1)).toEqual({ role: 'tool', tool_call_id: 'call-retry', name: functionName, content: '{"text":"synthetic-key: amber-0000"}' });
 });
 
-it.each(['approve', 'reject'] as const)('keeps a pending tool turn with its conversation while browsing another, then lets the owner %s it', async decision => {
+it.each(['approve', 'reject'] as const)('keeps a pending tool turn with its conversation while another one is used, then lets the owner %s it', async decision => {
   const other: ChatThread = { ...createChatThread(2, 'other-thread'), title: 'Other conversation',
     messages: [{ role: 'user', content: 'Another question' }, { role: 'assistant', content: 'Finished answer' }] };
-  const { thread, log } = await renderSaved(undefined, undefined, [other], true);
-  fireEvent.click(await log.findByRole('button', { name: 'Reload MCP tools for Retry' }));
-  fireEvent.change(screen.getByRole('textbox', { name: 'Chat message' }), { target: { value: 'Unsent owner follow-up' } });
+  const { thread } = await renderSaved(undefined, undefined, [other], true);
+  // Each conversation shows its own log, so it is looked up again after every move.
+  const log = () => within(screen.getByRole('log', { name: 'Conversation' }));
+  const composer = () => screen.getByRole('textbox', { name: 'Chat message' });
+  const openConversation = (title: string) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Conversations' }));
+    fireEvent.click(screen.getByRole('button', { name: title }));
+    expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
+  };
+  fireEvent.click(await log().findByRole('button', { name: 'Reload MCP tools for Retry' }));
+  fireEvent.change(composer(), { target: { value: 'Unsent owner follow-up' } });
   requestsTool();
-  fireEvent.click(await log.findByRole('button', { name: 'Retry last message' }));
+  fireEvent.click(await log().findByRole('button', { name: 'Retry last message' }));
   await screen.findByRole('button', { name: 'Approve once' });
 
   // A blocked action produces a real owner-local error without ending approval.
   fireEvent.click(screen.getByRole('button', { name: 'Conversations' }));
   chooseThreadMenuItem(thread.title, 'delete');
-  expect(log.getByText(chatText.en.stopCurrentResponseFirst)).toBeInTheDocument();
+  expect(log().getByText(chatText.en.stopCurrentResponseFirst)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: other.title }));
   expect(screen.getByRole('heading', { name: other.title })).toBeInTheDocument();
-  expect(log.getByText('Finished answer')).toBeInTheDocument();
+  expect(log().getByText('Finished answer')).toBeInTheDocument();
+  // The other conversation has its own, free composer; the approval stays with its owner.
   expect(screen.queryByRole('button', { name: 'Approve once' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: chatText.en.rejectTool })).not.toBeInTheDocument();
-  expect(screen.queryByRole('textbox', { name: 'Chat message' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Send message' })).not.toBeInTheDocument();
+  expect(composer()).toBeEnabled();
+  expect(composer()).toHaveValue('');
   expect(screen.queryByText(chatText.en.stopCurrentResponseFirst)).not.toBeInTheDocument();
+  expect(within(screen.getByRole('button', { name: thread.title })).getByText('MCP approval required')).toBeInTheDocument();
 
-  const trigger = screen.getByTestId('activity-center-trigger');
-  if (trigger.getAttribute('aria-expanded') === 'true') fireEvent.click(trigger);
-  expect(trigger).toHaveAttribute('aria-expanded', 'false');
-  expect(screen.getByRole('button', { name: 'Return to ongoing conversation' })).toBeVisible();
-
-  fireEvent.click(screen.getByRole('button', { name: 'Return to ongoing conversation' }));
-  expect(screen.getByRole('heading', { name: thread.title })).toBeInTheDocument();
-  expect(log.getByText(chatText.en.stopCurrentResponseFirst)).toBeInTheDocument();
-  expect(screen.getByRole('textbox', { name: 'Chat message' })).toBeEnabled();
-  expect(screen.getByRole('textbox', { name: 'Chat message' })).toHaveValue('Unsent owner follow-up');
+  openConversation(thread.title);
+  expect(log().getByText(chatText.en.stopCurrentResponseFirst)).toBeInTheDocument();
+  expect(composer()).toBeEnabled();
+  expect(composer()).toHaveValue('Unsent owner follow-up');
   if (decision === 'approve') {
     // The application's ES2020 library does not expose Promise.withResolvers.
     let finishTool!: (value: unknown) => void;
     vi.mocked(api.mcpCallTool).mockImplementationOnce(() => new Promise(resolve => { finishTool = resolve; }));
-    answers('Owner-only completed answer.');
     fireEvent.click(screen.getByRole('button', { name: 'Approve once' }));
     await screen.findByText(chatText.en.waitingMcpTool);
-    fireEvent.click(screen.getByRole('button', { name: 'Conversations' }));
-    fireEvent.click(screen.getByRole('button', { name: other.title }));
-    expect(log.getByText('Finished answer')).toBeInTheDocument();
+
+    // While the owner's tool runs, the other conversation asks and is answered.
+    openConversation(other.title);
     expect(screen.queryByText(chatText.en.waitingMcpTool)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Stop generation' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Return to ongoing conversation' }));
+    answers('Other conversation reply.');
+    fireEvent.change(composer(), { target: { value: 'A question meanwhile' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    expect(await log().findByText('Other conversation reply.')).toBeInTheDocument();
+
+    openConversation(thread.title);
     expect(screen.getByText(chatText.en.waitingMcpTool)).toBeInTheDocument();
+    answers('Owner-only completed answer.');
     await act(async () => { finishTool({ content: [{ type: 'text', text: 'Owner tool result' }] }); });
-    expect(await log.findByText('Owner-only completed answer.')).toBeInTheDocument();
+    expect(await log().findByText('Owner-only completed answer.')).toBeInTheDocument();
+    expect(log().queryByText('Other conversation reply.')).not.toBeInTheDocument();
   } else {
     fireEvent.click(screen.getByRole('button', { name: chatText.en.rejectTool }));
-    expect(await log.findByText('MCP tool call rejected by the user.')).toBeInTheDocument();
+    expect(await log().findByText('MCP tool call rejected by the user.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Approve once' })).not.toBeInTheDocument();
   }
 
-  fireEvent.click(screen.getByRole('button', { name: 'Conversations' }));
-  fireEvent.click(screen.getByRole('button', { name: other.title }));
-  expect(log.getByText('Finished answer')).toBeInTheDocument();
-  expect(log.queryByText('Owner-only completed answer.')).not.toBeInTheDocument();
-  expect(log.queryByText('MCP tool call rejected by the user.')).not.toBeInTheDocument();
-  expect(screen.getByRole('textbox', { name: 'Chat message' })).toBeEnabled();
+  openConversation(other.title);
+  expect(log().getByText('Finished answer')).toBeInTheDocument();
+  expect(log().queryByText('Owner-only completed answer.')).not.toBeInTheDocument();
+  expect(log().queryByText('MCP tool call rejected by the user.')).not.toBeInTheDocument();
+  expect(composer()).toBeEnabled();
   if (decision === 'approve') {
-    fireEvent.click(screen.getByRole('button', { name: 'Conversations' }));
-    fireEvent.click(screen.getByRole('button', { name: thread.title }));
-    expect(await log.findByText('Owner-only completed answer.')).toBeInTheDocument();
+    expect(log().getByText('Other conversation reply.')).toBeInTheDocument();
+    openConversation(thread.title);
+    expect(await log().findByText('Owner-only completed answer.')).toBeInTheDocument();
   }
 });
 
@@ -307,7 +316,10 @@ it('shows clipboard copy failures in the visible alert banner and warns when del
     const toggle = screen.getByRole('button', { name: 'Conversations' });
     if (toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle);
     chooseThreadMenuItem(live.title, 'delete');
-    expect(await screen.findByRole('alert')).toHaveTextContent(chatText.en.stopCurrentResponseFirst);
+    // The busy conversation is off screen, so the one on screen explains the refusal.
+    await waitFor(() => expect(screen.getAllByRole('alert').some(alert => alert.textContent?.includes(chatText.en.stopCurrentResponseFirst))).toBe(true));
+    expect(screen.getByRole('heading', { name: other.title })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: live.title })).toBeInTheDocument();
   } finally {
     if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
     else Reflect.deleteProperty(navigator, 'clipboard');

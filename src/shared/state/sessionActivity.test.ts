@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { anySessionActivity, sessionHasActivity, setSessionActivity } from './sessionActivity';
 
 afterEach(() => {
-  for (const id of ['default', 'work', 'other']) setSessionActivity(id, false);
+  for (const id of ['default', 'work', 'other']) while (sessionHasActivity(id)) setSessionActivity(id, false);
 });
 
 describe('session response activity', () => {
@@ -24,8 +24,20 @@ describe('session response activity', () => {
     setSessionActivity('other', false);
     expect(sessionHasActivity('work')).toBe(true);
     expect(sessionHasActivity('other')).toBe(false);
-    setSessionActivity('work', true);
     setSessionActivity('work', false);
     expect(anySessionActivity()).toBe(false);
+  });
+
+  it('keeps a session busy until every conversation answering on it has finished', () => {
+    setSessionActivity('work', true);
+    setSessionActivity('work', true);
+    setSessionActivity('work', false);
+    expect(sessionHasActivity('work')).toBe(true);
+    setSessionActivity('work', false);
+    expect(sessionHasActivity('work')).toBe(false);
+    // An extra release never drives the count below zero.
+    setSessionActivity('work', false);
+    setSessionActivity('work', true);
+    expect(sessionHasActivity('work')).toBe(true);
   });
 });

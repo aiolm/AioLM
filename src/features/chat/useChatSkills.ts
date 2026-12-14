@@ -4,17 +4,16 @@ import { isNativeRuntimeAvailable } from "../../shared/api/transport";
 import { isSafeSkillId } from "./context/chatPersonalization";
 
 /**
- * Composer state for the manual skill picker. The catalog shown here is only
- * for choosing; every send reloads its own snapshot, so a stale list can never
- * inject an outdated skill body.
+ * The skills the manual picker offers, shared by every open conversation.
+ * The catalog shown here is only for choosing; every send reloads its own
+ * snapshot, so a stale list can never inject an outdated skill body.
  */
-export function useChatSkills() {
+export function useChatSkillCatalog() {
   const [catalog, setCatalog] = useState<ChatSkill[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
-  const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
   const requestRef = useRef(0);
   const loadedRef = useRef(false);
   const native = isNativeRuntimeAvailable();
@@ -50,6 +49,15 @@ export function useChatSkills() {
     };
   }, [refreshSkills]);
 
+  return { native, catalog, warnings, loadError, loading, loaded, refreshSkills };
+}
+
+export type ChatSkillCatalog = ReturnType<typeof useChatSkillCatalog>;
+
+/** The skills one conversation's composer has picked for its next message. */
+export function useChatSkills(skillCatalog: ChatSkillCatalog) {
+  const { catalog } = skillCatalog;
+  const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
   const toggleSkill = useCallback((id: string) => {
     setSelectedSkillIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
   }, []);
@@ -57,7 +65,7 @@ export function useChatSkills() {
   const selectedSkills = selectedSkillIds.map((id) => catalog.find((skill) => skill.id === id) ?? { id, name: id, description: "", source: "aiolm" as const, path: "" });
 
   return {
-    native, catalog, warnings, loadError, loading, loaded,
-    selectedSkillIds, setSelectedSkillIds, selectedSkills, toggleSkill, clearSelectedSkills, refreshSkills,
+    ...skillCatalog,
+    selectedSkillIds, setSelectedSkillIds, selectedSkills, toggleSkill, clearSelectedSkills,
   };
 }
