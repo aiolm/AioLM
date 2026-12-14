@@ -1,5 +1,5 @@
 import type { Locale } from "../i18n/i18nCatalog";
-import { executionText } from "../i18n/executionI18n";
+import { executionText } from "../i18n/copy/executionCopy";
 
 /**
  * What a launch target is still missing. A run action that is disabled for one

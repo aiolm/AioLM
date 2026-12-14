@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
-import { invoke } from "../../shared/api/transport";
-import { mcpListTools } from "../../shared/api/commands";
-import { I18nProvider } from "../../shared/i18n/i18n";
-import { createTestStore } from "../../testing/appStore";
-import { defined } from "../../testing/assertDefined";
-import { useChatMcpTools } from "../chat/useChatMcpTools";
+import { invoke } from "@/shared/api/transport";
+import { mcpListTools } from "@/shared/api/commands";
+import { I18nProvider } from "@/shared/i18n/i18n";
+import { createTestStore } from "@/testing/appStore";
+import { defined } from "@/testing/assertDefined";
+import { useChatMcpTools } from "@/features/chat/hooks/conversation/useChatMcpTools";
 import McpPanel from "./Mcp";
 
-vi.mock("../../shared/api/transport", () => ({
+vi.mock("@/shared/api/transport", () => ({
   invoke: vi.fn(),
   isNativeRuntimeAvailable: () => true,
   NATIVE_RUNTIME_ERROR: "Native runtime unavailable",

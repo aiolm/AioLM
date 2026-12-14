@@ -1,13 +1,13 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import * as api from '../../shared/api/index';
-import { I18nProvider } from '../../shared/i18n/i18n';
-import { createTestStore } from '../../testing/appStore';
-import { defined } from '../../testing/assertDefined';
-import { defaultPreferences, savePreferences } from '../../shared/config/preferences';
+import * as api from '@/shared/api/index';
+import { I18nProvider } from '@/shared/i18n/i18n';
+import { createTestStore } from '@/testing/appStore';
+import { defined } from '@/testing/assertDefined';
+import { defaultPreferences, savePreferences } from '@/shared/config/preferences';
 import McpPanel from './Mcp';
 
-vi.mock('../../shared/api/index', () => ({
+vi.mock('@/shared/api/index', () => ({
   mcpListServers: vi.fn(), mcpRemoveServer: vi.fn(), mcpSaveServer: vi.fn(),
   mcpListTools: vi.fn(), mcpCallTool: vi.fn(), mcpCancelToolCall: vi.fn(),
 }));

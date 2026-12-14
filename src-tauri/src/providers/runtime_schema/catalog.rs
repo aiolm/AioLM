@@ -424,7 +424,7 @@ pub(super) fn blocking_issue(
             value_count(&conflict.declared)
         )),
         "choices" | "kind" | "range" => {
-            let rows = runtime_help_store::overrides_from_map(&Map::from_iter([(
+            let rows = runtime_help::store::overrides_from_map(&Map::from_iter([(
                 conflict.key.clone(),
                 saved.clone(),
             )]));

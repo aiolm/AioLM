@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { testConfig } from '../../testing/appStore';
+import { testConfig } from '@/testing/appStore';
 import { executionSnapshot, rememberExecution, restoreExecution, previewExecution, savedExecution, MODEL_EXECUTION_KEY } from './modelExecutionState';
-import { captureProfile, emptyProfileLibrary, materializeProfileApplication, profileTargetKey } from '../config/settingsProfiles';
+import { captureProfile, emptyProfileLibrary, materializeProfileApplication, profileTargetKey } from '../config/profiles/settingsProfiles';
 
 describe('model execution memory', () => {
   beforeEach(() => localStorage.clear());

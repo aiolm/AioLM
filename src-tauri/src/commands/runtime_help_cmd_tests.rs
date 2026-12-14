@@ -100,7 +100,7 @@ async fn discover_command(
     let ticket = pending.0.clone();
     let (root, engine, runtime) = (adapters_root(), engine.to_owned(), runtime.to_owned());
     tokio::task::spawn_blocking(move || {
-        runtime_help_store::discover_with_ticket(
+        runtime_help::store::discover_with_ticket(
             service(),
             &root,
             ticket,
@@ -108,7 +108,7 @@ async fn discover_command(
             &runtime,
             &command,
             &[],
-            runtime_help_store::Baseline::Latest,
+            runtime_help::store::Baseline::Latest,
         )
     })
     .await

@@ -1,33 +1,33 @@
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ChatPanel from './Chat';
-import { clearChatWorkspace, loadChatWorkspace, saveChatWorkspaceAsync } from './history/chatHistory';
-import { createChatThread } from './history/chatWorkspace';
-import { useChatScroll } from './useChatScroll';
-import * as api from '../../shared/api/index';
-import { getChatPersonalization, type ChatSkill } from '../../shared/api/personalization';
-import * as transport from '../../shared/api/transport';
-import { defaultPreferences } from '../../shared/config/preferences';
-import { I18nProvider } from '../../shared/i18n/i18n';
-import type { AppStore } from '../../shared/state/store';
-import { createTestStore } from '../../testing/appStore';
-import { chooseThreadMenuItem } from './sidebar/sidebarTestUtils';
+import { clearChatWorkspace, loadChatWorkspace, saveChatWorkspaceAsync } from './lib/history/chatHistory';
+import { createChatThread } from './lib/history/chatWorkspace';
+import { useChatScroll } from './hooks/conversation/useChatScroll';
+import * as api from '@/shared/api/index';
+import { getChatPersonalization, type ChatSkill } from '@/shared/api/personalization';
+import * as transport from '@/shared/api/transport';
+import { defaultPreferences } from '@/shared/config/preferences';
+import { I18nProvider } from '@/shared/i18n/i18n';
+import type { AppStore } from '@/shared/state/store';
+import { createTestStore } from '@/testing/appStore';
+import { chooseThreadMenuItem } from './components/sidebar/sidebarTestUtils';
 
-vi.mock('../model-settings/ModelSettingsProvider', () => ({ useModelSettings: () => null }));
+vi.mock('@/shared/state/modelSettingsContext', async (importOriginal) => ({ ...await importOriginal<typeof import('@/shared/state/modelSettingsContext')>(), useModelSettings: () => null }));
 
-vi.mock('../../shared/api/transport', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../../shared/api/transport')>(),
+vi.mock('@/shared/api/transport', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/shared/api/transport')>(),
   isNativeRuntimeAvailable: vi.fn(() => false),
 }));
 
-vi.mock('../../shared/api/personalization', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../../shared/api/personalization')>(),
+vi.mock('@/shared/api/personalization', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/shared/api/personalization')>(),
   getChatPersonalization: vi.fn(async () => ({ instructions: [], skills: [], warnings: [], skill_warnings: [] })),
   readSkill: vi.fn(),
 }));
 
-vi.mock('../../shared/api/index', async (importOriginal) => ({
-  ...await importOriginal<typeof import('../../shared/api/index')>(),
+vi.mock('@/shared/api/index', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/shared/api/index')>(),
   isNativeRuntimeAvailable: vi.fn(() => false),
   chatStream: vi.fn(),
   serverActivity: vi.fn(async () => undefined),

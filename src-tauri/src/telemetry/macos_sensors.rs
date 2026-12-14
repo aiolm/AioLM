@@ -188,7 +188,7 @@ mod imp {
     }
 
     pub(crate) fn sample_ram_usage() -> (Option<u64>, Option<u64>) {
-        let total = crate::hardware_memory::system_memory_bytes();
+        let total = crate::hardware::memory::system_memory_bytes();
         let Some(total_bytes) = total else {
             return (None, None);
         };

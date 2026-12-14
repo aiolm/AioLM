@@ -1,8 +1,8 @@
-import type { Locale, UnifiedKey } from '../../../shared/i18n/i18n';
-import type { ServerOption } from '../../../shared/config/serverOptions';
-import { serverAliasesForRequest } from '../../../shared/config/tuningDefaults';
-import { TUNING_FIELD_CATALOG, tuningFieldTooltip } from '../../tuning/tuningFields';
-import { serverOptionDescription } from '../../../shared/i18n/serverOptionDescriptions';
+import type { Locale, UnifiedKey } from '@/shared/i18n/i18n';
+import type { ServerOption } from '@/shared/config/server-options/serverOptions';
+import { serverAliasesForRequest } from '@/shared/config/tuning/tuningDefaults';
+import { TUNING_FIELD_CATALOG, tuningFieldTooltip } from '@/features/tuning/lib/tuningFields';
+import { serverOptionDescription } from '@/shared/i18n/catalogs/serverOptionDescriptions';
 
 const en = {
   args: 'Additional arguments passed to the runtime when the model is loaded. Enter one option per line, with its value after a space, such as --load-mode none. Everything after the flag is one value, so a path may contain spaces; shell commands and quoting are not evaluated. App-managed options such as model and GPU selection must be changed in their dedicated controls.',

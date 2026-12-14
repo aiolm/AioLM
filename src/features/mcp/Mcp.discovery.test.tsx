@@ -1,11 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import * as api from '../../shared/api/index';
-import { I18nProvider } from '../../shared/i18n/i18n';
-import { createTestStore } from '../../testing/appStore';
+import * as api from '@/shared/api/index';
+import { I18nProvider } from '@/shared/i18n/i18n';
+import { createTestStore } from '@/testing/appStore';
 import McpPanel from './Mcp';
 
-vi.mock('../../shared/api/index', () => ({ mcpListServers: vi.fn(), mcpListTools: vi.fn() }));
+vi.mock('@/shared/api/index', () => ({ mcpListServers: vi.fn(), mcpListTools: vi.fn() }));
 
 const servers = ['alpha', 'beta'].map(id => ({ id, name: `${id} tools`, command: 'synthetic-server', args: [], enabled: true }));
 const metadata = (name: string): api.McpTool[] => [{ name, input_schema: { type: 'object' } }];

@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { AppConfig, ServerStatus, SessionDefinition, SessionStatus } from '../api/types';
-import type { ProfileApplication } from '../config/settingsProfiles';
+import type { ProfileApplication } from '../config/profiles/settingsProfiles';
 import { newSessionDefinition } from '../runtime/sessionUtils';
 
 /** The request-level settings one chat send runs with, read from the profile

@@ -1,8 +1,8 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
-import { clearChatWorkspace, dropLegacyChatWorkspace, loadChatWorkspace, saveChatWorkspace } from "../features/chat/history/chatHistory";
-import type { ChatWorkspace } from "../shared/api/conversationTypes";
-import { indexRecordsForChunks, removeDocumentVectorsForPaths } from "../features/chat/context/documentIndex";
-import { defaultPreferences, savePreferences, shouldConfirmDestructive } from "../shared/config/preferences";
+import { clearChatWorkspace, dropLegacyChatWorkspace, loadChatWorkspace, saveChatWorkspace } from "@/features/chat/lib/history/chatHistory";
+import type { ChatWorkspace } from "@/shared/api/types/conversations";
+import { indexRecordsForChunks, removeDocumentVectorsForPaths } from "@/features/chat/lib/context/documentIndex";
+import { defaultPreferences, savePreferences, shouldConfirmDestructive } from "@/shared/config/preferences";
 import { defined } from './assertDefined';
 
 const LEGACY_KEY = "aiolm.chat-workspace.v1";

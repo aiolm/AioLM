@@ -2,26 +2,26 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vite
 import { fireEvent, render, screen, waitFor, act, within } from "@testing-library/react";
 import { createElement } from "react";
 import RuntimesPanel from "./Runtimes";
-import { I18nProvider } from "../../shared/i18n/i18n";
-import * as api from "../../shared/api/index";
-import type { AppStore } from "../../shared/state/store";
-import { notifySessionStatusChanged } from "../../shared/runtime/sessionUtils";
-import { withSessionTransition } from "../../shared/state/sessionTransitions";
-import * as runtimeHelp from "../../shared/api/runtimeHelp";
-import * as runtimeAuto from "../../shared/api/runtimeAuto";
-import { notifyRuntimeInventoryChanged } from "../../shared/runtime/runtimeInventoryEvents";
-import { effectiveSchema } from "../../testing/effectiveSchema";
-import { testConfig } from "../../testing/appStore";
-import { defined } from "../../testing/assertDefined";
-import { getTaskSnapshot, registerTask, removeTask } from "../../shared/state/taskRegistry";
-import ActivityCenter from "../../shared/ui/centers/ActivityCenter";
-import DownloadsCenter from "../../shared/ui/DownloadsCenter";
-import { PanelFeedbackOutlet, PanelFeedbackProvider } from "../../shared/ui/PanelFeedback";
-import { IpcError } from "../../shared/api/ipcError";
+import { I18nProvider } from "@/shared/i18n/i18n";
+import * as api from "@/shared/api/index";
+import type { AppStore } from "@/shared/state/store";
+import { notifySessionStatusChanged } from "@/shared/runtime/sessionUtils";
+import { withSessionTransition } from "@/shared/state/sessionTransitions";
+import * as runtimeHelp from "@/shared/api/runtimeHelp";
+import * as runtimeAuto from "@/shared/api/runtimeAuto";
+import { notifyRuntimeInventoryChanged } from "@/shared/runtime/runtimeInventoryEvents";
+import { effectiveSchema } from "@/testing/effectiveSchema";
+import { testConfig } from "@/testing/appStore";
+import { defined } from "@/testing/assertDefined";
+import { getTaskSnapshot, registerTask, removeTask } from "@/shared/state/taskRegistry";
+import ActivityCenter from "@/app/components/centers/ActivityCenter";
+import DownloadsCenter from "@/app/components/downloads/DownloadsCenter";
+import { PanelFeedbackOutlet, PanelFeedbackProvider } from "@/shared/components/feedback/PanelFeedback";
+import { IpcError } from "@/shared/api/ipcError";
 
 afterEach(() => { act(() => { for (const task of getTaskSnapshot()) removeTask(task.id); }); });
 
-vi.mock("../../shared/api/index", () => ({
+vi.mock("@/shared/api/index", () => ({
   isNativeRuntimeAvailable: () => false,
   providerCatalog: vi.fn(async () => []),
   providerRuntimes: vi.fn(async () => []),
@@ -49,13 +49,13 @@ vi.mock("../../shared/api/index", () => ({
   runtimeAdapterRegister: vi.fn(),
   runtimeLabel: (runtime: { id: string; version?: string; accelerator: string; installation: string }) => `${runtime.version ?? runtime.id} · ${runtime.accelerator} · ${runtime.installation}`,
 }));
-vi.mock("../../shared/api/runtimeHelp", async origin => ({
-  ...await origin<typeof import("../../shared/api/runtimeHelp")>(),
+vi.mock("@/shared/api/runtimeHelp", async origin => ({
+  ...await origin<typeof import("@/shared/api/runtimeHelp")>(),
   entrypointHelpDiscover: vi.fn(), entrypointHelpCancel: vi.fn(async () => true),
   entrypointManifestPreview: vi.fn(), runtimeEntrypointRegister: vi.fn(), pickRuntimePath: vi.fn(),
 }));
 
-vi.mock("../../shared/api/runtimeAuto", () => ({
+vi.mock("@/shared/api/runtimeAuto", () => ({
   runtimeAutoDiscover: vi.fn(), runtimeAutoInspect: vi.fn(), runtimeAutoConnect: vi.fn(), runtimeAutoCancel: vi.fn(async () => true),
 }));
 

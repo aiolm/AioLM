@@ -16,4 +16,4 @@ export * from "./appUpdates.ts";
 export * from "./telemetry.ts";
 
 // Keep request normalization available beside the API request builders.
-export { mapChatOptionAliases } from "../config/tuningValidation.ts";
+export { mapChatOptionAliases } from "../config/tuning/tuningValidation.ts";

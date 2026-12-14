@@ -4,11 +4,11 @@ import * as api from "../api/index";
 import { IpcError } from "../api/ipcError";
 import { registerSessionActivityCancel, trackSessionActivityRelease } from "./sessionActivity";
 import { useAppStore } from "./store";
-import { useExecutionStore } from "../../features/models/useExecutionStore";
-import { testConfig } from "../../testing/appStore";
-import { emptyProfileLibrary, profileTargetKey } from "../config/settingsProfiles";
+import { useExecutionStore } from "@/features/models/hooks/useExecutionStore";
+import { testConfig } from "@/testing/appStore";
+import { emptyProfileLibrary, profileTargetKey } from "../config/profiles/settingsProfiles";
 import { loadLocale } from "../i18n/i18nUnified";
-import { defined } from "../../testing/assertDefined";
+import { defined } from "@/testing/assertDefined";
 import { SESSION_STATUS_CHANGED_EVENT } from "../runtime/sessionEvents";
 
 vi.mock("../api/index", () => ({

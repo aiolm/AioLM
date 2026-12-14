@@ -9,8 +9,7 @@ use aiolm_lib::{
     providers::{
         self,
         registry::*,
-        runtime_help::HelpService,
-        runtime_help_store::{self, Baseline},
+        runtime_help::{self, store::Baseline, HelpService},
         runtime_options::{ManagedBinding, Source},
         runtime_schema::{self, HelpRequest},
     },
@@ -124,7 +123,7 @@ async fn register(area: &Path, runtime: &str, streams: &str) -> Result<(), Strin
     let root = providers::registry::root();
     let provisional = provisional_manifest(&entry)?;
     let command = runtime_schema::manifest_help_command(&provisional, &request)?;
-    let (report, descriptor) = runtime_help_store::discover_against(
+    let (report, descriptor) = runtime_help::store::discover_against(
         &HelpService::default(),
         &root,
         "streams-owner",

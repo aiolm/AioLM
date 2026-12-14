@@ -5,8 +5,7 @@ use aiolm_lib::{
     providers::{
         self,
         registry::*,
-        runtime_help::HelpService,
-        runtime_help_store::{self, Baseline},
+        runtime_help::{self, store::Baseline, HelpService},
         runtime_schema::{self, HelpRequest, HelpState},
     },
     server, AppConfig, ErrBuf,
@@ -171,7 +170,7 @@ async fn bridge_help_probe_and_launch_share_an_explicit_engine_command() {
     let command = runtime_schema::manifest_help_command(&provisional, &request).unwrap();
     assert_eq!(command.program, PathBuf::from(&bridge));
     let root = providers::registry::root();
-    let (report, descriptor) = runtime_help_store::discover_against(
+    let (report, descriptor) = runtime_help::store::discover_against(
         &HelpService::default(),
         &root,
         "bridge-owner",
@@ -260,7 +259,7 @@ async fn bridge_help_probe_and_launch_share_an_explicit_engine_command() {
         scope: vec![],
     };
     let inspect_command = runtime_schema::manifest_help_command(&manifest, &inspection).unwrap();
-    let (_, inspect_descriptor) = runtime_help_store::discover_against(
+    let (_, inspect_descriptor) = runtime_help::store::discover_against(
         &HelpService::default(),
         &root,
         "engine-inspection",

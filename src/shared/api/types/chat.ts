@@ -1,4 +1,4 @@
-import type { JsonObject } from "../../config/tuningValidation";
+import type { JsonObject } from "../../config/tuning/tuningValidation";
 import type { EngineInfo, ProviderId } from "../providers";
 import type { StreamDelta } from "../sse";
 

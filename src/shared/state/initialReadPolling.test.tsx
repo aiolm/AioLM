@@ -2,11 +2,11 @@ import { act, renderHook } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AppConfig, ServerStatus, SessionStatus } from "../api/types";
-import { testConfig } from "../../testing/appStore";
-import { defined } from "../../testing/assertDefined";
+import { testConfig } from "@/testing/appStore";
+import { defined } from "@/testing/assertDefined";
 
 type NativeArgs = Record<string, unknown> | undefined;
-type Layout = typeof import("../ui/initialLayout");
+type Layout = typeof import("../api/initialLayout");
 
 const native = vi.fn<(command: string, args?: NativeArgs) => Promise<unknown>>();
 const listed: SessionStatus[] = [{ id: "synthetic", name: "Synthetic session", state: "stopped" }];
@@ -64,7 +64,7 @@ async function revealTick(view: View, ticks: number, periodMs = 1000) {
 }
 
 async function load() {
-  const layout = await import("../ui/initialLayout");
+  const layout = await import("../api/initialLayout");
   const { useAppStore } = await import("./store");
   const { useSessionPolling } = await import("../hooks/useSessionPolling");
   const api = await import("../api/index");

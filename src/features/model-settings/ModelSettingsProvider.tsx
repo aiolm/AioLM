@@ -1,28 +1,28 @@
 import { lazy,Suspense,useCallback,useEffect,useMemo,useRef,useState,type ReactNode } from 'react';
-import * as api from '../../shared/api/index';
-import { providerOf } from '../../shared/api/providers';
-import { executionConfig,executionSettings,REQUEST_KEYS } from '../../shared/config/executionSettings';
-import { applyDefaultProfile, resolveProfileApplicationOrDefault } from '../../shared/config/profileAssignments';
-import { mergeProviderRequestSettings } from '../../shared/config/providerRequestSettings';
-import { ensureProfileLibrary,profileSettingsSnapshot,profileTargetKey,settingsEqual,type ProfileApplication } from '../../shared/config/settingsProfiles';
-import { useSessionPolling } from '../../shared/hooks/useSessionPolling';
-import { useI18n } from '../../shared/i18n/i18n';
-import { errorMessage } from '../../shared/api/errors';
-import { normalizeDisplayText } from '../../shared/lib/displayPaths';
-import { loadedModelPath } from '../../shared/runtime/loadedModel';
-import { newSessionDefinition, notifySessionStatusChanged, sessionConfig } from '../../shared/runtime/sessionUtils';
-import { cancelSessionActivity, hasPendingSessionActivityRelease, waitSessionActivityRelease } from '../../shared/state/sessionActivity';
-import { lastModelLaunchRequest } from '../../shared/state/lastModelLaunch';
-import type { AppStore } from '../../shared/state/store';
-import FeedbackBanner from '../../shared/ui/FeedbackBanner';
-import { modelSettingsContext as Context,MANAGE_MODEL_RUNTIMES,type ModelProfile,type ModelSettingsRequest } from '../../shared/state/modelSettingsContext';
-import { assignedTarget,createProfilePersistence,type LaunchCancellation,type ProfilePersistenceOptions,type SettingsEditor } from './modelSettingsPersistence';
-import { appliedProfile,profileLibrary,requestProfileFromApplication,type ProfileEditorResult } from './profiles/profileEditor';
+import * as api from '@/shared/api/index';
+import { providerOf } from '@/shared/api/providers';
+import { executionConfig,executionSettings,REQUEST_KEYS } from '@/shared/config/executionSettings';
+import { applyDefaultProfile, resolveProfileApplicationOrDefault } from '@/shared/config/profiles/profileAssignments';
+import { mergeProviderRequestSettings } from '@/shared/config/server-options/providerRequestSettings';
+import { ensureProfileLibrary,profileSettingsSnapshot,profileTargetKey,settingsEqual,type ProfileApplication } from '@/shared/config/profiles/settingsProfiles';
+import { useSessionPolling } from '@/shared/hooks/useSessionPolling';
+import { useI18n } from '@/shared/i18n/i18n';
+import { errorMessage } from '@/shared/api/errors';
+import { normalizeDisplayText } from '@/shared/lib/displayPaths';
+import { loadedModelPath } from '@/shared/runtime/loadedModel';
+import { newSessionDefinition, notifySessionStatusChanged, sessionConfig } from '@/shared/runtime/sessionUtils';
+import { cancelSessionActivity, hasPendingSessionActivityRelease, waitSessionActivityRelease } from '@/shared/state/sessionActivity';
+import { lastModelLaunchRequest } from '@/shared/state/lastModelLaunch';
+import type { AppStore } from '@/shared/state/store';
+import FeedbackBanner from '@/shared/components/feedback/FeedbackBanner';
+import { modelSettingsContext as Context,MANAGE_MODEL_RUNTIMES,type ModelProfile,type ModelSettingsRequest } from '@/shared/state/modelSettingsContext';
+import { assignedTarget,createProfilePersistence,type LaunchCancellation,type ProfilePersistenceOptions,type SettingsEditor } from './lib/modelSettingsPersistence';
+import { appliedProfile,profileLibrary,requestProfileFromApplication,type ProfileEditorResult } from '@/shared/config/profiles/profileEditor';
 
-export { MANAGE_MODEL_RUNTIMES,useModelSettings } from '../../shared/state/modelSettingsContext';
-export type { ExecutionTarget,ModelSettingsContext,ModelSettingsRequest } from '../../shared/state/modelSettingsContext';
+export { MANAGE_MODEL_RUNTIMES,useModelSettings } from '@/shared/state/modelSettingsContext';
+export type { ExecutionTarget,ModelSettingsContext,ModelSettingsRequest } from '@/shared/state/modelSettingsContext';
 
-const ModelSettingsDialog = lazy(() => import('./ModelSettingsDialog'));
+const ModelSettingsDialog = lazy(() => import('./components/ModelSettingsDialog'));
 // Only these session fields reach the editor. Poll deliveries that differ in
 // usage telemetry alone must not re-render the provider and every reader below
 // it. Compare every session so switching targets cannot surface a value that

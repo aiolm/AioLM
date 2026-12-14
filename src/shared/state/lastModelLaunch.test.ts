@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createTestStore } from '../../testing/appStore';
+import { createTestStore } from '@/testing/appStore';
 import { LAST_MODEL_LAUNCH_KEY, lastModelLaunchRequest, readLastModelLaunch, saveLastModelLaunch } from './lastModelLaunch';
 
 const application = { model: 'models/recent.gguf', settings: {}, system_prompt: 'Synthetic prompt', profile_id: 'profile-synthetic' };

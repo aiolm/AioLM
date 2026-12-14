@@ -18,8 +18,7 @@
 use super::{
     options::{self, OptionKind, OptionSpec, OptionTarget},
     registry::{self, ExternalOption},
-    runtime_help::{Encoding, HelpCommand, MAX_STREAM_BYTES},
-    runtime_help_store::{self, HelpSnapshot},
+    runtime_help::{self, store::HelpSnapshot, Encoding, HelpCommand, MAX_STREAM_BYTES},
     runtime_metadata::{self, Applies, FactConflict, MetadataView, OptionMetadata},
     runtime_options::{
         Arity, Certainty, Fact, ManagedBinding, NumericRange, OptionDefinition, OptionIssue,

@@ -226,7 +226,7 @@ pub fn draft_acceptance(
         manifest_help_command(manifest, &help.request)?,
         &manifest.launch.program,
     )?;
-    let snapshot = runtime_help_store::load_snapshot(
+    let snapshot = runtime_help::store::load_snapshot(
         root,
         manifest.engine_id.as_str(),
         &manifest.runtime_id,
@@ -420,7 +420,7 @@ pub(super) fn reconfirmable_review(
     {
         return Ok(None);
     }
-    runtime_help_store::load_snapshot(root, engine, runtime, &accepted.fingerprint)
+    runtime_help::store::load_snapshot(root, engine, runtime, &accepted.fingerprint)
 }
 
 /// Record `report` as the reviewed help when it parses to exactly the
@@ -437,7 +437,7 @@ pub(super) fn adopt_unchanged_help(
     if !report.complete() {
         return Err(crate::error::AppError::unavailable(help_failure(&report)));
     }
-    let schema = crate::providers::runtime_help_parse::parse_help_report(
+    let schema = crate::providers::runtime_help::parse::parse_help_report(
         &report,
         crate::providers::runtime_options::SchemaBinding {
             engine: engine.into(),
@@ -451,7 +451,7 @@ pub(super) fn adopt_unchanged_help(
         return Ok(false);
     }
     let fingerprint = report.identity.fingerprint.clone();
-    runtime_help_store::save_snapshot(root, engine, runtime, &HelpSnapshot { report, schema })?;
+    runtime_help::store::save_snapshot(root, engine, runtime, &HelpSnapshot { report, schema })?;
     write_accepted(
         root,
         engine,
@@ -524,7 +524,7 @@ pub(crate) fn ensure_builtin_help(
             help_failure(&report)
         )));
     }
-    let schema = crate::providers::runtime_help_parse::parse_help_report(
+    let schema = crate::providers::runtime_help::parse::parse_help_report(
         &report,
         crate::providers::runtime_options::SchemaBinding {
             engine: key.engine.clone(),
@@ -539,7 +539,7 @@ pub(crate) fn ensure_builtin_help(
     }
     let fingerprint = report.identity.fingerprint.clone();
     let snapshot = HelpSnapshot { report, schema };
-    runtime_help_store::save_snapshot(root, &key.engine, &key.runtime, &snapshot)?;
+    runtime_help::store::save_snapshot(root, &key.engine, &key.runtime, &snapshot)?;
     let accepted = AcceptedHelp {
         version: ACCEPTED_VERSION,
         working_directory: Some(
@@ -583,7 +583,7 @@ pub(crate) fn ensure_automatic_help(
     };
     let command = manifest_help_command(manifest, &request)?;
     let report = crate::providers::runtime_help::discover(&command, cancel)?;
-    let schema = crate::providers::runtime_help_parse::parse_help_report(
+    let schema = crate::providers::runtime_help::parse::parse_help_report(
         &report,
         crate::providers::runtime_options::SchemaBinding {
             engine: manifest.engine_id.as_str().into(),
@@ -597,7 +597,7 @@ pub(crate) fn ensure_automatic_help(
         ));
     }
     let snapshot = HelpSnapshot { report, schema };
-    runtime_help_store::save_snapshot(
+    runtime_help::store::save_snapshot(
         root,
         manifest.engine_id.as_str(),
         &manifest.runtime_id,

@@ -1,7 +1,11 @@
 //! Application-owned automatic connection. Discovery is evidence, not readiness.
 //! A running service is attached through an owned proxy; its process is never
 //! adopted or stopped. All executable languages use the same process contract.
-use super::{registry, runtime_auto_probe as probe, runtime_discovery as discovery, ProviderId};
+pub mod plan;
+pub mod probe;
+pub mod proxy;
+
+use super::{registry, runtime_discovery as discovery, ProviderId};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -55,7 +59,7 @@ pub struct PreparedConnection {
     /// With kind `choose_command`, the documented commands that can serve a
     /// model. The user selects one and inspects again.
     #[serde(default)]
-    pub commands: Vec<super::runtime_auto_plan::LaunchCommand>,
+    pub commands: Vec<plan::LaunchCommand>,
     /// Connected engines of the same kind this connection can join as another
     /// version, so it shares their profiles and option values. Empty while a
     /// command is still to be chosen.
@@ -373,12 +377,8 @@ pub async fn inspect(
             vec![],
         )
     } else {
-        match super::runtime_auto_plan::plan_with_cancel(
-            &candidate,
-            &cancellation(),
-            command.as_deref(),
-        )? {
-            super::runtime_auto_plan::PlanOutcome::Choose(commands) => {
+        match plan::plan_with_cancel(&candidate, &cancellation(), command.as_deref())? {
+            plan::PlanOutcome::Choose(commands) => {
                 return Ok(PreparedConnection {
                     kind: "choose_command".into(),
                     models: vec![],
@@ -392,7 +392,7 @@ pub async fn inspect(
                     version: None,
                 });
             }
-            super::runtime_auto_plan::PlanOutcome::Ready { plan, command } => {
+            plan::PlanOutcome::Ready { plan, command } => {
                 let launch = plan.launch()?;
                 version = plan.version.clone();
                 ("managed",vec![],"AioLM manages its own serving process and launches whichever library model you start; each model is checked when it first starts.",None,Target::Managed {launch,artifacts:plan.artifacts.clone()},command.path)
@@ -685,7 +685,6 @@ fn valid_managed_launch(spec: &ConnectionSpec, launch: &registry::ProcessSpec) -
         && launch.args.iter().any(|arg| has_binding(arg, "{host}"))
 }
 
-#[path = "runtime_auto_options.rs"]
 mod options;
 pub(crate) use options::{
     connection_presentation, engine_command_from_helper_argv, engine_command_preview,
@@ -1295,7 +1294,7 @@ fn recorded_version(spec_path: &Path) -> Option<String> {
         .read_to_end(&mut bytes)
         .ok()?;
     let value: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
-    let version = super::runtime_auto_plan::display_version(value.get("version")?.as_str()?)?;
+    let version = plan::display_version(value.get("version")?.as_str()?)?;
     (version != UNKNOWN_VERSION).then_some(version)
 }
 
@@ -1439,7 +1438,7 @@ pub async fn run_internal(args: &[String]) -> Result<(), crate::error::AppError>
     // The existing headless CLI uses a private loopback listener without a
     // credential. GUI launches supply their nonempty app-owned key.
     let key = std::env::var(KEY_ENV).unwrap_or_default();
-    let serving = super::runtime_auto_proxy::run(super::runtime_auto_proxy::ProxyConfig {
+    let serving = proxy::run(proxy::ProxyConfig {
         upstream_base: url,
         model: upstream_model,
         port,
@@ -1455,5 +1454,4 @@ pub async fn run_internal(args: &[String]) -> Result<(), crate::error::AppError>
 }
 
 #[cfg(test)]
-#[path = "runtime_auto_tests.rs"]
 mod tests;

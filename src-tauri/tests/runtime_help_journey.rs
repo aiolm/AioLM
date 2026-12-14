@@ -11,8 +11,7 @@ use aiolm_lib::{
     providers::{
         self,
         registry::{Platform, ProcessSpec, RuntimeManifest},
-        runtime_help::HelpService,
-        runtime_help_store::{self, Baseline},
+        runtime_help::{self, store::Baseline, HelpService},
         runtime_schema::{self, HelpRequest, HelpState},
     },
     server, AppConfig, ErrBuf,
@@ -247,7 +246,7 @@ async fn accepted_help_options_reach_the_launched_engine_argv() {
     // Discovery alone changes nothing: help success is not acceptance and
     // establishes no protocol or capability.
     let service = HelpService::default();
-    let (report, descriptor) = runtime_help_store::discover_against(
+    let (report, descriptor) = runtime_help::store::discover_against(
         &service,
         &root,
         "test-owner",
@@ -558,7 +557,7 @@ async fn accepted_help_options_reach_the_launched_engine_argv() {
         values
     );
     // Rediscovery is compared with the reviewed help, then accepted again.
-    let old = runtime_help_store::load_snapshot(
+    let old = runtime_help::store::load_snapshot(
         &root,
         engine.as_str(),
         "build-1",
@@ -593,7 +592,7 @@ async fn accepted_help_options_reach_the_launched_engine_argv() {
         !saved_keys.contains(&"workers".into()),
         "manifest option remains valid without a help row"
     );
-    let (_, review) = runtime_help_store::discover_against(
+    let (_, review) = runtime_help::store::discover_against(
         &service,
         &root,
         "test-owner",
@@ -631,7 +630,7 @@ async fn accepted_help_options_reach_the_launched_engine_argv() {
     );
     // Reopening registration after this unaccepted discovery still shows
     // the changes from the reviewed build, rather than comparing v2 to v2.
-    let (_, reopened) = runtime_help_store::discover_against(
+    let (_, reopened) = runtime_help::store::discover_against(
         &service,
         &root,
         "entrypoint-reopen",
@@ -672,7 +671,7 @@ async fn accepted_help_options_reach_the_launched_engine_argv() {
     let native_request = runtime_schema::help_target(&root, &native).unwrap().request;
     let command = runtime_schema::help_command(&native, &native_request).unwrap();
     let key = runtime_schema::runtime_key(&native).unwrap();
-    let (_, descriptor) = runtime_help_store::discover_against(
+    let (_, descriptor) = runtime_help::store::discover_against(
         &service,
         &root,
         "native-test-owner",

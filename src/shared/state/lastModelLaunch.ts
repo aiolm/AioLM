@@ -1,7 +1,7 @@
 import type * as api from '../api/index';
 import { isProviderId } from '../api/providers';
 import { executionConfig, executionSettings, type ExecutionSettings } from '../config/executionSettings';
-import type { ProfileApplication } from '../config/settingsProfiles';
+import type { ProfileApplication } from '../config/profiles/settingsProfiles';
 import type { ModelSettingsRequest } from './modelSettingsContext';
 
 /**

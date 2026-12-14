@@ -711,7 +711,6 @@ fn discover_processes(
 }
 
 #[cfg(windows)]
-#[path = "runtime_discovery_windows.rs"]
 mod windows_inventory;
 
 #[cfg(windows)]

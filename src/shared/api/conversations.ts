@@ -1,5 +1,5 @@
-import type { ChatThread } from './conversationTypes.ts';
-import type { JsonValue } from '../config/tuningValidation.ts';
+import type { ChatThread } from './types/conversations.ts';
+import type { JsonValue } from '../config/tuning/tuningValidation.ts';
 import { invoke } from './transport.ts';
 
 export interface StoredConversations {

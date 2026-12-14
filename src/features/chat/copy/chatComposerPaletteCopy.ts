@@ -1,4 +1,4 @@
-import type { Locale } from "../../../shared/i18n/i18nCatalog";
+import type { Locale } from "@/shared/i18n/i18nCatalog";
 
 export interface ChatComposerPaletteCopy {
   slashLabel: string;

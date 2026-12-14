@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { cancelModelScan, listModels, type ModelScanResult } from '../api';
 import { startModelScan } from './modelScan';
-import { defined } from '../../testing/assertDefined';
+import { defined } from '@/testing/assertDefined';
 
 vi.mock('../api', () => ({ listModels: vi.fn(), cancelModelScan: vi.fn(async () => undefined) }));
 afterEach(() => vi.clearAllMocks());

@@ -243,7 +243,7 @@ pub struct Environment {
 
 impl Environment {
     pub fn detect(cfg: &AppConfig, runtime_devices: &[String]) -> Self {
-        let ram_capacity_bytes = crate::hardware_memory::system_memory_bytes();
+        let ram_capacity_bytes = crate::hardware::memory::system_memory_bytes();
         let gpus = (cfg.active_backend != "cpu")
             .then(hardware::detect_gpu_devices)
             .unwrap_or_default();

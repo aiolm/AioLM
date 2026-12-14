@@ -1,6 +1,6 @@
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { listen as tauriListen, type EventCallback, type UnlistenFn } from "@tauri-apps/api/event";
-import { trackInitialRead } from "../ui/initialLayout.ts";
+import { trackInitialRead } from "./initialLayout.ts";
 import { toIpcError } from "./ipcError.ts";
 
 const layoutReads = new Set([

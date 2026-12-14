@@ -3,7 +3,7 @@ import { test } from "vitest";
 import assert from "node:assert/strict";
 import type { AppConfig } from "../../src/shared/api/types.ts";
 import { normalizeDisplayPath } from "../../src/shared/lib/displayPaths.ts";
-import { normalizeConfigPatch } from "../../src/shared/state/storeConfig.ts";
+import { normalizeConfigPatch } from "../../src/shared/config/storeConfig.ts";
 
 test("model selection paths contracts", async () => {
   const extendedPath = "\\\\?\\C:\\Models\\" + "deep\\".repeat(70) + "a.gguf";

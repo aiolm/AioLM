@@ -1,23 +1,23 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { I18nProvider } from '../../shared/i18n/i18n';
-import { defaultPreferences, savePreferences } from '../../shared/config/preferences';
-import { getTaskSnapshot, registerTask, removeTask } from '../../shared/state/taskRegistry';
-import { createTestStore } from '../../testing/appStore';
-import * as api from '../../shared/api/index';
-import * as modelApi from '../../shared/api/models';
-import { IpcError } from '../../shared/api/ipcError';
+import { I18nProvider } from '@/shared/i18n/i18n';
+import { defaultPreferences, savePreferences } from '@/shared/config/preferences';
+import { getTaskSnapshot, registerTask, removeTask } from '@/shared/state/taskRegistry';
+import { createTestStore } from '@/testing/appStore';
+import * as api from '@/shared/api/index';
+import * as modelApi from '@/shared/api/models';
+import { IpcError } from '@/shared/api/ipcError';
 import ModelsPanel from './Models';
 
-vi.mock('../model-settings/ModelSettingsProvider', () => ({ useModelSettings: () => null, MANAGE_MODEL_RUNTIMES: 'synthetic-manage-runtimes' }));
-vi.mock('../../shared/api/index', async importOriginal => ({
-  ...await importOriginal<typeof import('../../shared/api/index')>(),
+vi.mock('@/shared/state/modelSettingsContext', async (importOriginal) => ({ ...await importOriginal<typeof import('@/shared/state/modelSettingsContext')>(), useModelSettings: () => null }));
+vi.mock('@/shared/api/index', async importOriginal => ({
+  ...await importOriginal<typeof import('@/shared/api/index')>(),
   isNativeRuntimeAvailable: vi.fn(() => false),
   listModels: vi.fn(async () => ({ models: [{ name: 'next.gguf', path: 'models/next.gguf', size_mb: 1, is_vision: false }], truncated: false })),
   sessionList: vi.fn(async () => []),
 }));
 
-vi.mock('../../shared/api/models', async importOriginal => ({
+vi.mock('@/shared/api/models', async importOriginal => ({
   ...await importOriginal<typeof modelApi>(),
   hfCheckModelUpdates: vi.fn(async () => []),
 }));

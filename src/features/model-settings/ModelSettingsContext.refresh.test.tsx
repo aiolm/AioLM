@@ -1,11 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { createTestStore } from '../../testing/appStore';
-import type { ModelSettingsDialogProps } from './ModelSettingsDialog';
+import { createTestStore } from '@/testing/appStore';
+import type { ModelSettingsDialogProps } from './components/ModelSettingsDialog';
 
-vi.mock('../../shared/api/index', () => ({ isNativeRuntimeAvailable: () => false }));
-vi.mock('../../shared/i18n/i18n', () => ({ useI18n: () => ({ locale: 'en' }) }));
-vi.mock('./ModelSettingsDialog', () => ({ default: ({ open, initialConfig, onClose }: ModelSettingsDialogProps) => open
+vi.mock('@/shared/api/index', () => ({ isNativeRuntimeAvailable: () => false }));
+vi.mock('@/shared/i18n/i18n', () => ({ useI18n: () => ({ locale: 'en' }) }));
+vi.mock('./components/ModelSettingsDialog', () => ({ default: ({ open, initialConfig, onClose }: ModelSettingsDialogProps) => open
   ? <div role="dialog" aria-label="Model settings"><output>{initialConfig.active_model}</output><button onClick={onClose}>Close editor</button></div>
   : null }));
 

@@ -1,14 +1,14 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { pickModelsDir } from '../../shared/api';
-import { defaultPreferences } from '../../shared/config/preferences';
-import { I18nProvider } from '../../shared/i18n/i18n';
-import InitialSurface from '../../shared/ui/InitialSurface';
-import { trackInitialRead } from '../../shared/ui/initialLayout';
+import { pickModelsDir } from '@/shared/api';
+import { defaultPreferences } from '@/shared/config/preferences';
+import { I18nProvider } from '@/shared/i18n/i18n';
+import InitialSurface from '@/shared/components/feedback/InitialSurface';
+import { trackInitialRead } from '@/shared/api/initialLayout';
 import Onboarding from './Onboarding';
 
-vi.mock('../../shared/api', () => ({ pickModelsDir: vi.fn() }));
+vi.mock('@/shared/api', () => ({ pickModelsDir: vi.fn() }));
 
 const complete = vi.fn();
 function mount() {

@@ -1,22 +1,22 @@
 import { Component, StrictMode, type ReactNode } from 'react';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createTestStore as createBaseTestStore } from '../../testing/appStore';
-import { defined } from '../../testing/assertDefined';
-import type { AppConfig, SessionDefinition, SessionStatus } from '../../shared/api/types';
-import type { preflightLaunch } from '../../shared/api';
-import type { AppStore } from '../../shared/state/store';
-import { executionConfig, executionSettings, settingsForSession } from '../../shared/config/executionSettings';
-import { sessionConfig, notifySessionStatusChanged, SESSION_STATUS_CHANGED_EVENT } from '../../shared/runtime/sessionUtils';
-import { registerSessionActivityCancel, setSessionActivity } from '../../shared/state/sessionActivity';
-import type { ModelSettingsDialogProps } from './ModelSettingsDialog';
+import { createTestStore as createBaseTestStore } from '@/testing/appStore';
+import { defined } from '@/testing/assertDefined';
+import type { AppConfig, SessionDefinition, SessionStatus } from '@/shared/api/types';
+import type { preflightLaunch } from '@/shared/api';
+import type { AppStore } from '@/shared/state/store';
+import { executionConfig, executionSettings, settingsForSession } from '@/shared/config/executionSettings';
+import { sessionConfig, notifySessionStatusChanged, SESSION_STATUS_CHANGED_EVENT } from '@/shared/runtime/sessionUtils';
+import { registerSessionActivityCancel, setSessionActivity } from '@/shared/state/sessionActivity';
+import type { ModelSettingsDialogProps } from './components/ModelSettingsDialog';
 import { ModelSettingsProvider, useModelSettings, type ModelSettingsContext, type ModelSettingsRequest } from './ModelSettingsProvider';
-import { applySettingsProfile, captureProfile, defaultSettingsProfile, deleteSettingsProfile, emptyProfileLibrary, ensureProfileLibrary, materializeProfileApplication, profileSettingsSnapshot, profileTargetKey, setDefaultSettingsProfile } from '../../shared/config/settingsProfiles';
-import { profileLibraryConfigPatch, requestProfileFromApplication, SettingsDeliveryError, type ProfileCommitResult, type ProfileEditorResult } from './profiles/profileEditor';
-import { createConfigSaveQueue } from '../../shared/state/configSaveQueue';
-import { getTaskSnapshot, removeTask } from '../../shared/state/taskRegistry';
-import { lastModelLaunchRequest, readLastModelLaunch } from '../../shared/state/lastModelLaunch';
-import TaskStrip from '../../shared/ui/TaskStrip';
+import { applySettingsProfile, captureProfile, defaultSettingsProfile, deleteSettingsProfile, emptyProfileLibrary, ensureProfileLibrary, materializeProfileApplication, profileSettingsSnapshot, profileTargetKey, setDefaultSettingsProfile } from '@/shared/config/profiles/settingsProfiles';
+import { profileLibraryConfigPatch, requestProfileFromApplication, SettingsDeliveryError, type ProfileCommitResult, type ProfileEditorResult } from '@/shared/config/profiles/profileEditor';
+import { createConfigSaveQueue } from '@/shared/state/configSaveQueue';
+import { getTaskSnapshot, removeTask } from '@/shared/state/taskRegistry';
+import { lastModelLaunchRequest, readLastModelLaunch } from '@/shared/state/lastModelLaunch';
+import TaskStrip from '@/shared/components/tasks/TaskStrip';
 
 const mocks = vi.hoisted(() => ({
   dialog: null as ModelSettingsDialogProps | null, native: false, renders: 0, locale: 'en',
@@ -24,13 +24,13 @@ const mocks = vi.hoisted(() => ({
   sessionStart: vi.fn(), sessionStop: vi.fn(), applyRequestSettings: vi.fn(),
 }));
 
-vi.mock('./ModelSettingsDialog', () => ({ default: (props: ModelSettingsDialogProps) => {
+vi.mock('./components/ModelSettingsDialog', () => ({ default: (props: ModelSettingsDialogProps) => {
   mocks.dialog = props;
   mocks.renders += 1;
   return <div data-testid="settings-dialog" />;
 } }));
-vi.mock('../../shared/i18n/i18n', () => ({ useI18n: () => ({ locale: mocks.locale, t: (key: string) => key }) }));
-vi.mock('../../shared/api/index', () => ({
+vi.mock('@/shared/i18n/i18n', () => ({ useI18n: () => ({ locale: mocks.locale, t: (key: string) => key }) }));
+vi.mock('@/shared/api/index', () => ({
   isNativeRuntimeAvailable: () => mocks.native,
   sessionList: mocks.sessionList, serverStatus: mocks.serverStatus,
   normalizeSessionList: (value: SessionStatus[]) => value,

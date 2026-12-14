@@ -1,11 +1,11 @@
 import { StrictMode, useEffect, useState, type ReactNode } from "react";
-import { migrationPaths } from "../shared/api/desktop";
-import { errorMessage } from "../shared/api/errors";
-import { isNativeRuntimeAvailable } from "../shared/api/transport";
-import { normalizeDisplayText } from "../shared/lib/displayPaths";
-import { migrateBrowserStorage, type MigratedPath } from "../shared/storage/storageMigration";
-import InitialSurface, { SurfaceLoading } from "../shared/ui/InitialSurface";
-import TitleBar from "./TitleBar";
+import { migrationPaths } from "@/shared/api/desktop";
+import { errorMessage } from "@/shared/api/errors";
+import { isNativeRuntimeAvailable } from "@/shared/api/transport";
+import { normalizeDisplayText } from "@/shared/lib/displayPaths";
+import { migrateBrowserStorage, type MigratedPath } from "@/shared/storage/storageMigration";
+import InitialSurface, { SurfaceLoading } from "@/shared/components/feedback/InitialSurface";
+import TitleBar from "./components/TitleBar";
 
 // Bootstrap cannot load the normal catalogs or preferences before migration.
 const copy = {
@@ -69,17 +69,17 @@ export default function Bootstrap() {
 
       const [{ default: App }, { default: ErrorBoundary }, { preferences, i18nModule }, { applyTheme }, { applyTypography }] = await Promise.all([
         import("./App"),
-        import("../shared/ui/ErrorBoundary"),
+        import("@/shared/components/feedback/ErrorBoundary"),
         Promise.all([
-          import("../shared/i18n/i18n"),
-          import("../shared/config/preferences"),
+          import("@/shared/i18n/i18n"),
+          import("@/shared/config/preferences"),
         ]).then(async ([i18nMod, { loadPreferences }]) => {
           const prefs = loadPreferences(i18nMod.detectLocale?.());
           await i18nMod.loadLocale(prefs.locale);
           return { preferences: prefs, i18nModule: i18nMod };
         }),
-        import("../shared/config/theme"),
-        import("../shared/config/typography"),
+        import("@/shared/config/theme"),
+        import("@/shared/config/typography"),
       ]);
       const { I18nProvider } = i18nModule;
       applyTheme(preferences.theme);

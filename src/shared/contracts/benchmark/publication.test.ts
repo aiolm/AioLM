@@ -2,11 +2,11 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { BenchmarkPublicationRequest } from '@aiolm/benchmark-contracts';
-import { createPublicationController, type PublicationNative } from '../../sharing/publicationController.ts';
-import { createBenchmarkOutbox, type BenchmarkOutboxStore, type MeasurementActivity, type QueuedBenchmark } from '../../sharing/outbox.ts';
+import { createPublicationController, type PublicationNative } from '@/features/bench/lib/sharing/publicationController.ts';
+import { createBenchmarkOutbox, type BenchmarkOutboxStore, type MeasurementActivity, type QueuedBenchmark } from '@/features/bench/lib/sharing/outbox.ts';
 import { createPublicationBody, parseStoredPublicationBody } from './publication.ts';
 import { toPublicBenchmark } from './publicBenchmark.ts';
-import { servingBenchmark } from '../../../testing/servingBenchmark.ts';
+import { servingBenchmark } from '@/testing/servingBenchmark.ts';
 
 const submissionId = '00000000-0000-4000-8000-000000000001';
 const benchmarkFixture = toPublicBenchmark(servingBenchmark(), submissionId);

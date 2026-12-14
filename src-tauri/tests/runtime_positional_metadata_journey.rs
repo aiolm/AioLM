@@ -14,8 +14,8 @@
 use aiolm_lib::{
     providers::{
         self,
-        runtime_help::HelpService,
-        runtime_help_store, runtime_metadata,
+        runtime_help::{self, HelpService},
+        runtime_metadata,
         runtime_options::{Certainty, ManagedBinding, OptionDefinition, Source},
         runtime_schema::{self, ConfirmedSyntax, HelpState, REDACTED},
     },
@@ -223,7 +223,7 @@ fn discover_engine_help(root: &Path, cfg: &AppConfig, runtime: &str) -> (String,
     .map(String::from)
     .to_vec();
     let command = runtime_schema::help_command(cfg, &request).unwrap();
-    let (report, descriptor) = runtime_help_store::discover_persist_describe(
+    let (report, descriptor) = runtime_help::store::discover_persist_describe(
         &HelpService::default(),
         root,
         "positional-owner",
@@ -551,7 +551,7 @@ async fn python_journey(home: &Path) {
     // The actual argparse help through the same entry prefix.
     let request = runtime_schema::help_target(&root, &cfg).unwrap().request;
     let command = runtime_schema::help_command(&cfg, &request).unwrap();
-    let (report, descriptor) = runtime_help_store::discover_persist_describe(
+    let (report, descriptor) = runtime_help::store::discover_persist_describe(
         &HelpService::default(),
         &root,
         "interpreter",

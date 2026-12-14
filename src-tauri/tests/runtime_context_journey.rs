@@ -3,8 +3,7 @@
 use aiolm_lib::{
     providers::{
         self,
-        runtime_help::HelpService,
-        runtime_help_store,
+        runtime_help::{self, HelpService},
         runtime_schema::{self, HelpRequest},
     },
     AppConfig,
@@ -78,7 +77,7 @@ async fn accepted_execution_context_survives_a_different_app_launcher_directory(
         scope: vec![],
     };
     let command = runtime_schema::help_command(&cfg, &request).unwrap();
-    let (_, descriptor) = runtime_help_store::discover_persist_describe(
+    let (_, descriptor) = runtime_help::store::discover_persist_describe(
         &HelpService::default(),
         &root,
         "context",
@@ -136,7 +135,7 @@ async fn accepted_execution_context_survives_a_different_app_launcher_directory(
     };
     let accept = |request: &HelpRequest| {
         let command = runtime_schema::help_command(&cfg, request).unwrap();
-        let (_, descriptor) = runtime_help_store::discover_persist_describe(
+        let (_, descriptor) = runtime_help::store::discover_persist_describe(
             &HelpService::default(),
             &root,
             "context",

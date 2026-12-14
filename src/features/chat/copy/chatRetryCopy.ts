@@ -1,6 +1,6 @@
-import type { Locale } from '../../../shared/i18n/i18nCatalog';
-import type { ChatRetryUnavailableReason } from '../../../shared/api/conversationTypes'
-import type { RetryToolsState } from '../send/chatRetryTools';
+import type { Locale } from '@/shared/i18n/i18nCatalog';
+import type { ChatRetryUnavailableReason } from '@/shared/api/types/conversations'
+import type { RetryToolsState } from '../lib/send/chatRetryTools';
 
 type ReplyState = 'stoppedEmpty' | 'failedEmpty' | 'toolCancelled' | 'toolFailed';
 

@@ -1,20 +1,20 @@
 import { useRef, useState } from 'react';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as api from '../../shared/api/index';
-import { IpcError } from '../../shared/api/ipcError';
-import type { AppConfig, ModelDeletionPlan } from '../../shared/api/types';
-import { loadPreferences, savePreferences } from '../../shared/config/preferences';
-import type { AppStore } from '../../shared/state/store';
-import { createConfigSaveQueue, type ConfigSaveOptions } from '../../shared/state/configSaveQueue';
-import { I18nProvider } from '../../shared/i18n/i18n';
-import { testConfig } from '../../testing/appStore';
-import { getTaskSnapshot, registerTask, removeTask } from '../../shared/state/taskRegistry';
-import { defined } from '../../testing/assertDefined';
+import * as api from '@/shared/api/index';
+import { IpcError } from '@/shared/api/ipcError';
+import type { AppConfig, ModelDeletionPlan } from '@/shared/api/types';
+import { loadPreferences, savePreferences } from '@/shared/config/preferences';
+import type { AppStore } from '@/shared/state/store';
+import { createConfigSaveQueue, type ConfigSaveOptions } from '@/shared/state/configSaveQueue';
+import { I18nProvider } from '@/shared/i18n/i18n';
+import { testConfig } from '@/testing/appStore';
+import { getTaskSnapshot, registerTask, removeTask } from '@/shared/state/taskRegistry';
+import { defined } from '@/testing/assertDefined';
 import ModelsPanel from './Models';
 
-vi.mock('../../shared/api/index', async importOriginal => ({
-  ...await importOriginal<typeof import('../../shared/api/index')>(),
+vi.mock('@/shared/api/index', async importOriginal => ({
+  ...await importOriginal<typeof import('@/shared/api/index')>(),
   isNativeRuntimeAvailable: vi.fn(() => true),
   listModels: vi.fn(), cancelModelScan: vi.fn(async () => undefined),
   sessionList: vi.fn(async () => []), deleteModel: vi.fn(), modelDeletionPlan: vi.fn(),
@@ -227,7 +227,7 @@ describe('model deletion beside downloads', () => {
   });
 
   it('translates active update and download deletion refusals', async () => {
-    const { deletionRefusal } = await import('./modelDeletionCopy');
+    const { deletionRefusal } = await import('./copy/modelDeletionCopy');
     expect(deletionRefusal('wait for the active model update to finish before deleting this model', 'en'))
       .toBe('Wait for the active model update to finish before deleting this model.');
     expect(deletionRefusal('wait for the active model update to finish before deleting this model', 'ko'))

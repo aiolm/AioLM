@@ -193,7 +193,7 @@ pub(crate) async fn device_profile() -> Result<DeviceReport, AppError> {
         DeviceReport {
             profile,
             backends,
-            system_memory_bytes: crate::hardware_memory::system_memory_bytes(),
+            system_memory_bytes: crate::hardware::memory::system_memory_bytes(),
         }
     })
     .await

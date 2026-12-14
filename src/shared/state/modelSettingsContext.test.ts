@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { testConfig } from '../../testing/appStore';
+import { testConfig } from '@/testing/appStore';
 import { sessionConfig } from '../runtime/sessionUtils';
 import { modelChoiceRequest } from './modelSettingsContext';
 

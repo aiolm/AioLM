@@ -12,8 +12,7 @@ use aiolm_lib::{
             ArgBinding, AuthBinding, DraftHelp, EntrypointDraft, EntrypointHelp, ProcessSpec,
             ServingProtocol,
         },
-        runtime_help::HelpService,
-        runtime_help_store::{self, Baseline},
+        runtime_help::{self, store::Baseline, HelpService},
         runtime_schema::{self, HelpRequest},
     },
     server, AppConfig, ErrBuf,
@@ -125,7 +124,7 @@ async fn register_entry(
     let root = providers::registry::root();
     let provisional = providers::registry::provisional_manifest(&entry)?;
     let command = runtime_schema::manifest_help_command(&provisional, &request)?;
-    let (_, descriptor) = runtime_help_store::discover_against(
+    let (_, descriptor) = runtime_help::store::discover_against(
         &HelpService::default(),
         &root,
         "owner",

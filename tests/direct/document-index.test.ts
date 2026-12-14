@@ -1,9 +1,9 @@
 // @vitest-environment node
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { boundedIndexRecords, documentFingerprint, indexRecordForChunks, mergeCachedVectors, type DocumentIndexRecord } from "../../src/features/chat/context/documentIndex.ts";
-import type { DocumentAttachment } from "../../src/shared/api/mediaTypes.ts";
-import type { DocumentChunk } from "../../src/features/chat/chatTypes.ts";
+import { boundedIndexRecords, documentFingerprint, indexRecordForChunks, mergeCachedVectors, type DocumentIndexRecord } from "../../src/features/chat/lib/context/documentIndex.ts";
+import type { DocumentAttachment } from "../../src/shared/api/types/media.ts";
+import type { DocumentChunk } from "../../src/features/chat/lib/chatTypes.ts";
 import { defined } from "../../src/testing/assertDefined.ts";
 
 test("document index contracts", async () => {

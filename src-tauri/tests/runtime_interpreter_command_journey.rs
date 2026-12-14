@@ -17,8 +17,7 @@ use aiolm_lib::{
     providers::{
         self,
         options::CommandSyntax,
-        runtime_help::HelpService,
-        runtime_help_store,
+        runtime_help::{self, HelpService},
         runtime_options::ManagedBinding,
         runtime_ordered::{self, OrderEntry, SavedOrder, ORDER_KEY},
         runtime_schema::{self, ConfirmedSyntax},
@@ -134,7 +133,7 @@ async fn a_real_interpreter_command_interleaves_mapped_positionals_in_slot_order
     let request = runtime_schema::help_target(&root, &cfg).unwrap().request;
     assert_eq!(request.scope, vec!["serve", "api"]);
     let command = runtime_schema::help_command(&cfg, &request).unwrap();
-    let (report, descriptor) = runtime_help_store::discover_persist_describe(
+    let (report, descriptor) = runtime_help::store::discover_persist_describe(
         &HelpService::default(),
         &root,
         "interpreter",
@@ -434,7 +433,7 @@ async fn simple_entry(
     let root = providers::registry::root();
     let request = runtime_schema::help_target(&root, cfg).unwrap().request;
     let command = runtime_schema::help_command(cfg, &request).unwrap();
-    let (_, descriptor) = runtime_help_store::discover_persist_describe(
+    let (_, descriptor) = runtime_help::store::discover_persist_describe(
         &HelpService::default(),
         &root,
         runtime,

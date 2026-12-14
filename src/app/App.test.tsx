@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { findTaskBlockingTabLeave } from "./App";
-import type { AppTask } from "../shared/state/taskRegistry";
+import type { AppTask } from "@/shared/state/taskRegistry";
 
 function task(overrides: Partial<AppTask> = {}): AppTask {
   return {

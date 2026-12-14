@@ -2,28 +2,28 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vite
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
 import ChatPanel from "./Chat";
-import { I18nProvider } from "../../shared/i18n/i18n";
-import { chatText } from "../../shared/i18n/chatI18n";
-import * as api from "../../shared/api/index";
-import { IpcError } from "../../shared/api/ipcError";
-import type { AppStore } from "../../shared/state/store";
-import { SESSION_STATUS_CHANGED_EVENT, sessionConfig } from "../../shared/runtime/sessionUtils";
-import { sessionHasActivity } from "../../shared/state/sessionActivity";
-import { useModelSettings } from "../model-settings/ModelSettingsProvider";
-import { createTestStore } from "../../testing/appStore";
-import { defined } from "../../testing/assertDefined";
-import { useSessionPolling } from "../../shared/hooks/useSessionPolling";
-import { captureProfile, defaultSettingsProfile, emptyProfileLibrary, materializeProfileApplication, profileTargetKey } from "../../shared/config/settingsProfiles";
-import { loadChatWorkspace, saveChatWorkspace } from "./history/chatHistory";
-import { createChatThread } from "./history/chatWorkspace";
-import type { ChatRetrySnapshot } from "../../shared/api/conversationTypes";
+import { I18nProvider } from "@/shared/i18n/i18n";
+import { chatText } from "@/shared/i18n/chatI18n";
+import * as api from "@/shared/api/index";
+import { IpcError } from "@/shared/api/ipcError";
+import type { AppStore } from "@/shared/state/store";
+import { SESSION_STATUS_CHANGED_EVENT, sessionConfig } from "@/shared/runtime/sessionUtils";
+import { sessionHasActivity } from "@/shared/state/sessionActivity";
+import { useModelSettings } from "@/shared/state/modelSettingsContext";
+import { createTestStore } from "@/testing/appStore";
+import { defined } from "@/testing/assertDefined";
+import { useSessionPolling } from "@/shared/hooks/useSessionPolling";
+import { captureProfile, defaultSettingsProfile, emptyProfileLibrary, materializeProfileApplication, profileTargetKey } from "@/shared/config/profiles/settingsProfiles";
+import { loadChatWorkspace, saveChatWorkspace } from "./lib/history/chatHistory";
+import { createChatThread } from "./lib/history/chatWorkspace";
+import type { ChatRetrySnapshot } from "@/shared/api/types/conversations";
 import { chatQueueCopy } from "./copy/chatQueueCopy";
-import { getTaskSnapshot, removeTask } from '../../shared/state/taskRegistry';
-import { chooseThreadMenuItem } from './sidebar/sidebarTestUtils';
+import { getTaskSnapshot, removeTask } from '@/shared/state/taskRegistry';
+import { chooseThreadMenuItem } from './components/sidebar/sidebarTestUtils';
 
-vi.mock("../model-settings/ModelSettingsProvider", () => ({ useModelSettings: vi.fn(() => null) }));
+vi.mock("@/shared/state/modelSettingsContext", async (importOriginal) => ({ ...await importOriginal<typeof import("@/shared/state/modelSettingsContext")>(), useModelSettings: vi.fn(() => null) }));
 
-vi.mock("../../shared/api/index", () => ({
+vi.mock("@/shared/api/index", () => ({
   isNativeRuntimeAvailable: vi.fn(() => false),
   pickAttachment: vi.fn(),
   readDocumentText: vi.fn(),

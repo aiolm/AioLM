@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import * as api from "../../shared/api/index";
-import { I18nProvider } from "../../shared/i18n/i18n";
-import { createTestStore } from "../../testing/appStore";
+import * as api from "@/shared/api/index";
+import { I18nProvider } from "@/shared/i18n/i18n";
+import { createTestStore } from "@/testing/appStore";
 import McpPanel from "./Mcp";
 
-vi.mock("../../shared/api/index", () => ({
+vi.mock("@/shared/api/index", () => ({
   mcpListServers: vi.fn(), mcpSaveServer: vi.fn(), mcpListTools: vi.fn(), mcpCallTool: vi.fn(),
 }));
 

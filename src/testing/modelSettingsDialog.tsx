@@ -1,17 +1,17 @@
 import { vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { I18nProvider, type Locale } from '../shared/i18n/i18n';
-import { modelSettingsCopy } from '../shared/i18n/modelSettingsCopy';
+import { I18nProvider, type Locale } from '@/shared/i18n/i18n';
+import { modelSettingsCopy } from '@/shared/i18n/copy/modelSettingsCopy';
 import { testConfig } from './appStore';
-import { ModelSettingsDialog, type ModelSettingsDialogProps } from '../features/model-settings/ModelSettingsDialog';
-import { providerOf, type AppConfig } from '../shared/api';
-import { applySettingsProfile, materializeProfileApplication } from '../shared/config/settingsProfiles';
-import { appliedProfile, mergeProfileEditor, profileLibraryConfigPatch } from '../features/model-settings/profiles/profileEditor';
+import { ModelSettingsDialog, type ModelSettingsDialogProps } from '@/features/model-settings/components/ModelSettingsDialog';
+import { providerOf, type AppConfig } from '@/shared/api';
+import { applySettingsProfile, materializeProfileApplication } from '@/shared/config/profiles/settingsProfiles';
+import { appliedProfile, mergeProfileEditor, profileLibraryConfigPatch } from '@/shared/config/profiles/profileEditor';
 import { effectiveSchema } from './effectiveSchema';
 
-vi.mock('../shared/api', async importOriginal => ({
-  ...await importOriginal<typeof import('../shared/api')>(),
+vi.mock('@/shared/api', async importOriginal => ({
+  ...await importOriginal<typeof import('@/shared/api')>(),
   providerRuntimeOptions: vi.fn(async () => []),
   providerOptionIssues: vi.fn(async () => []),
   providerOptionSchema: vi.fn(async () => effectiveSchema([])),

@@ -1,0 +1,100 @@
+import type { Dispatch, RefObject, SetStateAction } from 'react';
+import * as api from "@/shared/api/index";
+import { IpcError, isIpcErrorKind } from "@/shared/api/ipcError";
+import { useI18n } from "@/shared/i18n/i18n";
+import { notifySessionStatusChanged } from "@/shared/runtime/sessionUtils";
+import { sessionHasActivity } from "@/shared/state/sessionActivity";
+import type { AppStore } from "@/shared/state/store";
+import { finishTask, getTask, registerTask } from "@/shared/state/taskRegistry";
+import { prepareSessionProfile } from "@/shared/config/profiles/prepareSessionProfile";
+import { sameData } from '../hooks/useExecutionStore';
+type EditSnapshot = { selectedId: string; editing: api.SessionDefinition | null };
+interface SessionLoadOptions {
+  store: AppStore; cfg: api.AppConfig | null; t: ReturnType<typeof useI18n>['t'];
+  editing: api.SessionDefinition | null; hasUnsavedChanges: boolean;
+  currentEdit: RefObject<EditSnapshot>; currentSelection: RefObject<string>; currentLoad: RefObject<object | null>;
+  setBusyId: Dispatch<SetStateAction<string | null>>; setLoadingId: Dispatch<SetStateAction<string | null>>;
+  setFailure: Dispatch<SetStateAction<string | null>>;
+  setEditing: Dispatch<SetStateAction<api.SessionDefinition | null>>;
+  updateStatus: (id: string, update: (current: api.SessionStatus | undefined) => api.SessionStatus | undefined) => void;
+  refresh: () => Promise<void>;
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export async function loadSession(definition: api.SessionDefinition, { store, cfg, t, editing, hasUnsavedChanges, currentEdit, currentSelection, currentLoad, setBusyId, setLoadingId, setFailure, updateStatus, setEditing, refresh }: SessionLoadOptions) {
+    // Other sessions keep running, so only a reply on this session blocks the load.
+    if (sessionHasActivity(definition.id)) {
+      setFailure(t("ui.sessionActiveResponseLoad"));
+      return;
+    }
+    const runnableDefinition = definition;
+    if (!runnableDefinition.models.primary_model.trim()) {
+      setFailure(t("ui.sessionNoModel"));
+      return;
+    }
+    if (!cfg) return;
+    const editSnapshot = currentEdit.current;
+    const cleanEditor = editing?.id === runnableDefinition.id && !hasUnsavedChanges;
+    let launchConfig = store.getConfig?.() ?? cfg;
+    const loadOperation = {};
+    currentLoad.current = loadOperation;
+    const taskId = `session-load-${runnableDefinition.id}`;
+    let cancelRequested = false;
+    setBusyId(runnableDefinition.id);
+    setLoadingId(runnableDefinition.id);
+    setFailure(null);
+    updateStatus(runnableDefinition.id, () => ({
+      id: runnableDefinition.id,
+      name: runnableDefinition.name || runnableDefinition.id,
+      state: "starting",
+      model: runnableDefinition.models.primary_model,
+      mmproj: runnableDefinition.models.mmproj,
+      draft_model: runnableDefinition.models.draft_model,
+    }));
+    registerTask({
+      id: taskId,
+      kind: "other",
+      label: `${t("ui.sessionStart")}: ${runnableDefinition.name || runnableDefinition.id}`,
+      phase: t("ui.sessionStarting"),
+      interruptible: true,
+      cancel: async () => {
+        if (currentLoad.current !== loadOperation) return;
+        cancelRequested = true;
+        try { await api.sessionStop(runnableDefinition.id); }
+        catch (error) { if (currentLoad.current === loadOperation) throw error; }
+      },
+    });
+    try {
+      launchConfig = await prepareSessionProfile(store, runnableDefinition);
+      // Profile preparation persists resolved execution settings. Keep an untouched
+      // editor aligned with that save, while retaining user edits and later selections.
+      if (cleanEditor) {
+        const prepared = (store.getConfig?.() ?? store.cfg)?.sessions?.find(item => item.id === runnableDefinition.id);
+        if (prepared) setEditing(current => currentSelection.current === runnableDefinition.id
+          && sameData({ selectedId: runnableDefinition.id, editing: current }, editSnapshot) ? structuredClone(prepared) : current);
+      }
+      if (cancelRequested || getTask(taskId)?.state !== 'running') throw new IpcError('cancelled', 'Session load cancelled.');
+      const loaded = await api.sessionStart(runnableDefinition.id, launchConfig);
+      notifySessionStatusChanged();
+      updateStatus(loaded.id, () => loaded);
+      finishTask(taskId, "completed");
+    } catch (error) {
+      const message = errorText(error);
+      // Native failures and the local pre-handoff cancellation share a typed kind.
+      const cancelled = isIpcErrorKind(error, 'cancelled');
+      if (cancelled) {
+        finishTask(taskId, "cancelled");
+      } else {
+        setFailure(message);
+        finishTask(taskId, "failed", message);
+      }
+    } finally {
+      if (currentLoad.current === loadOperation) currentLoad.current = null;
+      setBusyId(null);
+      setLoadingId(null);
+      await refresh();
+    }
+}

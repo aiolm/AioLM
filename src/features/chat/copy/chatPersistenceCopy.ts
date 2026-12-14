@@ -1,4 +1,4 @@
-import type { Locale } from '../../../shared/i18n/i18nCatalog';
+import type { Locale } from '@/shared/i18n/i18nCatalog';
 
 export const chatPersistenceCopy: Record<Locale, { failed: string; retry: string }> = {
   en: {

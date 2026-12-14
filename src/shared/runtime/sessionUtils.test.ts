@@ -10,7 +10,7 @@ import {
   sessionDefinitionFromStatus,
   toggleGpuSelection,
 } from "./sessionUtils";
-import { defined } from "../../testing/assertDefined";
+import { defined } from "@/testing/assertDefined";
 
 const placement: GpuPlacement = {
   gpu_ids: ["gpu-a", "gpu-b"],

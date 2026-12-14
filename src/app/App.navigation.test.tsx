@@ -1,20 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { use } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { I18nProvider } from "../shared/i18n/i18n";
-import { createTestStore } from "../testing/appStore";
-import type { AppStore } from "../shared/state/store";
+import { I18nProvider } from "@/shared/i18n/i18n";
+import { createTestStore } from "@/testing/appStore";
+import type { AppStore } from "@/shared/state/store";
 import App from "./App";
-import * as api from "../shared/api/index";
-import * as sessionLoad from "../features/models/sessionLoad";
-import { finishTask, getTaskSnapshot, registerTask, removeTask, updateTask } from "../shared/state/taskRegistry";
-import { LocalTaskCancelButton } from "../shared/ui/TaskCancellation";
-import { resetPendingDownloadsStoreForTests } from "../shared/state/pendingDownloadsStore";
-import { setSessionActivity } from "../shared/state/sessionActivity";
-import type { ModelSettingsDialogProps } from "../features/model-settings/ModelSettingsDialog";
-import type { ViewId } from "../shared/types/navigation";
-import { CHAT_WORKSPACE_KEY } from "../features/chat/history/chatHistory";
-import { saveLastModelLaunch } from "../shared/state/lastModelLaunch";
+import * as api from "@/shared/api/index";
+import * as sessionLoad from "@/features/models/lib/sessionLoad";
+import { finishTask, getTaskSnapshot, registerTask, removeTask, updateTask } from "@/shared/state/taskRegistry";
+import { LocalTaskCancelButton } from "@/shared/components/tasks/TaskCancellation";
+import { resetPendingDownloadsStoreForTests } from "@/shared/state/pendingDownloadsStore";
+import { setSessionActivity } from "@/shared/state/sessionActivity";
+import type { ModelSettingsDialogProps } from "@/features/model-settings/components/ModelSettingsDialog";
+import type { ViewId } from "@/shared/types/navigation";
+import { CHAT_WORKSPACE_KEY } from "@/features/chat/lib/history/chatHistory";
+import { saveLastModelLaunch } from "@/shared/state/lastModelLaunch";
 
 let store: AppStore;
 let showBenchmarkCancel = false;
@@ -24,25 +24,25 @@ const onboardingLoad = vi.hoisted(() => ({
   started: vi.fn(),
   wait: null as Promise<void> | null,
 }));
-vi.mock("../features/onboarding/Onboarding", async importOriginal => {
+vi.mock("@/features/onboarding/Onboarding", async importOriginal => {
   onboardingLoad.started();
   if (onboardingLoad.wait) await onboardingLoad.wait;
-  return importOriginal<typeof import("../features/onboarding/Onboarding")>();
+  return importOriginal<typeof import("@/features/onboarding/Onboarding")>();
 });
-vi.mock("../shared/state/store", () => ({ useAppStore: () => store }));
+vi.mock("@/shared/state/store", () => ({ useAppStore: () => store }));
 let dashboardRenders = 0;
-vi.mock("../features/dashboard/Dashboard", () => ({ default: () => { dashboardRenders += 1; return <div data-testid="dashboard-panel">Dashboard overview</div>; } }));
-vi.mock("../features/chat/Chat", () => ({ default: ({ threadRequest }: { threadRequest?: { id: string; revision: number } | null }) => <input aria-label="Conversation draft" data-thread-id={threadRequest?.id ?? ""} /> }));
-vi.mock("../features/models/Models", () => ({ default: () => <p>Model library</p> }));
-vi.mock('../features/models/ModelWorkspace', () => ({ default: ({ section }: { section: { id: string } }) => <><p>Model library</p>{section.id === 'tuning' && <p>Parameter form</p>}{section.id === 'profiles' && <p>Saved profiles</p>}</> }));
-vi.mock("../features/runtimes/Runtimes", () => ({ default: ({ onOpenProfiles, engineRequest }: { onOpenProfiles: () => void; engineRequest?: { provider?: string; revision: number } }) => <button data-engine-provider={engineRequest?.provider ?? ""} onClick={onOpenProfiles}>Saved runtime settings</button> }));
-vi.mock("../features/discover/Discover", () => ({ default: () => <p>Discover content</p> }));
-vi.mock("../features/developer/Developer", () => ({ default: ({ onNavigate }: { onNavigate?: (view: ViewId) => void }) => <><p>API server content</p><button onClick={() => onNavigate?.("models")}>Load a model</button></> }));
-vi.mock("../features/bench/Bench", () => ({ default: function Bench() {
+vi.mock("@/features/dashboard/Dashboard", () => ({ default: () => { dashboardRenders += 1; return <div data-testid="dashboard-panel">Dashboard overview</div>; } }));
+vi.mock("@/features/chat/Chat", () => ({ default: ({ threadRequest }: { threadRequest?: { id: string; revision: number } | null }) => <input aria-label="Conversation draft" data-thread-id={threadRequest?.id ?? ""} /> }));
+vi.mock("@/features/models/Models", () => ({ default: () => <p>Model library</p> }));
+vi.mock('@/features/models/ModelWorkspace', () => ({ default: ({ section }: { section: { id: string } }) => <><p>Model library</p>{section.id === 'tuning' && <p>Parameter form</p>}{section.id === 'profiles' && <p>Saved profiles</p>}</> }));
+vi.mock("@/features/runtimes/Runtimes", () => ({ default: ({ onOpenProfiles, engineRequest }: { onOpenProfiles: () => void; engineRequest?: { provider?: string; revision: number } }) => <button data-engine-provider={engineRequest?.provider ?? ""} onClick={onOpenProfiles}>Saved runtime settings</button> }));
+vi.mock("@/features/discover/Discover", () => ({ default: () => <p>Discover content</p> }));
+vi.mock("@/features/developer/Developer", () => ({ default: ({ onNavigate }: { onNavigate?: (view: ViewId) => void }) => <><p>API server content</p><button onClick={() => onNavigate?.("models")}>Load a model</button></> }));
+vi.mock("@/features/bench/Bench", () => ({ default: function Bench() {
   if (benchmarkLoading) use(benchmarkLoading);
   return <><input aria-label="Benchmark result" />{showBenchmarkCancel && <LocalTaskCancelButton taskId="performance-benchmark-active" onClick={cancelBenchmark}>Cancel benchmark</LocalTaskCancelButton>}</>;
 } }));
-vi.mock("../features/model-settings/ModelSettingsDialog", () => ({ default: ({ open, mode, initialConfig, initialSection, freshSelection, requireModelSelection, onClose }: ModelSettingsDialogProps) => open ? <div role="dialog" aria-label="Model settings editor" data-mode={mode} data-fresh={freshSelection ? "true" : undefined}><p>{initialSection ?? "model"}</p><input aria-label="Editor model" value={requireModelSelection ? '' : initialConfig.active_model} readOnly /><button onClick={onClose}>Close editor</button></div> : null }));
+vi.mock("@/features/model-settings/components/ModelSettingsDialog", () => ({ default: ({ open, mode, initialConfig, initialSection, freshSelection, requireModelSelection, onClose }: ModelSettingsDialogProps) => open ? <div role="dialog" aria-label="Model settings editor" data-mode={mode} data-fresh={freshSelection ? "true" : undefined}><p>{initialSection ?? "model"}</p><input aria-label="Editor model" value={requireModelSelection ? '' : initialConfig.active_model} readOnly /><button onClick={onClose}>Close editor</button></div> : null }));
 
 function storedPreferenceValues(): unknown {
   const stored: unknown = JSON.parse(localStorage.getItem("aiolm-preferences")!);
@@ -858,7 +858,7 @@ describe("Workspace navigation", () => {
     vi.resetModules();
     const moduleLoaded = vi.fn();
     const reload = vi.fn();
-    vi.doMock("../features/onboarding/Onboarding", () => {
+    vi.doMock("@/features/onboarding/Onboarding", () => {
       moduleLoaded();
       throw new Error("Setup module unavailable");
     });
@@ -866,7 +866,7 @@ describe("Workspace navigation", () => {
     try {
       const [{ default: FreshApp }, { I18nProvider: FreshI18nProvider }] = await Promise.all([
         import("./App"),
-        import("../shared/i18n/i18n"),
+        import("@/shared/i18n/i18n"),
       ]);
       store = createTestStore({ onboarding_completed: false });
       const view = render(<FreshI18nProvider initialLocale="en"><FreshApp /></FreshI18nProvider>);
@@ -888,7 +888,7 @@ describe("Workspace navigation", () => {
       expect(store.updateConfig).not.toHaveBeenCalled();
       expect(localStorage.getItem('aiolm-preferences')).toBeNull();
     } finally {
-      vi.doUnmock("../features/onboarding/Onboarding");
+      vi.doUnmock("@/features/onboarding/Onboarding");
       vi.unstubAllGlobals();
     }
   });

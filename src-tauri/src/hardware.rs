@@ -9,6 +9,8 @@
 //! group results by device class without the payload ever carrying a hostname,
 //! serial number or user name.
 
+pub(crate) mod memory;
+
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 

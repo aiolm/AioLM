@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { toPublicBenchmark, validatePublicBenchmark } from './publicBenchmark';
-import { servingBenchmark } from '../../../testing/servingBenchmark';
+import { servingBenchmark } from '@/testing/servingBenchmark';
 
 const submissionId = '00000000-0000-4000-8000-000000000057';
 

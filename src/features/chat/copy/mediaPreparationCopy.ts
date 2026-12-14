@@ -1,4 +1,4 @@
-import type { Locale } from '../../../shared/i18n/i18nCatalog';
+import type { Locale } from '@/shared/i18n/i18nCatalog';
 
 interface Copy { label: string; audio: string; native: string; video: string; hint: string; transcript: string; frames: string; noAudio: string; loading: string; previewImage: string; closePreview: string }
 export const mediaPreparationCopy: Record<Locale, Copy> = {

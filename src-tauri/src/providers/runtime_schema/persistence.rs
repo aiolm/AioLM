@@ -10,7 +10,7 @@ pub(super) fn accepted_path(
     engine: &str,
     runtime: &str,
 ) -> Result<PathBuf, crate::error::AppError> {
-    Ok(runtime_help_store::snapshot_root(root, engine, runtime)?.join(ACCEPTED_FILE))
+    Ok(runtime_help::store::snapshot_root(root, engine, runtime)?.join(ACCEPTED_FILE))
 }
 
 pub fn load_accepted(
@@ -59,7 +59,7 @@ pub fn accept(
             "the runtime or its help command changed since this discovery; discover again",
         ));
     }
-    runtime_help_store::load_snapshot(root, &key.engine, &key.runtime, fingerprint)?.ok_or_else(
+    runtime_help::store::load_snapshot(root, &key.engine, &key.runtime, fingerprint)?.ok_or_else(
         || crate::error::AppError::not_found("discover this runtime's help before accepting it"),
     )?;
     let accepted = AcceptedHelp {
@@ -96,13 +96,13 @@ pub fn entrypoint_baseline(
     root: &Path,
     engine: &str,
     runtime: &str,
-) -> Result<runtime_help_store::Baseline, crate::error::AppError> {
+) -> Result<runtime_help::store::Baseline, crate::error::AppError> {
     match load_accepted(root, engine, runtime)? {
-        Some(accepted) => Ok(runtime_help_store::Baseline::Accepted(
-            runtime_help_store::load_snapshot(root, engine, runtime, &accepted.fingerprint)?
+        Some(accepted) => Ok(runtime_help::store::Baseline::Accepted(
+            runtime_help::store::load_snapshot(root, engine, runtime, &accepted.fingerprint)?
                 .map(Box::new),
         )),
-        None => Ok(runtime_help_store::Baseline::Latest),
+        None => Ok(runtime_help::store::Baseline::Latest),
     }
 }
 
@@ -111,7 +111,7 @@ pub(super) fn supplement_path(
     engine: &str,
     runtime: &str,
 ) -> Result<PathBuf, crate::error::AppError> {
-    Ok(runtime_help_store::snapshot_root(root, engine, runtime)?.join(SUPPLEMENT_FILE))
+    Ok(runtime_help::store::snapshot_root(root, engine, runtime)?.join(SUPPLEMENT_FILE))
 }
 
 fn valid_confirmation(syntax: &ConfirmedSyntax) -> bool {

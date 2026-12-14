@@ -1,4 +1,4 @@
-import type { ServingPerformanceBenchmarkRecord } from '../shared/api/benchmarkHistory';
+import type { ServingPerformanceBenchmarkRecord } from '@/shared/api/benchmarkHistory';
 
 /** Fresh-input streaming evidence with unreported usage and attached compute. */
 export function servingBenchmark(): ServingPerformanceBenchmarkRecord {

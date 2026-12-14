@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { buildMcpFunctionNames, formatMcpCommand, requiresToolApproval, validateMcpServerDraft } from "../../src/features/mcp/mcpUtils.ts";
+import { buildMcpFunctionNames, formatMcpCommand, requiresToolApproval, validateMcpServerDraft } from "../../src/features/mcp/lib/mcpUtils.ts";
 
 test("mcp utils contracts", async () => {
   assert.equal(validateMcpServerDraft({ name: "Filesystem", command: "npx", args: ["-y", "server"], enabled: true }), null);

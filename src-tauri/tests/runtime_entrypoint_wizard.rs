@@ -10,8 +10,7 @@ use aiolm_lib::{
             ArgBinding, AuthBinding, DraftHelp, EntrypointDraft, EntrypointHelp, ProcessSpec,
             ServingProtocol,
         },
-        runtime_help::HelpService,
-        runtime_help_store::{self, Baseline},
+        runtime_help::{self, store::Baseline, HelpService},
         runtime_schema::{self, HelpRequest, HelpState},
     },
     server, AppConfig, ErrBuf,
@@ -99,7 +98,7 @@ async fn explicit_entrypoint_registration_pins_reviewed_help_for_launch() {
     let command = runtime_schema::manifest_help_command(&provisional, &request).unwrap();
     assert!(command.artifacts.contains(&script));
     let root = providers::registry::root();
-    let (report, descriptor) = runtime_help_store::discover_against(
+    let (report, descriptor) = runtime_help::store::discover_against(
         &HelpService::default(),
         &root,
         "entry-owner",
@@ -306,7 +305,7 @@ async fn observe_post_registration_help_pin_failure(
     fault_entry.runtime_id = runtime.into();
     let provisional = providers::registry::provisional_manifest(&fault_entry).unwrap();
     let command = runtime_schema::manifest_help_command(&provisional, request).unwrap();
-    let (report, descriptor) = runtime_help_store::discover_against(
+    let (report, descriptor) = runtime_help::store::discover_against(
         &HelpService::default(),
         root,
         "entry-owner-pin-fault",
@@ -1284,7 +1283,7 @@ async fn binding_arity_observations() -> Result<Value, Box<dyn std::error::Error
         let provisional = registry::provisional_manifest(&entry)?;
         let command = runtime_schema::manifest_help_command(&provisional, &request)?;
         let service = HelpService::default();
-        let (report, descriptor) = runtime_help_store::discover_against(
+        let (report, descriptor) = runtime_help::store::discover_against(
             &service,
             &root,
             "binding-arity-owner",
@@ -1294,7 +1293,7 @@ async fn binding_arity_observations() -> Result<Value, Box<dyn std::error::Error
             &[],
             Baseline::Latest,
         )?;
-        let snapshot = runtime_help_store::load_snapshot(
+        let snapshot = runtime_help::store::load_snapshot(
             &root,
             engine.as_str(),
             &runtime,

@@ -1,5 +1,5 @@
-import type { SettingsProfileLibrary } from "../../config/settingsProfiles";
-import type { JsonObject } from "../../config/tuningValidation";
+import type { SettingsProfileLibrary } from "../../config/profiles/settingsProfiles";
+import type { JsonObject } from "../../config/tuning/tuningValidation";
 import type { ProviderId } from "../providers";
 import type { GpuPlacement, SessionDefinition } from "./sessions";
 

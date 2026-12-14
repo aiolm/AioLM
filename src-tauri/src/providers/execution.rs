@@ -243,7 +243,7 @@ fn help_flag(text: &str) -> Option<&str> {
 
 /// Option names and value counts from the installed llama-server `--help`,
 /// read the way `parseRuntimeHelp`/`describeServerOption` in
-/// `src/shared/config/serverOptions.ts` read it: b11617 prints each option's
+/// `src/shared/config/server-options/serverOptions.ts` read it: b11617 prints each option's
 /// names joined by `, ` and then its value hints, and aligns the description
 /// after two or more spaces.
 pub(super) fn llama_help_arity(help: &str) -> std::collections::HashMap<String, usize> {

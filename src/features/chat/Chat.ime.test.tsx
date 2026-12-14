@@ -1,16 +1,16 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ChatPanel from './Chat';
-import * as api from '../../shared/api/index';
-import { I18nProvider, type Locale } from '../../shared/i18n/i18n';
-import { chatText } from '../../shared/i18n/chatI18n';
-import { defaultPreferences } from '../../shared/config/preferences';
-import { createTestStore } from '../../testing/appStore';
-import { defined } from '../../testing/assertDefined';
+import * as api from '@/shared/api/index';
+import { I18nProvider, type Locale } from '@/shared/i18n/i18n';
+import { chatText } from '@/shared/i18n/chatI18n';
+import { defaultPreferences } from '@/shared/config/preferences';
+import { createTestStore } from '@/testing/appStore';
+import { defined } from '@/testing/assertDefined';
 
-vi.mock('../model-settings/ModelSettingsProvider', () => ({ useModelSettings: () => null }));
-vi.mock('../../shared/api/transport', () => ({ isNativeRuntimeAvailable: () => false }));
-vi.mock('../../shared/api/index', () => ({
+vi.mock('@/shared/state/modelSettingsContext', async (importOriginal) => ({ ...await importOriginal<typeof import('@/shared/state/modelSettingsContext')>(), useModelSettings: () => null }));
+vi.mock('@/shared/api/transport', () => ({ isNativeRuntimeAvailable: () => false }));
+vi.mock('@/shared/api/index', () => ({
   chatStream: vi.fn(), serverActivity: vi.fn(async () => undefined),
   sessionList: vi.fn(async () => []), normalizeSessionList: (value: unknown): unknown[] => Array.isArray(value) ? value : [],
   mcpListServers: vi.fn(async () => []), mcpListTools: vi.fn(async () => []),

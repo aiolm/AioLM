@@ -1,0 +1,135 @@
+import type { Locale } from "../i18nCatalog";
+
+/** Copy for the typography and notification preferences in Settings. */
+export interface PreferenceCopy {
+  appFont: string; appFontDesc: string;
+  codeFont: string; codeFontDesc: string;
+  fontDefault: string; fontSystem: string; fontSerif: string; codeFontDefault: string; codeFontSystem: string;
+  fontPreview: string; fontPreviewText: string;
+  lineSpacing: string; lineSpacingDesc: string;
+  lineSpacingCompact: string; lineSpacingNormal: string; lineSpacingRelaxed: string;
+  lineSpacingPreview: string; lineSpacingPreviewText: string;
+  busySubmit: string; busySubmitDesc: string; busySubmitQueue: string; busySubmitSteer: string;
+  expandReasoning: string; expandReasoningDesc: string;
+  notifications: string;
+  permission: string; permissionDesc: string;
+  statusChecking: string; statusGranted: string; statusDenied: string; statusDefault: string; statusUnavailable: string;
+  allow: string; checkAgain: string; sendTest: string;
+  deniedHelp: string; unavailableHelp: string; windowsHelp: string;
+  testSent: string; testNotAllowed: string; testFailed: string; requestFailed: string;
+  chatCategory: string; chatCategoryDesc: string;
+  downloadsCategory: string; downloadsCategoryDesc: string;
+  benchmarkCategory: string; benchmarkCategoryDesc: string;
+  resetNotifications: string;
+}
+
+export const preferenceText: Record<Locale, PreferenceCopy> = {
+  en: {
+    appFont: "App font", appFontDesc: "Typeface for interface text and chat.",
+    codeFont: "Code font", codeFontDesc: "Typeface for code in chat answers and technical values.",
+    fontDefault: "AioLM default", fontSystem: "System sans-serif", fontSerif: "Serif", codeFontDefault: "AioLM default", codeFontSystem: "System monospace",
+    fontPreview: "Font preview", fontPreviewText: "The quick brown fox jumps over the lazy dog. 0123456789",
+    lineSpacing: "Chat line spacing", lineSpacingDesc: "Space between lines in messages and reasoning. Code keeps its layout.",
+    lineSpacingCompact: "Compact", lineSpacingNormal: "Normal", lineSpacingRelaxed: "Relaxed",
+    lineSpacingPreview: "Line spacing preview", lineSpacingPreviewText: "Local models answer here. Longer replies wrap across several lines, so the spacing between them decides how dense a conversation reads.",
+    busySubmit: "While a reply is running", busySubmitDesc: "What Enter does when you send another message before the current reply finishes. The other choice stays available as a button and with Alt+Enter.",
+    busySubmitQueue: "Queue the message", busySubmitSteer: "Stop the reply and send now",
+    expandReasoning: "Expand thinking automatically", expandReasoningDesc: "Show the model's thinking open in every reply, including while it is being generated. You can still collapse each one.",
+    notifications: "Notifications",
+    permission: "System notifications", permissionDesc: "The status shows whether AioLM can submit notification requests. Your system may ask for permission on the first notification, including a test, and controls whether alerts appear.",
+    statusChecking: "Checking…", statusGranted: "Ready to send", statusDenied: "Blocked", statusDefault: "Not allowed yet", statusUnavailable: "Unavailable",
+    allow: "Allow notifications", checkAgain: "Check again", sendTest: "Send test notification",
+    deniedHelp: "Notifications are blocked for AioLM. Allow them in your system notification settings, then check again.",
+    unavailableHelp: "System notifications work in the AioLM desktop app. Your choices below are saved and apply there.",
+    windowsHelp: "On Windows, alerts appear only from the installed app.",
+    testSent: "Test notification submitted to the system. Check any system permission prompt or notification settings if no alert appears.",
+    testNotAllowed: "No test notification was submitted. Check your system notification settings and try again.",
+    testFailed: "The test notification could not be sent.",
+    requestFailed: "Notification permission could not be requested.",
+    chatCategory: "Chat responses", chatCategoryDesc: "Notify when a chat response finishes.",
+    downloadsCategory: "Downloads", downloadsCategoryDesc: "Notify when a model download or runtime installation completes.",
+    benchmarkCategory: "Benchmarks", benchmarkCategoryDesc: "Notify when a benchmark run finishes.",
+    resetNotifications: "Reset notifications",
+  },
+  ko: {
+    appFont: "앱 글꼴", appFontDesc: "인터페이스와 채팅에 쓰는 글꼴입니다.",
+    codeFont: "코드 글꼴", codeFontDesc: "채팅 답변의 코드와 기술 값에 쓰는 글꼴입니다.",
+    fontDefault: "AioLM 기본", fontSystem: "시스템 산세리프", fontSerif: "세리프", codeFontDefault: "AioLM 기본", codeFontSystem: "시스템 고정폭",
+    fontPreview: "글꼴 미리보기", fontPreviewText: "다람쥐 헌 쳇바퀴에 타고파. The quick brown fox 0123456789",
+    lineSpacing: "채팅 줄 간격", lineSpacingDesc: "메시지와 추론 과정의 줄 사이 간격입니다. 코드는 원래 배치를 유지합니다.",
+    lineSpacingCompact: "좁게", lineSpacingNormal: "보통", lineSpacingRelaxed: "넓게",
+    lineSpacingPreview: "줄 간격 미리보기", lineSpacingPreviewText: "로컬 모델의 답변이 여기에 표시됩니다. 긴 답변은 여러 줄로 이어지므로 줄 간격에 따라 대화가 읽히는 밀도가 달라집니다.",
+    busySubmit: "응답 생성 중 전송", busySubmitDesc: "현재 응답이 끝나기 전에 다음 메시지를 보낼 때 Enter가 하는 동작입니다. 다른 동작도 버튼과 Alt+Enter로 언제든 선택할 수 있습니다.",
+    busySubmitQueue: "대기열에 추가", busySubmitSteer: "응답을 중지하고 즉시 전송",
+    expandReasoning: "생각 과정 자동 펼치기", expandReasoningDesc: "생성 중인 응답을 포함해 모든 응답의 생각 과정을 펼친 상태로 보여 줍니다. 각 항목은 직접 접을 수 있습니다.",
+    notifications: "알림",
+    permission: "시스템 알림", permissionDesc: "이 상태는 AioLM이 알림 전송을 요청할 수 있는지를 나타냅니다. 시스템이 테스트를 포함한 첫 알림에서 권한을 물을 수 있으며, 실제 표시 여부는 시스템 알림 설정에서 결정됩니다.",
+    statusChecking: "확인 중…", statusGranted: "전송 가능", statusDenied: "차단됨", statusDefault: "아직 허용 안 됨", statusUnavailable: "사용할 수 없음",
+    allow: "알림 허용", checkAgain: "다시 확인", sendTest: "테스트 알림 보내기",
+    deniedHelp: "AioLM 알림이 차단되어 있습니다. 시스템 알림 설정에서 허용한 뒤 다시 확인하세요.",
+    unavailableHelp: "시스템 알림은 AioLM 데스크톱 앱에서 동작합니다. 아래 선택은 저장되어 앱에서 적용됩니다.",
+    windowsHelp: "Windows에서는 설치된 앱에서만 알림이 표시됩니다.",
+    testSent: "시스템에 테스트 알림 전송을 요청했습니다. 알림이 보이지 않으면 시스템 권한 승인 창이나 알림 설정을 확인하세요.",
+    testNotAllowed: "테스트 알림 전송을 요청하지 못했습니다. 시스템 알림 설정을 확인하고 다시 시도하세요.",
+    testFailed: "테스트 알림을 보내지 못했습니다.",
+    requestFailed: "알림 권한을 요청하지 못했습니다.",
+    chatCategory: "채팅 응답", chatCategoryDesc: "채팅 응답이 끝나면 알립니다.",
+    downloadsCategory: "다운로드", downloadsCategoryDesc: "모델 다운로드나 런타임 설치가 완료되면 알립니다.",
+    benchmarkCategory: "벤치마크", benchmarkCategoryDesc: "벤치마크 실행이 끝나면 알립니다.",
+    resetNotifications: "알림 초기화",
+  },
+  ja: {
+    appFont: "アプリのフォント", appFontDesc: "インターフェースとチャットに使う書体です。",
+    codeFont: "コードのフォント", codeFontDesc: "チャット回答のコードや技術的な値に使う書体です。",
+    fontDefault: "AioLM 標準", fontSystem: "システムのゴシック体", fontSerif: "明朝・セリフ体", codeFontDefault: "AioLM 標準", codeFontSystem: "システムの等幅",
+    fontPreview: "フォントのプレビュー", fontPreviewText: "いろはにほへと ちりぬるを。The quick brown fox 0123456789",
+    lineSpacing: "チャットの行間", lineSpacingDesc: "メッセージと推論の行の間隔です。コードは元のレイアウトを保ちます。",
+    lineSpacingCompact: "狭い", lineSpacingNormal: "標準", lineSpacingRelaxed: "広い",
+    lineSpacingPreview: "行間のプレビュー", lineSpacingPreviewText: "ローカルモデルの回答はここに表示されます。長い回答は複数行にわたるため、行間によって会話の読みやすさが変わります。",
+    busySubmit: "応答の生成中に送信", busySubmitDesc: "現在の応答が終わる前に次のメッセージを送るときの Enter の動作です。もう一方の動作もボタンと Alt+Enter でいつでも選べます。",
+    busySubmitQueue: "キューに追加", busySubmitSteer: "応答を停止して今すぐ送信",
+    expandReasoning: "思考過程を自動で展開", expandReasoningDesc: "生成中の応答を含め、すべての応答の思考過程を開いた状態で表示します。個別に折りたたむこともできます。",
+    notifications: "通知",
+    permission: "システム通知", permissionDesc: "この状態は、AioLMが通知の送信を依頼できるかを示します。テストを含む最初の通知でシステムが許可を求める場合があり、表示されるかどうかはシステムの通知設定で決まります。",
+    statusChecking: "確認中…", statusGranted: "送信可能", statusDenied: "ブロック中", statusDefault: "未許可", statusUnavailable: "利用不可",
+    allow: "通知を許可", checkAgain: "再確認", sendTest: "テスト通知を送信",
+    deniedHelp: "AioLMの通知はブロックされています。システムの通知設定で許可してから、再確認してください。",
+    unavailableHelp: "システム通知はAioLMデスクトップアプリで動作します。以下の選択は保存され、アプリで適用されます。",
+    windowsHelp: "Windowsでは、インストールしたアプリからのみ通知が表示されます。",
+    testSent: "システムにテスト通知の送信を依頼しました。通知が表示されない場合は、システムの許可確認画面や通知設定を確認してください。",
+    testNotAllowed: "テスト通知の送信を依頼できませんでした。システムの通知設定を確認して再試行してください。",
+    testFailed: "テスト通知を送信できませんでした。",
+    requestFailed: "通知の権限を要求できませんでした。",
+    chatCategory: "チャットの応答", chatCategoryDesc: "チャットの応答が完了したら通知します。",
+    downloadsCategory: "ダウンロード", downloadsCategoryDesc: "モデルのダウンロードやランタイムのインストールが完了したら通知します。",
+    benchmarkCategory: "ベンチマーク", benchmarkCategoryDesc: "ベンチマークの実行が完了したら通知します。",
+    resetNotifications: "通知をリセット",
+  },
+  zh: {
+    appFont: "应用字体", appFontDesc: "界面文字和聊天使用的字体。",
+    codeFont: "代码字体", codeFontDesc: "聊天回答中的代码和技术数值使用的字体。",
+    fontDefault: "AioLM 默认", fontSystem: "系统无衬线", fontSerif: "衬线", codeFontDefault: "AioLM 默认", codeFontSystem: "系统等宽",
+    fontPreview: "字体预览", fontPreviewText: "本地模型的回答显示在这里。The quick brown fox 0123456789",
+    lineSpacing: "聊天行距", lineSpacingDesc: "消息和推理过程的行间距。代码保持原有排版。",
+    lineSpacingCompact: "紧凑", lineSpacingNormal: "标准", lineSpacingRelaxed: "宽松",
+    lineSpacingPreview: "行距预览", lineSpacingPreviewText: "本地模型的回答显示在这里。较长的回答会跨越多行，行距决定了对话读起来的疏密。",
+    busySubmit: "回复生成期间发送", busySubmitDesc: "在当前回复结束前发送下一条消息时 Enter 的行为。另一种行为也可随时通过按钮和 Alt+Enter 选择。",
+    busySubmitQueue: "加入队列", busySubmitSteer: "停止回复并立即发送",
+    expandReasoning: "自动展开思考过程", expandReasoningDesc: "以展开状态显示所有回复（包括正在生成的回复）的思考过程。仍可单独折叠每一项。",
+    notifications: "通知",
+    permission: "系统通知", permissionDesc: "此状态表示 AioLM 是否可以提交通知请求。系统可能在首次通知（包括测试通知）时请求权限，是否显示提醒由系统通知设置决定。",
+    statusChecking: "正在检查…", statusGranted: "可发送", statusDenied: "已阻止", statusDefault: "尚未允许", statusUnavailable: "不可用",
+    allow: "允许通知", checkAgain: "重新检查", sendTest: "发送测试通知",
+    deniedHelp: "AioLM 的通知已被阻止。请在系统通知设置中允许后重新检查。",
+    unavailableHelp: "系统通知在 AioLM 桌面应用中可用。下面的选择会被保存，并在应用中生效。",
+    windowsHelp: "在 Windows 上，只有已安装的应用才会显示通知。",
+    testSent: "已向系统提交测试通知。如果没有看到提醒，请查看系统权限提示或通知设置。",
+    testNotAllowed: "未提交测试通知。请检查系统通知设置后重试。",
+    testFailed: "无法发送测试通知。",
+    requestFailed: "无法请求通知权限。",
+    chatCategory: "聊天回复", chatCategoryDesc: "聊天回复完成时通知。",
+    downloadsCategory: "下载", downloadsCategoryDesc: "模型下载或运行时安装完成时通知。",
+    benchmarkCategory: "基准测试", benchmarkCategoryDesc: "基准测试运行完成时通知。",
+    resetNotifications: "重置通知",
+  },
+};

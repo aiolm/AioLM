@@ -11,6 +11,8 @@
     "allowJs": true,
     "checkJs": true,
     "types": ["node"],
+    /* tests/ type-check src/ modules, which use the app's src/ alias. */
+    "paths": { "@/*": ["./src/*"] },
     "skipLibCheck": true,
 
     "strict": true,

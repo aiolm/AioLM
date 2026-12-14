@@ -60,7 +60,7 @@ pub(super) fn build_effective(
         None
     };
     let snapshot: Option<HelpSnapshot> = match &accepted {
-        Some(accepted) => runtime_help_store::load_snapshot(
+        Some(accepted) => runtime_help::store::load_snapshot(
             root,
             &key.engine,
             &key.runtime,

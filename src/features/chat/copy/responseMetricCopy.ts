@@ -1,4 +1,4 @@
-import type { Locale } from "../../../shared/i18n/i18nCatalog";
+import type { Locale } from "@/shared/i18n/i18nCatalog";
 
 export const responseMetricUnavailableCopy: Record<Locale, string> = {
   en: "—: the runtime did not provide this phase measurement.",

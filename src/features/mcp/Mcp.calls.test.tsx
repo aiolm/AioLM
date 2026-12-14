@@ -1,18 +1,18 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as api from '../../shared/api/index';
-import { IpcError } from '../../shared/api/ipcError';
-import { I18nProvider } from '../../shared/i18n/i18n';
-import { getTaskSnapshot, removeTask } from '../../shared/state/taskRegistry';
-import { ActivePanelContext } from '../../shared/ui/PanelFeedback';
-import { TaskCancellationProvider } from '../../shared/ui/TaskCancellation';
-import TaskStrip from '../../shared/ui/TaskStrip';
-import { createTestStore } from '../../testing/appStore';
-import { defined } from '../../testing/assertDefined';
+import * as api from '@/shared/api/index';
+import { IpcError } from '@/shared/api/ipcError';
+import { I18nProvider } from '@/shared/i18n/i18n';
+import { getTaskSnapshot, removeTask } from '@/shared/state/taskRegistry';
+import { ActivePanelContext } from '@/shared/components/feedback/PanelFeedback';
+import { TaskCancellationProvider } from '@/shared/components/tasks/TaskCancellation';
+import TaskStrip from '@/shared/components/tasks/TaskStrip';
+import { createTestStore } from '@/testing/appStore';
+import { defined } from '@/testing/assertDefined';
 import McpPanel from './Mcp';
-import { saveMcpApprovalPolicy } from './approvalPolicy';
+import { saveMcpApprovalPolicy } from './lib/approvalPolicy';
 
-vi.mock('../../shared/api/index', () => ({
+vi.mock('@/shared/api/index', () => ({
   mcpListServers: vi.fn(), mcpListTools: vi.fn(), mcpCallTool: vi.fn(), mcpCancelToolCall: vi.fn(),
 }));
 

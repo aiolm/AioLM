@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import * as api from '../api/index';
 import { createSessionPoller, type SessionSubscriber } from '../state/sessionPolling';
-import { trackInitialRead } from '../ui/initialLayout';
+import { trackInitialRead } from '../api/initialLayout';
 
 const sessions = createSessionPoller(async details => api.normalizeSessionList(
   details ? await api.sessionList('refresh') : await api.sessionSummaryList(),

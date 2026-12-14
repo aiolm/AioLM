@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { test } from "vitest";
-import { isCurrentScan, nextScanGeneration } from "../../src/features/models/scanGeneration.ts";
+import { isCurrentScan, nextScanGeneration } from "../../src/features/models/lib/scanGeneration.ts";
 
 test("scan generation contracts", async () => {
   const invalidated = nextScanGeneration(7);

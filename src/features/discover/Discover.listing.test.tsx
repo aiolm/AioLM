@@ -1,22 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StrictMode } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import * as api from "../../shared/api/index";
-import { I18nProvider } from "../../shared/i18n/i18n";
-import { createTestStore } from "../../testing/appStore";
-import { finishTask, getTaskSnapshot, registerTask, removeTask, TASK_CLEAR_DELAY_MS, updateTask } from "../../shared/state/taskRegistry";
-import { resetHfTokenStoreForTests } from "../../shared/state/hfTokenStore";
-import { resetPendingDownloadsStoreForTests } from "../../shared/state/pendingDownloadsStore";
-import { defined } from "../../testing/assertDefined";
-import { DraftGuardProvider, useEditorDraft } from "../../shared/state/draftGuard";
+import * as api from "@/shared/api/index";
+import { I18nProvider } from "@/shared/i18n/i18n";
+import { createTestStore } from "@/testing/appStore";
+import { finishTask, getTaskSnapshot, registerTask, removeTask, TASK_CLEAR_DELAY_MS, updateTask } from "@/shared/state/taskRegistry";
+import { resetHfTokenStoreForTests } from "@/shared/state/hfTokenStore";
+import { resetPendingDownloadsStoreForTests } from "@/shared/state/pendingDownloadsStore";
+import { defined } from "@/testing/assertDefined";
+import { DraftGuardProvider, useEditorDraft } from "@/shared/components/feedback/draftGuard";
 import DiscoverPanel from "./Discover";
-import { useModelSettings } from "../model-settings/ModelSettingsProvider";
-import { MODEL_CATALOG_CHANGED } from "../model-settings/useModelCatalog";
+import { useModelSettings } from "@/shared/state/modelSettingsContext";
+import { MODEL_CATALOG_CHANGED } from "@/shared/hooks/useModelCatalog";
 
-vi.mock("../model-settings/ModelSettingsProvider", () => ({ useModelSettings: vi.fn(() => null) }));
+vi.mock("@/shared/state/modelSettingsContext", async (importOriginal) => ({ ...await importOriginal<typeof import("@/shared/state/modelSettingsContext")>(), useModelSettings: vi.fn(() => null) }));
 
-vi.mock("../../shared/api/index", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../../shared/api/index")>(),
+vi.mock("@/shared/api/index", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/shared/api/index")>(),
   isNativeRuntimeAvailable: vi.fn(() => true), hfOpenModelCard: vi.fn(async () => undefined),
   onModelDownloadProgress: vi.fn(async () => () => undefined), hfSearchModels: vi.fn(), hfModelFiles: vi.fn(), hfDownloadModel: vi.fn(), hfInstalledFiles: vi.fn(),
   hfDownloadSnapshot: vi.fn(), hfInstalledSnapshots: vi.fn(), hfCancelDownload: vi.fn(async () => undefined),

@@ -4,7 +4,7 @@ import type {
   DashboardStreamCursor,
   DashboardStreamFrame,
   TerminalLine,
-} from "../shared/api/telemetry";
+} from "@/shared/api/telemetry";
 
 export const GIB = 1024 ** 3;
 

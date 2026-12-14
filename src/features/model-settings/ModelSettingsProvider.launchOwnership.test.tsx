@@ -1,21 +1,21 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import * as api from '../../shared/api/index';
-import { IpcError } from '../../shared/api/ipcError';
-import type { AppConfig } from '../../shared/api/types';
-import type { ConfigPatch } from '../../shared/state/configSaveQueue';
-import { I18nProvider } from '../../shared/i18n/i18n';
-import { modelSettingsCopy } from '../../shared/i18n/modelSettingsCopy';
-import { createTestStore } from '../../testing/appStore';
-import { defined } from '../../testing/assertDefined';
+import * as api from '@/shared/api/index';
+import { IpcError } from '@/shared/api/ipcError';
+import type { AppConfig } from '@/shared/api/types';
+import type { ConfigPatch } from '@/shared/state/configSaveQueue';
+import { I18nProvider } from '@/shared/i18n/i18n';
+import { modelSettingsCopy } from '@/shared/i18n/copy/modelSettingsCopy';
+import { createTestStore } from '@/testing/appStore';
+import { defined } from '@/testing/assertDefined';
 import { ModelSettingsProvider, useModelSettings } from './ModelSettingsProvider';
-import { getTaskSnapshot, removeTask } from '../../shared/state/taskRegistry';
-import TaskStrip from '../../shared/ui/TaskStrip';
+import { getTaskSnapshot, removeTask } from '@/shared/state/taskRegistry';
+import TaskStrip from '@/shared/components/tasks/TaskStrip';
 // Compile the real lazy dependency before the interaction's ordinary DOM waits.
-import './ModelSettingsDialog';
+import './components/ModelSettingsDialog';
 
-vi.mock('../../shared/api/index', async importOriginal => ({
-  ...await importOriginal<typeof import('../../shared/api/index')>(),
+vi.mock('@/shared/api/index', async importOriginal => ({
+  ...await importOriginal<typeof import('@/shared/api/index')>(),
   isNativeRuntimeAvailable: () => false,
   providerCatalog: vi.fn(async () => [{ id: 'llama.cpp', engine: 'llama.cpp', server: 'llama-server', availability: { supported: true, detail: '' }, options: [] }]),
   providerRuntimes: vi.fn(async () => [{ id: 'b123-cpu', provider: 'llama.cpp', backend: 'cpu', build: 'b123', engine: 'llama.cpp', server: 'llama-server', accelerator: 'cpu', installation: 'managed', location: 'runtime', available: true, problems: [] }]),

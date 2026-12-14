@@ -2,16 +2,16 @@ import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
 import ChatPanel from "./Chat";
-import { I18nProvider } from "../../shared/i18n/i18n";
-import * as api from "../../shared/api/index";
-import type { AppStore } from "../../shared/state/store";
-import { defaultPreferences, type AppPreferences } from "../../shared/config/preferences";
-import { useModelSettings } from "../model-settings/ModelSettingsProvider";
+import { I18nProvider } from "@/shared/i18n/i18n";
+import * as api from "@/shared/api/index";
+import type { AppStore } from "@/shared/state/store";
+import { defaultPreferences, type AppPreferences } from "@/shared/config/preferences";
+import { useModelSettings } from "@/shared/state/modelSettingsContext";
 import { chatQueueCopy } from "./copy/chatQueueCopy";
 
-vi.mock("../model-settings/ModelSettingsProvider", () => ({ useModelSettings: vi.fn(() => null) }));
+vi.mock("@/shared/state/modelSettingsContext", async (importOriginal) => ({ ...await importOriginal<typeof import("@/shared/state/modelSettingsContext")>(), useModelSettings: vi.fn(() => null) }));
 
-vi.mock("../../shared/api/index", () => ({
+vi.mock("@/shared/api/index", () => ({
   isNativeRuntimeAvailable: vi.fn(() => false),
   pickAttachment: vi.fn(),
   readDocumentText: vi.fn(),

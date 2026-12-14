@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { buildDocumentContext, buildVectorDocumentContext, estimateTextTokens, rankDocumentChunks, splitDocumentChunks } from "../../src/features/chat/chatUtils.ts";
-import type { DocumentAttachment } from "../../src/shared/api/mediaTypes.ts";
+import { buildDocumentContext, buildVectorDocumentContext, estimateTextTokens, rankDocumentChunks, splitDocumentChunks } from "../../src/features/chat/lib/chatUtils.ts";
+import type { DocumentAttachment } from "../../src/shared/api/types/media.ts";
 import { defined } from "../../src/testing/assertDefined.ts";
 
 test("document context contracts", async () => {

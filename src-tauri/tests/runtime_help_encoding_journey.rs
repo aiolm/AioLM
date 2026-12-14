@@ -11,8 +11,7 @@ use aiolm_lib::{
             ArgBinding, AuthBinding, DraftHelp, EntrypointDraft, EntrypointHelp, ProcessSpec,
             ServingProtocol,
         },
-        runtime_help::HelpService,
-        runtime_help_store::{self, Baseline},
+        runtime_help::{self, store::Baseline, HelpService},
         runtime_schema::{self, HelpRequest},
     },
     server, AppConfig, ErrBuf,
@@ -93,13 +92,13 @@ fn discover(
 ) -> Result<
     (
         providers::runtime_help::HelpReport,
-        runtime_help_store::RuntimeDescriptor,
+        runtime_help::store::RuntimeDescriptor,
     ),
     String,
 > {
     let provisional = providers::registry::provisional_manifest(&entry(area))?;
     let command = runtime_schema::manifest_help_command(&provisional, request)?;
-    runtime_help_store::discover_against(
+    runtime_help::store::discover_against(
         &HelpService::default(),
         &providers::registry::root(),
         "codepage",
@@ -180,7 +179,7 @@ async fn code_page_help_needs_an_explicit_encoding_and_keeps_its_locale() {
         providers::runtime_help::discover(&malformed_command, &Default::default()).unwrap();
     assert!(malformed_report.stdout.decoding_loss);
     assert!(!malformed_report.complete());
-    let failure = providers::runtime_help_store::discover_against(
+    let failure = providers::runtime_help::store::discover_against(
         &HelpService::default(),
         &providers::registry::root(),
         "broken-codepage",

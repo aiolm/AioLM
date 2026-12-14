@@ -2,7 +2,7 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
 import { buildChatRequestBody } from "../../src/shared/api/chat.ts";
-import { assertUnmanagedServerArgs, parseChatOptions } from "../../src/shared/config/tuningValidation.ts";
+import { assertUnmanagedServerArgs, parseChatOptions } from "../../src/shared/config/tuning/tuningValidation.ts";
 
 test("advanced settings contracts", async () => {
   assert.deepEqual(

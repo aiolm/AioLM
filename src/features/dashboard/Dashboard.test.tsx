@@ -1,19 +1,19 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import * as desktop from "../../shared/api/desktop";
-import * as api from "../../shared/api/index";
-import { publishRuntimeCatalog, type ProviderDescription } from "../../shared/api/providers";
-import type { DashboardSnapshot } from "../../shared/api/telemetry";
-import { I18nProvider } from "../../shared/i18n/i18n";
-import ActivityCenter from "../../shared/ui/centers/ActivityCenter";
-import { PanelFeedbackOutlet, PanelFeedbackProvider } from "../../shared/ui/PanelFeedback";
-import { createTestStore } from "../../testing/appStore";
+import * as desktop from "@/shared/api/desktop";
+import * as api from "@/shared/api/index";
+import { publishRuntimeCatalog, type ProviderDescription } from "@/shared/api/providers";
+import type { DashboardSnapshot } from "@/shared/api/telemetry";
+import { I18nProvider } from "@/shared/i18n/i18n";
+import ActivityCenter from "@/app/components/centers/ActivityCenter";
+import { PanelFeedbackOutlet, PanelFeedbackProvider } from "@/shared/components/feedback/PanelFeedback";
+import { createTestStore } from "@/testing/appStore";
 import {
   GIB,
   buildHistoryPoints,
   buildSyntheticSnapshot,
   frameFromSnapshot,
-} from "../../testing/dashboardTelemetry";
+} from "@/testing/dashboardTelemetry";
 import Dashboard from "./Dashboard";
 
 function streamSnapshots(...snapshots: DashboardSnapshot[]) {

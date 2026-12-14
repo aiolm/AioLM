@@ -1,5 +1,5 @@
 import { readBoundedResponseText } from "./http.ts";
-import { trackInitialRead } from "../ui/initialLayout.ts";
+import { trackInitialRead } from "./initialLayout.ts";
 import type { LocalModelInfo } from "./types.ts";
 import { invoke } from './transport.ts';
 import type { ModelArtifact } from './providers.ts';

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { I18nProvider } from "../../shared/i18n/i18n";
-import { translate, type UnifiedKey, type TranslationVars } from "../../shared/i18n/i18nUnified";
-import type { PullRequestPreview } from "../../shared/api/types";
-import RuntimePullRequestProvenance from "./RuntimePullRequestProvenance";
+import { I18nProvider } from "@/shared/i18n/i18n";
+import { translate, type UnifiedKey, type TranslationVars } from "@/shared/i18n/i18nUnified";
+import type { PullRequestPreview } from "@/shared/api/types";
+import RuntimePullRequestProvenance from "./components/RuntimePullRequestProvenance";
 
 const path = String.raw`\\?\C:\runtimes\llama-server.exe`;
 const networkPath = String.raw`\\?\UNC\server\models\model.gguf`;

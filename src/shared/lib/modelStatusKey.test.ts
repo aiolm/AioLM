@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { ServerState } from "../api/types";
 import { translate } from "../i18n/i18nUnified";
-import { modelStatusKey } from "./serverLifecycle";
+import { modelStatusKey } from "../runtime/serverLifecycle";
 
 const states: ServerState[] = ["stopped", "starting", "running", "stopping", "failed", "crashed"];
 

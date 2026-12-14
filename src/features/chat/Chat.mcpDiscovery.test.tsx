@@ -1,13 +1,13 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import * as api from '../../shared/api/index';
-import { buildChatRequestBody } from '../../shared/api/chat';
-import { I18nProvider } from '../../shared/i18n/i18n';
-import { createTestStore } from '../../testing/appStore';
+import * as api from '@/shared/api/index';
+import { buildChatRequestBody } from '@/shared/api/chat';
+import { I18nProvider } from '@/shared/i18n/i18n';
+import { createTestStore } from '@/testing/appStore';
 import ChatPanel from './Chat';
 
-vi.mock('../model-settings/ModelSettingsProvider', () => ({ useModelSettings: () => null }));
-vi.mock('../../shared/api/index', () => ({
+vi.mock('@/shared/state/modelSettingsContext', async (importOriginal) => ({ ...await importOriginal<typeof import('@/shared/state/modelSettingsContext')>(), useModelSettings: () => null }));
+vi.mock('@/shared/api/index', () => ({
   isNativeRuntimeAvailable: () => false,
   sessionList: vi.fn(async () => []),
   normalizeSessionList: (value: unknown): unknown[] => Array.isArray(value) ? value : [],

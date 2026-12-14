@@ -4,8 +4,8 @@ import { toPublicBenchmark, validatePublicBenchmark } from './publicBenchmark';
 import { summarizeServingPoints } from './aggregation';
 import type { PerformanceBenchmarkProvenance, PerformanceBenchmarkResult } from '../../api/types';
 import type { BenchmarkModelMetadata } from '@aiolm/benchmark-contracts';
-import { defined } from '../../../testing/assertDefined';
-import { servingBenchmark } from '../../../testing/servingBenchmark';
+import { defined } from '@/testing/assertDefined';
+import { servingBenchmark } from '@/testing/servingBenchmark';
 
 const submissionId = '00000000-0000-4000-8000-000000000001';
 const sample = (snapshot: PerformanceBenchmarkProvenance = provenance()) => {

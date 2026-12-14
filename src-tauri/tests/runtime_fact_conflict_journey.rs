@@ -4,7 +4,11 @@
 //! different key or different documented choices are shown without breaking
 //! the legacy key mapping or a valid launch. No inference claims.
 use aiolm_lib::{
-    providers::{self, runtime_help::HelpService, runtime_help_store, runtime_schema},
+    providers::{
+        self,
+        runtime_help::{self, HelpService},
+        runtime_schema,
+    },
     server, AppConfig, ErrBuf,
 };
 use serde_json::{json, Map, Value};
@@ -140,7 +144,7 @@ async fn declared_option_facts_that_contradict_reviewed_help_are_shown_and_unsaf
         scope: vec![],
     };
     let command = runtime_schema::help_command(&cfg, &request).unwrap();
-    let (_, descriptor) = runtime_help_store::discover_against(
+    let (_, descriptor) = runtime_help::store::discover_against(
         &HelpService::default(),
         &root,
         "conflict-owner",
@@ -148,7 +152,7 @@ async fn declared_option_facts_that_contradict_reviewed_help_are_shown_and_unsaf
         "build-1",
         &command,
         &[],
-        runtime_help_store::Baseline::Accepted(None),
+        runtime_help::store::Baseline::Accepted(None),
     )
     .unwrap();
     runtime_schema::accept(&root, &cfg, &descriptor.fingerprint, &request).unwrap();

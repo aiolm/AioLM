@@ -25,7 +25,7 @@
 //! from the position-preserving sanitized copy, including redacted occurrences
 //! that must supersede earlier aliases. Managed tuning remains import review
 //! while being observable at the final launch boundary.
-use super::runtime_help_store::overrides_from_map;
+use super::runtime_help::store::overrides_from_map;
 use super::runtime_options::{
     Occurrence, OptionDefinition, OptionIssue, OptionSchema, Override, Overrides, ResolvedOptions,
     Target,

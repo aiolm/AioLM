@@ -7,8 +7,7 @@
 //! Operational failures retain their source `AppError` kind; option resolution
 //! keeps its structured `OptionIssue` list rather than flattening validation.
 use crate::providers::{
-    runtime_help::{HelpCommand, HelpReport, HelpService},
-    runtime_help_store::{self, RuntimeDescriptor},
+    runtime_help::{self, store::RuntimeDescriptor, HelpCommand, HelpReport, HelpService},
     runtime_metadata,
     runtime_options::{OptionIssue, OptionSchema, ResolvedOptions},
     runtime_schema,
@@ -86,7 +85,7 @@ async fn authorize_execution(
             .map_err(|error| crate::error::AppError::from_io(&error))?;
         command.working_directory = Some(directory);
         let fingerprint = command.execution_fingerprint()?;
-        let approved = runtime_help_store::command_approved(&adapters_root(), &fingerprint)?;
+        let approved = runtime_help::store::command_approved(&adapters_root(), &fingerprint)?;
         Ok::<_, crate::error::AppError>((command, fingerprint, approved))
     })
     .await
@@ -116,7 +115,7 @@ async fn authorize_execution(
     let ticket = ticket.clone();
     tokio::task::spawn_blocking(move || {
         service().with_current(&ticket, || {
-            runtime_help_store::approve_command(&adapters_root(), &fingerprint)
+            runtime_help::store::approve_command(&adapters_root(), &fingerprint)
         })
     })
     .await
@@ -158,7 +157,7 @@ pub(crate) async fn runtime_help_discover_selected(
         let root = adapters_root();
         let accepted = runtime_schema::load_accepted(&root, &key.engine, &key.runtime)?;
         let baseline = match accepted {
-            Some(accepted) => runtime_help_store::load_snapshot(
+            Some(accepted) => runtime_help::store::load_snapshot(
                 &root,
                 &key.engine,
                 &key.runtime,
@@ -170,7 +169,7 @@ pub(crate) async fn runtime_help_discover_selected(
             &cfg,
             &runtime_schema::Selected::from_config(&cfg)?,
         )?;
-        let (report, mut descriptor) = runtime_help_store::discover_with_ticket(
+        let (report, mut descriptor) = runtime_help::store::discover_with_ticket(
             service(),
             &root,
             ticket,
@@ -178,7 +177,7 @@ pub(crate) async fn runtime_help_discover_selected(
             &key.runtime,
             &command,
             &saved_keys,
-            runtime_help_store::Baseline::Accepted(baseline.map(Box::new)),
+            runtime_help::store::Baseline::Accepted(baseline.map(Box::new)),
         )?;
         // Reviewed together with the help it will be applied to.
         if let Some((metadata, builtin)) = runtime_schema::selected_metadata(&cfg)? {
@@ -271,7 +270,7 @@ pub(crate) fn runtime_help_resolve(
     scope: Vec<String>,
     stored: Map<String, Value>,
 ) -> Result<ResolvedOptions, Vec<OptionIssue>> {
-    runtime_help_store::resolve_stored(&schema, &scope, &stored)
+    runtime_help::store::resolve_stored(&schema, &scope, &stored)
 }
 
 /// Order-preserving resolution: flags follow plan order within each scope
@@ -333,7 +332,7 @@ pub(crate) async fn entrypoint_help_discover(
             entry.engine_id.as_str(),
             &entry.runtime_id,
         )?;
-        let (report, mut descriptor) = runtime_help_store::discover_with_ticket(
+        let (report, mut descriptor) = runtime_help::store::discover_with_ticket(
             service(),
             &adapters_root(),
             ticket,

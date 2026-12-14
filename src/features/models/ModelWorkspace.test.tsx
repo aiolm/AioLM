@@ -1,18 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { I18nProvider } from '../../shared/i18n/i18n';
-import { createTestStore } from '../../testing/appStore';
-import * as api from '../../shared/api/index';
-import { useModelSettings, type ModelSettingsContext } from '../model-settings/ModelSettingsProvider';
-import { rememberExecution, MODEL_EXECUTION_KEY } from '../../shared/state/modelExecutionState';
+import { I18nProvider } from '@/shared/i18n/i18n';
+import { createTestStore } from '@/testing/appStore';
+import * as api from '@/shared/api/index';
+import { useModelSettings, type ModelSettingsContext } from '@/shared/state/modelSettingsContext';
+import { rememberExecution, MODEL_EXECUTION_KEY } from '@/shared/state/modelExecutionState';
 import ModelWorkspace from './ModelWorkspace';
-import { notifySessionStatusChanged } from '../../shared/runtime/sessionUtils';
+import { notifySessionStatusChanged } from '@/shared/runtime/sessionUtils';
 
 const match: { objectContaining: (value: Record<string, unknown>) => unknown } = expect;
 
-vi.mock('../model-settings/ModelSettingsProvider', () => ({ useModelSettings: vi.fn(() => null) }));
-vi.mock('../../shared/api/index', async importOriginal => ({
-  ...await importOriginal<typeof import('../../shared/api/index')>(),
+vi.mock('@/shared/state/modelSettingsContext', async (importOriginal) => ({ ...await importOriginal<typeof import('@/shared/state/modelSettingsContext')>(), useModelSettings: vi.fn(() => null) }));
+vi.mock('@/shared/api/index', async importOriginal => ({
+  ...await importOriginal<typeof import('@/shared/api/index')>(),
   listModels: vi.fn(),
   cancelModelScan: vi.fn(async () => undefined),
   sessionSummaryList: vi.fn(),

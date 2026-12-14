@@ -1,15 +1,15 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
-import type { AppConfig } from "../../shared/api/types";
-import type { AppStore } from "../../shared/state/store";
-import { I18nProvider } from "../../shared/i18n/i18n";
-import "../../styles/app.css";
+import type { AppConfig } from "@/shared/api/types";
+import type { AppStore } from "@/shared/state/store";
+import { I18nProvider } from "@/shared/i18n/i18n";
+import "@/styles/app.css";
 import ModelsPanel from "./Models";
-import * as api from "../../shared/api/index";
-import { defined } from "../../testing/assertDefined";
+import * as api from "@/shared/api/index";
+import { defined } from "@/testing/assertDefined";
 
-vi.mock("../../shared/api/index", () => ({
+vi.mock("@/shared/api/index", () => ({
   PROVIDERS: ['llama.cpp', 'vllm', 'mlx-vlm'],
   registeredProviderIds: () => ['llama.cpp', 'vllm', 'mlx-vlm'],
   providerDisplayName: (id: string) => id,

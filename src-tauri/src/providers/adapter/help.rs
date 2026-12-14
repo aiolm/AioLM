@@ -3,8 +3,7 @@
 //! commands or catalogs. Registered engines use their manifest data.
 use super::super::{
     options, registry,
-    runtime_help::{Encoding, HelpCommand, MAX_STREAM_BYTES},
-    runtime_help_store,
+    runtime_help::{self, Encoding, HelpCommand, MAX_STREAM_BYTES},
     runtime_metadata::{MetadataOption, OptionMetadata, Provenance, METADATA_VERSION},
     runtime_options::{
         Arity, BenchmarkRole, ManagedBinding, OptionDefinition, Spelling, Target, ValueKind,
@@ -45,7 +44,8 @@ pub fn runtime_key(cfg: &AppConfig) -> Result<RuntimeKey, crate::error::AppError
         cfg.active_runtime.clone()
     };
     let engine = provider.as_str().to_owned();
-    if !runtime_help_store::valid_segment(&engine) || !runtime_help_store::valid_segment(&runtime) {
+    if !runtime_help::store::valid_segment(&engine) || !runtime_help::store::valid_segment(&runtime)
+    {
         return Err(crate::error::AppError::validation(
             "this runtime's identity cannot hold a help snapshot",
         ));
@@ -79,8 +79,8 @@ impl Selected {
         runtime: &super::super::python_env::PythonRuntimeManifest,
     ) -> Result<Self, crate::error::AppError> {
         let engine = runtime.provider.as_str().to_owned();
-        if !runtime_help_store::valid_segment(&engine)
-            || !runtime_help_store::valid_segment(&runtime.id)
+        if !runtime_help::store::valid_segment(&engine)
+            || !runtime_help::store::valid_segment(&runtime.id)
         {
             return Err(crate::error::AppError::validation(
                 "this runtime's identity cannot hold a help snapshot",

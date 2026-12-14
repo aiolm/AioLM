@@ -1,19 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import * as api from '../../shared/api/index';
-import { IpcError } from '../../shared/api/ipcError';
-import { I18nProvider } from '../../shared/i18n/i18n';
-import { createTestStore } from '../../testing/appStore';
-import { defined } from '../../testing/assertDefined';
-import { getTaskSnapshot, registerTask, removeTask } from '../../shared/state/taskRegistry';
-import { resetPendingDownloadsStoreForTests } from '../../shared/state/pendingDownloadsStore';
-import { useModelSettings, type ModelSettingsContext } from '../model-settings/ModelSettingsProvider';
+import * as api from '@/shared/api/index';
+import { IpcError } from '@/shared/api/ipcError';
+import { I18nProvider } from '@/shared/i18n/i18n';
+import { createTestStore } from '@/testing/appStore';
+import { defined } from '@/testing/assertDefined';
+import { getTaskSnapshot, registerTask, removeTask } from '@/shared/state/taskRegistry';
+import { resetPendingDownloadsStoreForTests } from '@/shared/state/pendingDownloadsStore';
+import { useModelSettings, type ModelSettingsContext } from '@/shared/state/modelSettingsContext';
 import DiscoverPanel from './Discover';
 
 const match: { objectContaining: (value: Record<string, unknown>) => unknown } = expect;
 
-vi.mock('../model-settings/ModelSettingsProvider', () => ({ useModelSettings: vi.fn() }));
-vi.mock('../../shared/api/index', async importOriginal => ({
+vi.mock('@/shared/state/modelSettingsContext', async (importOriginal) => ({ ...await importOriginal<typeof import('@/shared/state/modelSettingsContext')>(), useModelSettings: vi.fn() }));
+vi.mock('@/shared/api/index', async importOriginal => ({
   ...await importOriginal<typeof api>(),
   hfSearchModels: vi.fn(), hfModelFiles: vi.fn(), hfInstalledFiles: vi.fn(), hfInstalledSnapshots: vi.fn(),
   hfDownloadSnapshot: vi.fn(), hfDownloadModel: vi.fn(), hfCancelDownload: vi.fn(async () => undefined),

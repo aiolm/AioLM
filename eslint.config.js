@@ -3,11 +3,103 @@ import react from "eslint-plugin-react";
 import reactHooks from "eslint-plugin-react-hooks";
 import jsxA11y from "eslint-plugin-jsx-a11y";
 import tseslint from "typescript-eslint";
+import { readdirSync } from "node:fs";
 
 const nativeDropdownRestriction = {
   selector: "JSXOpeningElement[name.name=/^(select|datalist)$/]",
   message: "Use the shared CustomSelect for dropdowns (its editable variant for free-text suggestions) instead of native <select> or <datalist>.",
 };
+
+// Module boundaries. src/ is split into units: app, shared, one unit per
+// feature, styles and testing. A relative import never leaves its unit, and an
+// import that crosses units uses the `@/` alias (tsconfig `paths`), so these
+// rules read the destination from the specifier at any folder depth.
+const featureNames = readdirSync(new URL("./src/features/", import.meta.url), { withFileTypes: true })
+  .filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+
+// The only feature-to-feature imports production code may make. Anything else
+// belongs in src/shared or is passed down from the app through props.
+const featureDependencies = {
+  // Benchmark profiles reuse the model-settings profile editor and settings import.
+  bench: ["model-settings", "tuning"],
+  // MCP server definitions are validated with the MCP feature's rules.
+  chat: ["mcp"],
+  // The settings dialog composes the runtime-schema and tuning editors.
+  "model-settings": ["runtimes", "tuning"],
+  // The model list shows tuning option metadata.
+  models: ["tuning"],
+  // Data deletion clears chat history and indexes; the update section lives in settings.
+  settings: ["chat", "updates"],
+};
+
+// Each restriction is one regular expression over the import specifier. It is
+// checked on `import`/`export ... from` (no-restricted-imports) and on dynamic
+// `import()` and `typeof import()` types (no-restricted-syntax), which
+// no-restricted-imports does not see.
+const restriction = (regex, message) => ({ regex, message });
+const unitNames = ["app", "shared", "features", "testing", "styles"];
+const importStyle = (unitAlias, leavingNames) => [
+  restriction(`^(\\.\\./)+(${leavingNames.join("|")})(/|$)`, "Relative imports stay inside their unit (app, shared, or one feature); import other units through `@/`."),
+  restriction(`^@/${unitAlias}/`, "Import files of the same unit with relative paths."),
+];
+const unitStyle = {
+  app: importStyle("app", unitNames),
+  shared: importStyle("shared", unitNames),
+  ...Object.fromEntries(featureNames.map((name) => [name, importStyle(`features/${name}`, [...unitNames, ...featureNames])])),
+};
+const otherFeatures = (name) => {
+  const allowed = featureDependencies[name] ?? [];
+  return restriction(
+    `^@/features/(?!(${[name, ...allowed].join("|")})/)`,
+    allowed.length
+      ? `This feature may import only ${allowed.join(", ")} among other features (see featureDependencies); move shared logic to src/shared.`
+      : "This feature does not import other features (see featureDependencies); move shared logic to src/shared.",
+  );
+};
+const productionLayers = {
+  app: [restriction("^@/testing/", "Production app code does not import test helpers.")],
+  shared: [restriction("^@/(app|features|testing)/", "Shared modules stay independent of the app shell, features and test helpers.")],
+  ...Object.fromEntries(featureNames.map((name) => [name, [
+    restriction("^@/(app|testing)/", "Features receive app callbacks through props and use shared modules instead of the app shell or test helpers."),
+    otherFeatures(name),
+  ]])),
+};
+const unitFiles = {
+  app: "src/app",
+  shared: "src/shared",
+  ...Object.fromEntries(featureNames.map((name) => [name, `src/features/${name}`])),
+};
+const selectorRegex = (regex) => `/${regex.replaceAll("/", "\\/")}/`;
+const syntaxSelectors = (restrictions) => restrictions.flatMap(({ regex, message }) => [
+  { selector: `ImportExpression[source.value=${selectorRegex(regex)}]`, message },
+  { selector: `TSImportType[source.value=${selectorRegex(regex)}]`, message },
+]);
+const restrictedImports = (restrictions) => ["error", { patterns: restrictions.map(({ regex, message }) => ({ regex, caseSensitive: true, message })) }];
+const moduleBoundaries = Object.entries(unitFiles).flatMap(([unit, folder]) => {
+  const production = [...unitStyle[unit], ...productionLayers[unit]];
+  // Features load other features only through the app, which composes the pages.
+  const dynamicFeatureLoads = featureNames.includes(unit)
+    ? [{ selector: `ImportExpression[source.value=${selectorRegex(`^@/features/(?!${unit}/)`)}]`, message: "Features do not load other features dynamically; the app composes feature pages." }]
+    : [];
+  return [
+    {
+      files: [`${folder}/**/*.{ts,tsx}`],
+      ignores: ["**/*.test.{ts,tsx}"],
+      rules: {
+        "no-restricted-imports": restrictedImports(production),
+        "no-restricted-syntax": ["error", nativeDropdownRestriction, ...dynamicFeatureLoads, ...syntaxSelectors(production)],
+      },
+    },
+    // Tests may reach into any unit to arrange fixtures, but keep the same import style.
+    {
+      files: [`${folder}/**/*.test.{ts,tsx}`],
+      rules: {
+        "no-restricted-imports": restrictedImports(unitStyle[unit]),
+        "no-restricted-syntax": ["error", ...syntaxSelectors(unitStyle[unit])],
+      },
+    },
+  ];
+});
 
 export default [
   {
@@ -78,7 +170,7 @@ export default [
     },
   },
   {
-    files: ["src/features/chat/media/MediaPreview.tsx"],
+    files: ["src/features/chat/components/composer/MediaPreview.tsx"],
     rules: {
       // Local user media previews have no caption-track source.
       "jsx-a11y/media-has-caption": "off",
@@ -125,100 +217,9 @@ export default [
     files: ["packages/benchmark-contracts/**/*.{ts,mjs}"],
     languageOptions: { globals: { process: "readonly", console: "readonly", URL: "readonly", TextEncoder: "readonly", Buffer: "readonly" } },
     rules: {
-      "no-restricted-imports": ["error", { patterns: [{ group: ["**/src/shared/**", "**/app/**", "**/features/**", "@tauri-apps/*", "react"], message: "Benchmark contracts must build independently of the desktop application." }] }],
+      "no-restricted-imports": ["error", { patterns: [{ group: ["**/src/shared/**", "**/app/**", "**/features/**", "@/**", "@tauri-apps/*", "react"], message: "Benchmark contracts must build independently of the desktop application." }] }],
       "no-control-regex": "off",
     },
   },
-  {
-    files: ["src/shared/**/*.{ts,tsx}"],
-    ignores: ["**/*.test.{ts,tsx}"],
-    rules: {
-      "no-restricted-syntax": ["error", nativeDropdownRestriction, {
-        selector: "TSImportType[source.value=/(^|\\/)(app|features|testing)\\//i]",
-        message: "Shared modules must stay independent of application composition, features, and test helpers.",
-      }],
-      "no-restricted-imports": ["error", {
-        patterns: [{
-          group: ["**/app/**", "**/features/**", "**/testing/**"],
-          message: "Shared modules must stay independent of application composition, features, and test helpers.",
-        }],
-      }],
-    },
-  },
-  {
-    files: ["src/features/**/*.{ts,tsx}"],
-    ignores: ["**/*.test.{ts,tsx}"],
-    rules: {
-      "no-restricted-syntax": ["error", nativeDropdownRestriction, {
-        selector: "TSImportType[source.value=/(^|\\/)(app|testing)\\//i]",
-        message: "Features receive application callbacks through props and use shared contracts instead of importing the app shell.",
-      }],
-      "no-restricted-imports": ["error", {
-        patterns: [{
-          group: ["**/app/**", "**/testing/**"],
-          message: "Features receive application callbacks through props and use shared contracts instead of importing the app shell.",
-        }],
-      }],
-    },
-  },
-  {
-    files: ["src/features/runtimes/**/*.{ts,tsx}"],
-    ignores: ["**/*.test.{ts,tsx}"],
-    rules: {
-      "no-restricted-imports": ["error", {
-        patterns: [
-          { group: ["**/app/**", "**/testing/**"], message: "Features receive application callbacks through props and use shared contracts instead of importing the app shell." },
-          { group: ["../model-settings", "../model-settings/**", "../../model-settings", "../../model-settings/**", "../../../model-settings", "../../../model-settings/**"], message: "Break runtimes -> model-settings cycle; use shared contracts/i18n instead." },
-        ],
-      }],
-    },
-  },
-  {
-    files: ["src/features/models/**/*.{ts,tsx}"],
-    ignores: ["**/*.test.{ts,tsx}"],
-    rules: {
-      "no-restricted-imports": ["error", {
-        patterns: [
-          { group: ["**/app/**", "**/testing/**"], message: "Features receive application callbacks through props and use shared contracts instead of importing the app shell." },
-          { group: ["../chat", "../chat/**", "../../chat", "../../chat/**", "../../../chat", "../../../chat/**", "../discover", "../discover/**", "../../discover", "../../discover/**", "../../../discover", "../../../discover/**"], message: "Keep models independent of chat and discover; use shared modules instead." },
-        ],
-      }],
-    },
-  },
-  {
-    files: ["src/features/chat/**/*.{ts,tsx}"],
-    ignores: ["**/*.test.{ts,tsx}"],
-    rules: {
-      "no-restricted-imports": ["error", {
-        patterns: [
-          { group: ["**/app/**", "**/testing/**"], message: "Features receive application callbacks through props and use shared contracts instead of importing the app shell." },
-          { group: ["../models", "../models/**", "../../models", "../../models/**", "../../../models", "../../../models/**"], message: "Keep chat independent of models; use shared UI/runtime modules instead." },
-        ],
-      }],
-    },
-  },
-  {
-    files: ["src/features/discover/**/*.{ts,tsx}"],
-    ignores: ["**/*.test.{ts,tsx}"],
-    rules: {
-      "no-restricted-imports": ["error", {
-        patterns: [
-          { group: ["**/app/**", "**/testing/**"], message: "Features receive application callbacks through props and use shared contracts instead of importing the app shell." },
-          { group: ["../models", "../models/**", "../../models", "../../models/**", "../../../models", "../../../models/**"], message: "Keep discover independent of models; use shared state/lib modules instead." },
-        ],
-      }],
-    },
-  },
-  {
-    files: ["src/features/model-settings/**/*.{ts,tsx}"],
-    ignores: ["**/*.test.{ts,tsx}"],
-    rules: {
-      "no-restricted-imports": ["error", {
-        patterns: [
-          { group: ["**/app/**", "**/testing/**"], message: "Features receive application callbacks through props and use shared contracts instead of importing the app shell." },
-          { group: ["../models", "../models/**", "../../models", "../../models/**", "../../../models", "../../../models/**"], message: "Keep model-settings independent of models; use shared state/config modules instead." },
-        ],
-      }],
-    },
-  },
+  ...moduleBoundaries,
 ];

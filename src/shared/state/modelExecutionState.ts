@@ -1,7 +1,7 @@
 import { providerOf } from '../api/providers';
 import type { AppConfig } from '../api/types';
 import { modelPathIdentity } from '../lib/displayPaths';
-import { profileSettingsSnapshot, profileTargetKey } from '../config/settingsProfiles';
+import { profileSettingsSnapshot, profileTargetKey } from '../config/profiles/settingsProfiles';
 
 export const MODEL_EXECUTION_KEY = 'aiolm-model-execution';
 type Snapshot = Partial<AppConfig>;

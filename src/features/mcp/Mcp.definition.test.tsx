@@ -1,14 +1,14 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as api from '../../shared/api/index';
-import { I18nProvider } from '../../shared/i18n/i18n';
-import { getTaskSnapshot, removeTask } from '../../shared/state/taskRegistry';
-import { createTestStore } from '../../testing/appStore';
-import { defined } from '../../testing/assertDefined';
-import { saveMcpApprovalPolicy } from './approvalPolicy';
+import * as api from '@/shared/api/index';
+import { I18nProvider } from '@/shared/i18n/i18n';
+import { getTaskSnapshot, removeTask } from '@/shared/state/taskRegistry';
+import { createTestStore } from '@/testing/appStore';
+import { defined } from '@/testing/assertDefined';
+import { saveMcpApprovalPolicy } from './lib/approvalPolicy';
 import McpPanel from './Mcp';
 
-vi.mock('../../shared/api/index', () => ({ mcpListServers: vi.fn(), mcpSaveServer: vi.fn(), mcpListTools: vi.fn(), mcpCallTool: vi.fn(), mcpCancelToolCall: vi.fn() }));
+vi.mock('@/shared/api/index', () => ({ mcpListServers: vi.fn(), mcpSaveServer: vi.fn(), mcpListTools: vi.fn(), mcpCallTool: vi.fn(), mcpCancelToolCall: vi.fn() }));
 const servers = ['alpha', 'beta'].map(id => ({ id, name: `${id} tools`, command: 'synthetic-server', args: ['old'], enabled: true }));
 const tool = (name = 'old_echo'): api.McpTool => ({ name, input_schema: { type: 'object' } });
 const savedNotice = 'MCP server saved. Tool discovery starts only when you request it.';

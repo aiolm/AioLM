@@ -1,20 +1,20 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { I18nProvider } from "../../shared/i18n/i18n";
-import * as api from "../../shared/api/index";
-import { getChatPersonalization, readSkill, type ChatSkill } from "../../shared/api/personalization";
-import { isNativeRuntimeAvailable } from "../../shared/api/transport";
-import { createTestStore } from "../../testing/appStore";
-import { defined } from "../../testing/assertDefined";
+import { I18nProvider } from "@/shared/i18n/i18n";
+import * as api from "@/shared/api/index";
+import { getChatPersonalization, readSkill, type ChatSkill } from "@/shared/api/personalization";
+import { isNativeRuntimeAvailable } from "@/shared/api/transport";
+import { createTestStore } from "@/testing/appStore";
+import { defined } from "@/testing/assertDefined";
 import ChatPanel from "./Chat";
-import { loadChatWorkspace, saveChatWorkspace } from "./history/chatHistory";
-import { createChatThread } from "./history/chatWorkspace";
+import { loadChatWorkspace, saveChatWorkspace } from "./lib/history/chatHistory";
+import { createChatThread } from "./lib/history/chatWorkspace";
 
-vi.mock("../model-settings/ModelSettingsProvider", () => ({ useModelSettings: () => null }));
+vi.mock("@/shared/state/modelSettingsContext", async (importOriginal) => ({ ...await importOriginal<typeof import("@/shared/state/modelSettingsContext")>(), useModelSettings: () => null }));
 
 const nativeFiles = vi.hoisted(() => new Map<string, unknown>());
 
-vi.mock("../../shared/api/transport", () => ({
+vi.mock("@/shared/api/transport", () => ({
   isNativeRuntimeAvailable: vi.fn(() => false),
   invoke: vi.fn(async (command: string, args: Record<string, unknown> = {}) => {
     if (command === "conversations_load") return { threads: [...nativeFiles.values()].map((item) => structuredClone(item)), warnings: [] };
@@ -37,13 +37,13 @@ vi.mock("../../shared/api/transport", () => ({
   }),
 }));
 
-vi.mock("../../shared/api/personalization", () => ({
+vi.mock("@/shared/api/personalization", () => ({
   getChatPersonalization: vi.fn(),
   readSkill: vi.fn(),
   PERSONALIZATION_CHANGED_EVENT: "aiolm-personalization-changed",
 }));
 
-vi.mock("../../shared/api/index", () => ({
+vi.mock("@/shared/api/index", () => ({
   isNativeRuntimeAvailable: vi.fn(() => true),
   pickAttachment: vi.fn(),
   listAttachmentDirectory: vi.fn(async () => []),

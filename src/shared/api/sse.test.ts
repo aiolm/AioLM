@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { normalizeStreamDelta, SseParser, type StreamDelta } from "./sse";
-import { defined } from '../../testing/assertDefined';
+import { defined } from '@/testing/assertDefined';
 
 describe("backend stream telemetry", () => {
   it("retains a split vLLM usage frame after the completion reason until DONE", () => {

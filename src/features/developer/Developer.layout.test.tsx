@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
-import type { AppStore } from "../../shared/state/store";
-import { I18nProvider } from "../../shared/i18n/i18n";
-import { createTestStore } from "../../testing/appStore";
+import type { AppStore } from "@/shared/state/store";
+import { I18nProvider } from "@/shared/i18n/i18n";
+import { createTestStore } from "@/testing/appStore";
 import DeveloperPanel from "./Developer";
 
-vi.mock("../../shared/api/index", () => ({
+vi.mock("@/shared/api/index", () => ({
   // The listed-models section scans the library; these tests start empty.
   listModels: vi.fn(async () => ({ models: [], truncated: false })),
   cancelModelScan: vi.fn(async () => undefined),

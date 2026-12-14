@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { I18nProvider } from "../../shared/i18n/i18n";
-import { modelSettingsContext, type ModelSettingsContext } from "../../shared/state/modelSettingsContext";
-import { captureProfile, defaultSettingsProfile, emptyProfileLibrary, materializeProfileApplication, profileTargetKey } from "../../shared/config/settingsProfiles";
-import { defaultPreferences } from "../../shared/config/preferences";
+import { I18nProvider } from "@/shared/i18n/i18n";
+import { modelSettingsContext, type ModelSettingsContext } from "@/shared/state/modelSettingsContext";
+import { captureProfile, defaultSettingsProfile, emptyProfileLibrary, materializeProfileApplication, profileTargetKey } from "@/shared/config/profiles/settingsProfiles";
+import { defaultPreferences } from "@/shared/config/preferences";
 import SettingsPanel from "./Settings";
-import { createTestStore } from "../../testing/appStore";
-import * as api from "../../shared/api/index";
+import { createTestStore } from "@/testing/appStore";
+import * as api from "@/shared/api/index";
 
-vi.mock("../../shared/api/index", () => ({
+vi.mock("@/shared/api/index", () => ({
   isNativeRuntimeAvailable: () => true,
   getLaunchAtLogin: vi.fn(async () => false),
   setLaunchAtLogin: vi.fn(),

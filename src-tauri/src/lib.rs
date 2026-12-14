@@ -14,7 +14,6 @@ mod gateway;
 pub mod gguf;
 pub mod gpu;
 pub mod hardware;
-mod hardware_memory;
 pub mod home;
 mod inference_args;
 mod jobs;

@@ -6,8 +6,8 @@ import { invoke } from './transport.ts';
 import type { AppConfig, GgufModel } from './types';
 import { modelSelectable, providerImportCommand } from './providers';
 import { entrypointHelpDiscover, runtimeHelpImport, runtimeEntrypointRegister, EntrypointHelpPendingError, type EntrypointDraft, type EntrypointHelp, type RegisteredManifest } from './runtimeHelp';
-import { effectiveSchema } from '../../testing/effectiveSchema';
-import { testConfig } from '../../testing/appStore';
+import { effectiveSchema } from '@/testing/effectiveSchema';
+import { testConfig } from '@/testing/appStore';
 
 vi.mock('./transport.ts', () => ({
   NATIVE_RUNTIME_ERROR: 'Native desktop runtime is unavailable.',

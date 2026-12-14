@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { pickModelsDir } from '../../shared/api';
-import { errorMessage as formatError } from '../../shared/api/errors';
-import type { AppPreferences } from '../../shared/config/preferences';
-import { applyTheme, subscribeToSystemTheme, type ThemeMode } from '../../shared/config/theme';
-import { localeOptions, useI18n, type Locale } from '../../shared/i18n/i18n';
-import { normalizeDisplayText } from '../../shared/lib/displayPaths';
-import { AioMark } from '../../shared/ui/AppIcons';
-import FeedbackBanner from '../../shared/ui/FeedbackBanner';
-import { useInitialSurfaceReady } from '../../shared/ui/InitialSurface';
-import { onboardingCopy } from './onboardingCopy';
+import { pickModelsDir } from '@/shared/api';
+import { errorMessage as formatError } from '@/shared/api/errors';
+import type { AppPreferences } from '@/shared/config/preferences';
+import { applyTheme, subscribeToSystemTheme, type ThemeMode } from '@/shared/config/theme';
+import { localeOptions, useI18n, type Locale } from '@/shared/i18n/i18n';
+import { normalizeDisplayText } from '@/shared/lib/displayPaths';
+import { AioMark } from '@/shared/components/display/AppIcons';
+import FeedbackBanner from '@/shared/components/feedback/FeedbackBanner';
+import { useInitialSurfaceReady } from '@/shared/components/feedback/InitialSurface';
+import { onboardingCopy } from './copy/onboardingCopy';
 import './onboarding.css';
 
 export interface SetupChoices { locale: Locale; theme: ThemeMode; modelsDir: string }

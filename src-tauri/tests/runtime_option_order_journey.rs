@@ -14,8 +14,7 @@ use aiolm_lib::{
     providers::{
         self,
         registry::{Platform, ProcessSpec, RuntimeManifest},
-        runtime_help::HelpService,
-        runtime_help_store::{self, Baseline},
+        runtime_help::{self, store::Baseline, HelpService},
         runtime_schema::{self, ConfirmedSyntax, HelpRequest, HelpState},
     },
     server, AppConfig, ErrBuf,
@@ -164,11 +163,11 @@ fn discover_and_accept(
     let key = runtime_schema::runtime_key(cfg).unwrap();
     let accepted = runtime_schema::load_accepted(root, &key.engine, &key.runtime).unwrap();
     let baseline = accepted.and_then(|accepted| {
-        runtime_help_store::load_snapshot(root, &key.engine, &key.runtime, &accepted.fingerprint)
+        runtime_help::store::load_snapshot(root, &key.engine, &key.runtime, &accepted.fingerprint)
             .unwrap()
     });
     let command = runtime_schema::help_command(cfg, request).unwrap();
-    let (_, descriptor) = runtime_help_store::discover_against(
+    let (_, descriptor) = runtime_help::store::discover_against(
         service,
         root,
         "order-owner",

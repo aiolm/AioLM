@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { estimateDownloadSpeed, formatBytes, formatSpeedBps, isGgufPath, isMmprojPath, markInstalled, quantLabel, shardTotal, validateHfRepoId, validateHfPath } from "../../src/features/discover/discoverUtils.ts";
+import { estimateDownloadSpeed, formatBytes, formatSpeedBps, isGgufPath, isMmprojPath, markInstalled, quantLabel, shardTotal, validateHfRepoId, validateHfPath } from "../../src/features/discover/lib/discoverUtils.ts";
 import { defined } from "../../src/testing/assertDefined.ts";
 
 test("discover utils contracts", async () => {

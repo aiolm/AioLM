@@ -1,8 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import { I18nProvider, translate } from '../../shared/i18n/i18n';
-import PullRequestProvenance from './RuntimePullRequestProvenance';
-import type { PullRequestPreview } from '../../shared/api/types';
+import { I18nProvider, translate } from '@/shared/i18n/i18n';
+import PullRequestProvenance from './components/RuntimePullRequestProvenance';
+import type { PullRequestPreview } from '@/shared/api/types';
 
 describe('runtime status explanations', () => {
   it('translates PR state and retains draft and provenance warnings', () => {

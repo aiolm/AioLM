@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { I18nProvider } from "../../shared/i18n/i18n";
-import { defaultPreferences, type AppPreferences } from "../../shared/config/preferences";
-import * as notifications from "../../shared/lib/notifications";
+import { I18nProvider } from "@/shared/i18n/i18n";
+import { defaultPreferences, type AppPreferences } from "@/shared/config/preferences";
+import * as notifications from "@/shared/lib/notifications";
 import SettingsPanel from "./Settings";
 
-vi.mock("../../shared/api/index", () => ({ isNativeRuntimeAvailable: () => true }));
-vi.mock("../../shared/lib/notifications", () => ({
+vi.mock("@/shared/api/index", () => ({ isNativeRuntimeAvailable: () => true }));
+vi.mock("@/shared/lib/notifications", () => ({
   getNotificationPermission: vi.fn(),
   requestNotificationPermission: vi.fn(),
   sendTestNotification: vi.fn(),

@@ -1,4 +1,4 @@
-import { modelDisplayName, normalizeDisplayText } from '../../../shared/lib/displayPaths';
+import { modelDisplayName, normalizeDisplayText } from '@/shared/lib/displayPaths';
 
 const en = {
   next: 'Save the profile and reload to use these execution options.', request: 'Save the profile to use these settings for the next request.',

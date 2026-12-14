@@ -4,8 +4,7 @@ use aiolm_lib::{
     providers::{
         self,
         options::CommandSyntax,
-        runtime_help::HelpService,
-        runtime_help_store,
+        runtime_help::{self, HelpService},
         runtime_options::ManagedBinding,
         runtime_ordered::{self, OrderEntry, SavedOrder, ORDER_KEY},
         runtime_schema::{self, ConfirmedSyntax},
@@ -80,7 +79,7 @@ async fn declared_global_and_nested_scope_options_reach_the_actual_parser_in_ord
         .args
         .insert(request.args.len() - 1, "--adapter-help-fixture".into());
     let command = runtime_schema::help_command(&cfg, &request).unwrap();
-    let (_, descriptor) = runtime_help_store::discover_persist_describe(
+    let (_, descriptor) = runtime_help::store::discover_persist_describe(
         &HelpService::default(),
         &root,
         "command",

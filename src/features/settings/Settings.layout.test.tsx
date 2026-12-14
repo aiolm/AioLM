@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { createElement } from "react";
-import { I18nProvider } from "../../shared/i18n/i18n";
-import { defaultPreferences } from "../../shared/config/preferences";
+import { I18nProvider } from "@/shared/i18n/i18n";
+import { defaultPreferences } from "@/shared/config/preferences";
 import SettingsPanel from "./Settings";
 
 describe("SettingsPanel layout", () => {

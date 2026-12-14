@@ -1,27 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import * as api from "../../shared/api/index";
-import { IpcError } from "../../shared/api/ipcError";
-import { I18nProvider } from "../../shared/i18n/i18n";
-import { createTestStore } from "../../testing/appStore";
-import { defined } from "../../testing/assertDefined";
-import { PanelFeedbackOutlet, PanelFeedbackProvider } from "../../shared/ui/PanelFeedback";
-import ActivityCenter from "../../shared/ui/centers/ActivityCenter";
-import { getTaskSnapshot, removeTask } from "../../shared/state/taskRegistry";
-import { resetPendingDownloadsStoreForTests } from "../../shared/state/pendingDownloadsStore";
-import DownloadsCenter from "../../shared/ui/DownloadsCenter";
+import * as api from "@/shared/api/index";
+import { IpcError } from "@/shared/api/ipcError";
+import { I18nProvider } from "@/shared/i18n/i18n";
+import { createTestStore } from "@/testing/appStore";
+import { defined } from "@/testing/assertDefined";
+import { PanelFeedbackOutlet, PanelFeedbackProvider } from "@/shared/components/feedback/PanelFeedback";
+import ActivityCenter from "@/app/components/centers/ActivityCenter";
+import { getTaskSnapshot, removeTask } from "@/shared/state/taskRegistry";
+import { resetPendingDownloadsStoreForTests } from "@/shared/state/pendingDownloadsStore";
+import DownloadsCenter from "@/app/components/downloads/DownloadsCenter";
 import DiscoverPanel from "./Discover";
-import { useModelSettings, type ModelSettingsContext } from "../model-settings/ModelSettingsProvider";
-import { rememberExecution } from '../../shared/state/modelExecutionState';
+import { useModelSettings, type ModelSettingsContext } from "@/shared/state/modelSettingsContext";
+import { rememberExecution } from '@/shared/state/modelExecutionState';
 
-import { MODEL_CATALOG_CHANGED } from "../model-settings/useModelCatalog";
-import { modelDownloadTaskId, useModelDownloadTask } from "../../shared/state/modelDownloadTask";
+import { MODEL_CATALOG_CHANGED } from "@/shared/hooks/useModelCatalog";
+import { modelDownloadTaskId, useModelDownloadTask } from "@/shared/state/modelDownloadTask";
 
 const match: { objectContaining: (value: Record<string, unknown>) => unknown } = expect;
-vi.mock("../model-settings/ModelSettingsProvider", () => ({ useModelSettings: vi.fn(() => null) }));
+vi.mock("@/shared/state/modelSettingsContext", async (importOriginal) => ({ ...await importOriginal<typeof import("@/shared/state/modelSettingsContext")>(), useModelSettings: vi.fn(() => null) }));
 
-vi.mock("../../shared/api/index", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../../shared/api/index")>(),
+vi.mock("@/shared/api/index", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/shared/api/index")>(),
   onModelDownloadProgress: vi.fn(async () => () => undefined), hfSearchModels: vi.fn(), hfModelFiles: vi.fn(), hfDownloadModel: vi.fn(), hfInstalledFiles: vi.fn(),
   hfDownloadSnapshot: vi.fn(), hfInstalledSnapshots: vi.fn(), hfCancelDownload: vi.fn(async () => undefined),
   hfPendingDownloads: vi.fn(async () => []), hfDiscardDownload: vi.fn(async () => undefined),

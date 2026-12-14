@@ -6,7 +6,7 @@ import { panelText } from "./panelI18n";
 import { extraText } from "./extraI18n";
 import { chatText } from "./chatI18n";
 import { loadLocale } from "./i18nUnified";
-import { untranslated } from "./untranslated";
+import { untranslated } from "./catalogs/untranslated";
 
 const catalogs: Record<keyof typeof untranslated.ja, Record<Locale, Record<string, string>>> = {
   messages, ui: uiText, panel: panelText, extra: extraText, chat: chatText,

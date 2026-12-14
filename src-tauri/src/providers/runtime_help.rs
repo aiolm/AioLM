@@ -1,5 +1,8 @@
 //! Shell-free help discovery. This reports command syntax only; protocol/model
 //! readiness stays with the adapter's independent fresh probe.
+pub mod parse;
+pub mod store;
+
 use crate::procutil;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};

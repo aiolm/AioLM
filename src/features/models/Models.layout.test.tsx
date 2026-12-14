@@ -1,24 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
-import type { AppConfig } from "../../shared/api/types";
-import type { AppStore } from "../../shared/state/store";
-import { I18nProvider, type Locale } from "../../shared/i18n/i18n";
-import "../../styles/app.css";
-import * as api from "../../shared/api/index";
-import type * as ModelApi from "../../shared/api/models";
-import { createTestStore } from "../../testing/appStore";
+import type { AppConfig } from "@/shared/api/types";
+import type { AppStore } from "@/shared/state/store";
+import { I18nProvider, type Locale } from "@/shared/i18n/i18n";
+import "@/styles/app.css";
+import * as api from "@/shared/api/index";
+import type * as ModelApi from "@/shared/api/models";
+import { createTestStore } from "@/testing/appStore";
 import ModelsPanel from "./Models";
-import ActivityCenter from "../../shared/ui/centers/ActivityCenter";
-import { PanelFeedbackOutlet, PanelFeedbackProvider } from "../../shared/ui/PanelFeedback";
-import { panelText } from "../../shared/i18n/panelI18n";
-import { normalizeDisplayPath } from "../../shared/lib/displayPaths";
-import { providerCopy } from "../../shared/i18n/providerCopy";
-import { useAppStore } from "../../shared/state/store";
-import { defined } from "../../testing/assertDefined";
+import ActivityCenter from "@/app/components/centers/ActivityCenter";
+import { PanelFeedbackOutlet, PanelFeedbackProvider } from "@/shared/components/feedback/PanelFeedback";
+import { panelText } from "@/shared/i18n/panelI18n";
+import { normalizeDisplayPath } from "@/shared/lib/displayPaths";
+import { providerCopy } from "@/shared/i18n/copy/providerCopy";
+import { useAppStore } from "@/shared/state/store";
+import { defined } from "@/testing/assertDefined";
 
-vi.mock("../../shared/api/index", async importOriginal => ({
-  ...await importOriginal<typeof import("../../shared/api/index")>(),
+vi.mock("@/shared/api/index", async importOriginal => ({
+  ...await importOriginal<typeof import("@/shared/api/index")>(),
   isNativeRuntimeAvailable: vi.fn(() => false),
   listModels: vi.fn(async () => ({ models: [], truncated: false })),
   cancelModelScan: vi.fn(async () => undefined),
@@ -30,7 +30,7 @@ vi.mock("../../shared/api/index", async importOriginal => ({
   serverStatus: vi.fn(async () => ({ state: 'stopped' })),
 }));
 
-vi.mock("../../shared/api/models", async importOriginal => ({
+vi.mock("@/shared/api/models", async importOriginal => ({
   ...await importOriginal<typeof ModelApi>(),
   hfCheckModelUpdates: vi.fn(async () => []),
 }));
@@ -124,7 +124,7 @@ describe("ModelsPanel layout", () => {
     const path = "C:/synthetic/models/example.gguf";
     vi.mocked(api.listModels).mockResolvedValueOnce({ models: [{ name: "example.gguf", path, size_mb: 100, is_vision: false }], truncated: false });
     let answer!: (statuses: Awaited<ReturnType<typeof ModelApi.hfCheckModelUpdates>>) => void;
-    const { hfCheckModelUpdates } = await import("../../shared/api/models");
+    const { hfCheckModelUpdates } = await import("@/shared/api/models");
     vi.mocked(hfCheckModelUpdates).mockReturnValueOnce(new Promise(resolve => { answer = resolve; }));
     const { container } = render(createElement(I18nProvider, {
       initialLocale: "en",

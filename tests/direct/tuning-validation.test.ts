@@ -14,7 +14,7 @@ import {
   SPEC_TYPE_OPTIONS,
   parseChatOptions,
   parseNumericInput,
-} from "../../src/shared/config/tuningValidation.ts";
+} from "../../src/shared/config/tuning/tuningValidation.ts";
 
 test("tuning validation contracts", async () => {
   assert.equal(clampNumber(3, 0, 2, 0.7), 2);

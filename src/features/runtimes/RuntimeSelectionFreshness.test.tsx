@@ -1,17 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useLayoutEffect, useRef } from 'react';
-import { I18nProvider } from '../../shared/i18n/i18n';
-import * as api from '../../shared/api';
-import { testConfig } from '../../testing/appStore';
-import RuntimeSelectionLabel from '../../shared/ui/RuntimeSelectionLabel';
-import { publishInstalledRuntimes, resetInstalledRuntimes } from '../../shared/runtime/installedRuntimes';
-import { publishRuntimeCatalog } from '../../shared/api/providers';
-import ExternalRuntimeRegistration from './registration/ExternalRuntimeRegistration';
-import ProviderEnvironments from './registration/ProviderEnvironments';
+import { I18nProvider } from '@/shared/i18n/i18n';
+import * as api from '@/shared/api';
+import { testConfig } from '@/testing/appStore';
+import RuntimeSelectionLabel from '@/shared/components/model/RuntimeSelectionLabel';
+import { publishInstalledRuntimes, resetInstalledRuntimes } from '@/shared/runtime/installedRuntimes';
+import { publishRuntimeCatalog } from '@/shared/api/providers';
+import ExternalRuntimeRegistration from './components/registration/ExternalRuntimeRegistration';
+import ProviderEnvironments from './components/registration/ProviderEnvironments';
 
-vi.mock('../../shared/api', async importOriginal => ({
-  ...await importOriginal<typeof import('../../shared/api')>(),
+vi.mock('@/shared/api', async importOriginal => ({
+  ...await importOriginal<typeof import('@/shared/api')>(),
   isNativeRuntimeAvailable: () => true,
   providerCatalog: vi.fn(async () => []),
   providerRuntimes: vi.fn(async () => []),

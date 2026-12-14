@@ -1,5 +1,5 @@
-import type { ProviderOption } from '../shared/api/providers';
-import type { EffectiveSchema, OptionSchemaDefinition } from '../shared/api/runtimeHelp';
+import type { ProviderOption } from '@/shared/api/providers';
+import type { EffectiveSchema, OptionSchemaDefinition } from '@/shared/api/runtimeHelp';
 
 const unknown = { value: null, certainty: 'unknown' as const };
 const documented = <T,>(value: T) => ({ value, certainty: 'documented' as const, source: { kind: 'adapter', id: 'synthetic.catalog', revision: '1' } });

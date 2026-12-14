@@ -1,6 +1,6 @@
-import type { Locale } from '../../../shared/i18n/i18nCatalog';
-import type { ChatToolAccessMode } from '../../../shared/api/chatTools';
-import type { ChatToolActivityStatus } from '../../../shared/api/conversationTypes';
+import type { Locale } from '@/shared/i18n/i18nCatalog';
+import type { ChatToolAccessMode } from '@/shared/api/chatTools';
+import type { ChatToolActivityStatus } from '@/shared/api/types/conversations';
 
 interface ChatToolCopy {
   toolNames: Record<string, string>;

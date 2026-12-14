@@ -1145,7 +1145,7 @@ fn selected_scope_import_is_not_shadowed_by_an_unrelated_scope() {
                     "spelling": "--value", "occurrences": [["payload"]]
                 }})
             );
-            let stored = super::super::runtime_help_store::map_from_overrides(&grouped);
+            let stored = super::super::runtime_help::store::map_from_overrides(&grouped);
             let stored_before = stored.clone();
             let restored = resolve_saved(&schema, &scope, &stored).unwrap();
             assert_eq!(restored.argv, ["serve", "--value", "payload"]);
@@ -1210,7 +1210,7 @@ fn arbitrary_false_aliases_round_trip_through_import_and_saved_order() {
             "spelling": "-E", "occurrences": [[false],[true],[false],[true],[false]]
         }})
     );
-    let mut stored = super::super::runtime_help_store::map_from_overrides(&grouped);
+    let mut stored = super::super::runtime_help::store::map_from_overrides(&grouped);
     let order = SavedOrder {
         version: ORDER_VERSION,
         occurrences: imported
@@ -1350,7 +1350,7 @@ fn public_integer_import_round_trips_types_order_and_saved_values() {
             grouped["count"].occurrences,
             vec![vec![json!(4)], vec![json!(7)]]
         );
-        let mut stored = super::super::runtime_help_store::map_from_overrides(&grouped);
+        let mut stored = super::super::runtime_help::store::map_from_overrides(&grouped);
         let order = SavedOrder {
             version: ORDER_VERSION,
             occurrences: imported
@@ -1423,7 +1423,7 @@ fn assert_public_import_round_trip(
     assert_eq!(resolved.argv, expected_argv);
     assert!(resolved.request.is_empty());
     let mut stored =
-        super::super::runtime_help_store::map_from_overrides(&overrides_from_plan(&imported.plan));
+        super::super::runtime_help::store::map_from_overrides(&overrides_from_plan(&imported.plan));
     let order = SavedOrder {
         version: ORDER_VERSION,
         occurrences: imported

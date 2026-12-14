@@ -1,23 +1,23 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import * as api from '../../shared/api/index';
-import { I18nProvider } from '../../shared/i18n/i18n';
-import { createTestStore } from '../../testing/appStore';
-import { effectiveSchema } from '../../testing/effectiveSchema';
+import * as api from '@/shared/api/index';
+import { I18nProvider } from '@/shared/i18n/i18n';
+import { createTestStore } from '@/testing/appStore';
+import { effectiveSchema } from '@/testing/effectiveSchema';
 import {
   captureProfile, emptyProfileLibrary, materializeProfileApplication, profileTargetKey,
-} from '../../shared/config/settingsProfiles';
-import { ModelSettingsProvider } from '../model-settings/ModelSettingsProvider';
+} from '@/shared/config/profiles/settingsProfiles';
+import { ModelSettingsProvider } from '@/features/model-settings/ModelSettingsProvider';
 // Load the real lazy module before the first DOM query; transform cost belongs
 // to test setup, while the production provider still opens its real dialog.
-import '../model-settings/ModelSettingsDialog';
-import { MODEL_EXECUTION_KEY, rememberExecution } from '../../shared/state/modelExecutionState';
+import '@/features/model-settings/components/ModelSettingsDialog';
+import { MODEL_EXECUTION_KEY, rememberExecution } from '@/shared/state/modelExecutionState';
 import ModelWorkspace from './ModelWorkspace';
 
 // Only native boundaries are replaced. Workspace, settings provider, dialog,
 // compatibility helpers, profile expansion, profile editor and store updates run.
-vi.mock('../../shared/api/index', async importOriginal => ({
-  ...await importOriginal<typeof import('../../shared/api/index')>(),
+vi.mock('@/shared/api/index', async importOriginal => ({
+  ...await importOriginal<typeof import('@/shared/api/index')>(),
   listModels: vi.fn(), cancelModelScan: vi.fn(async () => undefined),
   sessionList: vi.fn(async () => []), sessionSummaryList: vi.fn(async () => []),
   isNativeRuntimeAvailable: vi.fn(() => false),

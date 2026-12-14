@@ -1,5 +1,5 @@
 import { createContext, createElement, Suspense, use, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
-import { SurfaceLoading } from "../ui/InitialSurface";
+import { SurfaceLoading } from "../components/feedback/InitialSurface";
 import { storedLocale, type Locale } from "./i18nCatalog";
 import { isLocaleLoaded, loadLocale, translate, type TranslationVars, type UnifiedKey } from "./i18nUnified";
 

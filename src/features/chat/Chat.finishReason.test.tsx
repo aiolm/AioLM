@@ -1,13 +1,13 @@
 import type { ComponentProps } from 'react';
 import { render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { I18nProvider } from '../../shared/i18n/i18n';
-import { translate } from '../../shared/i18n/i18nUnified';
-import { defined } from '../../testing/assertDefined';
-import ChatComposer from './ChatComposer';
-import MessageBubble from './MessageBubble';
-import { loadChatWorkspace, saveChatWorkspace } from './history/chatHistory';
-import { defaultChatWorkspace } from './history/chatWorkspace';
+import { I18nProvider } from '@/shared/i18n/i18n';
+import { translate } from '@/shared/i18n/i18nUnified';
+import { defined } from '@/testing/assertDefined';
+import ChatComposer from './components/composer/ChatComposer';
+import MessageBubble from './components/message/MessageBubble';
+import { loadChatWorkspace, saveChatWorkspace } from './lib/history/chatHistory';
+import { defaultChatWorkspace } from './lib/history/chatWorkspace';
 
 it('keeps the output limit notice with the saved partial answer after reloading', () => {
   const workspace = defaultChatWorkspace(100);

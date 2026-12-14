@@ -2,7 +2,7 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
 import { buildChatRequestBody, consumeChatStream, readBoundedResponseText } from "../../src/shared/api/index.ts";
-import { buildMultimodalContent, capMaxTokens, estimateChatTokens, trimChatHistory } from "../../src/features/chat/chatUtils.ts";
+import { buildMultimodalContent, capMaxTokens, estimateChatTokens, trimChatHistory } from "../../src/features/chat/lib/chatUtils.ts";
 import { SseParser, type StreamDelta } from "../../src/shared/api/sse.ts";
 import { defined } from "../../src/testing/assertDefined.ts";
 

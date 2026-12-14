@@ -1,5 +1,5 @@
 import { invoke, listen, type UnlistenFn } from './transport';
-import type { JsonValue } from '../config/tuningValidation';
+import type { JsonValue } from '../config/tuning/tuningValidation';
 
 export const openAiolmWebsite = (locale: string) => invoke<void>('open_aiolm_website', { locale });
 export const openBenchmarkExplorer = (locale: string, importLabel: string, importHint: string) =>

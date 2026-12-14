@@ -1,0 +1,105 @@
+import { useEffect, useRef, useState } from "react";
+import type { ChatThread } from "@/shared/api/types/conversations";
+import type { Locale } from "@/shared/i18n/i18nCatalog";
+import { chatSidebarCopy, fillSidebarCopy } from "../../copy/chatSidebarCopy";
+import { chatTitlePreview, displayChatTitle } from "../../lib/history/chatThreadTitle";
+import { relativeTime } from "../../lib/sidebar/groupThreads";
+import RowMenu, { type RowMenuHandle } from "./RowMenu";
+
+export interface ThreadRowActions {
+  onSelect: (thread: ChatThread) => void;
+  onRename: (thread: ChatThread, title: string) => void;
+  onTogglePin: (thread: ChatThread) => void;
+  onCopyMarkdown: (thread: ChatThread) => void;
+  onExportMarkdown: (thread: ChatThread) => void;
+  onDelete: (thread: ChatThread) => void;
+}
+
+export interface ThreadRowLive {
+  /** "generating" or "approval" for each conversation taking a turn, by thread id. */
+  states: ReadonlyMap<string, "generating" | "approval">;
+  /** Conversations whose messages are ahead of their saved copy while a turn runs. */
+  buffered: ReadonlySet<string>;
+  liveLabels: { generating: string; approval: string };
+}
+
+/** Rename in place: Enter keeps the name, Escape or an empty name keeps the old one. */
+export function InlineRename({ value, label, onDone }: { value: string; label: string; onDone: (next: string | null) => void }) {
+  const [draft, setDraft] = useState(value);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const finished = useRef(false);
+  useEffect(() => { inputRef.current?.select(); }, []);
+  const finish = (next: string | null) => {
+    if (finished.current) return;
+    finished.current = true;
+    onDone(next?.trim() ? next.trim() : null);
+  };
+  return (
+    <input ref={inputRef} className="app-input chat-row-rename" aria-label={label} value={draft} maxLength={120}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => finish(draft === value ? null : draft)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") { event.preventDefault(); finish(draft === value ? null : draft); }
+        else if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); finish(null); }
+      }} />
+  );
+}
+
+export default function ThreadRow({ thread, locale, fallbackTitle, selected, actions, live, projectName }: {
+  thread: ChatThread;
+  locale: Locale;
+  fallbackTitle: string;
+  selected: boolean;
+  actions: ThreadRowActions;
+  live: ThreadRowLive;
+  /** Shown under a pinned conversation, which sits outside its project. */
+  projectName?: string;
+}) {
+  const copy = chatSidebarCopy[locale];
+  const [renaming, setRenaming] = useState(false);
+  const menuRef = useRef<RowMenuHandle>(null);
+  const title = displayChatTitle(thread.title, fallbackTitle);
+  const liveState = live.states.get(thread.id) ?? null;
+  const empty = thread.messages.length === 0 && !live.buffered.has(thread.id);
+
+  return (
+    <li className={`chat-side-row chat-side-thread${selected ? " is-selected" : ""}`}
+      onContextMenu={(event) => {
+        if (renaming) return;
+        event.preventDefault();
+        const keyboard = event.clientX === 0 && event.clientY === 0;
+        menuRef.current?.openAt(keyboard ? undefined : { x: event.clientX, y: event.clientY });
+      }}>
+      {renaming ? (
+        <InlineRename value={title} label={copy.renameLabel} onDone={(next) => {
+          setRenaming(false);
+          if (next) actions.onRename(thread, next);
+        }} />
+      ) : (
+        <button type="button" className="chat-side-main" aria-current={selected ? "true" : undefined}
+          title={title} aria-label={title} onClick={() => actions.onSelect(thread)}>
+          {thread.pinned && <svg className="chat-side-pin" width="11" height="11" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M12.5 2.5 17.5 7.5l-2.6.9-3.3 3.3.5 3.8-1.6 1.6-3.2-3.2-3.9 3.9-.9-.9 3.9-3.9-3.2-3.2L4.8 8.2l3.8.5 3.3-3.3z" /></svg>}
+          <span className="chat-side-title">{chatTitlePreview(title)}</span>
+          {projectName && <span className="chat-side-project">{projectName}</span>}
+          {liveState
+            ? <span className={`chat-side-live${liveState === "approval" ? " is-approval" : ""}`}>
+                <span className="chat-thread-live-dot" aria-hidden="true" />
+                <span>{liveState === "approval" ? live.liveLabels.approval : live.liveLabels.generating}</span>
+              </span>
+            : <time className="chat-side-time" dateTime={new Date(thread.updatedAt).toISOString()}>{relativeTime(thread.updatedAt, locale)}</time>}
+        </button>
+      )}
+      {!renaming && <div className="chat-side-actions">
+        <RowMenu ref={menuRef} label={fillSidebarCopy(copy.threadMenu, { title: chatTitlePreview(title) })} items={[
+          { id: "rename", label: copy.rename, onSelect: () => setRenaming(true) },
+          { id: "pin", label: thread.pinned ? copy.unpin : copy.pin, onSelect: () => actions.onTogglePin(thread) },
+          { kind: "separator", id: "s1" },
+          { id: "copy", label: copy.copyMarkdown, onSelect: () => actions.onCopyMarkdown(thread), disabled: empty },
+          { id: "export", label: copy.exportMarkdown, onSelect: () => actions.onExportMarkdown(thread), disabled: empty },
+          { kind: "separator", id: "s2" },
+          { id: "delete", label: copy.delete, danger: true, onSelect: () => actions.onDelete(thread) },
+        ]} />
+      </div>}
+    </li>
+  );
+}

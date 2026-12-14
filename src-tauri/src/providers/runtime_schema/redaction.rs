@@ -27,7 +27,7 @@ pub fn sensitive_keys(root: &Path, cfg: &AppConfig) -> BTreeSet<String> {
     }
     let key = &selected.key;
     if let Ok(Some(accepted)) = load_accepted(root, &key.engine, &key.runtime) {
-        if let Some(mut schema) = runtime_help_store::stored_schema(
+        if let Some(mut schema) = runtime_help::store::stored_schema(
             root,
             &key.engine,
             &key.runtime,
@@ -114,7 +114,7 @@ fn historical_sensitive_entry_tokens(
     }
     let key = &selected.key;
     let Some(mut schema) =
-        runtime_help_store::stored_schema(root, &key.engine, &key.runtime, fingerprint)
+        runtime_help::store::stored_schema(root, &key.engine, &key.runtime, fingerprint)
     else {
         return BTreeSet::new();
     };
@@ -139,7 +139,7 @@ fn secret_texts(root: &Path, cfg: &AppConfig) -> BTreeSet<String> {
         .filter(|(key, _)| keys.contains(*key))
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
-    let mut secrets: BTreeSet<String> = runtime_help_store::overrides_from_map(&secret)
+    let mut secrets: BTreeSet<String> = runtime_help::store::overrides_from_map(&secret)
         .values()
         .flat_map(|row| row.occurrences.iter().flatten())
         .map(argv_text)
@@ -197,7 +197,7 @@ fn stored_runtime_schemas(root: &Path, provider: ProviderId, runtime: &str) -> V
         .ok()
         .flatten()
         .and_then(|accepted| {
-            runtime_help_store::stored_schema(root, engine, runtime, &accepted.fingerprint)
+            runtime_help::store::stored_schema(root, engine, runtime, &accepted.fingerprint)
         });
     let manifest_schema = (!declared.is_empty()).then(|| OptionSchema {
         schema_version: SCHEMA_VERSION,
@@ -366,7 +366,7 @@ pub fn stored_sensitive_keys(root: &Path, cfg: &AppConfig) -> BTreeMap<String, B
             let Some(name) = runtime.file_name().to_str().map(str::to_owned) else {
                 continue;
             };
-            if runtime_help_store::valid_segment(&name) {
+            if runtime_help::store::valid_segment(&name) {
                 all.entry(provider.as_str().to_owned())
                     .or_default()
                     .extend(stored_runtime_sensitive_keys(root, provider, &name));

@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { translate, type UnifiedKey, type TranslationVars } from "../../shared/i18n/i18nUnified";
-import type { InstalledRuntime } from "../../shared/api/types";
-import RuntimeBackendRow from "./RuntimeBackendRow";
-import { initialRows } from "./runtimesHelpers";
+import { translate, type UnifiedKey, type TranslationVars } from "@/shared/i18n/i18nUnified";
+import type { InstalledRuntime } from "@/shared/api/types";
+import RuntimeBackendRow from "./components/RuntimeBackendRow";
+import { initialRows } from "./lib/runtimesHelpers";
 
 const t = (key: UnifiedKey, vars?: TranslationVars) => translate("en", key, vars);
 const latest = { build: "b10638", file_name: "llama-b10638-bin-win-cuda-x64.zip", url: "https://example.test/llama.zip" };

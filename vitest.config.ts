@@ -1,9 +1,12 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import { availableParallelism } from "node:os";
+import { fileURLToPath } from "node:url";
 
 export default defineConfig({
   plugins: [react()],
+  // Keep in sync with tsconfig.json `paths` and vite.config.ts.
+  resolve: { alias: [{ find: /^@\//, replacement: fileURLToPath(new URL("./src/", import.meta.url)) }] },
   define: {
     "process.env.NODE_ENV": JSON.stringify("test"),
   },

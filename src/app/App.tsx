@@ -1,65 +1,65 @@
-import { useModelName } from '../shared/ui/ModelName';
+import { useModelName } from '@/shared/components/model/ModelName';
 import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { applyTheme, persistThemeMode, subscribeToSystemTheme } from "../shared/config/theme";
-import "../styles/app.css";
+import { applyTheme, persistThemeMode, subscribeToSystemTheme } from "@/shared/config/theme";
+import "@/styles/app.css";
 
 
-import * as api from "../shared/api/index";
-import { modelStatusKey } from "../shared/lib/serverLifecycle";
-import { useAppStore } from "../shared/state/store";
-import EmptyState from "../shared/ui/EmptyState";
-import FeedbackBanner from "../shared/ui/FeedbackBanner";
-import ConfirmDialog from "../shared/ui/ConfirmDialog";
-import type { AppCommandPaletteOptions } from "./AppCommandPalette";
-import { commandPaletteCopy } from "../shared/i18n/commandPaletteCopy";
-import TaskStrip from "../shared/ui/TaskStrip";
-import { TaskCancellationProvider } from "../shared/ui/TaskCancellation";
-import { getTaskSnapshot, type AppTask } from "../shared/state/taskRegistry";
-import { useModelDownloadTask } from "../shared/state/modelDownloadTask";
-import { useRuntimeProgressTask } from "../shared/state/runtimeProgressTask";
-import { PanelBoundary } from "../shared/ui/ErrorBoundary";
-import { navigationGroups, navigationText, type ViewId } from "./navigation";
-import AppHeader from "./AppHeader";
-import AppSidebar from "./AppSidebar";
-import { headerTrayState, isErrorSessionState, isLiveSessionState, sessionStopBlocked, useHeaderSessions, type HeaderSession } from "./useHeaderSessions";
-import { formatHeaderSessionText, headerSessionsCopy } from "../shared/i18n/headerSessionsCopy";
-import { sessionDefinitionFromStatus } from "../shared/runtime/sessionUtils";
-import InitialSurface, { SurfaceLoading } from "../shared/ui/InitialSurface";
-import type { SetupChoices } from "../features/onboarding/Onboarding";
-import type { SettingsNavigationRequest } from "../features/settings/Settings";
-import PanelFeedback, { ActivePanelContext, PanelFeedbackProvider, PanelFeedbackOutlet } from "../shared/ui/PanelFeedback";
+import * as api from "@/shared/api/index";
+import { modelStatusKey } from "@/shared/runtime/serverLifecycle";
+import { useAppStore } from "@/shared/state/store";
+import EmptyState from "@/shared/components/display/EmptyState";
+import FeedbackBanner from "@/shared/components/feedback/FeedbackBanner";
+import ConfirmDialog from "@/shared/components/feedback/ConfirmDialog";
+import type { AppCommandPaletteOptions } from "./components/palette/AppCommandPalette";
+import { commandPaletteCopy } from "./copy/commandPaletteCopy";
+import TaskStrip from "@/shared/components/tasks/TaskStrip";
+import { TaskCancellationProvider } from "@/shared/components/tasks/TaskCancellation";
+import { getTaskSnapshot, type AppTask } from "@/shared/state/taskRegistry";
+import { useModelDownloadTask } from "@/shared/state/modelDownloadTask";
+import { useRuntimeProgressTask } from "@/shared/state/runtimeProgressTask";
+import { PanelBoundary } from "@/shared/components/feedback/ErrorBoundary";
+import { navigationGroups, navigationText, type ViewId } from "./lib/navigation";
+import AppHeader from "./components/header/AppHeader";
+import AppSidebar from "./components/AppSidebar";
+import { headerTrayState, isErrorSessionState, isLiveSessionState, sessionStopBlocked, useHeaderSessions, type HeaderSession } from "./hooks/useHeaderSessions";
+import { formatHeaderSessionText, headerSessionsCopy } from "./copy/headerSessionsCopy";
+import { sessionDefinitionFromStatus } from "@/shared/runtime/sessionUtils";
+import InitialSurface, { SurfaceLoading } from "@/shared/components/feedback/InitialSurface";
+import type { SetupChoices } from "@/features/onboarding/Onboarding";
+import type { SettingsNavigationRequest } from "@/features/settings/Settings";
+import PanelFeedback, { ActivePanelContext, PanelFeedbackProvider, PanelFeedbackOutlet } from "@/shared/components/feedback/PanelFeedback";
 
-import { detectLocale, useI18n } from "../shared/i18n/i18n";
-import { providerOf } from '../shared/api/providers';
-import { useProviderLabel } from '../shared/ui/ProviderName';
-import { loadPreferences, resetPreferences, savePreferences, type AppPreferences } from "../shared/config/preferences";
-import { applyTypography } from "../shared/config/typography";
-import { normalizeDisplayText } from "../shared/lib/displayPaths";
-import { DraftGuardProvider } from '../shared/state/draftGuard';
-import { previewExecution } from '../shared/state/modelExecutionState';
-import { useExecutionStore } from '../features/models/useExecutionStore';
-import { usePendingDeletionCleanup } from '../features/models/usePendingDeletionCleanup';
-import { executionText } from '../shared/i18n/executionI18n';
-import type { ExecutionSection } from '../features/models/ModelWorkspace';
-import { ModelSettingsProvider, useModelSettings, MANAGE_MODEL_RUNTIMES } from '../features/model-settings/ModelSettingsProvider';
-import { modelChoiceRequest } from '../shared/state/modelSettingsContext';
-import { lastModelLaunchRequest } from '../shared/state/lastModelLaunch';
-import AppUpdateNotice from '../features/updates/AppUpdateNotice';
-import RuntimeFailureDetails from '../shared/ui/RuntimeFailureDetails';
+import { detectLocale, useI18n } from "@/shared/i18n/i18n";
+import { providerOf } from '@/shared/api/providers';
+import { useProviderLabel } from '@/shared/components/model/ProviderName';
+import { loadPreferences, resetPreferences, savePreferences, type AppPreferences } from "@/shared/config/preferences";
+import { applyTypography } from "@/shared/config/typography";
+import { normalizeDisplayText } from "@/shared/lib/displayPaths";
+import { DraftGuardProvider } from '@/shared/components/feedback/draftGuard';
+import { previewExecution } from '@/shared/state/modelExecutionState';
+import { useExecutionStore } from '@/features/models/hooks/useExecutionStore';
+import { usePendingDeletionCleanup } from '@/features/models/hooks/usePendingDeletionCleanup';
+import { executionText } from '@/shared/i18n/copy/executionCopy';
+import type { ExecutionSection } from '@/features/models/ModelWorkspace';
+import { ModelSettingsProvider } from '@/features/model-settings/ModelSettingsProvider';
+import { MANAGE_MODEL_RUNTIMES, modelChoiceRequest, useModelSettings } from '@/shared/state/modelSettingsContext';
+import { lastModelLaunchRequest } from '@/shared/state/lastModelLaunch';
+import AppUpdateNotice from '@/features/updates/components/AppUpdateNotice';
+import RuntimeFailureDetails from '@/shared/components/feedback/RuntimeFailureDetails';
 
-const DashboardPanel = lazy(() => import("../features/dashboard/Dashboard"));
-const LogsPanel = lazy(() => import("../features/runtime-logs/LogsPanel"));
-const ChatPanel = lazy(() => import("../features/chat/Chat"));
-const DiscoverPanel = lazy(() => import("../features/discover/Discover"));
-const DeveloperPanel = lazy(() => import("../features/developer/Developer"));
-const McpPanel = lazy(() => import("../features/mcp/Mcp"));
-const ModelWorkspace = lazy(() => import("../features/models/ModelWorkspace"));
+const DashboardPanel = lazy(() => import("@/features/dashboard/Dashboard"));
+const LogsPanel = lazy(() => import("@/features/dashboard/LogsPanel"));
+const ChatPanel = lazy(() => import("@/features/chat/Chat"));
+const DiscoverPanel = lazy(() => import("@/features/discover/Discover"));
+const DeveloperPanel = lazy(() => import("@/features/developer/Developer"));
+const McpPanel = lazy(() => import("@/features/mcp/Mcp"));
+const ModelWorkspace = lazy(() => import("@/features/models/ModelWorkspace"));
 
-const BenchPanel = lazy(() => import("../features/bench/Bench"));
-const RuntimesPanel = lazy(() => import("../features/runtimes/Runtimes"));
-const SettingsPanel = lazy(() => import("../features/settings/Settings"));
+const BenchPanel = lazy(() => import("@/features/bench/Bench"));
+const RuntimesPanel = lazy(() => import("@/features/runtimes/Runtimes"));
+const SettingsPanel = lazy(() => import("@/features/settings/Settings"));
 // The palette, its search index and data readers load on first open.
-const AppCommandPalette = lazy(() => import("./AppCommandPalette"));
+const AppCommandPalette = lazy(() => import("./components/palette/AppCommandPalette"));
 const navigationEntries = navigationGroups.flatMap(group => group.items);
 
 function PanelLoading({ title }: { title: string }) {
@@ -97,13 +97,13 @@ function InitializedApp({ preferences, setPreferences, baseStore }: InitializedA
   // may open the workspace; a pending save must keep this wizard mounted.
   const [needsSetup, setNeedsSetup] = useState(() => baseStore.cfg?.onboarding_completed === false);
   const [preferencesReady, setPreferencesReady] = useState(needsSetup);
-  const [setupModule, setSetupModule] = useState<typeof import("../features/onboarding/Onboarding") | null>(null);
+  const [setupModule, setSetupModule] = useState<typeof import("@/features/onboarding/Onboarding") | null>(null);
   const [setupError, setSetupError] = useState<Error | null>(null);
   const { setLocale, t } = useI18n();
   useEffect(() => {
     if (!needsSetup) return;
     let current = true;
-    void import("../features/onboarding/Onboarding").then(
+    void import("@/features/onboarding/Onboarding").then(
       module => { if (current) setSetupModule(module); },
       cause => { if (current) setSetupError(cause instanceof Error ? cause : new Error(String(cause))); },
     );

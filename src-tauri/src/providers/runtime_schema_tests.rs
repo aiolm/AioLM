@@ -127,7 +127,7 @@ async fn entrypoint_help_resume_preserves_the_checked_registration_without_runni
     report.stdout.text =
         "Options:\n  --model MODEL  model path\n  --port PORT  listen port\n".into();
     report.stdout.clean_text = report.stdout.text.clone();
-    let schema = super::super::runtime_help_parse::parse_help_report(
+    let schema = super::super::runtime_help::parse::parse_help_report(
         &report,
         super::super::runtime_options::SchemaBinding {
             engine: engine.as_str().into(),
@@ -139,7 +139,7 @@ async fn entrypoint_help_resume_preserves_the_checked_registration_without_runni
     let root = registry::root();
     let snapshot = HelpSnapshot { report, schema };
     let snapshot_path =
-        runtime_help_store::save_snapshot(&root, engine.as_str(), &draft.runtime_id, &snapshot)
+        runtime_help::store::save_snapshot(&root, engine.as_str(), &draft.runtime_id, &snapshot)
             .unwrap();
     draft.help = Some(DraftHelp {
         fingerprint: identity.fingerprint.clone(),
@@ -560,7 +560,7 @@ fn accepted_shadowed_aliases_refuse_raw_overrides_and_preserve_literal_arguments
     report.scope = request.scope.clone();
     report.stdout.text = "Options:\n  -j, --threads N                         worker count\n  -q, --checkpoint, --weights FILE        model path\n  -a, --address, --listen-host HOST       listen address\n  -p, --endpoint, --listen-port PORT      listen port\n".into();
     report.stdout.clean_text = report.stdout.text.clone();
-    let schema = super::super::runtime_help_parse::parse_help_report(
+    let schema = super::super::runtime_help::parse::parse_help_report(
         &report,
         super::super::runtime_options::SchemaBinding {
             engine: engine.clone(),
@@ -573,7 +573,7 @@ fn accepted_shadowed_aliases_refuse_raw_overrides_and_preserve_literal_arguments
     let registration = root.join(&engine).join(&runtime).join("registration.json");
     std::fs::create_dir_all(registration.parent().unwrap()).unwrap();
     std::fs::write(&registration, serde_json::to_vec(&record).unwrap()).unwrap();
-    runtime_help_store::save_snapshot(&root, &engine, &runtime, &HelpSnapshot { report, schema })
+    runtime_help::store::save_snapshot(&root, &engine, &runtime, &HelpSnapshot { report, schema })
         .unwrap();
     write_accepted(
         &root,
@@ -721,7 +721,7 @@ fn accepted_native_model_source_options_cannot_replace_app_bindings() {
         "identity":{"fingerprint":fingerprint,"executable_sha256":"b".repeat(64),"artifacts_sha256":{},"parser_version":super::super::runtime_help::PARSER_VERSION},
         "scope":[],"stdout":output(&text),"stderr":output(""),"exit_code":0,"success":true,"cancelled":false,"timed_out":false,"error":null,"elapsed_ms":1
     })).unwrap();
-    let schema = super::super::runtime_help_parse::parse_help_report(
+    let schema = super::super::runtime_help::parse::parse_help_report(
         &report,
         super::super::runtime_options::SchemaBinding {
             engine: "llama.cpp".into(),
@@ -730,7 +730,7 @@ fn accepted_native_model_source_options_cannot_replace_app_bindings() {
         },
     )
     .unwrap();
-    runtime_help_store::save_snapshot(
+    runtime_help::store::save_snapshot(
         &root,
         "llama.cpp",
         "cpu-source-test",
@@ -839,7 +839,7 @@ fn accepted_llama_help(text: &str) -> (PathBuf, AppConfig) {
         "identity":{"fingerprint":fingerprint,"executable_sha256":"d".repeat(64),"artifacts_sha256":{},"parser_version":super::super::runtime_help::PARSER_VERSION},
         "scope":[],"stdout":output(text),"stderr":output(""),"exit_code":0,"success":true,"cancelled":false,"timed_out":false,"error":null,"elapsed_ms":1
     })).unwrap();
-    let schema = super::super::runtime_help_parse::parse_help_report(
+    let schema = super::super::runtime_help::parse::parse_help_report(
         &report,
         super::super::runtime_options::SchemaBinding {
             engine: "llama.cpp".into(),
@@ -848,7 +848,7 @@ fn accepted_llama_help(text: &str) -> (PathBuf, AppConfig) {
         },
     )
     .unwrap();
-    runtime_help_store::save_snapshot(
+    runtime_help::store::save_snapshot(
         &root,
         "llama.cpp",
         "cpu-metadata-test",
@@ -934,7 +934,7 @@ fn help_parsed_by_an_earlier_parser_is_stale_and_its_values_are_kept() {
         "--no-host   bypass host buffer allowing extra buffers to be used\n--host HOST   IP addresses to listen on\n-hft, --hf-token TOKEN   Hugging Face access token\n",
     );
     // Rewrite the accepted snapshot as the earlier parser recorded it.
-    let path = runtime_help_store::snapshot_root(&root, "llama.cpp", "cpu-metadata-test")
+    let path = runtime_help::store::snapshot_root(&root, "llama.cpp", "cpu-metadata-test")
         .unwrap()
         .join(format!("{}.json", "c".repeat(64)));
     let mut raw: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
@@ -1084,7 +1084,7 @@ fn launch_carries_a_review_to_a_new_identity_only_when_its_help_is_unchanged() {
     assert_eq!(moved.fingerprint, "b".repeat(64));
     assert_eq!(moved.request, request);
     assert!(
-        runtime_help_store::load_snapshot(&root, engine, runtime, &moved.fingerprint)
+        runtime_help::store::load_snapshot(&root, engine, runtime, &moved.fingerprint)
             .unwrap()
             .is_some()
     );
@@ -1315,7 +1315,7 @@ fn confirmed_syntax_fills_only_unknown_help_facts_and_stays_user_sourced() {
     // A variadic count the help left unknown now generates argv.
     let items = find(&schema, "fresh_items");
     assert_eq!(items.arity.certainty, Certainty::UserConfirmed);
-    let overrides = runtime_help_store::overrides_from_map(
+    let overrides = runtime_help::store::overrides_from_map(
         &serde_json::from_value(
             json!({"fresh_items": {"spelling": null, "occurrences": [["a", "b c"]]}}),
         )
@@ -1342,7 +1342,7 @@ fn confirmed_syntax_fills_only_unknown_help_facts_and_stays_user_sourced() {
     assert!(!view.current && view.applied.is_empty());
     assert!(find(&stale, "fresh_items").arity.supported().is_none());
     assert!(view.conflicts.iter().any(|c| c.field == "arity"));
-    let unknown = runtime_help_store::overrides_from_map(
+    let unknown = runtime_help::store::overrides_from_map(
         &serde_json::from_value(json!({"fresh_items": "kept"})).unwrap(),
     );
     assert!(stale.resolve(&[], &unknown).unwrap_err()[0]
@@ -1353,7 +1353,7 @@ fn confirmed_syntax_fills_only_unknown_help_facts_and_stays_user_sourced() {
 #[test]
 fn saved_confirmations_refuse_future_malformed_and_oversized_files() {
     let root = std::env::temp_dir().join(format!("aiolm-supplement-{}", uuid::Uuid::new_v4()));
-    let dir = runtime_help_store::snapshot_root(&root, "custom.example", "build-1").unwrap();
+    let dir = runtime_help::store::snapshot_root(&root, "custom.example", "build-1").unwrap();
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(SUPPLEMENT_FILE);
     let load = || load_supplement(&root, "custom.example", "build-1");
@@ -1738,7 +1738,7 @@ fn build_engine_fixture(
     std::fs::create_dir_all(registration.parent().unwrap()).unwrap();
     std::fs::write(&registration, serde_json::to_vec_pretty(&record).unwrap()).unwrap();
     let schema = schema_with_sensitive_slot(&engine, &runtime, snapshot_fp, marker_sensitive);
-    runtime_help_store::save_snapshot(
+    runtime_help::store::save_snapshot(
         adapters,
         &engine,
         &runtime,
@@ -1768,7 +1768,7 @@ fn build_engine_fixture(
     )
     .unwrap();
     let supplement = supplement_with_static_roles(supplement_fp);
-    let dir = runtime_help_store::snapshot_root(adapters, &engine, &runtime).unwrap();
+    let dir = runtime_help::store::snapshot_root(adapters, &engine, &runtime).unwrap();
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
         dir.join(SUPPLEMENT_FILE),
@@ -2109,7 +2109,7 @@ fn old_parser_static_prefix_mask_case(root: &Path, home: &Path) {
     assert_eq!(manifest.launch.args[3], secret);
     assert_eq!(mask_argv(root, &cfg, argv.clone(), REDACTED), expected);
 
-    let snapshot_path = runtime_help_store::snapshot_root(root, &engine, &runtime)
+    let snapshot_path = runtime_help::store::snapshot_root(root, &engine, &runtime)
         .unwrap()
         .join(format!("{snapshot_fp}.json"));
     let snapshot_before = std::fs::read(&snapshot_path).unwrap();
@@ -2130,7 +2130,7 @@ fn old_parser_static_prefix_mask_case(root: &Path, home: &Path) {
     );
 
     assert!(
-        runtime_help_store::load_snapshot(root, &engine, &runtime, &snapshot_fp)
+        runtime_help::store::load_snapshot(root, &engine, &runtime, &snapshot_fp)
             .unwrap()
             .is_none()
     );
@@ -2196,7 +2196,7 @@ fn historical_static_prefix_negative_case(root: &Path, home: &Path) {
         &fingerprint,
         documented_sensitive(),
     );
-    let snapshot_path = runtime_help_store::snapshot_root(root, &engine, &runtime)
+    let snapshot_path = runtime_help::store::snapshot_root(root, &engine, &runtime)
         .unwrap()
         .join(format!("{fingerprint}.json"));
     let supplement_path = supplement_path(root, &engine, &runtime).unwrap();
@@ -2343,7 +2343,7 @@ fn historical_static_prefix_metadata_case(root: &Path, home: &Path) {
     ];
     let current_mask = mask_argv(root, &cfg, argv.clone(), REDACTED);
     assert_eq!(current_mask, expected);
-    let snapshot_path = runtime_help_store::snapshot_root(root, &engine, &runtime)
+    let snapshot_path = runtime_help::store::snapshot_root(root, &engine, &runtime)
         .unwrap()
         .join(format!("{fingerprint}.json"));
     let mut snapshot: HelpSnapshot =

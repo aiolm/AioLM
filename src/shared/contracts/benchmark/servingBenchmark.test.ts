@@ -3,9 +3,10 @@ import { publicModelSource, toPublicBenchmark, validatePublicBenchmark } from '.
 import { localBenchmarkProfileSource, publicBenchmarkProfileSource, validateBenchmarkProfileSource } from './configuration';
 import { summarizeServingPoints } from './aggregation';
 import type { ServingPerformanceBenchmarkRecord } from '../../api/benchmarkHistory';
-import { PERFORMANCE_HISTORY_KEY, isPerformanceRecord, readPerformanceHistory, recordedBenchmarkModelLabel, savePerformanceRecord } from '../../../features/bench/performance/performanceRecords';
-import { defined } from '../../../testing/assertDefined';
-import { servingBenchmark as serving } from '../../../testing/servingBenchmark';
+import { PERFORMANCE_HISTORY_KEY, isPerformanceRecord, readPerformanceHistory, savePerformanceRecord } from '@/features/bench/lib/performance/performanceRecords';
+import { recordedBenchmarkModelLabel } from '@/features/bench/lib/performance/benchmarkModelLabels';
+import { defined } from '@/testing/assertDefined';
+import { servingBenchmark as serving } from '@/testing/servingBenchmark';
 import { createPublicationBody, parseStoredPublicationBody } from './publication';
 
 const submission = '00000000-0000-4000-8000-000000000025';

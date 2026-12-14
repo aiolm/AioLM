@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { modelMetadata } from '../api/commands';
 import { invalidateModelMetadata, peekModelMetadata, readModelMetadata, seedModelMetadata } from './modelMetadata';
 import type { ModelMetadata } from '../api/types';
-import { defined } from '../../testing/assertDefined';
+import { defined } from '@/testing/assertDefined';
 
 vi.mock('../api/commands', () => ({ modelMetadata: vi.fn() }));
 beforeEach(() => { invalidateModelMetadata(); vi.resetAllMocks(); });

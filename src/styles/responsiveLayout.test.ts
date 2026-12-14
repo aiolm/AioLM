@@ -57,7 +57,7 @@ describe("responsive header", () => {
 });
 
 describe("dashboard stacking", () => {
-  const dashboard = css("../features/dashboard/Dashboard.css");
+  const dashboard = css("../features/dashboard/dashboard.css");
 
   it("gives the loaded model list its rows' height when zones stack instead of a zero flex basis", () => {
     const stacked = rule(dashboard, "@container dashboard (max-width: 1020px)", ".dashboard-sessions-list");
@@ -71,7 +71,7 @@ describe("dashboard stacking", () => {
 });
 
 describe("dashboard session row alignment", () => {
-  const dashboard = css("../features/dashboard/Dashboard.css");
+  const dashboard = css("../features/dashboard/dashboard.css");
 
   it("aligns in-progress counts and status badges on non-wrapping subgrid columns", () => {
     expect(rule(dashboard, null, ".dashboard-sessions-list")["scrollbar-gutter"]).toBe("stable");
@@ -107,7 +107,7 @@ describe("long translations", () => {
   });
 
   it("gives the API status sentence two lines instead of cutting it to one", () => {
-    const status = rule(css("../features/developer/api-server.css"), null, ".api-server-control .developer-api-status p");
+    const status = rule(css("../features/developer/developer.css"), null, ".api-server-control .developer-api-status p");
     expect(status["-webkit-line-clamp"]).toBe("2");
     expect(status["white-space"]).toBeUndefined();
   });
@@ -195,7 +195,7 @@ describe("download transfer layout stability", () => {
 });
 
 describe("model settings single-column option layout", () => {
-  const modelSettings = css("../features/model-settings/model-settings.css");
+  const modelSettings = css("../features/model-settings/components/model-settings.css");
   const components = css("./app-components.css");
 
   it("uses a 4-step flow without a left sidebar tablist and renders all option lists in one column", () => {

@@ -171,7 +171,7 @@ pub(crate) fn capture_serving(
                 os: profile.os.clone(),
                 arch: profile.arch.clone(),
                 cpu: profile.cpu.clone(),
-                system_memory_bytes: crate::hardware_memory::system_memory_bytes(),
+                system_memory_bytes: crate::hardware::memory::system_memory_bytes(),
                 installed_gpus: profile.gpus.iter().map(BenchmarkGpu::from).collect(),
                 // Preferences are not evidence that any launched engine used them.
                 execution: unknown_gpu_execution(),

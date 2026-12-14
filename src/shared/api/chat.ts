@@ -1,10 +1,10 @@
 import { SseParser } from "./sse.ts";
-import { mapChatOptionAliases, type JsonObject } from "../config/tuningValidation.ts";
+import { mapChatOptionAliases, type JsonObject } from "../config/tuning/tuningValidation.ts";
 import { readBoundedResponseText } from "./http.ts";
 import type { ChatDelta, ChatMessage, ChatRequestBody, ChatSampling } from "./types.ts";
 import { resolveMedia } from './commands.ts';
 import { isExternalProvider } from './providers.ts';
-import { providerRequestFields } from '../config/providerRequestSettings.ts';
+import { providerRequestFields } from '../config/server-options/providerRequestSettings.ts';
 
 function asJsonObject(value: unknown): JsonObject | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)

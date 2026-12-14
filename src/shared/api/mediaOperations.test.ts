@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { extractVideoFrames, transcribeMedia } from './commands';
 import { invoke } from './transport';
-import { defined } from '../../testing/assertDefined';
+import { defined } from '@/testing/assertDefined';
 
 vi.mock('./transport.ts', () => ({ invoke: vi.fn(), listen: vi.fn(), isNativeRuntimeAvailable: () => true }));
 

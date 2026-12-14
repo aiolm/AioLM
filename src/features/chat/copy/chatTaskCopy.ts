@@ -1,4 +1,4 @@
-import type { Locale } from '../../../shared/i18n/i18nCatalog';
+import type { Locale } from '@/shared/i18n/i18nCatalog';
 
 const TASK_NAMES: Record<Locale, Record<string, string>> = {
   en: { embed: 'embeddings', transcription: 'speech transcription' },

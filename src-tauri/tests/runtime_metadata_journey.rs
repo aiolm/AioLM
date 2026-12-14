@@ -8,8 +8,8 @@
 use aiolm_lib::{
     providers::{
         self,
-        runtime_help::HelpService,
-        runtime_help_store, runtime_metadata,
+        runtime_help::{self, HelpService},
+        runtime_metadata,
         runtime_schema::{self, HelpState},
     },
     server, AppConfig, ErrBuf,
@@ -157,7 +157,7 @@ fn discover_and_accept(root: &Path, cfg: &AppConfig) -> String {
     // The help command's identity names the exact metadata it is reviewed with.
     let metadata = runtime_schema::selected_metadata(cfg).unwrap().unwrap().0;
     assert!(command.runtime_version.ends_with(&metadata.digest()));
-    let (_, descriptor) = runtime_help_store::discover_against(
+    let (_, descriptor) = runtime_help::store::discover_against(
         &HelpService::default(),
         root,
         "metadata-owner",
@@ -165,7 +165,7 @@ fn discover_and_accept(root: &Path, cfg: &AppConfig) -> String {
         "build-1",
         &command,
         &[],
-        runtime_help_store::Baseline::Accepted(None),
+        runtime_help::store::Baseline::Accepted(None),
     )
     .unwrap();
     // Before acceptance, the review shows what the metadata establishes on

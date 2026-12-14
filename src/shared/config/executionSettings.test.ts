@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { testConfig } from '../../testing/appStore';
-import { defined } from '../../testing/assertDefined';
+import { testConfig } from '@/testing/appStore';
+import { defined } from '@/testing/assertDefined';
 import type { SessionDefinition } from '../api/types';
 import {
   ExecutionConflictError, executionChanges, executionConfig, executionSettings,

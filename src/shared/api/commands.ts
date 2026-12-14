@@ -1,6 +1,6 @@
 import { invoke, listen, isNativeRuntimeAvailable, NATIVE_RUNTIME_ERROR, type LayoutReadPhase, type UnlistenFn } from "./transport.ts";
 import type { HfInstalledFile, HfSearchFormat, HfSortKey } from "./models.ts";
-import type { ImageAttachment, PreparedVideoFrame } from "./mediaTypes.ts";
+import type { ImageAttachment, PreparedVideoFrame } from "./types/media.ts";
 import type { ModelArtifact } from "./providers.ts";
 import { withSessionTransition } from '../state/sessionTransitions.ts';
 import type {

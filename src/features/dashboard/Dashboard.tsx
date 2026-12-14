@@ -1,15 +1,15 @@
-import { dashboardCopy } from "../../shared/i18n/dashboardCopy";
-import { useI18n } from "../../shared/i18n/i18n";
-import type { AppStore } from "../../shared/state/store";
-import type { ViewId } from "../../shared/types/navigation";
-import FeedbackBanner from "../../shared/ui/FeedbackBanner";
-import PanelFeedback from "../../shared/ui/PanelFeedback";
-import DashboardChartsZone from "./DashboardChartsZone";
-import DashboardKpiStrip from "./DashboardKpiStrip";
-import DashboardSessionsZone from "./DashboardSessionsZone";
-import LogsPreview from "../runtime-logs/LogsPreview";
-import { useDashboardTelemetry } from "./useDashboardTelemetry";
-import "./Dashboard.css";
+import { dashboardCopy } from "./copy/dashboardCopy";
+import { useI18n } from "@/shared/i18n/i18n";
+import type { AppStore } from "@/shared/state/store";
+import type { ViewId } from "@/shared/types/navigation";
+import FeedbackBanner from "@/shared/components/feedback/FeedbackBanner";
+import PanelFeedback from "@/shared/components/feedback/PanelFeedback";
+import DashboardChartsZone from "./components/DashboardChartsZone";
+import DashboardKpiStrip from "./components/DashboardKpiStrip";
+import DashboardSessionsZone from "./components/DashboardSessionsZone";
+import LogsPreview from "./components/LogsPreview";
+import { useDashboardTelemetry } from "./hooks/useDashboardTelemetry";
+import "./dashboard.css";
 
 interface DashboardProps {
   store: AppStore;

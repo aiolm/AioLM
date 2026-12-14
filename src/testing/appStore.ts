@@ -1,7 +1,7 @@
 import { vi } from "vitest";
-import type { AppConfig } from "../shared/api/types";
-import type { AppStore } from "../shared/state/store";
-import type { ConfigPatch } from "../shared/state/configSaveQueue";
+import type { AppConfig } from "@/shared/api/types";
+import type { AppStore } from "@/shared/state/store";
+import type { ConfigPatch } from "@/shared/state/configSaveQueue";
 
 export const testConfig: AppConfig = {
   config_version: 7, models_dir: "models", port: 8080,

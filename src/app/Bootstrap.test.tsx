@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { MigratedPath } from "../shared/storage/storageMigration";
+import type { MigratedPath } from "@/shared/storage/storageMigration";
 
 const migratedPaths: MigratedPath[] = [{ from: "C:/test/old-data", to: "C:/test/new-data" }];
 const migrate = vi.fn<(paths: MigratedPath[]) => Promise<void>>();
@@ -40,9 +40,9 @@ beforeEach(() => {
   Object.defineProperty(document, "fonts", { configurable: true, value: { load: loadFont } });
   originalHtmlAttributes = ["lang", "data-density", "class"].map(name => [name, document.documentElement.getAttribute(name)]);
 
-  vi.doMock("../shared/api/desktop", () => ({ migrationPaths }));
-  vi.doMock("../shared/storage/storageMigration", () => ({ migrateBrowserStorage: migrate }));
-  vi.doMock("../shared/ui/InitialSurface", () => ({
+  vi.doMock("@/shared/api/desktop", () => ({ migrationPaths }));
+  vi.doMock("@/shared/storage/storageMigration", () => ({ migrateBrowserStorage: migrate }));
+  vi.doMock("@/shared/components/feedback/InitialSurface", () => ({
     default: ({ children }: { children: ReactNode }) => children,
     SurfaceLoading: () => <div role="status">Starting application</div>,
   }));
@@ -50,20 +50,20 @@ beforeEach(() => {
     moduleLoaded("app");
     return { default: () => { appRendered(); return <main>Application ready</main>; } };
   });
-  vi.doMock("../shared/ui/ErrorBoundary", () => ({
+  vi.doMock("@/shared/components/feedback/ErrorBoundary", () => ({
     default: ({ children }: { children: ReactNode }) => children,
   }));
-  vi.doMock("../shared/i18n/i18n", () => {
+  vi.doMock("@/shared/i18n/i18n", () => {
     moduleLoaded("i18n");
     return { detectLocale: () => "en", loadLocale: vi.fn(async () => undefined), I18nProvider: ({ children, initialLocale }: { children: ReactNode; initialLocale: string }) => <div lang={initialLocale}>{children}</div> };
   });
-  vi.doMock("../shared/config/preferences", () => {
+  vi.doMock("@/shared/config/preferences", () => {
     moduleLoaded("preferences");
     return { loadPreferences };
   });
-  vi.doMock("../shared/config/theme", () => ({ applyTheme }));
-  vi.doMock("../shared/config/typography", () => ({ applyTypography }));
-  vi.doMock("./TitleBar", () => ({ default: function TitleBar() { useEffect(() => titleBarMounted(), []); return <div data-testid="title-bar" />; } }));
+  vi.doMock("@/shared/config/theme", () => ({ applyTheme }));
+  vi.doMock("@/shared/config/typography", () => ({ applyTypography }));
+  vi.doMock("./components/TitleBar", () => ({ default: function TitleBar() { useEffect(() => titleBarMounted(), []); return <div data-testid="title-bar" />; } }));
 });
 
 afterEach(() => {

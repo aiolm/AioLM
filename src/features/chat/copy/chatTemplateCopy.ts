@@ -1,4 +1,4 @@
-import type { Locale } from '../../../shared/i18n/i18nCatalog';
+import type { Locale } from '@/shared/i18n/i18nCatalog';
 
 export const chatTemplateCopy: Record<Locale, string> = {
   en: 'This model has no chat template. Choose an Instruct/chat model, or set a chat template in its runtime profile. Text completions remain available.',

@@ -3,12 +3,12 @@ import * as api from "../api/index";
 import { IpcError, isIpcErrorKind } from "../api/ipcError";
 import { createConfigSaveQueue, type ConfigPatch, type ConfigSaveOptions } from "./configSaveQueue";
 import { sameJsonValue } from "../lib/equality";
-import { classifyLifecycleError, isLifecycleCancellation, lifecycleErrorMessage, nextPollDelay, shouldAutoStart, shouldPoll, withTimeout } from "../lib/serverLifecycle";
+import { classifyLifecycleError, isLifecycleCancellation, lifecycleErrorMessage, nextPollDelay, shouldAutoStart, shouldPoll, withTimeout } from "../runtime/serverLifecycle";
 import { cancelSessionActivity, hasPendingSessionActivityRelease, waitSessionActivityRelease } from "./sessionActivity";
-import { normalizeAppConfig, normalizeConfigPatch } from "./storeConfig";
-import { withManualOverrides } from "../config/tuningDefaults";
-import { migrateProfileLibrary } from "../config/profileMigration";
-import { trackInitialRead } from "../ui/initialLayout";
+import { normalizeAppConfig, normalizeConfigPatch } from "../config/storeConfig";
+import { withManualOverrides } from "../config/tuning/tuningDefaults";
+import { migrateProfileLibrary } from "../config/profiles/profileMigration";
+import { trackInitialRead } from "../api/initialLayout";
 import { storedLocale } from "../i18n/i18nCatalog";
 import { notifySessionStatusChanged } from "../runtime/sessionEvents";
 

@@ -13,6 +13,8 @@
     "isolatedModules": true,
     "noEmit": true,
     "jsx": "react-jsx",
+    /* Imports that cross a unit (app, one feature, shared) start at src/. */
+    "paths": { "@/*": ["./src/*"] },
 
     /* Linting */
     "strict": true,

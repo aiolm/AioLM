@@ -2,17 +2,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createElement } from "react";
 import ChatPanel from "./Chat";
-import { I18nProvider } from "../../shared/i18n/i18n";
-import * as api from "../../shared/api/index";
-import { getChatPersonalization, readSkill, type ChatSkill } from "../../shared/api/personalization";
-import { isNativeRuntimeAvailable } from "../../shared/api/transport";
-import { createTestStore } from "../../testing/appStore";
-import { defined } from "../../testing/assertDefined";
-import type { AppStore } from "../../shared/state/store";
-import { resetPersonalizationWarningDismissalForTests } from "./context/personalizationWarningDismissal";
+import { I18nProvider } from "@/shared/i18n/i18n";
+import * as api from "@/shared/api/index";
+import { getChatPersonalization, readSkill, type ChatSkill } from "@/shared/api/personalization";
+import { isNativeRuntimeAvailable } from "@/shared/api/transport";
+import { createTestStore } from "@/testing/appStore";
+import { defined } from "@/testing/assertDefined";
+import type { AppStore } from "@/shared/state/store";
+import { resetPersonalizationWarningDismissalForTests } from "./lib/context/personalizationWarningDismissal";
 
-vi.mock("../model-settings/ModelSettingsProvider", () => ({ useModelSettings: vi.fn(() => null) }));
-vi.mock("../../shared/api/index", () => ({
+vi.mock("@/shared/state/modelSettingsContext", async (importOriginal) => ({ ...await importOriginal<typeof import("@/shared/state/modelSettingsContext")>(), useModelSettings: vi.fn(() => null) }));
+vi.mock("@/shared/api/index", () => ({
   pickAttachment: vi.fn(),
   readDocumentText: vi.fn(),
   embedText: vi.fn(),
@@ -25,14 +25,14 @@ vi.mock("../../shared/api/index", () => ({
   sessionStart: vi.fn(),
   normalizeSessionList: vi.fn((value: unknown): unknown[] => Array.isArray(value) ? value : []),
 }));
-vi.mock("../../shared/api/personalization", () => ({
+vi.mock("@/shared/api/personalization", () => ({
   getChatPersonalization: vi.fn(),
   readSkill: vi.fn(),
   PERSONALIZATION_CHANGED_EVENT: "aiolm-personalization-changed",
 }));
 // The chat reads its native web search setting and the conversation's work
 // folder when it opens; web search stays off and no folder is chosen here.
-vi.mock("../../shared/api/transport", () => ({
+vi.mock("@/shared/api/transport", () => ({
   isNativeRuntimeAvailable: vi.fn(() => true),
   invoke: vi.fn(async (command: string) => command === "chat_web_settings"
     ? { enabled: false, provider: "duckduckgo", searxngUrl: null, keys: [] }

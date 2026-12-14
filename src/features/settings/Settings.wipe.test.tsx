@@ -1,34 +1,34 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import * as api from '../../shared/api/index';
-import { I18nProvider } from '../../shared/i18n/i18n';
-import { defaultPreferences } from '../../shared/config/preferences';
-import { sessionHasActivity } from '../../shared/state/sessionActivity';
-import { storageAdapter } from '../../shared/storage/storageAdapter';
-import { invoke } from '../../shared/api/transport';
-import { createTestStore } from '../../testing/appStore';
-import { defined } from '../../testing/assertDefined';
-import ChatPanel from '../chat/Chat';
-import { CHAT_WORKSPACE_KEY } from '../chat/history/chatHistory';
-import { createChatThread } from '../chat/history/chatWorkspace';
-import type { ChatWorkspace } from '../../shared/api/conversationTypes';
-import { clearDocumentIndex } from '../chat/context/documentIndex';
+import * as api from '@/shared/api/index';
+import { I18nProvider } from '@/shared/i18n/i18n';
+import { defaultPreferences } from '@/shared/config/preferences';
+import { sessionHasActivity } from '@/shared/state/sessionActivity';
+import { storageAdapter } from '@/shared/storage/storageAdapter';
+import { invoke } from '@/shared/api/transport';
+import { createTestStore } from '@/testing/appStore';
+import { defined } from '@/testing/assertDefined';
+import ChatPanel from '@/features/chat/Chat';
+import { CHAT_WORKSPACE_KEY } from '@/features/chat/lib/history/chatHistory';
+import { createChatThread } from '@/features/chat/lib/history/chatWorkspace';
+import type { ChatWorkspace } from '@/shared/api/types/conversations';
+import { clearDocumentIndex } from '@/features/chat/lib/context/documentIndex';
 import SettingsPanel from './Settings';
 
 const cache = vi.hoisted(() => new Map<string, unknown>());
 const runtime = vi.hoisted(() => ({ native: false }));
-vi.mock('../../shared/api/transport.ts', () => ({ isNativeRuntimeAvailable: () => runtime.native, invoke: vi.fn() }));
-vi.mock('../../shared/storage/storageAdapter.ts', () => ({ storageAdapter: {
+vi.mock('@/shared/api/transport.ts', () => ({ isNativeRuntimeAvailable: () => runtime.native, invoke: vi.fn() }));
+vi.mock('@/shared/storage/storageAdapter.ts', () => ({ storageAdapter: {
   get: vi.fn(async (key: string) => cache.get(key) ?? null),
   set: vi.fn(async (key: string, value: unknown) => { cache.set(key, value); return 'indexeddb' as const; }),
   remove: vi.fn(async (key: string) => { cache.delete(key); }),
 } }));
-vi.mock('../model-settings/ModelSettingsProvider', () => ({ useModelSettings: () => null }));
-vi.mock('../chat/context/documentIndex', async importOriginal => {
-  const original = await importOriginal<typeof import('../chat/context/documentIndex')>();
+vi.mock('@/shared/state/modelSettingsContext', async (importOriginal) => ({ ...await importOriginal<typeof import('@/shared/state/modelSettingsContext')>(), useModelSettings: () => null }));
+vi.mock('@/features/chat/lib/context/documentIndex', async importOriginal => {
+  const original = await importOriginal<typeof import('@/features/chat/lib/context/documentIndex')>();
   return { ...original, clearDocumentIndex: vi.fn(original.clearDocumentIndex) };
 });
-vi.mock('../../shared/api/index', () => ({
+vi.mock('@/shared/api/index', () => ({
   isNativeRuntimeAvailable: () => false,
   sessionList: vi.fn(async () => []),
   normalizeSessionList: (value: unknown): unknown[] => Array.isArray(value) ? value : [],

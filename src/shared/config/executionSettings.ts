@@ -1,5 +1,5 @@
 import type { AppConfig, SessionDefinition } from '../api/types';
-import { providerRequestKeys } from './providerRequestSettings';
+import { providerRequestKeys } from './server-options/providerRequestSettings';
 
 /** Only model execution fields cross the settings editor boundary. */
 export const EXECUTION_KEYS = [
