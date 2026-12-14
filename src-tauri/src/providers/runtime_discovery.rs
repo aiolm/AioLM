@@ -301,7 +301,10 @@ pub fn revalidate_with_cancel(
 /// the app's local API gateway, not an inference engine. Any running or
 /// installed copy of them, including another build, is never a candidate.
 fn is_aiolm_program(path: &str) -> bool {
-    Path::new(path)
+    // Reported program paths may use either separator (a Windows path read on
+    // Unix keeps its backslashes), so take the file name after either one.
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    Path::new(name)
         .file_stem()
         .and_then(|stem| stem.to_str())
         .is_some_and(|stem| {
