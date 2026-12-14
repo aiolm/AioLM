@@ -57,7 +57,6 @@ interface ChatToolCopy {
   providerMore: string;
   providerLinkLabel: string;
   apiKey: string;
-  saveKey: string;
   removeKey: string;
   keySaved: string;
   searxngAddress: string;
@@ -134,7 +133,6 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     providerMore: 'Learn more',
     providerLinkLabel: '{name}: {link} (opens in your browser)',
     apiKey: 'API key',
-    saveKey: 'Save key',
     removeKey: 'Remove key',
     keySaved: 'A key is saved in the system credential store.',
     searxngAddress: 'SearXNG address',
@@ -208,7 +206,6 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     providerMore: '자세히 보기',
     providerLinkLabel: '{name}: {link} (브라우저에서 열림)',
     apiKey: 'API 키',
-    saveKey: '키 저장',
     removeKey: '키 삭제',
     keySaved: '키가 시스템 자격 증명 저장소에 저장되어 있습니다.',
     searxngAddress: 'SearXNG 주소',
@@ -282,7 +279,6 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     providerMore: '詳しく見る',
     providerLinkLabel: '{name}: {link}（ブラウザーで開きます）',
     apiKey: 'API キー',
-    saveKey: 'キーを保存',
     removeKey: 'キーを削除',
     keySaved: 'キーはシステムの資格情報ストアに保存されています。',
     searxngAddress: 'SearXNG のアドレス',
@@ -356,7 +352,6 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     providerMore: '了解更多',
     providerLinkLabel: '{name}：{link}（在浏览器中打开）',
     apiKey: 'API 密钥',
-    saveKey: '保存密钥',
     removeKey: '删除密钥',
     keySaved: '密钥已保存在系统凭据存储中。',
     searxngAddress: 'SearXNG 地址',

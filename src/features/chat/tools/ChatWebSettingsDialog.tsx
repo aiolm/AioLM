@@ -16,26 +16,30 @@ const KEYED = new Set<ChatWebProvider>(["brave", "tavily"]);
 
 /**
  * Where web search goes: the provider and what it needs, a key or an
- * address. Turning search on and off stays in the composer's + menu.
- * A saved key is never shown again, only replaced or removed.
+ * address. Choices stay in this window until Save applies them together;
+ * closing it without saving leaves the settings as they were. Removing a
+ * saved key is the one action that takes effect at once. Turning search on
+ * and off stays in the composer's + menu. A saved key is never shown again,
+ * only replaced or removed.
  */
 export default function ChatWebSettingsDialog({ locale, web, onClose }: { locale: Locale; web: ChatWebState; onClose: () => void }) {
   const copy = chatToolCopy[locale];
   const id = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const closeRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
-  const [key, setKey] = useState("");
   const settings = web.settings;
-  const [address, setAddress] = useState(settings?.searxngUrl ?? "");
-  useEffect(() => { setAddress(settings?.searxngUrl ?? ""); }, [settings?.searxngUrl]);
+  const [provider, setProvider] = useState<ChatWebProvider>(() => settings?.provider ?? "duckduckgo");
+  const [address, setAddress] = useState(() => settings?.searxngUrl ?? "");
+  const [key, setKey] = useState("");
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
     const invoker = document.activeElement as HTMLElement | null;
     if (!dialog.open) dialog.showModal();
+    // Start on the provider in use rather than the close button at the top.
+    dialog.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.focus();
     return () => {
       if (dialog.open) dialog.close();
       if (invoker?.isConnected) invoker.focus();
@@ -43,8 +47,16 @@ export default function ChatWebSettingsDialog({ locale, web, onClose }: { locale
   }, []);
 
   if (!settings) return null;
-  const provider = settings.provider;
   const hasKey = settings.keys.includes(provider);
+  const needsKey = KEYED.has(provider) && !hasKey;
+  const searxngUrl = provider === "searxng" ? address.trim() || null : settings.searxngUrl;
+  const dirty = provider !== settings.provider || searxngUrl !== settings.searxngUrl || (needsKey && key.trim() !== "");
+
+  const save = async () => {
+    if (!dirty || web.busy) return;
+    const saved = await web.save({ provider, searxngUrl, key: needsKey ? key : undefined });
+    if (saved) onCloseRef.current();
+  };
 
   return createPortal(
     <dialog ref={dialogRef} className="app-dialog chat-web-dialog" aria-labelledby={`${id}-title`} aria-describedby={`${id}-hint`}
@@ -52,8 +64,13 @@ export default function ChatWebSettingsDialog({ locale, web, onClose }: { locale
       onCancel={(event) => { event.preventDefault(); onCloseRef.current(); }}
       // Escape closes this window only, never the reply being written behind it.
       onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }}>
-      <div className="chat-web-dialog__panel">
-        <h2 id={`${id}-title`}>{copy.webSettingsTitle}</h2>
+      <form className="chat-web-dialog__panel" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+        <header className="chat-web-dialog__header">
+          <h2 id={`${id}-title`}>{copy.webSettingsTitle}</h2>
+          <button type="button" className="app-icon-button" aria-label={copy.close} title={copy.close} onClick={() => onCloseRef.current()}>
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 3 9 9M9 3 3 9" /></svg>
+          </button>
+        </header>
         <p id={`${id}-hint`} className="chat-web-dialog__hint">{copy.webSettingsHint}</p>
         <fieldset className="chat-tools-section chat-web-providers">
           <legend className="chat-tools-section-label">{copy.searchProvider}</legend>
@@ -65,7 +82,7 @@ export default function ChatWebSettingsDialog({ locale, web, onClose }: { locale
                 <label className="chat-web-provider-choice">
                   <input type="radio" name={`${id}-provider`} value={item.id} checked={provider === item.id}
                     aria-describedby={`${id}-${item.id}-detail`}
-                    onChange={() => { setKey(""); void web.update({ provider: item.id }); }} disabled={web.busy} />
+                    onChange={() => { setKey(""); setProvider(item.id); }} disabled={web.busy} />
                   <span className="chat-web-provider-name">{item.label}</span>
                   <span className="chat-web-provider-tags">
                     {info.tags.map((tag) => <span key={tag} className="chat-web-provider-tag">{tag}</span>)}
@@ -83,27 +100,21 @@ export default function ChatWebSettingsDialog({ locale, web, onClose }: { locale
               <span className="chat-tools-hint">{copy.keySaved}</span>
               <button type="button" className="app-button app-button--ghost app-button--sm" onClick={() => void web.clearKey(provider)} disabled={web.busy}>{copy.removeKey}</button>
             </div>
-          : <form className="chat-tools-field" onSubmit={(event) => { event.preventDefault(); if (key.trim()) void web.setKey(provider, key).then(() => setKey("")); }}>
+          : <div className="chat-tools-field">
               <label className="chat-tools-section-label" htmlFor={`${id}-key`}>{copy.apiKey}</label>
-              <div className="chat-tools-actions">
-                <input id={`${id}-key`} type="password" autoComplete="off" spellCheck={false} className="app-input chat-tools-input"
-                  value={key} onChange={(event) => setKey(event.target.value)} disabled={web.busy} />
-                <button type="submit" className="app-button app-button--secondary app-button--sm" disabled={web.busy || !key.trim()}>{copy.saveKey}</button>
-              </div>
-            </form>)}
-        {provider === "searxng" && <form className="chat-tools-field" onSubmit={(event) => { event.preventDefault(); void web.update({ searxngUrl: address.trim() || null }); }}>
+              <input id={`${id}-key`} type="password" autoComplete="off" spellCheck={false} className="app-input chat-tools-input"
+                value={key} onChange={(event) => setKey(event.target.value)} disabled={web.busy} />
+            </div>)}
+        {provider === "searxng" && <div className="chat-tools-field">
           <label className="chat-tools-section-label" htmlFor={`${id}-searxng`}>{copy.searxngAddress}</label>
-          <div className="chat-tools-actions">
-            <input id={`${id}-searxng`} type="url" inputMode="url" spellCheck={false} placeholder="https://" className="app-input chat-tools-input"
-              value={address} onChange={(event) => setAddress(event.target.value)} disabled={web.busy} />
-            <button type="submit" className="app-button app-button--secondary app-button--sm" disabled={web.busy || address.trim() === (settings.searxngUrl ?? "")}>{copy.save}</button>
-          </div>
-        </form>}
+          <input id={`${id}-searxng`} type="url" inputMode="url" spellCheck={false} placeholder="https://" className="app-input chat-tools-input"
+            value={address} onChange={(event) => setAddress(event.target.value)} disabled={web.busy} />
+        </div>}
         {web.error && <p className="chat-tools-error" role="alert">{fillToolCopy(copy.webFailed, { error: web.error })}</p>}
         <div className="chat-web-dialog__actions">
-          <button ref={closeRef} type="button" className="app-button app-button--secondary" data-icon="close" onClick={() => onCloseRef.current()}>{copy.close}</button>
+          <button type="submit" className="app-button app-button--primary" data-icon="save" disabled={web.busy || !dirty}>{copy.save}</button>
         </div>
-      </div>
+      </form>
     </dialog>,
     document.body,
   );

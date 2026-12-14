@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ChatToolActivity } from "../../../shared/api/conversationTypes";
 import type { PendingToolCall } from "../send/chatSendTypes";
@@ -29,6 +29,8 @@ describe("ChatAddMenu automatic skills", () => {
     expect(item).toHaveAttribute("aria-checked", "true");
     fireEvent.click(item);
     expect(onToggle).toHaveBeenCalledWith(false);
+    // Flipping a switch leaves the menu open for the next one.
+    expect(screen.getByRole("menu")).toBeInTheDocument();
   });
 });
 
@@ -111,7 +113,7 @@ describe("ChatToolActivityList", () => {
 describe("ChatAddMenu", () => {
   const web = (over: Partial<ChatWebState["settings"] & object> = {}): ChatWebState => ({
     settings: { enabled: false, provider: "duckduckgo", searxngUrl: null, keys: [], ...over }, busy: false, error: null,
-    update: vi.fn(async () => undefined), setKey: vi.fn(async () => undefined), clearKey: vi.fn(async () => undefined),
+    update: vi.fn(async () => true), save: vi.fn(async () => true), clearKey: vi.fn(async () => true),
   });
   const attach = () => ({ label: "Attach file", disabled: false, onAttach: vi.fn() });
   const openMenu = () => fireEvent.click(screen.getByRole("button", { name: "Add files and tools" }));
@@ -128,6 +130,7 @@ describe("ChatAddMenu", () => {
     expect(toggle).toHaveAttribute("aria-checked", "false");
     fireEvent.click(toggle);
     expect(state.update).toHaveBeenCalledWith({ enabled: true });
+    expect(screen.getByRole("menu")).toBeInTheDocument();
     // Nothing shows that search is on until it is.
     expect(screen.queryByRole("button", { name: "Turn off web search" })).toBeNull();
   });
@@ -176,31 +179,55 @@ describe("ChatAddMenu", () => {
     expect(screen.getAllByRole("link")).toHaveLength(4);
   });
 
-  it("asks for a key in the settings window when the provider needs one and never shows a saved key", () => {
+  it("saves a new key with the provider and never shows a saved key", async () => {
     const state = web({ provider: "brave" });
     const { rerender } = openSettings(state);
-    expect(screen.getByRole("dialog", { name: "Web search settings" })).toBeInTheDocument();
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
     fireEvent.change(screen.getByLabelText("API key"), { target: { value: "synthetic-key" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save key" }));
-    expect(state.setKey).toHaveBeenCalledWith("brave", "synthetic-key");
+    fireEvent.click(save);
+    expect(state.save).toHaveBeenCalledWith({ provider: "brave", searxngUrl: null, key: "synthetic-key" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const saved = web({ provider: "brave", keys: ["brave"] });
     rerender(<ChatAddMenu locale="en" attach={attach()} web={saved} />);
+    openMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Web search settings/ }));
     expect(screen.queryByLabelText("API key")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Remove key" }));
     expect(saved.clearKey).toHaveBeenCalledWith("brave");
   });
 
-  it("changes the provider and saves a SearXNG address, then closes", () => {
+  it("keeps provider and address changes until Save applies them together", async () => {
     const state = web();
-    const { rerender } = openSettings(state);
-    fireEvent.click(screen.getByRole("radio", { name: /Tavily/ }));
-    expect(state.update).toHaveBeenCalledWith({ provider: "tavily" });
-    const searx = web({ provider: "searxng" });
-    rerender(<ChatAddMenu locale="en" attach={attach()} web={searx} />);
-    fireEvent.change(screen.getByLabelText("SearXNG address"), { target: { value: "https://search.example/" } });
+    openSettings(state);
+    fireEvent.click(screen.getByRole("radio", { name: /SearXNG/ }));
+    fireEvent.change(screen.getByLabelText("SearXNG address"), { target: { value: " https://search.example/ " } });
+    expect(state.update).not.toHaveBeenCalled();
+    expect(state.save).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(searx.update).toHaveBeenCalledWith({ searxngUrl: "https://search.example/" });
+    expect(state.save).toHaveBeenCalledWith({ provider: "searxng", searxngUrl: "https://search.example/", key: undefined });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("stays open with the error when saving fails", async () => {
+    const state = web();
+    vi.mocked(state.save).mockResolvedValueOnce(false);
+    openSettings(state);
+    fireEvent.click(screen.getByRole("radio", { name: /Tavily/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(state.save).toHaveBeenCalled());
+    expect(screen.getByRole("dialog", { name: "Web search settings" })).toBeInTheDocument();
+  });
+
+  it("closes from the x at the top without saving and has no footer close button", () => {
+    const state = web();
+    openSettings(state);
+    fireEvent.click(screen.getByRole("radio", { name: /Tavily/ }));
+    expect(screen.getAllByRole("button", { name: "Close" })).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Close" }).closest("header")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
+    expect(state.save).not.toHaveBeenCalled();
+    expect(state.update).not.toHaveBeenCalled();
   });
 });

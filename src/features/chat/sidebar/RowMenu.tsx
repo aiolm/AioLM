@@ -7,7 +7,7 @@ export type RowMenuItem =
       detail?: string;
       /** Drawn under the item before it, as one of its settings. */
       nested?: boolean }
-  /** An on/off item, drawn with a switch. */
+  /** An on/off item, drawn with a switch; choosing it leaves the menu open. */
   | { kind: "check"; id: string; label: string; checked: boolean; onSelect: () => void; disabled?: boolean; hint?: string; icon?: ReactNode }
   | { kind: "radio"; id: string; label: string; checked: boolean; onSelect: () => void; disabled?: boolean; hint?: string }
   /** A heading inside the menu; `hint` explains it in a tooltip. */
@@ -142,7 +142,8 @@ const RowMenu = forwardRef<RowMenuHandle, {
               className={`chat-row-menu-item${"danger" in item && item.danger ? " is-danger" : ""}${radio && item.checked ? " is-checked" : ""}${"nested" in item && item.nested ? " is-nested" : ""}`}
               onClick={() => {
                 if (item.disabled) return;
-                close(true);
+                // A switch stays in the open menu, so several can be flipped in a row.
+                if (!check) close(true);
                 item.onSelect();
               }}>
               {radio && <span className="chat-row-menu-check" aria-hidden="true">{item.checked ? "✓" : ""}</span>}

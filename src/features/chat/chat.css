@@ -1895,6 +1895,15 @@ summary.chat-tool-row-head:focus-visible {
   font-size: var(--ui-text-support, 0.875rem);
 }
 
+.chat-web-dialog__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: -6px;
+  margin-inline-end: -10px;
+}
+
 .chat-web-dialog h2 {
   margin: 0;
   font-size: var(--ui-text-section);
