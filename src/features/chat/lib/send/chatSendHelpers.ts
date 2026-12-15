@@ -3,7 +3,7 @@ import {
   buildDocumentContext, buildMultimodalContent, buildVectorDocumentRetrieval,
   splitDocumentChunks,
 } from "../chatUtils";
-import type { ChatHistoryMessage } from "@/shared/api/types/conversations";
+import type { ChatHistoryMessage, ChatToolActivity } from "@/shared/api/types/conversations";
 import type { ChatCitation, DocumentAttachment, ImageAttachment } from "@/shared/api/types/media";
 import { loadDocumentVectors, saveDocumentVectors } from "../context/documentIndex";
 import type { ChatMcpTool } from "../../hooks/conversation/useChatMcpTools";
@@ -16,8 +16,40 @@ export function sameImages(left: ImageAttachment[] | undefined, right: ImageAtta
     && JSON.stringify(image.preparation) === JSON.stringify(right[index]?.preparation));
 }
 
+/** Told to the model with a reply whose file changes the user undid, so it does not assume they remain. */
+export const UNDONE_FILE_CHANGES_NOTE = "\n\n[The user later undid the file changes made in this reply. Read the files again before relying on their contents.]";
+
+const DIGEST_STATUSES = new Set<ChatToolActivity["status"]>(["done", "failed", "cancelled", "rejected"]);
+const MAX_DIGEST_ROWS = 20;
+const MAX_DIGEST_BODY_CHARS = 2_000;
+
+/** Concise digest of completed/failed/stopped tool steps for unfinished tool-only replies. */
+export function formatToolWorkDigest(tools: readonly ChatToolActivity[]): string {
+  const relevant = tools.filter((row) => DIGEST_STATUSES.has(row.status));
+  if (relevant.length === 0) return "";
+  const skipped = Math.max(0, relevant.length - MAX_DIGEST_ROWS);
+  const shown = skipped > 0 ? relevant.slice(-MAX_DIGEST_ROWS) : relevant;
+  const lines: string[] = [];
+  if (skipped > 0) lines.push(`(${skipped} earlier tool steps omitted)`);
+  for (const row of shown) {
+    const meta: string[] = [row.status];
+    if (typeof row.exitCode === "number") meta.push(`exit ${row.exitCode}`);
+    if (row.files?.length) meta.push(`files: ${row.files.join(", ")}`);
+    if (row.error) meta.push(`error: ${row.error.slice(0, 160)}`);
+    lines.push(`- ${row.name}${row.summary ? ` ${row.summary}` : ""} [${meta.join("; ")}]`);
+  }
+  const body = lines.join("\n");
+  const clipped = body.length > MAX_DIGEST_BODY_CHARS ? `${body.slice(0, MAX_DIGEST_BODY_CHARS)}\n…` : body;
+  return `[Tool activity from this unfinished reply:\n${clipped}]`;
+}
+
 export function toChatMessage(message: Msg, mediaBeforeText = false): api.ChatMessage {
-  const content = `${message.content}${buildDocumentContext(message.documents ?? [], 12_000, message.content)}`;
+  const undone = message.role === "assistant" && message.fileChanges?.undone ? UNDONE_FILE_CHANGES_NOTE : "";
+  const toolDigest = message.role === "assistant" && !message.content.trim() && message.tools?.length
+    ? formatToolWorkDigest(message.tools)
+    : "";
+  const baseContent = message.content.trim() ? message.content : toolDigest || message.content;
+  const content = `${baseContent}${undone}${buildDocumentContext(message.documents ?? [], 12_000, baseContent)}`;
   return {
     role: message.role,
     content: message.images?.length ? buildMultimodalContent(content, message.images, mediaBeforeText) : content,

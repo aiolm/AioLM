@@ -76,3 +76,28 @@ describe("saved tool rows", () => {
     expect(markdown).toContain("Checking.\n\n- Read file `notes.txt` · Done\n\nAnswer");
   });
 });
+
+describe("saved summaries and undo records", () => {
+  it("keeps a summary and a reply's undo record and drops unreadable ones", () => {
+    const thread = normalizeThread({
+      id: "t", title: "T", messages: [
+        { role: "user", content: "Q", fileChanges: { turnId: "turn-1" }, contextSummary: "   " },
+        { role: "assistant", content: "A", fileChanges: { turnId: "turn-1", undone: true }, contextSummary: "## Goal\nSynthetic" },
+        { role: "assistant", content: "B", fileChanges: { turnId: "../escape" } },
+      ],
+    });
+    expect(thread?.messages[0]).toEqual({ role: "user", content: "Q" });
+    expect(thread?.messages[1]).toMatchObject({ fileChanges: { turnId: "turn-1", undone: true }, contextSummary: "## Goal\nSynthetic" });
+    expect(thread?.messages[2]).toEqual({ role: "assistant", content: "B" });
+  });
+
+  it("saves them with the conversation", () => {
+    const thread: ChatThread = {
+      id: "t", title: "T", systemPrompt: "", createdAt: 1, updatedAt: 1, messages: [
+        { role: "user", content: "Q" },
+        { role: "assistant", content: "A", fileChanges: { turnId: "turn-1" }, contextSummary: "Summary" },
+      ],
+    };
+    expect(safeThread(thread, true).messages[1]).toMatchObject({ fileChanges: { turnId: "turn-1" }, contextSummary: "Summary" });
+  });
+});

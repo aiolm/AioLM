@@ -24,12 +24,30 @@ export interface ChatHistoryMessage {
   citations?: ChatCitation[];
   /** Tool calls made while producing this reply, in order; shown, never resent. */
   tools?: ChatToolActivity[];
+  /** On a reply whose file tools wrote or edited files: what undo needs to find them. */
+  fileChanges?: ChatFileChanges;
+  /**
+   * A summary of the conversation up to and including this message. Requests
+   * send it in place of this message and every earlier one, which stay shown.
+   */
+  contextSummary?: string;
   metrics?: ResponseMetrics;
   /** Only on an unfinished last reply: what Retry resends after a restart or conversation switch. */
   retry?: ChatRetrySnapshot;
 }
 
 export type ChatToolActivityStatus = "running" | "waiting" | "done" | "failed" | "rejected" | "cancelled";
+
+/**
+ * The file changes a reply made with the chat's file tools. Undoing them also
+ * undoes every later reply's, so the files return to how they were before.
+ */
+export interface ChatFileChanges {
+  /** The native undo record of the reply's first request. */
+  turnId: string;
+  /** The changes were undone; the model is told so in later requests. */
+  undone?: boolean;
+}
 
 /** A web page a tool consulted, listed as a source under the reply. */
 export interface ChatToolLink {

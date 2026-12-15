@@ -295,8 +295,12 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   const canQueue = visible && !clearingWorkspace && composerReady && !chatUnavailable && !modelUnavailable;
   const turnBusy = phase !== 'idle' || pendingToolCall !== null || toolCheckpoint !== null;
   const busySubmit: ChatBusySubmit = preferences?.chat.busySubmit ?? 'queue';
-  const canEditMessages = visible && phase === 'idle' && !pendingToolCall && !toolCallInProgress && !aborting;
-  const canRegenerate = visible && serverOn && chatSupported && !startingSession && !clearingWorkspace && generates && !!apiKey && !!model && phase === 'idle' && !pendingToolCall && !toolCallInProgress && !aborting && !store.busy;
+  const canEditMessages = visible && phase === 'idle' && !pendingToolCall && !toolCheckpoint && !toolCallInProgress && !aborting;
+  // Files go back only while no reply of this conversation can write them.
+  const undo = useChatUndo({
+    threadId: thread.id, msgs, setMsgs, canUndo: canEditMessages && !hasQueued && !writeBackPending, locale, notify: showComposerNotice,
+  });
+  const canRegenerate = visible && serverOn && chatSupported && !startingSession && !clearingWorkspace && generates && !!apiKey && !!model && phase === 'idle' && !pendingToolCall && !toolCheckpoint && !toolCallInProgress && !aborting && !store.busy;
   const disabled = !serverOn || !model || !apiKey;
   const { isDragOver } = useNativeAttachmentDrop({ targetRef: composerDropRef, active: shown,
     enabled: shown && phase === 'idle' && pendingToolCall === null && toolCheckpoint === null && attachmentStatus !== 'reading',
@@ -575,7 +579,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     chatUnavailable, canSend, canEditMessages, canRegenerate, disabled, loadingModel,
     copyMessage, editUserMessage, regenerateLast, continueLast, sendMessage, selectChatSession, updateActiveThread,
     settingsOpenRevision, openConversationSettings, composerNotice, copyConversation, compactConversation,
-    canRegenerateLast, canContinueLast, canCompact,
+    canRegenerateLast, canContinueLast, canCompact, undo,
     enterToSend, onKeyDown, lastMessage, responseState, recoverable,
     context: { ...contextLimit, measured: measuredContextValue },
     queueState: {

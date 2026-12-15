@@ -84,16 +84,41 @@ export const chatExportMarkdown = (contents: string, title: string) => invoke<bo
 /** Raising the mode asks natively first and rejects as `denied` when declined. */
 export const chatWorkspaceSetMode = (threadId: string, mode: ChatToolAccessMode) =>
   invoke<ChatWorkspaceInfo>("chat_workspace_set_mode", { threadId, mode });
-/** Forgets a deleted conversation's project and mode; the folder is untouched. */
+/** Forgets a deleted conversation's project, mode and undo records; the folder is untouched. */
 export const chatWorkspaceForget = (threadId: string) => invoke<void>("chat_workspace_forget", { threadId });
 /**
  * Runs one built-in tool call. `confirmed` carries the in-app approval; a call
  * that needs approval still asks natively. `keep` asks to keep allowing calls
  * like it in this conversation, which the native prompt names before it applies.
+ * `turnId` records the reply's writes and edits so the reply can be undone.
  * Stop it with `mcpCancelToolCall(callId)`.
  */
-export const chatToolCall = (threadId: string, name: string, argumentsValue: Record<string, unknown>, callId: string, confirmed: boolean, keep = false) =>
-  invoke<ChatToolOutcome>("chat_tool_call", { threadId, name, arguments: argumentsValue, callId, confirmed, keep });
+export const chatToolCall = (threadId: string, name: string, argumentsValue: Record<string, unknown>, callId: string, confirmed: boolean, keep = false, turnId?: string) =>
+  invoke<ChatToolOutcome>("chat_tool_call", { threadId, name, arguments: argumentsValue, callId, confirmed, keep, turnId: turnId ?? null });
+
+/** Where a file stands compared with what the chat wrote to it. */
+export type ChatUndoFileState = "ready" | "changed" | "current" | "unsaved";
+
+/** One file undoing a reply would touch. */
+export interface ChatUndoFile {
+  path: string;
+  /** The reply created the file, so undo removes it. */
+  created: boolean;
+  state: ChatUndoFileState;
+}
+
+export interface ChatUndoReport {
+  restored: string[];
+  removed: string[];
+  /** Left as they are: changed since and not overwritten, or too large to have been kept. */
+  kept: string[];
+}
+
+/** The files undoing a reply (and every later one) would put back. */
+export const chatUndoPreview = (threadId: string, turnId: string) => invoke<ChatUndoFile[]>("chat_undo_preview", { threadId, turnId });
+/** Undoes the file changes of a reply and every later one after a native prompt; rejects as `denied` when declined. */
+export const chatUndo = (threadId: string, turnId: string, overwriteChanged: boolean) =>
+  invoke<ChatUndoReport>("chat_undo", { threadId, turnId, overwriteChanged });
 
 export type ChatWebProvider = "duckduckgo" | "brave" | "tavily" | "searxng";
 

@@ -46,6 +46,8 @@ export interface ChatMessageLogActions {
   onRegenerate?: () => void;
   onContinue?: () => void;
   regenerateDisabled?: boolean;
+  onUndoFileChanges?: (index: number) => void;
+  undoDisabled?: boolean;
 }
 
 export interface ChatMessageLogRecovery {
@@ -130,6 +132,8 @@ function ChatMessageLog({
     onRegenerate,
     onContinue,
     regenerateDisabled = false,
+    onUndoFileChanges,
+    undoDisabled = false,
   } = messageActions;
   const {
     error,
@@ -210,7 +214,7 @@ function ChatMessageLog({
               onEditMessage, editDisabled,
               onRegenerate: isLast ? onRegenerate : undefined,
               onContinue: isLast ? onContinue : undefined,
-              regenerateDisabled,
+              regenerateDisabled, onUndoFileChanges, undoDisabled,
             };
             const bubble = isLast && message.role === "assistant" && streamingDraftStore
               ? <StreamingMessageBubble {...bubbleProps} store={streamingDraftStore} onDraftRendered={onDraftRendered} />

@@ -118,6 +118,27 @@ describe("built-in tool calls", () => {
     expect(result.current.phase).toBe("idle");
   });
 
+  it("marks a reply that wrote files as undoable under its first request's record", async () => {
+    streamsCalls([{ id: "call-a", name: "aiolm_read_file", arguments: JSON.stringify({ path: "notes.txt" }) }]);
+    toolMock.mockResolvedValueOnce(done("     1\thello"));
+    streamsCalls([{ id: "call-b", name: "aiolm_write_file", arguments: JSON.stringify({ path: "notes.txt", content: "bye" }) }]);
+    toolMock.mockResolvedValueOnce(done("Wrote notes.txt", { files: ["notes.txt"] }));
+    streamMock.mockResolvedValueOnce("Updated.");
+    const { result } = setup();
+    await act(async () => { await result.current.send(); });
+    const turnId = defined(toolMock.mock.calls[1])[6];
+    expect(turnId).toEqual(expect.any(String));
+    expect(result.current.msgs.at(-1)?.fileChanges).toEqual({ turnId });
+
+    // A reply that only read files has nothing to undo.
+    streamsCalls([{ id: "call-c", name: "aiolm_read_file", arguments: JSON.stringify({ path: "notes.txt" }) }]);
+    toolMock.mockResolvedValueOnce(done("     1\tbye"));
+    streamMock.mockResolvedValueOnce("It says bye.");
+    const reading = setup();
+    await act(async () => { await reading.result.current.send(); });
+    expect(reading.result.current.msgs.at(-1)?.fileChanges).toBeUndefined();
+  });
+
   it("tells the model why a call failed instead of ending the turn", async () => {
     streamsCalls([{ id: "call-a", name: "aiolm_read_file", arguments: JSON.stringify({ path: "missing.txt" }) }]);
     toolMock.mockRejectedValueOnce(new IpcError("not_found", "missing.txt does not exist"));
@@ -169,7 +190,11 @@ describe("built-in tool calls", () => {
     await act(async () => { await result.current.send(); });
     expect(result.current.pendingToolCall).toMatchObject({ request: { keep: { prefix: "npx -y pkg" } } });
     await act(async () => { await result.current.approvePendingTool(true); });
-    expect(toolMock.mock.calls.map((call) => [call[4], call[5]])).toEqual([[false, undefined], [true, true]]);
+    expect(toolMock.mock.calls.map((call) => [call[4], call[5]])).toEqual([[false, false], [true, true]]);
+    // Both calls belong to one reply, so their file changes are undone together.
+    const turnIds = toolMock.mock.calls.map((call) => call[6]);
+    expect(turnIds[0]).toEqual(expect.any(String));
+    expect(turnIds[1]).toBe(turnIds[0]);
   });
 
   it("tells the model which tools it has and how the user turns the others on", async () => {

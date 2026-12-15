@@ -550,11 +550,27 @@ export function useChatSend({
         const replaceAssistant = (retry || toolFollowup || regenerate) && last?.role === "assistant";
         const withoutDanglingAssistant = replaceAssistant ? current.slice(0, -1) : current;
         if (replaceAssistant && retry) replacedReply = last;
+        // The replaced reply's file changes stay undoable from the reply that
+        // takes its place; undoing them also undoes this one's.
+        const fileChanges = replaceAssistant && last.fileChanges && !last.fileChanges.undone ? last.fileChanges : undefined;
+        const preservedTools = replaceAssistant && last.tools?.length
+          ? toolFollowup
+            ? last.tools
+            : priorToolCount > 0
+              ? last.tools.slice(0, priorToolCount)
+              : undefined
+          : undefined;
+        const preservedMetrics = replaceAssistant
+          ? toolFollowup
+            ? last.metrics
+            : restoredMetrics
+          : undefined;
         // A reply is stamped when it finishes, so it carries no time while it streams.
         const reply = {
           role: "assistant" as const, content: "", reasoning: "", model: turn.model, retry: retrySnapshot,
-          // A tool follow-up continues the same reply, so its tool rows stay with it.
-          ...(toolFollowup && replaceAssistant && last.tools?.length ? { tools: last.tools } : {}),
+          ...(preservedTools?.length ? { tools: preservedTools } : {}),
+          ...(preservedMetrics ? { metrics: preservedMetrics } : {}),
+          ...(fileChanges ? { fileChanges } : {}),
         };
         if (toolFollowup) return [...withoutDanglingAssistant, reply];
         const previous = withoutDanglingAssistant[withoutDanglingAssistant.length - 1];

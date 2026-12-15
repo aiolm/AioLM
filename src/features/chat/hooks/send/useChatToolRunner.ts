@@ -32,6 +32,9 @@ type Step =
 
 type NativeResult = { content: string; patch: Partial<ChatToolActivity> } | { pending: PendingToolCall };
 
+/** The file tools whose changes a reply can undo; commands are not covered. */
+const UNDOABLE_TOOLS = new Set(["aiolm_write_file", "aiolm_edit_file"]);
+
 /** The files and exit code a finished file or command call reports for its row. */
 function nativeFiles(outcome: Extract<ChatToolOutcome, { status: "done" }>): Partial<ChatToolActivity> {
   return {
@@ -113,6 +116,20 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
       const last = current.at(-1);
       if (last?.role !== "assistant" || !last.tools?.some((row) => row.id === id)) return current;
       return [...current.slice(0, -1), { ...last, tools: last.tools.map((row) => row.id === id ? { ...row, ...patch } : row) }];
+    });
+  };
+
+  /**
+   * A reply that wrote or edited a file can be undone. The first request's
+   * record names it: undoing that also undoes every later one of the reply.
+   */
+  const markFileChanges = (generation: number, turn: ChatTurnSnapshot, name: string) => {
+    if (!UNDOABLE_TOOLS.has(name)) return;
+    setMsgs((current) => {
+      if (generation !== turnGeneration.current) return current;
+      const last = current.at(-1);
+      if (last?.role !== "assistant" || (last.fileChanges && !last.fileChanges.undone)) return current;
+      return [...current.slice(0, -1), { ...last, fileChanges: { turnId: turn.id } }];
     });
   };
 
@@ -209,10 +226,11 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
     if (source === "builtin") {
       return runNative(batch, index, turn, signal, generation, async (argumentsValue, callId) => {
         if (!turn.threadId) throw new Error("no conversation to run the tool in");
-        const outcome = await chatToolCall(turn.threadId, name, argumentsValue, callId, false);
+        const outcome = await chatToolCall(turn.threadId, name, argumentsValue, callId, false, false, turn.id);
         if (outcome.status === "approval_required") {
           return { pending: { kind: "builtin", toolName: name, call, argumentsValue, request: outcome.request } };
         }
+        markFileChanges(generation, turn, name);
         return { content: outcome.content, patch: nativeFiles(outcome) };
       });
     }
@@ -411,9 +429,10 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
       try {
         if (pending.kind === "builtin") {
           try {
-            const outcome = await chatToolCall(turn.threadId ?? "", pending.toolName, pending.argumentsValue, callId, true, keep);
+            const outcome = await chatToolCall(turn.threadId ?? "", pending.toolName, pending.argumentsValue, callId, true, keep, turn.id);
             if (outcome.status !== "done") throw new Error("the tool call still needs approval");
             content = outcome.content;
+            markFileChanges(generation, turn, pending.toolName);
             if (rowId) finishRow(generation, rowId, startedAt, { status: "done", output: content.slice(0, ACTIVITY_OUTPUT_LIMIT), ...nativeFiles(outcome) });
           } catch (caught) {
             // Declining the system prompt is a rejection; a failure is reported to the model.

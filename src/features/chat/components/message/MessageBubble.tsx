@@ -16,6 +16,7 @@ import ReasoningBlock from "./ReasoningBlock";
 import ResponseMetrics from "./ResponseMetrics";
 import { chatReplyStateCopy } from "../../copy/chatRetryCopy";
 import { formatMessageTime } from "../../lib/message/messageTime";
+import { chatUndoCopy } from "../../copy/chatUndoCopy";
 
 interface MessageBubbleProps {
   message: ChatHistoryMessage;
@@ -36,6 +37,9 @@ interface MessageBubbleProps {
   onRegenerate?: () => void;
   onContinue?: () => void;
   regenerateDisabled?: boolean;
+  /** Undo the file changes of this reply and every later one; stable across renders. */
+  onUndoFileChanges?: (index: number) => void;
+  undoDisabled?: boolean;
 }
 
 /**
@@ -51,6 +55,7 @@ interface MessageBubbleProps {
 export function MessageBubble({
   message, index, isLast, stream, phase, inProgress = false, copied, expandReasoning = false, locale, onCopy,
   onEditMessage, editDisabled = false, onRegenerate, onContinue, regenerateDisabled = false,
+  onUndoFileChanges, undoDisabled = false,
 }: MessageBubbleProps) {
   const text = (key: ChatTextKey) => translate(locale, `chat.${key}`);
   const isUser = message.role === "user";
@@ -136,13 +141,19 @@ export function MessageBubble({
         )}
         {/* One closing row for the answer: measurements along the left, actions
             at the right edge. */}
-        {message.role === "assistant" && (message.metrics || message.content || (showLastActions && (onRegenerate || (message.finishReason === 'length' && onContinue)))) && <div className="chat-message-footer">
+        {message.role === "assistant" && (message.metrics || message.content || message.fileChanges || (showLastActions && (onRegenerate || (message.finishReason === 'length' && onContinue)))) && <div className="chat-message-footer">
           {message.metrics && <ResponseMetrics
             metrics={message.metrics}
             locale={locale}
             pending={!!stream || ongoing || !!message.interrupted || !!message.failed || message.finishReason === "tool_calls"}
           />}
           <div className="chat-message-actions">
+            {message.fileChanges?.undone && <span className="chat-message-undone">{chatUndoCopy[locale].undone}</span>}
+            {message.fileChanges && !message.fileChanges.undone && onUndoFileChanges && !stream && !ongoing && (
+              <button type="button" onClick={() => onUndoFileChanges(index)} disabled={undoDisabled} className="app-button app-button--ghost app-button--sm" data-icon="reset">
+                {chatUndoCopy[locale].action}
+              </button>
+            )}
             {showLastActions && message.finishReason === 'length' && onContinue && (
               <button type="button" onClick={onContinue} disabled={regenerateDisabled} className="app-button app-button--ghost app-button--sm">
                 {text("continueGenerating")}

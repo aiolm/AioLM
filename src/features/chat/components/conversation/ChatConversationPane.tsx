@@ -1,6 +1,7 @@
 import { useCallback, useMemo, type ReactNode } from "react";
 import { CustomSelect } from '@/shared/components/controls/CustomSelect';
 import ChatStatusBar from "./ChatStatusBar";
+import UndoFileChangesDialog from "../message/UndoFileChangesDialog";
 import ChatConversationHeader from "./ChatConversationHeader";
 import ChatMessageLog from "./ChatMessageLog";
 import ChatComposer from "../composer/ChatComposer";
@@ -168,8 +169,11 @@ export default function ChatConversationPane({ thread, visible, project, shared,
       onRegenerate: regenerateLast,
       onContinue: continueLast,
       regenerateDisabled: !canRegenerate,
+      // The browser build has no files to put back.
+      onUndoFileChanges: nativeTools ? undo.open : undefined,
+      undoDisabled: !canEditMessages,
     }),
-    [copyMessage, editUserMessage, canEditMessages, regenerateLast, continueLast, canRegenerate],
+    [copyMessage, editUserMessage, canEditMessages, regenerateLast, continueLast, canRegenerate, nativeTools, undo.open],
   );
   const logRecovery = useMemo(
     () => ({
@@ -383,6 +387,7 @@ export default function ChatConversationPane({ thread, visible, project, shared,
         }}
       />
       {nativeTools && <ChatStatusBar locale={locale} workspace={toolWorkspace} />}
+      {nativeTools && <UndoFileChangesDialog locale={locale} undo={undo} />}
     </div>
   );
 }

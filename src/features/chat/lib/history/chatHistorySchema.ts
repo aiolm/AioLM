@@ -1,6 +1,6 @@
 import type { ChatCitation, DocumentAttachment, ImageAttachment } from "@/shared/api/types/media.ts";
 import type { ChatContentPart, ChatMessage as ChatRequestMessage } from "@/shared/api/types.ts";
-import type { ChatHistoryMessage, ChatRetryTool, ChatRetrySnapshot, ChatThread, ChatToolActivity, ChatToolActivityStatus, ChatToolLink, ChatWorkspace } from "@/shared/api/types/conversations.ts";
+import type { ChatFileChanges, ChatHistoryMessage, ChatRetryTool, ChatRetrySnapshot, ChatThread, ChatToolActivity, ChatToolActivityStatus, ChatToolLink, ChatWorkspace } from "@/shared/api/types/conversations.ts";
 import { sanitizeResponseMetrics } from "@/shared/lib/metrics.ts";
 import { copyMediaPreparation, validMediaPreparation } from '../composer/mediaPreparationHistory.ts';
 import { validMessageTime } from '../message/messageTime.ts';
@@ -164,6 +164,12 @@ export function validRetrySnapshot(value: unknown): value is ChatRetrySnapshot {
     && (value.tools === undefined || (Array.isArray(value.tools) && value.tools.every(validRetryTool)));
 }
 
+/** Undo records are native ids: short, plain characters only. */
+export function sanitizeFileChanges(value: unknown): ChatFileChanges | undefined {
+  if (!isRecord(value) || typeof value.turnId !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(value.turnId)) return undefined;
+  return { turnId: value.turnId, ...(value.undone === true ? { undone: true } : {}) };
+}
+
 export function validToolRound(value: unknown): value is "cancelled" | "failed" {
   return value === "cancelled" || value === "failed";
 }
@@ -203,12 +209,20 @@ export function normalizeThread(value: unknown): ChatThread | null {
     ...(thread.pinned === true ? { pinned: true } : {}),
     createdAt: typeof thread.createdAt === "number" ? thread.createdAt : Date.now(),
     updatedAt: typeof thread.updatedAt === "number" ? thread.updatedAt : Date.now(),
-    // Tool rows are display data: an unreadable one is dropped, not the conversation.
+    // Tool rows, undo records and summaries are extras: an unreadable one is
+    // dropped, not the conversation.
     messages: thread.messages.map((message) => {
-      if (message.tools === undefined) return message;
-      const { tools: saved, ...rest } = message;
-      const tools = sanitizeToolActivities(saved);
-      return tools ? { ...rest, tools } : rest;
+      if (message.tools === undefined && message.fileChanges === undefined && message.contextSummary === undefined) return message;
+      const { tools: saved, fileChanges: savedChanges, contextSummary, ...rest } = message;
+      const tools = saved === undefined ? undefined : sanitizeToolActivities(saved);
+      // Only replies change files.
+      const fileChanges = rest.role === "assistant" ? sanitizeFileChanges(savedChanges) : undefined;
+      return {
+        ...rest,
+        ...(tools ? { tools } : {}),
+        ...(fileChanges ? { fileChanges } : {}),
+        ...(typeof contextSummary === "string" && contextSummary.trim() ? { contextSummary } : {}),
+      };
     }),
   };
 }
@@ -279,6 +293,11 @@ export function safeThread(thread: ChatThread, nativeRuntime: boolean): ChatThre
       if (message.role === "assistant") {
         const tools = sanitizeToolActivities(message.tools, limits.reasoning);
         if (tools) safeMessage.tools = tools;
+        const fileChanges = sanitizeFileChanges(message.fileChanges);
+        if (fileChanges) safeMessage.fileChanges = fileChanges;
+      }
+      if (typeof message.contextSummary === "string" && message.contextSummary.trim()) {
+        safeMessage.contextSummary = message.contextSummary.slice(0, limits.text);
       }
       const metrics = sanitizeResponseMetrics(message.metrics);
       if (metrics) safeMessage.metrics = metrics;
