@@ -1,7 +1,7 @@
 import { useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import * as api from "@/shared/api/index";
 import { chatToolCall, chatWebCall, type ChatToolOutcome } from "@/shared/api/chatTools";
-import { isIpcErrorKind } from "@/shared/api/ipcError";
+import { ipcErrorCode, isIpcErrorKind } from "@/shared/api/ipcError";
 import type { ChatHistoryMessage, ChatToolActivity } from "@/shared/api/types/conversations";
 import type { Locale } from "@/shared/i18n/i18nCatalog";
 import { translate } from "@/shared/i18n/i18nUnified";
@@ -26,8 +26,53 @@ export { MAX_TOOL_ROUNDS };
 /** The start of a result kept on its activity row. */
 const ACTIVITY_OUTPUT_LIMIT = 8 * 1024;
 
+const WEB_PROVIDER_FAILURE_CODES = new Set([
+  "web_search_duckduckgo_refused",
+  "web_search_disabled",
+  "web_search_key_missing",
+  "web_search_key_refused",
+  "web_search_rate_limited",
+  "web_search_searxng_missing",
+]);
+
+function webToolDisplayError(caught: unknown, copy: (typeof chatToolCopy)[Locale]): string {
+  switch (ipcErrorCode(caught)) {
+    case "web_search_duckduckgo_refused": return copy.webErrors.duckduckgoRefused;
+    case "web_search_disabled": return copy.webErrors.webDisabled;
+    case "web_search_key_missing": return copy.webErrors.keyMissing;
+    case "web_search_key_refused": return copy.webErrors.keyRefused;
+    case "web_search_rate_limited": return copy.webErrors.rateLimited;
+    case "web_search_searxng_missing": return copy.webErrors.searxngMissing;
+    default: return errorText(caught);
+  }
+}
+
+function isWebSearchProviderUnavailable(name: string, caught: unknown): boolean {
+  const code = ipcErrorCode(caught);
+  if (code === "web_search_disabled") return true;
+  if (name !== "aiolm_web_search") return false;
+  if (code && WEB_PROVIDER_FAILURE_CODES.has(code)) return true;
+  return isIpcErrorKind(caught, "unavailable") || isIpcErrorKind(caught, "busy") || isIpcErrorKind(caught, "denied");
+}
+
+function isBlockedByWebUnavailable(name: string, turn: ChatTurnSnapshot): boolean {
+  return !!turn.webSearchUnavailable
+    && (name === "aiolm_web_search" || (turn.webSearchUnavailable.disableFetch === true && name === "aiolm_web_fetch"));
+}
+
+function webUnavailableModelContent(name: string, modelError: string): string {
+  return `Error: ${modelError}\nWeb search is unavailable for the rest of this reply. Do not call ${name} again; explain this to the user or answer without web search.`;
+}
+
+function appendToolNote(messages: api.ChatMessage[], note: string): void {
+  const last = messages.at(-1);
+  if (last && typeof last.content === "string") {
+    messages[messages.length - 1] = { ...last, content: `${last.content}\n\n${note}` };
+  }
+}
+
 type Step =
-  | { kind: "result"; content: string }
+  | { kind: "result"; content: string; displayError?: string }
   | { kind: "pending"; pending: PendingToolCall };
 
 type NativeResult = { content: string; patch: Partial<ChatToolActivity> } | { pending: PendingToolCall };
@@ -179,13 +224,14 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
   const runNative = async (
     batch: ToolBatch, index: number, turn: ChatTurnSnapshot, signal: AbortSignal, generation: number,
     run: (argumentsValue: Record<string, unknown>, callId: string) => Promise<NativeResult>,
+    onError?: (caught: unknown) => { displayError: string; content: string },
   ): Promise<Step> => {
     const startedAt = Date.now();
     const id = beginRow(batch, index, turn, generation);
     const argumentsValue = parseArguments(batch.calls[index]!);
     if (!argumentsValue) {
       finishRow(generation, id, startedAt, { status: "failed", error: "invalid JSON arguments" });
-      return { kind: "result", content: "Error: the arguments were not a valid JSON object. Call the tool again with valid JSON." };
+      return { kind: "result", content: "Error: the arguments were not a valid JSON object. Call the tool again with valid JSON.", displayError: "invalid JSON arguments" };
     }
     const callId = crypto.randomUUID();
     const cancel = () => { void api.mcpCancelToolCall(callId).catch(() => undefined); };
@@ -201,8 +247,9 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
       return { kind: "result", content: result.content };
     } catch (caught) {
       if (isCancellation(caught, signal)) throw caught;
-      finishRow(generation, id, startedAt, { status: "failed", error: errorText(caught) });
-      return { kind: "result", content: `Error: ${errorText(caught)}` };
+      const mapped = onError ? onError(caught) : { displayError: errorText(caught), content: `Error: ${errorText(caught)}` };
+      finishRow(generation, id, startedAt, { status: "failed", error: mapped.displayError });
+      return { kind: "result", content: mapped.content, displayError: mapped.displayError };
     } finally {
       signal.removeEventListener("abort", cancel);
     }
@@ -235,10 +282,27 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
       });
     }
     if (source === "web") {
+      if (isBlockedByWebUnavailable(name, turn)) {
+        const unavailable = turn.webSearchUnavailable!;
+        const id = beginRow(batch, index, turn, generation);
+        finishRow(generation, id, startedAt, { status: "failed", durationMs: 0, error: unavailable.display });
+        return { kind: "result", content: webUnavailableModelContent(name, unavailable.model), displayError: unavailable.display };
+      }
       // Web search runs without asking once the user turned it on.
       return runNative(batch, index, turn, signal, generation, async (argumentsValue, callId) => {
         const outcome = await chatWebCall(name, argumentsValue, callId);
         return { content: outcome.content, patch: outcome.links.length ? { links: outcome.links } : {} };
+      }, (caught) => {
+        const displayError = webToolDisplayError(caught, copy);
+        const modelError = errorText(caught);
+        if (isWebSearchProviderUnavailable(name, caught)) {
+          const disableFetch = ipcErrorCode(caught) === "web_search_disabled";
+          turn.webSearchUnavailable = { display: displayError, model: modelError, disableFetch };
+          turn.tools = turn.tools.filter((tool) => tool.function.name !== "aiolm_web_search"
+            && (!disableFetch || tool.function.name !== "aiolm_web_fetch"));
+          return { displayError, content: webUnavailableModelContent(name, modelError) };
+        }
+        return { displayError, content: `Error: ${modelError}` };
       });
     }
     // Every MCP call is approved by the user; an unknown name fails the turn.
@@ -374,6 +438,20 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
     const generation = turnGeneration.current;
     const controller = new AbortController();
     ctrlRef.current = controller;
+    if (batch.next === 0) {
+      if (turn.webSearchUnavailable && batch.calls.length > 0 && batch.calls.every((call) => isBlockedByWebUnavailable(call.function.name, turn))) {
+        failBatch(new Error(turn.webSearchUnavailable.display), controller.signal, generation);
+        return;
+      }
+      if (turn.toolsDisabledForWrapup) {
+        failBatch(new Error(turn.wrapupError ?? fillToolCopy(copy.roundLimit, { count: turn.toolRounds || turn.toolRoundLimit || MAX_TOOL_ROUNDS })), controller.signal, generation);
+        return;
+      }
+      if (turn.toolRoundBudget > 0 && turn.toolRounds >= turn.toolRoundBudget) {
+        failBatch(new Error(fillToolCopy(copy.roundLimit, { count: turn.toolRoundBudget })), controller.signal, generation);
+        return;
+      }
+    }
     setPhase("preparing");
     setError(null);
     setToolCallInProgress(true);
@@ -393,6 +471,8 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
         }
         const call = batch.calls[batch.next]!;
         batch.results.push({ role: "tool", tool_call_id: call.id, name: call.function.name, content: step.content });
+        batch.displayErrors ??= [];
+        batch.displayErrors.push(step.displayError);
         batch.next += 1;
       }
       setToolCallInProgress(false);
@@ -426,6 +506,7 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
     if (rowId) updateActivity(generation, rowId, { status: "running", startedAt });
     try {
       let content: string;
+      let displayError: string | undefined;
       try {
         if (pending.kind === "builtin") {
           try {
@@ -437,8 +518,9 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
           } catch (caught) {
             // Declining the system prompt is a rejection; a failure is reported to the model.
             if (isIpcErrorKind(caught, "denied") || isCancellation(caught, controller.signal)) throw caught;
-            content = `Error: ${errorText(caught)}`;
-            if (rowId) finishRow(generation, rowId, startedAt, { status: "failed", error: errorText(caught) });
+            displayError = errorText(caught);
+            content = `Error: ${displayError}`;
+            if (rowId) finishRow(generation, rowId, startedAt, { status: "failed", error: displayError });
           }
         } else {
           const result = await api.mcpCallTool(pending.serverId, pending.toolName, pending.argumentsValue, callId);
@@ -452,6 +534,8 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
       controller.signal.throwIfAborted();
       if (generation !== turnGeneration.current) return;
       batch.results.push({ role: "tool", tool_call_id: pending.call.id, name: pending.call.function.name, content });
+      batch.displayErrors ??= [];
+      batch.displayErrors.push(displayError);
       batch.next += 1;
       ctrlRef.current = null;
       await runToolBatch(batch);

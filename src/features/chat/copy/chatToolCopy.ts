@@ -62,6 +62,7 @@ interface ChatToolCopy {
   webSearchToggle: string;
   webSearchHint: string;
   autoSkills: string;
+  autoSkillsOff: string;
   autoSkillsHint: string;
   searchProvider: string;
   /** What sets each search provider apart: short tags, then a sentence or two. */
@@ -75,6 +76,14 @@ interface ChatToolCopy {
   searxngAddress: string;
   save: string;
   webFailed: string;
+  webErrors: {
+    duckduckgoRefused: string;
+    webDisabled: string;
+    keyMissing: string;
+    keyRefused: string;
+    rateLimited: string;
+    searxngMissing: string;
+  };
 }
 
 /** Copy for the chat's built-in tools, their approval card and the status bar. */
@@ -147,6 +156,7 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     webSearchToggle: 'Web search',
     webSearchHint: 'Let the model search the web and read pages; queries leave this computer',
     autoSkills: 'Automatic skills',
+    autoSkillsOff: 'Turn off automatic skills',
     autoSkillsHint: 'The model looks through your skills and reads the ones it needs. Off, only skills chosen with /skills apply',
     searchProvider: 'Search provider',
     providers: {
@@ -164,6 +174,14 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     searxngAddress: 'SearXNG address',
     save: 'Save',
     webFailed: 'The web search setting could not be changed: {error}',
+    webErrors: {
+      duckduckgoRefused: 'DuckDuckGo refused the automated search. Try again later or choose another provider in Web search settings under the + menu.',
+      webDisabled: 'Web search is turned off. Turn on Web search in the + menu beside the message box.',
+      keyMissing: 'The search provider API key is missing. Add it in Web search settings under the + menu.',
+      keyRefused: 'The search provider refused the API key. Check it in Web search settings under the + menu.',
+      rateLimited: 'The search provider is rate limiting searches. Try again later or choose another provider in Web search settings under the + menu.',
+      searxngMissing: 'Set the SearXNG address in Web search settings under the + menu.',
+    },
   },
   ko: {
     toolNames: {
@@ -233,6 +251,7 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     webSearchToggle: '웹 검색',
     webSearchHint: '모델이 웹을 검색하고 페이지를 읽도록 허용합니다. 검색어가 외부로 전송됩니다',
     autoSkills: '스킬 자동 사용',
+    autoSkillsOff: '스킬 자동 사용 끄기',
     autoSkillsHint: '모델이 스킬 목록을 훑어보고 필요한 스킬을 스스로 읽습니다. 끄면 /skills로 고른 스킬만 적용됩니다',
     searchProvider: '검색 제공자',
     providers: {
@@ -250,6 +269,14 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     searxngAddress: 'SearXNG 주소',
     save: '저장',
     webFailed: '웹 검색 설정을 바꾸지 못했습니다: {error}',
+    webErrors: {
+      duckduckgoRefused: 'DuckDuckGo가 자동 검색 요청을 거부했습니다. 잠시 후 다시 시도하거나 + 메뉴의 웹 검색 설정에서 다른 제공자를 선택하세요.',
+      webDisabled: '웹 검색이 꺼져 있습니다. 입력창 옆의 + 메뉴에서 웹 검색을 켜세요.',
+      keyMissing: '검색 제공자의 API 키가 설정되지 않았습니다. + 메뉴의 웹 검색 설정에서 API 키를 추가하세요.',
+      keyRefused: '검색 제공자가 API 키를 거부했습니다. + 메뉴의 웹 검색 설정에서 키를 확인하세요.',
+      rateLimited: '검색 제공자의 요청 한도를 초과했습니다. 잠시 후 다시 시도하거나 + 메뉴의 웹 검색 설정에서 다른 제공자를 선택하세요.',
+      searxngMissing: '+ 메뉴의 웹 검색 설정에서 SearXNG 주소를 입력하세요.',
+    },
   },
   ja: {
     toolNames: {
@@ -319,6 +346,7 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     webSearchToggle: 'ウェブ検索',
     webSearchHint: 'モデルにウェブ検索とページの読み取りを許可します。検索語は外部に送信されます',
     autoSkills: 'スキルの自動使用',
+    autoSkillsOff: 'スキルの自動使用をオフ',
     autoSkillsHint: 'モデルがスキル一覧を確認し、必要なスキルを自分で読み込みます。オフにすると/skillsで選んだスキルだけを適用します',
     searchProvider: '検索プロバイダー',
     providers: {
@@ -336,6 +364,14 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     searxngAddress: 'SearXNG のアドレス',
     save: '保存',
     webFailed: 'ウェブ検索の設定を変更できませんでした: {error}',
+    webErrors: {
+      duckduckgoRefused: 'DuckDuckGo が自動検索を拒否しました。しばらくしてから再試行するか、＋ メニューの「ウェブ検索の設定」で別のプロバイダーを選んでください。',
+      webDisabled: 'ウェブ検索がオフになっています。入力欄の横にある ＋ メニューでウェブ検索をオンにしてください。',
+      keyMissing: '検索プロバイダーの API キーが設定されていません。＋ メニューの「ウェブ検索の設定」でキーを追加してください。',
+      keyRefused: '検索プロバイダーが API キーを拒否しました。＋ メニューの「ウェブ検索の設定」でキーを確認してください。',
+      rateLimited: '検索プロバイダーのレート制限に達しました。しばらくしてから再試行するか、＋ メニューの「ウェブ検索の設定」で別のプロバイダーを選んでください。',
+      searxngMissing: '＋ メニューの「ウェブ検索の設定」で SearXNG のアドレスを設定してください。',
+    },
   },
   zh: {
     toolNames: {
@@ -405,6 +441,7 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     webSearchToggle: '网页搜索',
     webSearchHint: '允许模型搜索网页并读取页面；搜索词会发送到外部',
     autoSkills: '自动使用技能',
+    autoSkillsOff: '关闭自动使用技能',
     autoSkillsHint: '模型浏览技能列表并自行读取需要的技能。关闭后只应用用 /skills 选择的技能',
     searchProvider: '搜索服务',
     providers: {
@@ -422,6 +459,14 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     searxngAddress: 'SearXNG 地址',
     save: '保存',
     webFailed: '无法更改网页搜索设置：{error}',
+    webErrors: {
+      duckduckgoRefused: 'DuckDuckGo 拒绝了自动搜索请求。请稍后重试，或在 ＋ 菜单的“网页搜索设置”中选择其他搜索服务。',
+      webDisabled: '网页搜索已关闭。请在输入框旁的 ＋ 菜单中开启网页搜索。',
+      keyMissing: '尚未设置搜索服务的 API 密钥。请在 ＋ 菜单的“网页搜索设置”中添加密钥。',
+      keyRefused: '搜索服务拒绝了 API 密钥。请在 ＋ 菜单的“网页搜索设置”中检查密钥。',
+      rateLimited: '搜索服务触发了频率限制。请稍后重试，或在 ＋ 菜单的“网页搜索设置”中选择其他搜索服务。',
+      searxngMissing: '请在 ＋ 菜单的“网页搜索设置”中设置 SearXNG 地址。',
+    },
   },
 };
 

@@ -1,14 +1,27 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ChatToolActivity } from "@/shared/api/types/conversations";
-import type { PendingToolCall } from "../../lib/send/chatSendTypes";
+import type { PausedToolCheckpoint, PendingToolCall } from "../../lib/send/chatSendTypes";
 import ChatToolApprovalCard from "./ChatToolApprovalCard";
+import ChatToolCheckpointCard from "./ChatToolCheckpointCard";
 import ChatToolActivityList, { formatToolDuration } from "./ChatToolActivityList";
 import ChatAddMenu from "./ChatAddMenu";
-import type { ChatWebState } from "../../hooks/tools/useChatWebSettings";
+import ChatWebSettingsDialog from "./ChatWebSettingsDialog";
+import { useChatWebSettings, type ChatWebState } from "../../hooks/tools/useChatWebSettings";
+import * as chatToolsApi from "@/shared/api/chatTools";
 
 vi.mock("@/shared/api/transport", () => ({ isNativeRuntimeAvailable: () => true, invoke: vi.fn() }));
 vi.mock("@/shared/api/openTargets", () => ({ openPath: vi.fn(async () => undefined), revealPath: vi.fn(async () => undefined) }));
+vi.mock("@/shared/api/chatTools", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/shared/api/chatTools")>();
+  return {
+    ...actual,
+    chatWebSettings: vi.fn(),
+    chatWebSetKey: vi.fn(),
+    chatWebUpdateSettings: vi.fn(),
+    chatWebClearKey: vi.fn(),
+  };
+});
 
 const ct = (key: string) => ({ mcpApprovalRequired: "MCP approval required", approveTool: "Approve once", rejectTool: "Reject" })[key] ?? key;
 
@@ -19,6 +32,11 @@ function builtin(toolName: string, argumentsValue: Record<string, unknown>, outs
     request: { access: toolName === "aiolm_run_command" ? "execute" : "write", path: "C:\\work\\a.txt", outside, exists: true, mode: "ask" },
   };
 }
+
+const makeWebState = (over: Partial<ChatWebState["settings"] & object> = {}): ChatWebState => ({
+  settings: { enabled: false, provider: "duckduckgo", searxngUrl: null, keys: [], ...over }, busy: false, error: null,
+  update: vi.fn(async () => true), save: vi.fn(async () => true), clearKey: vi.fn(async () => true),
+});
 
 describe("ChatAddMenu automatic skills", () => {
   it("shows the saved state and switches it", () => {
@@ -31,6 +49,41 @@ describe("ChatAddMenu automatic skills", () => {
     expect(onToggle).toHaveBeenCalledWith(false);
     // Flipping a switch leaves the menu open for the next one.
     expect(screen.getByRole("menu")).toBeInTheDocument();
+  });
+
+  it("shows a chip while automatic skills are on that turns them off, and hides it when off or omitted", () => {
+    const onToggle = vi.fn();
+    const attach = { label: "파일 첨부", disabled: false, onAttach: () => {} };
+    const view = render(<ChatAddMenu locale="ko" attach={attach} skills={{ on: true, onToggle }} />);
+    const chip = screen.getByRole("button", { name: "스킬 자동 사용 끄기" });
+    expect(chip).toHaveTextContent("스킬 자동 사용");
+    fireEvent.click(chip);
+    expect(onToggle).toHaveBeenCalledWith(false);
+
+    view.rerender(<ChatAddMenu locale="ko" attach={attach} skills={{ on: false, onToggle }} />);
+    expect(screen.queryByRole("button", { name: "스킬 자동 사용 끄기" })).toBeNull();
+
+    view.rerender(<ChatAddMenu locale="ko" attach={attach} />);
+    expect(screen.queryByRole("button", { name: "스킬 자동 사용 끄기" })).toBeNull();
+  });
+
+  it("shows both automatic skills and web search chips in order when both are on", () => {
+    const onToggle = vi.fn();
+    const state = makeWebState({ enabled: true });
+    render(<ChatAddMenu locale="en" attach={{ label: "Attach file", disabled: false, onAttach: vi.fn() }} web={state} skills={{ on: true, onToggle }} />);
+    const skillsChip = screen.getByRole("button", { name: "Turn off automatic skills" });
+    const webChip = screen.getByRole("button", { name: "Turn off web search" });
+    expect(skillsChip).toHaveTextContent("Automatic skills");
+    expect(webChip).toHaveTextContent("Web search");
+    expect(skillsChip.compareDocumentPosition(webChip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(skillsChip);
+    expect(onToggle).toHaveBeenCalledExactlyOnceWith(false);
+    expect(state.update).not.toHaveBeenCalled();
+
+    fireEvent.click(webChip);
+    expect(state.update).toHaveBeenCalledExactlyOnceWith({ enabled: false });
+    expect(onToggle).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -108,13 +161,32 @@ describe("ChatToolActivityList", () => {
     expect([formatToolDuration(240), formatToolDuration(3_200), formatToolDuration(42_000), formatToolDuration(125_000)])
       .toEqual(["240ms", "3.2s", "42s", "2m 5s"]);
   });
+
+  it("renders per-row reasoning before the tool step and keeps finished work with reasoning open when expandReasoning is on", () => {
+    const withReasoning: ChatToolActivity[] = [
+      { id: "w1", name: "aiolm_web_search", source: "web", summary: "weather", status: "done", reasoning: "Need current forecast." },
+    ];
+    const { rerender } = render(<ChatToolActivityList tools={withReasoning} locale="en" />);
+    expect(screen.queryByText("Need current forecast.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /1 steps/ }));
+    expect(screen.getByText("Need current forecast.")).toBeInTheDocument();
+
+    rerender(<ChatToolActivityList tools={withReasoning} locale="en" expandReasoning />);
+    const toggle = screen.getByRole("button", { name: /1 steps/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const reasoningEl = screen.getByText("Need current forecast.");
+    expect(reasoningEl).toBeVisible();
+    const summaryEl = screen.getByText("Web search");
+    expect(Boolean(reasoningEl.compareDocumentPosition(summaryEl) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("Need current forecast.")).toBeNull();
+  });
 });
 
 describe("ChatAddMenu", () => {
-  const web = (over: Partial<ChatWebState["settings"] & object> = {}): ChatWebState => ({
-    settings: { enabled: false, provider: "duckduckgo", searxngUrl: null, keys: [], ...over }, busy: false, error: null,
-    update: vi.fn(async () => true), save: vi.fn(async () => true), clearKey: vi.fn(async () => true),
-  });
+  const web = makeWebState;
   const attach = () => ({ label: "Attach file", disabled: false, onAttach: vi.fn() });
   const openMenu = () => fireEvent.click(screen.getByRole("button", { name: "Add files and tools" }));
 
@@ -229,5 +301,89 @@ describe("ChatAddMenu", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(state.save).not.toHaveBeenCalled();
     expect(state.update).not.toHaveBeenCalled();
+  });
+
+  it("clears stale web errors when opening and closing ChatWebSettingsDialog", () => {
+    const clearError = vi.fn();
+    const state = { ...web(), error: "stale error", clearError };
+    const view = render(<ChatWebSettingsDialog locale="en" web={state} onClose={vi.fn()} />);
+    expect(clearError).toHaveBeenCalledTimes(1);
+    view.unmount();
+    expect(clearError).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores concurrent web settings updates while busy and keeps enabled returned from chatWebSetKey", async () => {
+    const initial = { enabled: false, provider: "duckduckgo" as const, searxngUrl: null, keys: [] };
+    vi.mocked(chatToolsApi.chatWebSettings).mockResolvedValue(initial);
+    let resolveUpdate!: (next: chatToolsApi.ChatWebSettings) => void;
+    vi.mocked(chatToolsApi.chatWebUpdateSettings).mockImplementationOnce(() => new Promise((resolve) => { resolveUpdate = resolve; }));
+
+    const { result } = renderHook(() => useChatWebSettings(true));
+    await waitFor(() => expect(result.current.settings).toEqual(initial));
+
+    let first!: Promise<boolean>;
+    let second!: Promise<boolean>;
+    act(() => {
+      first = result.current.update({ enabled: true });
+      second = result.current.update({ enabled: false });
+    });
+    expect(await second).toBe(false);
+    expect(chatToolsApi.chatWebUpdateSettings).toHaveBeenCalledTimes(1);
+
+    await act(async () => { resolveUpdate({ ...initial, enabled: true }); });
+    expect(await first).toBe(true);
+
+    vi.mocked(chatToolsApi.chatWebSetKey).mockResolvedValueOnce({ enabled: false, provider: "brave", searxngUrl: null, keys: ["brave"] });
+    vi.mocked(chatToolsApi.chatWebUpdateSettings).mockResolvedValueOnce({ enabled: false, provider: "brave", searxngUrl: null, keys: ["brave"] });
+    await act(async () => { await result.current.save({ provider: "brave", searxngUrl: null, key: "synthetic-key" }); });
+    expect(chatToolsApi.chatWebUpdateSettings).toHaveBeenLastCalledWith(false, "brave", null);
+  });
+});
+
+describe("ChatToolCheckpointCard", () => {
+  it("renders round-limit controls with Continue primary and Summarize secondary", () => {
+    const onContinue = vi.fn();
+    const onWrapUp = vi.fn();
+    const onDismiss = vi.fn();
+    const checkpoint: PausedToolCheckpoint = { reason: "round_limit", roundsCompleted: 25, continueRounds: 25 };
+
+    render(<ChatToolCheckpointCard checkpoint={checkpoint} locale="en" onContinue={onContinue} onWrapUp={onWrapUp} onDismiss={onDismiss} />);
+
+    expect(screen.getByText("Paused after 25 tool rounds")).toBeInTheDocument();
+    const cont = screen.getByRole("button", { name: "Continue (+25)" });
+    const wrap = screen.getByRole("button", { name: "Summarize & finish" });
+    const stop = screen.getByRole("button", { name: "Stop" });
+    expect(cont).toHaveClass("app-button--primary");
+    expect(wrap).toHaveClass("app-button--secondary");
+
+    fireEvent.click(cont);
+    fireEvent.click(wrap);
+    fireEvent.click(stop);
+    expect(onContinue).toHaveBeenCalledOnce();
+    expect(onWrapUp).toHaveBeenCalledOnce();
+    expect(onDismiss).toHaveBeenCalledOnce();
+  });
+
+  it("renders loop-detection controls with Summarize primary and shows localized detail", () => {
+    const onContinue = vi.fn();
+    const onWrapUp = vi.fn();
+    const checkpoint: PausedToolCheckpoint = {
+      reason: "loop_detected",
+      roundsCompleted: 8,
+      continueRounds: 50,
+      loopKind: "repeated_failure",
+      loopCount: 3,
+      toolName: "aiolm_web_fetch",
+      detail: "HTTP 503",
+    };
+
+    render(<ChatToolCheckpointCard checkpoint={checkpoint} locale="ko" onContinue={onContinue} onWrapUp={onWrapUp} onDismiss={vi.fn()} />);
+
+    expect(screen.getByText("반복 루프가 감지되어 일시 정지했습니다")).toBeInTheDocument();
+    expect(screen.getByText("페이지 읽기 호출이 같은 오류로 3회 연속 실패했습니다.")).toBeInTheDocument();
+    expect(screen.getByText("HTTP 503")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "여기까지 정리" })).toHaveClass("app-button--primary");
+    fireEvent.click(screen.getByRole("button", { name: "무시하고 계속" }));
+    expect(onContinue).toHaveBeenCalledOnce();
   });
 });
