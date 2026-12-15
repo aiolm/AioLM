@@ -26,9 +26,11 @@ import { estimateRequestTokens } from "../../lib/chatUtils";
 import { chatComposerPaletteCopy } from "../../copy/chatComposerPaletteCopy";
 import { chatContextCopy, fillContextCopy } from "../../copy/chatContextCopy";
 import type { ChatTurnSnapshot, UseChatSendOptions } from "../../lib/send/chatSendOptions";
+import { createToolLoopState } from "../../lib/send/toolLoopGuard";
+import { DEFAULT_CHAT_TOOL_ROUND_LIMIT } from "@/shared/config/preferences";
 import { useChatRetryState } from "./useChatRetryState";
 
-export type { PendingToolCall } from "../../lib/send/chatSendTypes";
+export type { PausedToolCheckpoint, PendingToolCall } from "../../lib/send/chatSendTypes";
 
 type Msg = ChatHistoryMessage;
 
@@ -116,7 +118,13 @@ export function useChatSend({
     setSessionActivity(activity.sessionId, false);
     if (activity.started) endNativeActivity(activity.sessionId);
   };
-  const { pendingToolCall, setPendingToolCall, toolCallInProgress, setToolCallInProgress, batchRef, runToolBatch, approvePendingTool, rejectPendingTool } = useChatToolRunner({
+  const {
+    pendingToolCall, setPendingToolCall,
+    toolCheckpoint, setToolCheckpoint, checkpointRef,
+    toolCallInProgress, setToolCallInProgress, batchRef,
+    runToolBatch, approvePendingTool, rejectPendingTool,
+    continueToolCheckpoint, wrapUpToolCheckpoint, dismissToolCheckpoint,
+  } = useChatToolRunner({
     phase, ctrlRef, turnGeneration, failedRef, turnRef,
     releaseActivity, setAborting, setReplyInProgress, setPhase, setMsgs, setError, setContextWarning, locale,
     sendFollowup: history => send(false, history),
@@ -130,6 +138,8 @@ export function useChatSend({
     }
     if (!activityRef.current) return;
     setPendingToolCall(null);
+    setToolCheckpoint(null);
+    checkpointRef.current = null;
     batchRef.current = null;
     turnRef.current = null;
     failedRef.current = null;
@@ -179,6 +189,8 @@ export function useChatSend({
   const resetChatState = () => {
     cancelScheduledRender();
     setStreamingDraft(null);
+    setToolCheckpoint(null);
+    checkpointRef.current = null;
     setToolCallInProgress(false);
     setReplyInProgress(false);
     failedRef.current = null;
@@ -218,6 +230,8 @@ export function useChatSend({
       metricsRef.current = { preparationStartedAt: 0 };
       metricRoundsRef.current = [];
       setPendingToolCall(null);
+      setToolCheckpoint(null);
+      checkpointRef.current = null;
       batchRef.current = null;
       setToolCallInProgress(false);
       setReplyInProgress(false);
@@ -231,7 +245,7 @@ export function useChatSend({
     };
     window.addEventListener(CHAT_WORKSPACE_CLEAR_EVENT, onClear);
     return () => window.removeEventListener(CHAT_WORKSPACE_CLEAR_EVENT, onClear);
-  }, [batchRef, failedRef, metricRoundsRef, metricsRef, renderFrameRef, setPendingToolCall, setPhase, setStreamingDraft, setToolCallInProgress, streamRef, supersededRef]);
+  }, [batchRef, cancelScheduledRender, checkpointRef, failedRef, metricRoundsRef, metricsRef, renderFrameRef, setPendingToolCall, setPhase, setStreamingDraft, setToolCallInProgress, setToolCheckpoint, streamRef, supersededRef]);
 
   const executeSend = async ({
     retry = false,
@@ -249,7 +263,7 @@ export function useChatSend({
     /** A message already taken out of the composer; the composer is left alone. */
     queued?: QueuedChatMessage;
   }) => {
-    if (isChatWorkspaceClearing() || ctrlRef.current || (!historyOverride && (!baseUrl || pendingToolCall))) {
+    if (isChatWorkspaceClearing() || ctrlRef.current || (!historyOverride && (!baseUrl || pendingToolCall || toolCheckpoint))) {
       if (historyOverride && !ctrlRef.current) {
         releaseActivity();
         turnRef.current = null;
@@ -271,6 +285,12 @@ export function useChatSend({
     const failed: FailedRequest | null = failedRef.current ?? (restored && structuredClone({
       text: restored.text, images: restored.images, documents: restored.documents, history: restored.history, personalization: null, tools: restored.tools,
     }));
+    const priorToolCount = retry && !toolFollowup && failed?.history
+      ? failed.history.filter((item) => item.role === "tool").length
+      : 0;
+    const priorRoundCount = retry && !toolFollowup && failed?.history
+      ? failed.history.filter((item) => item.role === "assistant" && !!item.tool_calls?.length).length
+      : 0;
     const text = toolFollowup
       ? ""
       : queued
@@ -318,7 +338,9 @@ export function useChatSend({
       const fileTools = fileToolsOn && !!activeThread?.id && api.isNativeRuntimeAvailable();
       const webTools = webToolsOn && api.isNativeRuntimeAvailable();
       const offered = retryToolsReady?.kind === "ready" ? retryToolsReady.tools : mcpDefinitions;
+      const configuredLimit = preferences?.chat.toolRoundLimit ?? DEFAULT_CHAT_TOOL_ROUND_LIMIT;
       turnRef.current = {
+        id: crypto.randomUUID(),
         config,
         engine: engine ? structuredClone(engine) : undefined,
         engineInstance,
@@ -333,7 +355,10 @@ export function useChatSend({
         threadId: activeThread?.id,
         fileTools,
         webTools,
-        toolRounds: 0,
+        toolRounds: priorRoundCount,
+        toolRoundLimit: configuredLimit,
+        toolRoundBudget: configuredLimit > 0 ? priorRoundCount + configuredLimit : 0,
+        loopState: createToolLoopState(),
       };
     }
     const turn = turnRef.current;
@@ -352,9 +377,19 @@ export function useChatSend({
     cancelScheduledRender();
     setStreamingDraft(null);
     metricsRef.current = { preparationStartedAt: performance.now() };
-    // A tool follow-up continues the same reply, whose measurements add up its
-    // requests; anything else, a retry included, starts the reply's afresh.
-    if (!toolFollowup) metricRoundsRef.current = [];
+    // A tool follow-up (or a retry after completed tool rounds) continues the same reply.
+    if (!toolFollowup) {
+      if (priorRoundCount > 0 && lastMessage?.role === "assistant") {
+        const priorRequests = lastMessage.metrics?.requests?.slice(0, priorRoundCount);
+        metricRoundsRef.current = priorRequests?.length
+          ? priorRequests
+          : priorRoundCount === 1 && lastMessage.metrics && !lastMessage.metrics.requests
+            ? [lastMessage.metrics]
+            : [];
+      } else {
+        metricRoundsRef.current = [];
+      }
+    }
     let awaitingTool = false;
     let assistantAppended = false;
     let replacedReply: Msg | undefined;
@@ -507,6 +542,7 @@ export function useChatSend({
       atBottomRef.current = true;
       // Read once outside the updater, which React may call more than once.
       const sentAt = Date.now();
+      const restoredMetrics = metricRoundsRef.current.length > 0 ? combineResponseMetrics(metricRoundsRef.current) : undefined;
       setMsgs((current) => {
         if (!isCurrent()) return current;
         const last = current[current.length - 1];
@@ -616,6 +652,9 @@ export function useChatSend({
       // A token limit may cut off a tool name or arguments even when the
       // partial JSON parses. Keep that response instead of offering execution.
       if (toolCalls.length && streamRef.current.finishReason !== 'length') {
+        // An MCP call to a tool the turn did not offer, or with arguments its
+        // schema rejects, fails the reply before anything runs or adds to rounds.
+        for (const call of toolCalls) if (toolSource(call.function.name, turn) === "mcp") resolveDetectedToolCall(call, turn.toolEntries);
         const { assistant: toolCallAssistant, reasoning: toolCallReasoning } = streamRef.current;
         if (responseMetrics) metricRoundsRef.current = [...metricRoundsRef.current, responseMetrics];
         cancelScheduledRender();
@@ -629,19 +668,19 @@ export function useChatSend({
           return next;
         });
         setStreamingDraft(null);
-        // An MCP call to a tool the turn did not offer, or with arguments its
-        // schema rejects, fails the reply before anything runs.
-        for (const call of toolCalls) if (toolSource(call.function.name, turn) === "mcp") resolveDetectedToolCall(call, turn.toolEntries);
         // Run once this request has settled; the batch then continues the reply.
         toolBatch = {
-          history: bounded.messages, calls: toolCalls, next: 0, results: [], activityIds: [],
-          note: toolCallAssistant.trim(), runtimeContext, maxContextTokens,
+          history: bounded.messages, calls: toolCalls, next: 0, results: [], displayErrors: [], activityIds: [],
+          note: toolCallAssistant.trim(),
+          reasoning: toolCallReasoning.trim() ? toolCallReasoning : "",
+          limit: turn.contextLimit ?? request.limit, scale: requestScale(responseMetrics) ?? request.scale,
         };
         awaitingTool = true;
         return;
       }
 
       cancelScheduledRender();
+      metricRoundsRef.current = [];
       const finishedAt = Date.now();
       setMsgs((current) => {
         if (!isCurrent()) return current;
@@ -732,7 +771,7 @@ export function useChatSend({
 
   /** Summarizes the current conversation into a two-message checkpoint without sending tools or modifying messages on failure/abort. */
   const compact = async (focus?: string): Promise<number | null> => {
-    if (isChatWorkspaceClearing() || ctrlRef.current || !baseUrl || pendingToolCall) return null;
+    if (isChatWorkspaceClearing() || ctrlRef.current || !baseUrl || pendingToolCall || toolCheckpoint) return null;
     if (msgs.length < 2) {
       setError(chatComposerPaletteCopy[locale].compactNeedMessages);
       return null;
@@ -829,7 +868,8 @@ export function useChatSend({
 
   return {
     error, setError, contextWarning, personalizationWarnings, contextSources,
-    aborting, pendingToolCall, toolCallInProgress, streamingDraftStore, failedRef, canRetry, retryUnavailable, retryToolsMissing,
-    send, sendQueued, regenerate, continueResponse, compact, approvePendingTool, rejectPendingTool, stop, resetChatState,
+    aborting, replyInProgress, pendingToolCall, toolCheckpoint, toolCallInProgress, streamingDraftStore, failedRef, canRetry, retryUnavailable, retryToolsMissing,
+    send, sendQueued, regenerate, continueResponse, compact, approvePendingTool, rejectPendingTool,
+    continueToolCheckpoint, wrapUpToolCheckpoint, dismissToolCheckpoint, stop, resetChatState,
   };
 }

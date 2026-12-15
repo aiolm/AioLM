@@ -3,8 +3,10 @@ import type { DocumentAttachment, ImageAttachment } from "@/shared/api/types/med
 import type { StreamMetrics, StreamTimings, StreamUsage } from "@/shared/api/sse";
 import type { ResponseMetrics } from "@/shared/lib/metrics";
 import type { TurnPersonalization } from "../context/chatPersonalization";
+import type { ContextLimit } from "../context/contextLimit";
 import type { ChatRetryTool } from "@/shared/api/types/conversations";
 import type { ChatToolApprovalRequest } from "@/shared/api/chatTools";
+import type { ToolLoopKind } from "./toolLoopGuard";
 
 export type ChatPhase = "idle" | "preparing" | "prefill" | "decoding";
 
@@ -36,6 +38,8 @@ export interface QueuedChatMessage {
 
 export interface RequestMetricsAccumulator {
   preparationStartedAt: number;
+  /** AioLM's estimate of the prompt sent, kept beside the engine's count. */
+  promptEstimate?: number;
   requestStartedAt?: number;
   firstTokenAt?: number;
   lastTokenAt?: number;
@@ -83,12 +87,34 @@ export interface ToolBatch {
   next: number;
   /** One `tool` message per finished call, in call order. */
   results: api.ChatMessage[];
+  /** Human-facing error per finished call (aligned with `results`). */
+  displayErrors?: Array<string | undefined>;
   /** The activity row of each call, by call position. */
   activityIds: string[];
   /** What the model wrote before the calls; shown on the first row. */
   note: string;
+  /** What the model thought before the calls; shown on the first row. */
+  reasoning: string;
   /** The skill a call read, named if its result overflows the budget. */
   skillName?: string;
-  runtimeContext: boolean;
-  maxContextTokens: number;
+  /** The context the reply's requests may fill. */
+  limit: ContextLimit;
+  /** Engine tokens per estimated token, from the request that made the calls. */
+  scale: number;
+}
+
+/**
+ * A reply paused after hitting its tool-round budget or a detected loop.
+ * Full tool call/result history stays in memory so the user can continue
+ * seamlessly, ask the model to summarize and finish, or stop cleanly.
+ */
+export interface PausedToolCheckpoint {
+  reason: "round_limit" | "loop_detected";
+  roundsCompleted: number;
+  /** Rounds added on Continue (`0` means unlimited). */
+  continueRounds: number;
+  loopKind?: ToolLoopKind;
+  loopCount?: number;
+  toolName?: string;
+  detail?: string;
 }

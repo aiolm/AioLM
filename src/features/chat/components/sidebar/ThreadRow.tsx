@@ -16,11 +16,11 @@ export interface ThreadRowActions {
 }
 
 export interface ThreadRowLive {
-  /** "generating" or "approval" for each conversation taking a turn, by thread id. */
-  states: ReadonlyMap<string, "generating" | "approval">;
+  /** "generating", "approval", or "paused" for each conversation taking a turn, by thread id. */
+  states: ReadonlyMap<string, "generating" | "approval" | "paused">;
   /** Conversations whose messages are ahead of their saved copy while a turn runs. */
   buffered: ReadonlySet<string>;
-  liveLabels: { generating: string; approval: string };
+  liveLabels: { generating: string; approval: string; paused?: string };
 }
 
 /** Rename in place: Enter keeps the name, Escape or an empty name keeps the old one. */
@@ -82,9 +82,9 @@ export default function ThreadRow({ thread, locale, fallbackTitle, selected, act
           <span className="chat-side-title">{chatTitlePreview(title)}</span>
           {projectName && <span className="chat-side-project">{projectName}</span>}
           {liveState
-            ? <span className={`chat-side-live${liveState === "approval" ? " is-approval" : ""}`}>
+            ? <span className={`chat-side-live${liveState === "approval" || liveState === "paused" ? " is-approval" : ""}`}>
                 <span className="chat-thread-live-dot" aria-hidden="true" />
-                <span>{liveState === "approval" ? live.liveLabels.approval : live.liveLabels.generating}</span>
+                <span>{liveState === "approval" ? live.liveLabels.approval : liveState === "paused" ? (live.liveLabels.paused ?? live.liveLabels.approval) : live.liveLabels.generating}</span>
               </span>
             : <time className="chat-side-time" dateTime={new Date(thread.updatedAt).toISOString()}>{relativeTime(thread.updatedAt, locale)}</time>}
         </button>

@@ -28,6 +28,19 @@ interface ChatToolCopy {
   rejected: string;
   failed: string;
   roundLimit: string;
+  checkpointStatus: string;
+  checkpointRoundTitle: string;
+  checkpointRoundBody: string;
+  checkpointLoopTitle: string;
+  checkpointLoopRepeatedFailure: string;
+  checkpointLoopErrorStreak: string;
+  checkpointLoopNoProgress: string;
+  checkpointLoopCycle: string;
+  checkpointContinueRounds: string;
+  checkpointContinue: string;
+  checkpointContinueAnyway: string;
+  checkpointWrapUp: string;
+  checkpointStop: string;
   resultTooLarge: string;
   accessLabel: string;
   accessHint: string;
@@ -96,6 +109,19 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     rejected: 'The tool call was rejected.',
     failed: 'The tool call failed: {error}',
     roundLimit: 'Stopped after {count} tool rounds in one reply. Send a message to continue.',
+    checkpointStatus: 'Tool pause',
+    checkpointRoundTitle: 'Paused after {count} tool rounds',
+    checkpointRoundBody: 'All completed tool context is preserved. Continue for more rounds, or ask the model to summarize and finish.',
+    checkpointLoopTitle: 'Paused — repeated tool loop detected',
+    checkpointLoopRepeatedFailure: '{tool} failed the same way {count} times in a row.',
+    checkpointLoopErrorStreak: '{tool} failed {count} consecutive rounds in a row.',
+    checkpointLoopNoProgress: '{tool} ran {count} times in a row with the same input and result.',
+    checkpointLoopCycle: 'The model repeated the same sequence of tool calls without progress.',
+    checkpointContinueRounds: 'Continue (+{count})',
+    checkpointContinue: 'Continue',
+    checkpointContinueAnyway: 'Continue anyway',
+    checkpointWrapUp: 'Summarize & finish',
+    checkpointStop: 'Stop',
     resultTooLarge: 'The tool results ({tokens} tokens) do not fit in the context budget ({budget} tokens).',
     accessLabel: 'Approvals',
     accessHint: 'Whether the model asks before it edits files or runs commands in this chat',
@@ -169,6 +195,19 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     rejected: '도구 호출을 거부했습니다.',
     failed: '도구 호출이 실패했습니다: {error}',
     roundLimit: '한 응답에서 도구를 {count}번 호출해 멈췄습니다. 계속하려면 메시지를 보내세요.',
+    checkpointStatus: '도구 일시 정지',
+    checkpointRoundTitle: '도구 {count}라운드 실행 후 일시 정지',
+    checkpointRoundBody: '지금까지 실행한 도구 결과와 문맥이 그대로 유지됩니다. 계속 진행하거나 여기까지 정리해 답변을 마무리할 수 있습니다.',
+    checkpointLoopTitle: '반복 루프가 감지되어 일시 정지했습니다',
+    checkpointLoopRepeatedFailure: '{tool} 호출이 같은 오류로 {count}회 연속 실패했습니다.',
+    checkpointLoopErrorStreak: '{tool} 도구가 {count}라운드 연속 실패했습니다.',
+    checkpointLoopNoProgress: '{tool} 호출이 같은 입력과 결과로 {count}회 연속 반복되었습니다.',
+    checkpointLoopCycle: '모델이 진전 없이 같은 도구 호출 패턴을 반복했습니다.',
+    checkpointContinueRounds: '계속 (+{count}라운드)',
+    checkpointContinue: '계속 진행',
+    checkpointContinueAnyway: '무시하고 계속',
+    checkpointWrapUp: '여기까지 정리',
+    checkpointStop: '멈추기',
     resultTooLarge: '도구 결과({tokens} 토큰)가 컨텍스트 예산({budget} 토큰)을 넘습니다.',
     accessLabel: '파일 작업 승인',
     accessHint: '이 채팅에서 모델이 파일을 고치거나 명령을 실행하기 전에 물어볼지 정합니다',
@@ -242,6 +281,19 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     rejected: 'ツール呼び出しを拒否しました。',
     failed: 'ツール呼び出しに失敗しました: {error}',
     roundLimit: '1 つの応答でツールを {count} 回呼び出したため停止しました。続けるにはメッセージを送信してください。',
+    checkpointStatus: 'ツール一時停止',
+    checkpointRoundTitle: 'ツールを {count} ラウンド実行して一時停止しました',
+    checkpointRoundBody: 'これまでのツール結果とコンテキストは保持されています。このまま続行するか、ここまでの内容をまとめて回答を終了できます。',
+    checkpointLoopTitle: '繰り返しのループを検出したため一時停止しました',
+    checkpointLoopRepeatedFailure: '{tool} が同じエラーで {count} 回連続失敗しました。',
+    checkpointLoopErrorStreak: '{tool} が {count} ラウンド連続で失敗しました。',
+    checkpointLoopNoProgress: '{tool} が同じ入力と結果で {count} 回連続して繰り返されました。',
+    checkpointLoopCycle: 'モデルが進展なく同じツール呼び出しパターンを繰り返しました。',
+    checkpointContinueRounds: '続行（+{count} ラウンド）',
+    checkpointContinue: '続行',
+    checkpointContinueAnyway: 'このまま続行',
+    checkpointWrapUp: 'ここまでの内容をまとめる',
+    checkpointStop: '停止',
     resultTooLarge: 'ツールの結果（{tokens} トークン）がコンテキストの上限（{budget} トークン）を超えています。',
     accessLabel: 'ファイル操作の承認',
     accessHint: 'このチャットで、モデルがファイルを変更したりコマンドを実行したりする前に確認するかを決めます',
@@ -315,6 +367,19 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     rejected: '已拒绝该工具调用。',
     failed: '工具调用失败：{error}',
     roundLimit: '一次回复中已调用工具 {count} 次，已停止。发送消息以继续。',
+    checkpointStatus: '工具已暂停',
+    checkpointRoundTitle: '执行 {count} 轮工具调用后已暂停',
+    checkpointRoundBody: '已完成工具调用的结果与上下文均已保留。你可以继续执行，或让模型总结并结束本次回复。',
+    checkpointLoopTitle: '检测到重复工具循环，已暂停',
+    checkpointLoopRepeatedFailure: '{tool} 已连续 {count} 次因相同错误失败。',
+    checkpointLoopErrorStreak: '{tool} 已连续 {count} 轮调用失败。',
+    checkpointLoopNoProgress: '{tool} 以相同输入和结果连续重复运行了 {count} 次。',
+    checkpointLoopCycle: '模型在没有进展的情况下重复了相同的工具调用模式。',
+    checkpointContinueRounds: '继续（+{count} 轮）',
+    checkpointContinue: '继续',
+    checkpointContinueAnyway: '仍然继续',
+    checkpointWrapUp: '总结并结束',
+    checkpointStop: '停止',
     resultTooLarge: '工具结果（{tokens} 个令牌）超出上下文预算（{budget} 个令牌）。',
     accessLabel: '文件操作审批',
     accessHint: '决定在此聊天中模型修改文件或运行命令前是否先询问',

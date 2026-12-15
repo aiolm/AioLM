@@ -13,10 +13,11 @@ import type { ChatTextKey } from "@/shared/i18n/chatI18n";
 import type { Locale } from '@/shared/i18n/i18nCatalog';
 import type { ChatPersonalizationTextKey } from "../../copy/chatPersonalizationCopy";
 import type { ChatMcpTool } from "../../hooks/conversation/useChatMcpTools";
-import type { PendingToolCall } from "../../hooks/send/useChatSend";
+import type { PausedToolCheckpoint, PendingToolCall } from "../../hooks/send/useChatSend";
 import type { ChatPhase, QueuedChatMessage } from "../../lib/send/chatSendTypes";
 import type { ChatBusySubmit } from "@/shared/config/preferences";
 import { chatQueueCopy } from '../../copy/chatQueueCopy';
+import { chatToolCopy } from "../../copy/chatToolCopy";
 import { useImeEnterGuard } from '@/shared/hooks/useImeEnterGuard';
 import { chatMcpSelectionCopy, chatReplyStateCopy } from '../../copy/chatRetryCopy';
 import { chatComposerPaletteCopy } from '../../copy/chatComposerPaletteCopy';
@@ -29,6 +30,7 @@ import { detectComposerTrigger, parseSlashSubcommand, replaceTriggerToken } from
 import { formatComposerPathTrigger, matchPathEntries, parseComposerPath } from "../../lib/composer/composerPaths";
 import { useComposerDirectoryListing } from "../../hooks/composer/useComposerDirectoryListing";
 import ChatToolApprovalCard from "../tools/ChatToolApprovalCard";
+import ChatToolCheckpointCard from "../tools/ChatToolCheckpointCard";
 
 const EMPTY_PALETTE_ITEMS: ComposerPaletteItem[] = [];
 
@@ -97,10 +99,14 @@ interface ChatComposerProps {
   refreshMcpTools: () => void;
   mcpDefinitions: api.ChatToolDefinition[];
   pendingToolCall: PendingToolCall | null;
+  toolCheckpoint?: PausedToolCheckpoint | null;
   toolCallInProgress: boolean;
   /** `keep`: keep allowing calls like this one in the conversation. */
   onApproveTool: (keep?: boolean) => void;
   onRejectTool: () => void;
+  onContinueToolCheckpoint?: () => void;
+  onWrapUpToolCheckpoint?: () => void;
+  onDismissToolCheckpoint?: () => void;
   attachments: ImageAttachment[];
   onRemoveAttachment: (dataUrl: string) => void;
   attachmentStatus: "idle" | "reading" | "ready" | "failed";
@@ -119,6 +125,8 @@ interface ChatComposerProps {
   onSend: () => void;
   canSend: boolean;
   msgsLength: number;
+  /** How much of the context the conversation fills, beside the send button. */
+  contextMeter?: ReactNode;
   responseState: 'none' | 'complete' | 'failed' | 'interrupted' | 'tool-request';
   responseFinishReason?: string;
   /** The last reply ended before producing any text or reasoning. */
@@ -167,9 +175,9 @@ export default function ChatComposer({
   contextWarning, personalizationWarning = null, onDismissPersonalizationWarning, contextSources,
   mcpCatalog, mcpCatalogLoaded = false, selectedMcpTools, toggleMcpTool,
   loadingMcpTools, refreshMcpTools,
-  mcpDefinitions, pendingToolCall, toolCallInProgress, onApproveTool, onRejectTool, attachments, onRemoveAttachment, attachmentStatus,
+  mcpDefinitions, pendingToolCall, toolCheckpoint = null, toolCallInProgress, onApproveTool, onRejectTool, onContinueToolCheckpoint, onWrapUpToolCheckpoint, onDismissToolCheckpoint, attachments, onRemoveAttachment, attachmentStatus,
   documents, onRemoveDocument, input, setInput, onKeyDown, disabled, enterToSend = true, phase, onAddAttachment, onStop,
-  aborting, onSend, canSend, msgsLength, responseState, responseFinishReason, responseWithoutOutput = false, ct, locale = 'en', loadingModel = false,
+  aborting, onSend, canSend, msgsLength, contextMeter, responseState, responseFinishReason, responseWithoutOutput = false, ct, locale = 'en', loadingModel = false,
   skills, selectedSkills = [], onRemoveSkill, skillsLocked = false, selectedSkillsLabel, removeSkillLabel,
   onAttachPath, commands, composerNotice = null, addMenu,
   queue = [], steering = null, queuePaused = false, queuePauseReason = null, modelUnavailable = false, canQueue = false, busySubmit = 'queue',
@@ -195,7 +203,7 @@ export default function ChatComposer({
   const inlineMcpRequestedRef = useRef(false);
   const inlineSkillsRequestedRef = useRef(false);
 
-  const controlsLocked = phase !== 'idle' || pendingToolCall !== null;
+  const controlsLocked = phase !== 'idle' || pendingToolCall !== null || toolCheckpoint !== null;
   const caretSynced = caretState.value === input;
   const effectiveCaret = caretSynced ? Math.min(caretState.caret, input.length) : input.length;
   const effectiveHasSelection = caretSynced ? caretState.hasSelection : false;
@@ -931,6 +939,7 @@ export default function ChatComposer({
     : responseState === 'complete' ? ct(responseFinishReason === 'length' ? 'responseLimited' : 'responseReady') : null;
   const conversationStatus = toolCallInProgress ? ct('waitingMcpTool')
     : pendingToolCall ? ct('mcpApprovalRequired')
+    : toolCheckpoint ? chatToolCopy[locale].checkpointStatus
     : phase !== 'idle' ? ct(phase)
     : responseStatus ? `${responseStatus} · ${msgsLength} ${ct('messages')}`
     : msgsLength === 0 ? ct('emptyConversation') : `${msgsLength} ${ct('messages')}`;
@@ -949,10 +958,10 @@ export default function ChatComposer({
   const waitsForLoad = queueActions === 'queue' && loadingModel;
 
   const sendButtonDisabled = isSlashActive
-    ? !canRunActiveSlash || pendingToolCall !== null
+    ? !canRunActiveSlash || pendingToolCall !== null || toolCheckpoint !== null
     : hasUnescapedSlashDraft
       ? true
-      : !canSend || pendingToolCall !== null || attachmentStatus === 'reading';
+      : !canSend || pendingToolCall !== null || toolCheckpoint !== null || attachmentStatus === 'reading';
 
   const handleSendAction = () => {
     if (isSlashActive) {
@@ -1011,6 +1020,15 @@ export default function ChatComposer({
 
       <div className="chat-pending-tool-slot">
         {pendingToolCall && <ChatToolApprovalCard pending={pendingToolCall} locale={locale} ct={ct} onApprove={onApproveTool} onReject={onRejectTool} />}
+        {!pendingToolCall && toolCheckpoint && onContinueToolCheckpoint && onWrapUpToolCheckpoint && onDismissToolCheckpoint && (
+          <ChatToolCheckpointCard
+            checkpoint={toolCheckpoint}
+            locale={locale}
+            onContinue={onContinueToolCheckpoint}
+            onWrapUp={onWrapUpToolCheckpoint}
+            onDismiss={onDismissToolCheckpoint}
+          />
+        )}
       </div>
       <PanelFeedback>
           {contextWarning && <FeedbackBanner tone="warning" aria-label={ct("contextWarningLabel")}>{contextWarning}</FeedbackBanner>}
@@ -1133,6 +1151,7 @@ export default function ChatComposer({
           </div>
           <span className="chat-composer-status text-xs tabular-nums ui-color-faint" role="status" aria-label={ct("conversation")} aria-live="polite">{composerNotice ?? conversationStatus}</span>
           <div className="chat-send-actions">
+            {contextMeter}
             {queueActions === 'none' && phase === "idle" && <button type="button" onClick={handleSendAction} disabled={sendButtonDisabled} className="chat-send-button app-button app-button--sm app-button--primary shrink-0" data-icon="play" title={ct("send")} aria-label={ct("send")}><span className="chat-send-label">{ct("send")}</span></button>}
             {queueModes.map((mode, index) => (
               <button key={mode} type="button" onClick={mode === 'queue' ? onQueue : onSteer}

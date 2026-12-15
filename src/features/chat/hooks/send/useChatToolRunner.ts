@@ -6,17 +6,23 @@ import type { ChatHistoryMessage, ChatToolActivity } from "@/shared/api/types/co
 import type { Locale } from "@/shared/i18n/i18nCatalog";
 import { translate } from "@/shared/i18n/i18nUnified";
 import { chatPersonalizationText } from "../../copy/chatPersonalizationCopy";
-import { estimateChatTokens } from "../../lib/chatUtils";
+import { estimateRequestTokens, estimateToolDefinitionsTokens } from "../../lib/chatUtils";
 import { answerSkillToolCall, SKILL_TOOL_NAME } from "../../lib/context/chatPersonalization";
 import { isFileTool, isWebTool, summarizeToolCall } from "../../lib/context/builtinTools";
 import { chatToolCopy, fillToolCopy } from "../../copy/chatToolCopy";
-import type { ChatTurnSnapshot } from "../../lib/send/chatSendOptions";
+import { MAX_TOOL_ROUNDS, type ChatTurnSnapshot } from "../../lib/send/chatSendOptions";
 import { resolveDetectedToolCall } from "../../lib/send/chatSendHelpers";
-import type { ChatPhase, FailedRequest, PendingToolCall, ToolBatch } from "../../lib/send/chatSendTypes";
+import { createToolLoopState, recordToolLoopRound } from "../../lib/send/toolLoopGuard";
+import type { ChatPhase, FailedRequest, PausedToolCheckpoint, PendingToolCall, ToolBatch } from "../../lib/send/chatSendTypes";
 import { serializeMcpToolResult } from "../../lib/send/mcpToolResult";
+import { pruneToolResults } from "../../lib/send/chatCompaction";
+import { isKnownLimit, SUMMARY_THRESHOLD } from "../../lib/context/contextLimit";
+import { chatContextCopy, fillContextCopy } from "../../copy/chatContextCopy";
 
-/** A model that keeps calling tools is stopped after this many rounds in one reply. */
-export const MAX_TOOL_ROUNDS = 25;
+/** Room a tool follow-up must leave for the model's answer. */
+const ANSWER_ROOM_TOKENS = 256;
+
+export { MAX_TOOL_ROUNDS };
 /** The start of a result kept on its activity row. */
 const ACTIVITY_OUTPUT_LIMIT = 8 * 1024;
 
@@ -86,9 +92,19 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
   locale: Locale;
 }) {
   const [pendingToolCall, setPendingToolCall] = useState<PendingToolCall | null>(null);
+  const [toolCheckpoint, setToolCheckpoint] = useState<PausedToolCheckpoint | null>(null);
   const [toolCallInProgress, setToolCallInProgress] = useState(false);
   /** The batch a pending approval belongs to. */
   const batchRef = useRef<ToolBatch | null>(null);
+  const checkpointRef = useRef<{
+    checkpoint: PausedToolCheckpoint;
+    followup: api.ChatMessage[];
+    protectFrom: number;
+    limit: ToolBatch["limit"];
+    scale: number;
+    skillName?: string;
+    calls: api.ChatToolCall[];
+  } | null>(null);
   const copy = chatToolCopy[locale];
 
   const updateActivity = (generation: number, id: string, patch: Partial<ChatToolActivity>) => {
@@ -215,6 +231,8 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
   const failBatch = (caught: unknown, signal: AbortSignal, generation: number, wrap = false) => {
     if (generation !== turnGeneration.current) return;
     batchRef.current = null;
+    checkpointRef.current = null;
+    setToolCheckpoint(null);
     releaseActivity();
     turnRef.current = null;
     ctrlRef.current = null;
@@ -235,22 +253,93 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
     if (!cancelled) setError(wrap ? translate(locale, "chat.mcpCallFailed", { error: errorText(caught) }) : errorText(caught));
   };
 
-  /** Sends the calls and their results back so the model can continue. */
+  /** Prunes older tool outputs if needed and verifies the follow-up still leaves room for an answer. */
+  const fitFollowupToBudget = (
+    followupInput: api.ChatMessage[],
+    protectFrom: number,
+    requestTools: api.ChatToolDefinition[],
+    limit: ToolBatch["limit"],
+    scale: number,
+    skillName?: string,
+    calls?: readonly api.ChatToolCall[],
+  ): api.ChatMessage[] => {
+    let followup = followupInput;
+    const known = isKnownLimit(limit);
+    const budget = Math.floor(limit.size * SUMMARY_THRESHOLD);
+    const toolsTokens = estimateToolDefinitionsTokens(requestTools);
+    const projected = Math.ceil(estimateRequestTokens(followup, requestTools) * scale);
+    if (known && projected > budget) {
+      const pruned = pruneToolResults(followup, protectFrom, Math.max(0, budget / scale - toolsTokens));
+      if (pruned.pruned > 0) {
+        followup = pruned.messages;
+        setContextWarning(fillContextCopy(chatContextCopy[locale].toolResultsPruned, { count: pruned.pruned }));
+      }
+    }
+    const followupTokens = Math.ceil(estimateRequestTokens(followup, requestTools) * scale);
+    if (known && followupTokens > limit.size - ANSWER_ROOM_TOKENS) {
+      const skill = calls?.length === 1 && calls[0]!.function.name === SKILL_TOOL_NAME;
+      throw new Error(skill
+        ? chatPersonalizationText(locale, "skillTooLarge", { name: skillName ?? SKILL_TOOL_NAME, tokens: followupTokens, budget: limit.size })
+        : fillToolCopy(copy.resultTooLarge, { tokens: followupTokens, budget: limit.size }));
+    }
+    return followup;
+  };
+
+  /**
+   * Sends the calls and their results back so the model can continue, or pauses
+   * at a checkpoint when a loop is detected or the configured round budget is hit.
+   */
   const finishBatch = async (batch: ToolBatch, turn: ChatTurnSnapshot) => {
-    const followup: api.ChatMessage[] = [
+    const rawFollowup: api.ChatMessage[] = [
       ...batch.history,
       { role: "assistant", content: "", tool_calls: batch.calls },
       ...batch.results,
     ];
-    const followupTokens = estimateChatTokens(followup);
-    if (!batch.runtimeContext && followupTokens > batch.maxContextTokens) {
-      const skill = batch.calls.length === 1 && batch.calls[0]!.function.name === SKILL_TOOL_NAME;
-      throw new Error(skill
-        ? chatPersonalizationText(locale, "skillTooLarge", { name: batch.skillName ?? SKILL_TOOL_NAME, tokens: followupTokens, budget: batch.maxContextTokens })
-        : fillToolCopy(copy.resultTooLarge, { tokens: followupTokens, budget: batch.maxContextTokens }));
+    const nextRounds = turn.toolRounds + 1;
+    const loop = recordToolLoopRound(turn.loopState, batch.calls, batch.results, batch.displayErrors ?? []);
+    const hitLoop = loop.detection !== null;
+    const hitRoundLimit = turn.toolRoundBudget > 0 && nextRounds >= turn.toolRoundBudget;
+
+    if (hitLoop || hitRoundLimit) {
+      const fittedForPause = fitFollowupToBudget(rawFollowup, batch.history.length, [], batch.limit, batch.scale, batch.skillName, batch.calls);
+      turn.loopState = loop.nextState;
+      turn.toolRounds = nextRounds;
+      const checkpoint: PausedToolCheckpoint = hitLoop && loop.detection
+        ? {
+            reason: "loop_detected",
+            roundsCompleted: nextRounds,
+            continueRounds: turn.toolRoundLimit,
+            loopKind: loop.detection.kind,
+            loopCount: loop.detection.count,
+            toolName: loop.detection.toolName,
+            ...(loop.detection.detail ? { detail: loop.detection.detail } : {}),
+          }
+        : {
+            reason: "round_limit",
+            roundsCompleted: nextRounds,
+            continueRounds: turn.toolRoundLimit,
+          };
+      checkpointRef.current = {
+        checkpoint,
+        followup: fittedForPause,
+        protectFrom: batch.history.length,
+        limit: batch.limit,
+        scale: batch.scale,
+        skillName: batch.skillName,
+        calls: batch.calls,
+      };
+      batchRef.current = null;
+      ctrlRef.current = null;
+      setToolCallInProgress(false);
+      setReplyInProgress(false);
+      setToolCheckpoint(checkpoint);
+      setPhase("idle");
+      return;
     }
-    turn.toolRounds += 1;
-    if (turn.toolRounds > MAX_TOOL_ROUNDS) throw new Error(fillToolCopy(copy.roundLimit, { count: MAX_TOOL_ROUNDS }));
+
+    const followup = fitFollowupToBudget(rawFollowup, batch.history.length, turn.tools, batch.limit, batch.scale, batch.skillName, batch.calls);
+    turn.loopState = loop.nextState;
+    turn.toolRounds = nextRounds;
     await sendFollowup(followup);
   };
 
@@ -360,6 +449,8 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
   /** Ends the turn. A reply whose tools already did something keeps its rows. */
   const rejectBatch = (kind: "builtin" | "mcp", rowId?: string) => {
     batchRef.current = null;
+    checkpointRef.current = null;
+    setToolCheckpoint(null);
     releaseActivity();
     turnRef.current = null;
     setPendingToolCall(null);
@@ -383,5 +474,82 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
     rejectBatch(pendingToolCall?.kind === "builtin" ? "builtin" : "mcp", batch ? batch.activityIds[batch.next] : undefined);
   };
 
-  return { pendingToolCall, setPendingToolCall, toolCallInProgress, setToolCallInProgress, batchRef, runToolBatch, approvePendingTool, rejectPendingTool };
+  /** Continues past a paused checkpoint while keeping full accumulated tool context. */
+  const continueToolCheckpoint = async () => {
+    const paused = checkpointRef.current;
+    const turn = turnRef.current;
+    if (!paused || !turn || phase !== "idle" || ctrlRef.current) return;
+    const generation = turnGeneration.current;
+    checkpointRef.current = null;
+    setToolCheckpoint(null);
+    setError(null);
+    turn.toolsDisabledForWrapup = false;
+    turn.wrapupError = undefined;
+    turn.loopState = createToolLoopState();
+    if (turn.toolRoundLimit > 0 && (paused.checkpoint.reason === "round_limit" || turn.toolRounds >= turn.toolRoundBudget)) {
+      turn.toolRoundBudget = turn.toolRounds + turn.toolRoundLimit;
+    }
+    let fitted: api.ChatMessage[];
+    try {
+      fitted = fitFollowupToBudget(paused.followup, paused.protectFrom, turn.tools, paused.limit, paused.scale, paused.skillName, paused.calls);
+    } catch (caught) {
+      failBatch(caught, new AbortController().signal, generation);
+      return;
+    }
+    await sendFollowup(fitted);
+  };
+
+  /** Asks the model to summarize progress without tools and finish cleanly. */
+  const wrapUpToolCheckpoint = async () => {
+    const paused = checkpointRef.current;
+    const turn = turnRef.current;
+    if (!paused || !turn || phase !== "idle" || ctrlRef.current) return;
+    const generation = turnGeneration.current;
+    checkpointRef.current = null;
+    setToolCheckpoint(null);
+    setError(null);
+    turn.toolsDisabledForWrapup = true;
+    turn.wrapupError = paused.checkpoint.detail || fillToolCopy(copy.roundLimit, { count: paused.checkpoint.roundsCompleted });
+    const followup = paused.followup.slice();
+    const note = paused.checkpoint.reason === "loop_detected"
+      ? `[Tool execution paused because a repeated tool loop was detected (${paused.checkpoint.loopKind ?? "loop"}). Do not call more tools; explain what blocked progress or answer using what you already gathered.]`
+      : `[Tool execution paused after ${paused.checkpoint.roundsCompleted} rounds and the user asked to wrap up. Do not call more tools; provide your final answer or summarize your progress so far.]`;
+    appendToolNote(followup, note);
+    let fitted: api.ChatMessage[];
+    try {
+      fitted = fitFollowupToBudget(followup, paused.protectFrom, [], paused.limit, paused.scale, paused.skillName, paused.calls);
+    } catch (caught) {
+      failBatch(caught, new AbortController().signal, generation);
+      return;
+    }
+    await sendFollowup(fitted);
+  };
+
+  /** Ends a paused checkpoint cleanly without treating it as a failure. */
+  const dismissToolCheckpoint = () => {
+    if (!checkpointRef.current && !toolCheckpoint) return;
+    checkpointRef.current = null;
+    setToolCheckpoint(null);
+    batchRef.current = null;
+    turnRef.current = null;
+    failedRef.current = null;
+    const finishedAt = Date.now();
+    setMsgs((current) => {
+      const last = current.at(-1);
+      if (last?.role !== "assistant") return current;
+      const { retry: _retry, ...rest } = last;
+      return [...current.slice(0, -1), { ...rest, finishReason: undefined, interrupted: true, createdAt: finishedAt }];
+    });
+    setReplyInProgress(false);
+    setPhase("idle");
+    releaseActivity();
+  };
+
+  return {
+    pendingToolCall, setPendingToolCall,
+    toolCheckpoint, setToolCheckpoint, checkpointRef,
+    toolCallInProgress, setToolCallInProgress, batchRef,
+    runToolBatch, approvePendingTool, rejectPendingTool,
+    continueToolCheckpoint, wrapUpToolCheckpoint, dismissToolCheckpoint,
+  };
 }

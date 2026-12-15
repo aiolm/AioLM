@@ -21,6 +21,7 @@ import { useChatWebSettings } from './hooks/tools/useChatWebSettings';
 import { useChatProjects } from './hooks/sidebar/useChatProjects';
 import { useChatSessionList } from './hooks/conversation/useChatSession';
 import type { ChatConversationShared, ChatPanelProps } from './hooks/conversation/useChatConversationController';
+import { chatToolCopy } from './copy/chatToolCopy';
 import ChatConversationPane from './components/conversation/ChatConversationPane';
 
 export default function ChatPanel({ store, preferences, onPreferencesChange, onOpenModels, onDiscoverModels, active = true, preferredSessionId, threadRequest = null }: ChatPanelProps) {
@@ -138,14 +139,22 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
     onNewChat: startChat, notify: showNotice, fail: setPanelError,
   });
   const sidebarLive = useMemo(() => {
-    const states = new Map<string, 'generating' | 'approval'>();
+    const states = new Map<string, 'generating' | 'approval' | 'paused'>();
     const buffered = new Set<string>();
     for (const [id, live] of liveThreads) {
       if (live.state) states.set(id, live.state);
       if (live.messages) buffered.add(id);
     }
-    return { states, buffered, liveLabels: { generating: ct('generating'), approval: ct('mcpApprovalRequired') } };
-  }, [liveThreads, ct]);
+    return {
+      states,
+      buffered,
+      liveLabels: {
+        generating: ct('generating'),
+        approval: ct('mcpApprovalRequired'),
+        paused: chatToolCopy[locale].checkpointStatus,
+      },
+    };
+  }, [liveThreads, ct, locale]);
 
   // The sidebar docks beside the chat from the same width the styles use;
   // below it, it opens over the chat instead.
