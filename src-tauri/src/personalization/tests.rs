@@ -20,6 +20,7 @@ impl Fixture {
         let roots = Roots {
             aiolm: Ok(base.join("aiolm")),
             agents: Ok(base.join("agents")),
+            project: None,
         };
         Self { base, roots }
     }
@@ -158,6 +159,7 @@ fn selected_instruction_files_load_once_in_fixed_order_with_exact_revisions() {
             let bytes: &[u8] = match file.source {
                 Source::Agents => shared,
                 Source::Aiolm => b"AioLM rules.",
+                Source::Project => unreachable!("this fixture has no project"),
             };
             assert_eq!(file.revision.as_deref(), Some(revision(bytes).as_str()));
         }
@@ -972,4 +974,158 @@ fn a_catalog_skill_shows_and_serves_the_files_it_ships() {
     // Only catalog ids reach the folder, and only paths inside it are read.
     assert!(read_bundled_file(&fixture.roots, "agents:../guided", "guides", None, None).is_err());
     assert!(read_bundled_file(&fixture.roots, &id, "../guided/SKILL.md", None, None).is_err());
+}
+
+impl Fixture {
+    /// A project folder that supplies instructions and skills.
+    fn project(&mut self) -> PathBuf {
+        let folder = self.base.join("project");
+        fs::create_dir_all(&folder).unwrap();
+        self.roots.project = Some(ProjectRoot {
+            agents: folder.join(PROJECT_AGENTS_DIR),
+            folder: folder.clone(),
+        });
+        folder
+    }
+}
+
+fn project_skill(folder: &Path, skill_folder: &str, name: &str) {
+    let path = folder
+        .join(".agents/skills")
+        .join(skill_folder)
+        .join("SKILL.md");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(
+        path,
+        format!("---\nname: {name}\ndescription: From the project\n---\nProject body.\n"),
+    )
+    .unwrap();
+}
+
+#[test]
+fn project_instructions_come_last_and_prefer_agents_md_over_claude_md() {
+    let mut fixture = Fixture::new();
+    fixture.write(Source::Aiolm, "AGENTS.md", "Personal.");
+    let folder = fixture.project();
+    fs::write(folder.join("CLAUDE.md"), "Claude rules.").unwrap();
+    let loaded = load(&fixture.roots, &[Source::Aiolm]);
+    let order = loaded
+        .instructions
+        .iter()
+        .filter(|file| file.exists)
+        .map(|file| (file.source, file.content.as_str()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        order,
+        vec![
+            (Source::Aiolm, "Personal."),
+            (Source::Project, "Claude rules.")
+        ],
+        "CLAUDE.md is read when there is no AGENTS.md"
+    );
+
+    fs::write(folder.join("AGENTS.md"), "Agent rules.").unwrap();
+    let loaded = load(&fixture.roots, &[]);
+    let project = loaded
+        .instructions
+        .iter()
+        .find(|file| file.source == Source::Project)
+        .unwrap();
+    assert_eq!(project.content, "Agent rules.");
+    assert!(project.path.ends_with("AGENTS.md"));
+    assert!(
+        loaded
+            .instructions
+            .iter()
+            .all(|file| file.source == Source::Project),
+        "the personal selection does not turn the project's off"
+    );
+}
+
+#[test]
+fn a_folder_without_instructions_adds_nothing_and_no_warning() {
+    let mut fixture = Fixture::new();
+    fixture.project();
+    let loaded = load(&fixture.roots, &[]);
+    assert!(loaded.instructions.is_empty());
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+}
+
+#[test]
+fn project_skills_replace_personal_ones_of_the_same_name_and_can_be_read() {
+    let mut fixture = Fixture::new();
+    fixture.skill(Source::Agents, "review", "review", "Shared review");
+    fixture.skill(Source::Aiolm, "deploy", "deploy", "Personal deploy");
+    let folder = fixture.project();
+    project_skill(&folder, "review", "review");
+    project_skill(&folder, "lint", "lint");
+    let loaded = load(&fixture.roots, &[]);
+    assert_eq!(
+        names(&loaded),
+        vec![
+            ("deploy", Source::Aiolm),
+            ("lint", Source::Project),
+            ("review", Source::Project)
+        ]
+    );
+    let read = read_skill(&fixture.roots, "project:review").unwrap();
+    assert!(read.content.contains("Project body."));
+    assert_eq!(
+        read_skill(&fixture.roots, "agents:review")
+            .unwrap_err()
+            .kind,
+        AppErrorKind::NotFound,
+        "the replaced shared skill is no longer offered"
+    );
+
+    // Without the project, its ids are unknown and the shared skill is back.
+    fixture.roots.project = None;
+    let personal = load(&fixture.roots, &[]);
+    assert_eq!(
+        names(&personal),
+        vec![("deploy", Source::Aiolm), ("review", Source::Agents)]
+    );
+    assert!(read_skill(&fixture.roots, "project:review").is_err());
+}
+
+#[test]
+fn project_instructions_are_never_edited_from_settings() {
+    let mut fixture = Fixture::new();
+    let folder = fixture.project();
+    fs::write(folder.join("AGENTS.md"), "Keep.").unwrap();
+    assert_eq!(
+        read_agents(&fixture.roots, Source::Project)
+            .unwrap_err()
+            .kind,
+        AppErrorKind::Validation
+    );
+    assert!(save_agents(&fixture.roots, Source::Project, "Changed.", None).is_err());
+    assert_eq!(
+        fs::read_to_string(folder.join("AGENTS.md")).unwrap(),
+        "Keep."
+    );
+}
+
+#[test]
+fn project_files_name_the_instructions_file_and_count_skill_folders() {
+    let mut fixture = Fixture::new();
+    let folder = fixture.project();
+    assert_eq!(project_files(&folder), ProjectFiles::default());
+    fs::write(folder.join("CLAUDE.md"), "x").unwrap();
+    project_skill(&folder, "one", "one");
+    project_skill(&folder, "two", "two");
+    fs::create_dir_all(folder.join(".agents/skills/empty")).unwrap();
+    fs::create_dir_all(folder.join(".agents/skills/.hidden")).unwrap();
+    assert_eq!(
+        project_files(&folder),
+        ProjectFiles {
+            instructions_file: Some("CLAUDE.md".to_owned()),
+            skills: 2
+        }
+    );
+    fs::write(folder.join("AGENTS.md"), "x").unwrap();
+    assert_eq!(
+        project_files(&folder).instructions_file.as_deref(),
+        Some("AGENTS.md")
+    );
 }

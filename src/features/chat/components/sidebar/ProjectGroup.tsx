@@ -5,6 +5,7 @@ import type { Locale } from "@/shared/i18n/i18nCatalog";
 import { normalizeDisplayPath } from "@/shared/lib/displayPaths";
 import { chatSidebarCopy, fillSidebarCopy } from "../../copy/chatSidebarCopy";
 import { chatToolCopy } from "../../copy/chatToolCopy";
+import { chatProjectCopy } from "../../copy/chatProjectCopy";
 import RowMenu, { type RowMenuHandle } from "./RowMenu";
 import ThreadRow, { InlineRename, type ThreadRowActions, type ThreadRowLive } from "./ThreadRow";
 
@@ -17,6 +18,8 @@ export interface ProjectActions {
   onCopyPath: (project: ChatProject) => void;
   onRename: (project: ChatProject, name: string) => void;
   onSetDefaultMode: (project: ChatProject, mode: ChatToolAccessMode) => void;
+  /** Follow the folder's AGENTS.md (or CLAUDE.md) and `.agents/skills`, or stop. */
+  onSetInstructions: (project: ChatProject, enabled: boolean) => void;
   onRemove: (project: ChatProject) => void;
 }
 
@@ -81,6 +84,7 @@ export default function ProjectGroup({ project, threads, locale, open, expanded,
 }) {
   const copy = chatSidebarCopy[locale];
   const { modes, modeHints } = chatToolCopy[locale];
+  const projectCopy = chatProjectCopy[locale];
   const [renaming, setRenaming] = useState(false);
   const menuRef = useRef<RowMenuHandle>(null);
   const listId = `chat-project-${project.id}`;
@@ -149,6 +153,12 @@ export default function ProjectGroup({ project, threads, locale, open, expanded,
               onSelect: () => { if (project.defaultMode !== mode) actions.onSetDefaultMode(project, mode); },
             })),
             { kind: "separator", id: "s2" },
+            {
+              kind: "check", id: "instructions", label: projectCopy.useInstructions, hint: projectCopy.useInstructionsMenuHint,
+              checked: project.instructions, disabled: !project.exists && !project.instructions,
+              onSelect: () => actions.onSetInstructions(project, !project.instructions),
+            },
+            { kind: "separator", id: "s3" },
             { id: "remove", label: copy.removeProject, danger: true, onSelect: () => actions.onRemove(project) },
           ]} />
         </div>}

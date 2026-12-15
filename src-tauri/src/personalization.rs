@@ -3,11 +3,15 @@
 //! Two roots are read: AioLM's data folder (`AIOLM_HOME`, otherwise `.aiolm`)
 //! and the shared `.agents` folder in the user's home folder. Each may hold an
 //! `AGENTS.md` with standing instructions and a `skills` folder whose direct
-//! subfolders each describe one skill in `SKILL.md`. Loading only reads: the
-//! chat receives selected instruction files and a catalog of skill names and
-//! descriptions from both roots, and asks for a full `SKILL.md` by id when it
-//! needs one. No skill script is ever run. Only an explicit save writes, and
-//! only the chosen root's `AGENTS.md`.
+//! subfolders each describe one skill in `SKILL.md`. A conversation in a
+//! project also reads the project folder, once the user lets that project
+//! supply them: its `AGENTS.md` (or `CLAUDE.md` when there is no
+//! `AGENTS.md`) and the skills in its `.agents/skills`. Project files are the
+//! most specific and come last. Loading only reads: the chat receives
+//! selected instruction files and a catalog of skill names and descriptions,
+//! and asks for a full `SKILL.md` by id when it needs one. No skill script is
+//! ever run. Only an explicit save writes, and only the chosen root's
+//! `AGENTS.md`; project files are never written.
 
 mod bundled;
 mod files;
@@ -26,6 +30,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 const AGENTS_FILE: &str = "AGENTS.md";
+/// Read from a project folder only when it has no `AGENTS.md`, since many
+/// repositories keep their agent instructions there.
+const CLAUDE_FILE: &str = "CLAUDE.md";
+/// The folder inside a project that holds its `skills`.
+const PROJECT_AGENTS_DIR: &str = ".agents";
+/// Skill folders counted when telling the user what a project offers.
+const MAX_COUNTED_SKILLS: usize = 999;
 const SKILLS_DIR: &str = "skills";
 const SKILL_FILE: &str = "SKILL.md";
 /// Upper bound for one `AGENTS.md` or `SKILL.md`. A larger file is reported
@@ -52,13 +63,20 @@ static SAVE: Mutex<()> = Mutex::new(());
 pub(crate) enum Source {
     Aiolm,
     Agents,
+    /// The conversation's project folder.
+    Project,
 }
+
+/// Instructions and skills apply in this order; a later source refines an
+/// earlier one and takes a skill name from it.
+const SOURCE_ORDER: [Source; 3] = [Source::Agents, Source::Aiolm, Source::Project];
 
 impl Source {
     fn as_str(self) -> &'static str {
         match self {
             Source::Aiolm => "aiolm",
             Source::Agents => "agents",
+            Source::Project => "project",
         }
     }
 
@@ -66,8 +84,50 @@ impl Source {
         match value {
             "aiolm" => Some(Source::Aiolm),
             "agents" => Some(Source::Agents),
+            "project" => Some(Source::Project),
             _ => None,
         }
+    }
+
+    fn position(self) -> usize {
+        SOURCE_ORDER
+            .iter()
+            .position(|source| *source == self)
+            .unwrap_or_default()
+    }
+}
+
+/// What a project folder offers the chat, looked at without reading it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProjectFiles {
+    /// `AGENTS.md` or `CLAUDE.md`, whichever would be read.
+    pub instructions_file: Option<String>,
+    /// Skill folders in `.agents/skills`, counted up to 999.
+    pub skills: usize,
+}
+
+/// The instructions file and skill folders a project folder holds.
+pub(crate) fn project_files(folder: &Path) -> ProjectFiles {
+    let instructions_file = [AGENTS_FILE, CLAUDE_FILE]
+        .into_iter()
+        .find(|name| folder.join(name).is_file())
+        .map(str::to_owned);
+    let skills = std::fs::read_dir(folder.join(PROJECT_AGENTS_DIR).join(SKILLS_DIR))
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .filter(|entry| {
+                    !entry.file_name().to_string_lossy().starts_with('.')
+                        && entry.path().join(SKILL_FILE).is_file()
+                })
+                .take(MAX_COUNTED_SKILLS)
+                .count()
+        })
+        .unwrap_or_default();
+    ProjectFiles {
+        instructions_file,
+        skills,
     }
 }
 
@@ -117,12 +177,39 @@ pub(crate) struct SkillContent {
 pub(crate) struct Roots {
     aiolm: Result<PathBuf, AppError>,
     agents: Result<PathBuf, AppError>,
+    /// The project folder, only while the user lets it supply instructions
+    /// and skills.
+    project: Option<ProjectRoot>,
+}
+
+struct ProjectRoot {
+    folder: PathBuf,
+    /// `<folder>/.agents`, which holds the project's `skills`.
+    agents: PathBuf,
 }
 
 impl Roots {
+    /// The roots for a conversation: the personal ones, and its project
+    /// folder when the user lets that project supply instructions and skills.
+    pub(crate) fn for_thread(thread: Option<&str>) -> Self {
+        let mut roots = Self::current();
+        if let Some(thread) = thread {
+            let folder = crate::chat_tools::access::store()
+                .and_then(|store| store.instruction_folder(thread))
+                .ok()
+                .flatten();
+            roots.project = folder.map(|folder| ProjectRoot {
+                agents: folder.join(PROJECT_AGENTS_DIR),
+                folder,
+            });
+        }
+        roots
+    }
+
     pub(crate) fn current() -> Self {
         let configured = std::env::var_os("AIOLM_HOME").filter(|value| !value.is_empty());
         Self {
+            project: None,
             aiolm: crate::home::resolve_aiolm_home().map_err(|message| {
                 if configured.is_some_and(|path| !Path::new(&path).is_absolute()) {
                     AppError::validation(message)
@@ -141,10 +228,21 @@ impl Roots {
         }
     }
 
+    /// The folder whose `skills` the source offers; for a personal source it
+    /// also holds the `AGENTS.md`.
     fn get(&self, source: Source) -> Result<&Path, AppError> {
         let root = match source {
             Source::Aiolm => &self.aiolm,
             Source::Agents => &self.agents,
+            Source::Project => {
+                return self
+                    .project
+                    .as_ref()
+                    .map(|project| project.agents.as_path())
+                    .ok_or_else(|| {
+                        AppError::not_found("This conversation has no project instructions.")
+                    })
+            }
         };
         root.as_deref().map_err(Clone::clone)
     }
@@ -154,7 +252,9 @@ impl Roots {
 /// and files are normal and produce no warning; unusable roots and selected
 /// instruction files are named in `warnings`, unusable skill folders and files
 /// in `skill_warnings`, and all of them are left out. Roots are always
-/// resolved for skills, even when their instructions are not selected.
+/// resolved for skills, even when their instructions are not selected. A
+/// project the user lets supply instructions always supplies them; the
+/// personal selection does not apply to it.
 pub(crate) fn load(roots: &Roots, instruction_sources: &[Source]) -> ChatPersonalization {
     let mut warnings = Vec::new();
     let mut instructions = Vec::new();
@@ -175,6 +275,14 @@ pub(crate) fn load(roots: &Roots, instruction_sources: &[Source]) -> ChatPersona
             Err(error) => warnings.push(error.to_string()),
         }
     }
+    // The project's are the most specific, so they come last.
+    if let Some(project) = &roots.project {
+        match read_project_instructions(&project.folder) {
+            Ok(Some(file)) => instructions.push(file),
+            Ok(None) => {}
+            Err(error) => warnings.push(error.to_string()),
+        }
+    }
     let mut skill_warnings = Vec::new();
     let skills = catalog(roots, Some(&mut skill_warnings))
         .into_iter()
@@ -192,7 +300,19 @@ pub(crate) fn read_agents(
     roots: &Roots,
     source: Source,
 ) -> Result<AgentInstructionsFile, AppError> {
+    personal(source)?;
     read_instructions(roots.get(source)?, source)
+}
+
+/// Settings edit only the personal instruction files; a project's own are
+/// the project's to change.
+fn personal(source: Source) -> Result<(), AppError> {
+    if source == Source::Project {
+        return Err(AppError::validation(
+            "Project instructions are edited in the project folder.",
+        ));
+    }
+    Ok(())
 }
 
 /// Replaces the chosen root's `AGENTS.md` with `content`, but only while the
@@ -206,6 +326,7 @@ pub(crate) fn save_agents(
     content: &str,
     expected_revision: Option<&str>,
 ) -> Result<AgentInstructionsFile, AppError> {
+    personal(source)?;
     let root = roots.get(source)?;
     let path = root.join(AGENTS_FILE);
     let _guard = SAVE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -289,7 +410,7 @@ fn resolve_skill(roots: &Roots, id: &str) -> Result<(ChatSkill, String, PathBuf)
     if folder.is_empty() || !is_safe_id(id) {
         return Err(invalid());
     }
-    let folders = [Source::Agents, Source::Aiolm].map(|source| {
+    let folders = SOURCE_ORDER.map(|source| {
         roots
             .get(source)
             .map(|root| skill_folders(root, None))
@@ -308,10 +429,25 @@ fn resolve_skill(roots: &Roots, id: &str) -> Result<(ChatSkill, String, PathBuf)
     Ok((entry.skill, content, entry.folder))
 }
 
+/// The project folder's `AGENTS.md`, or its `CLAUDE.md` when it has no
+/// `AGENTS.md`; `None` when it has neither.
+fn read_project_instructions(folder: &Path) -> Result<Option<AgentInstructionsFile>, AppError> {
+    for name in [AGENTS_FILE, CLAUDE_FILE] {
+        let file = read_instructions_file(&folder.join(name), Source::Project)?;
+        if file.exists {
+            return Ok(Some(file));
+        }
+    }
+    Ok(None)
+}
+
 fn read_instructions(root: &Path, source: Source) -> Result<AgentInstructionsFile, AppError> {
-    let path = root.join(AGENTS_FILE);
+    read_instructions_file(&root.join(AGENTS_FILE), source)
+}
+
+fn read_instructions_file(path: &Path, source: Source) -> Result<AgentInstructionsFile, AppError> {
     let display = path.display().to_string();
-    let bytes = match read_bounded(&path) {
+    let bytes = match read_bounded(path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == ErrorKind::NotFound => {
             return Ok(AgentInstructionsFile {
@@ -322,10 +458,10 @@ fn read_instructions(root: &Path, source: Source) -> Result<AgentInstructionsFil
                 revision: None,
             });
         }
-        Err(error) => return Err(file_error(&path, error)),
+        Err(error) => return Err(file_error(path, error)),
     };
     let file_digest = Sha256::digest(&bytes);
-    let content = decode(&path, bytes)?;
+    let content = decode(path, bytes)?;
     Ok(AgentInstructionsFile {
         source,
         path: display,

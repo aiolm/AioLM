@@ -1,11 +1,11 @@
-//! The skill catalog: skill folders in both roots, their `SKILL.md` files and
+//! The skill catalog: skill folders in every root, their `SKILL.md` files and
 //! the ids the chat uses to ask for one.
 
 use super::files::{decode, file_error, read_bounded};
 use super::front_matter::metadata;
 use super::{
     ChatSkill, Roots, Source, MAX_ID_UTF16, MAX_SKILLS, MAX_SKILL_DIRECTORIES, SKILLS_DIR,
-    SKILL_FILE,
+    SKILL_FILE, SOURCE_ORDER,
 };
 use crate::error::AppError;
 use sha2::{Digest, Sha256};
@@ -20,16 +20,18 @@ pub(super) struct CatalogEntry {
 }
 
 /// The skills offered to the chat, sorted by name. A skill in AioLM's root
-/// replaces a shared skill of the same name, and within one root the first
-/// folder by name keeps a name that later folders repeat. Both happen
-/// quietly: the name still resolves to a working skill, so there is nothing
-/// for the user to fix. Body reads omit diagnostics, but still validate every
-/// candidate that determines the catalog.
+/// replaces a shared skill of the same name, a project's skill replaces both,
+/// and within one root the first folder by name keeps a name that later
+/// folders repeat. All of this happens quietly: the name still resolves to a
+/// working skill, so there is nothing for the user to fix. Body reads omit
+/// diagnostics, but still validate every candidate that determines the
+/// catalog.
 pub(super) fn catalog(roots: &Roots, mut warnings: Option<&mut Vec<String>>) -> Vec<CatalogEntry> {
     let mut by_name = BTreeMap::new();
-    for source in [Source::Agents, Source::Aiolm] {
+    for source in SOURCE_ORDER {
         let Ok(root) = roots.get(source) else {
-            // `load` has already reported the missing root.
+            // `load` has already reported a missing personal root, and a
+            // conversation without project skills has nothing to report.
             continue;
         };
         let mut seen = BTreeSet::new();
@@ -90,33 +92,28 @@ fn read_entry(
 }
 
 /// The catalog skill `id` and its `SKILL.md` text, from the skill folders of
-/// both roots (`[agents, aiolm]`) when they number no more than
+/// every root (in `SOURCE_ORDER`) when they number no more than
 /// `MAX_SKILLS`. Besides the skill's own folder, only the folders that could
 /// take its name are read: earlier folders of its root, which keep a name
-/// they share with it, and, for a shared skill, AioLM's folders, which
-/// replace it by name.
+/// they share with it, and the folders of later roots, which replace it by
+/// name.
 pub(super) fn listed_skill(
     source: Source,
     id: &str,
-    [agents, aiolm]: &[Vec<(String, PathBuf)>; 2],
+    folders: &[Vec<(String, PathBuf)>; SOURCE_ORDER.len()],
 ) -> Option<(ChatSkill, String, PathBuf)> {
-    let own = match source {
-        Source::Agents => agents,
-        Source::Aiolm => aiolm,
-    };
+    let index = source.position();
+    let own = &folders[index];
     let position = own
         .iter()
         .position(|(folder_name, _)| skill_id(source, folder_name) == id)?;
     let (folder_name, folder) = &own[position];
     let (skill, text) = read_entry(source, folder_name, folder).ok()?;
-    let replacing: &[(String, PathBuf)] = match source {
-        Source::Agents => aiolm,
-        Source::Aiolm => &[],
-    };
     let takes_name = |(_, folder): &(String, PathBuf)| {
         read_skill_file(folder)
             .is_ok_and(|text| metadata(&text).is_ok_and(|(name, _)| name == skill.name))
     };
+    let replacing = folders[index + 1..].iter().flatten();
     let taken = own[..position].iter().chain(replacing).any(takes_name);
     (!taken).then_some((skill, text, folder.clone()))
 }

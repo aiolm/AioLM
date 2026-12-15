@@ -5,7 +5,7 @@ import type { ChatPersonalizationTextKey } from "../../copy/chatPersonalizationC
 /**
  * Local instructions and skills for one chat turn.
  *
- * Global AGENTS files and skill bodies are composed into the request's system
+ * AGENTS files (personal ones, then the project's) and skill bodies are composed into the request's system
  * message only; they are never written into the conversation's own system
  * prompt or saved message history. A snapshot is taken once per new user turn
  * so retries and tool follow-ups keep the exact instructions they started with
@@ -16,10 +16,11 @@ import type { ChatPersonalizationTextKey } from "../../copy/chatPersonalizationC
 export const SKILL_TOOL_NAME = "aiolm_read_skill";
 const CATALOG_DESCRIPTION_LIMIT = 300;
 const SKILL_ID_LIMIT = 200;
-const SOURCE_ORDER: Record<PersonalizationSource, number> = { agents: 0, aiolm: 1 };
+const SOURCE_ORDER: Record<PersonalizationSource, number> = { agents: 0, aiolm: 1, project: 2 };
 const SOURCE_TITLE: Record<PersonalizationSource, string> = {
   agents: "General agent instructions (.agents)",
   aiolm: "AioLM instructions (.aiolm)",
+  project: "Project instructions (from the project folder)",
 };
 
 export interface InvokedSkill {
@@ -28,7 +29,7 @@ export interface InvokedSkill {
 }
 
 export interface TurnPersonalization {
-  /** Existing, non-empty instruction files: `.agents` first, then `.aiolm`. */
+  /** Existing, non-empty instruction files: `.agents` first, then `.aiolm`, then the project's. */
   instructions: AgentInstructionsFile[];
   catalog: ChatSkill[];
   /** Skills selected by the user via `/skills`, resolved before the request. */
@@ -39,6 +40,10 @@ export interface TurnPersonalization {
   skillWarnings: string[];
   /** Skill bodies already read in this turn, so a retry or follow-up never re-reads a changed file. */
   reads: Map<string, string>;
+  /** The conversation the turn belongs to; its project's skills are read through it. */
+  threadId?: string;
+  /** Automatic skills were enabled and supported by the runtime for this turn. */
+  autoSkillsOffered?: boolean;
 }
 
 export function orderedInstructions(files: AgentInstructionsFile[]): AgentInstructionsFile[] {
@@ -180,8 +185,8 @@ function errorMessage(caught: unknown): string {
   return caught instanceof Error ? caught.message : String(caught);
 }
 
-async function readCatalogSkill(skill: ChatSkill): Promise<string> {
-  const loaded = await readSkill(skill.id);
+async function readCatalogSkill(skill: ChatSkill, threadId?: string): Promise<string> {
+  const loaded = await readSkill(skill.id, threadId);
   if (loaded.skill.id !== skill.id) throw new Error(`expected ${skill.id}, received ${loaded.skill.id}`);
   return withBundledFiles(loaded.content, loaded.bundled);
 }
@@ -191,10 +196,10 @@ async function readCatalogSkill(skill: ChatSkill): Promise<string> {
  * via `/skills`. Throws a user-facing message when loading fails or a chosen
  * skill is missing, so the caller can keep the unsent draft.
  */
-export async function prepareTurnPersonalization(selectedIds: string[], signal: AbortSignal, pt: PersonalizationText): Promise<TurnPersonalization> {
+export async function prepareTurnPersonalization(selectedIds: string[], signal: AbortSignal, pt: PersonalizationText, threadId?: string): Promise<TurnPersonalization> {
   let context;
   try {
-    context = await getChatPersonalization();
+    context = await getChatPersonalization(threadId);
   } catch (caught) {
     throw new Error(pt("loadFailed", { error: errorMessage(caught) }));
   }
@@ -207,7 +212,7 @@ export async function prepareTurnPersonalization(selectedIds: string[], signal: 
   for (const skill of selection.skills) {
     let content: string;
     try {
-      content = await readCatalogSkill(skill);
+      content = await readCatalogSkill(skill, threadId);
     } catch (caught) {
       signal.throwIfAborted();
       throw new Error(pt("skillReadFailed", { name: skill.name, error: errorMessage(caught) }));
@@ -216,7 +221,7 @@ export async function prepareTurnPersonalization(selectedIds: string[], signal: 
     reads.set(skill.id, content);
     invoked.push({ skill, content });
   }
-  return { instructions: orderedInstructions(context.instructions), catalog, invoked, warnings: context.warnings, skillWarnings: context.skill_warnings, reads };
+  return { instructions: orderedInstructions(context.instructions), catalog, invoked, warnings: context.warnings, skillWarnings: context.skill_warnings, reads, ...(threadId ? { threadId } : {}) };
 }
 
 /** Answers one `aiolm_read_skill` call. Invalid or unknown ids never reach the native reader; the model gets the error as the tool result. */
@@ -226,7 +231,7 @@ export async function answerSkillToolCall(call: api.ChatToolCall, turn: TurnPers
   const { skill } = parsed;
   if (parsed.path !== undefined) {
     try {
-      const text = await readSkillFile(skill.id, parsed.path, parsed.offset, parsed.limit);
+      const text = await readSkillFile(skill.id, parsed.path, parsed.offset, parsed.limit, turn.threadId);
       return { skill, path: parsed.path, content: `Skill file: ${skill.name} (${skill.id}) ${parsed.path || "/"}\n\n${text}` };
     } catch (caught) {
       return { skill, path: parsed.path, content: `Error: could not read ${parsed.path || "the folder"} in skill ${skill.id}: ${errorMessage(caught)}` };
@@ -235,7 +240,7 @@ export async function answerSkillToolCall(call: api.ChatToolCall, turn: TurnPers
   let content = turn.reads.get(skill.id);
   if (content === undefined) {
     try {
-      content = await readCatalogSkill(skill);
+      content = await readCatalogSkill(skill, turn.threadId);
     } catch (caught) {
       return { skill, content: `Error: could not read skill ${skill.id}: ${errorMessage(caught)}` };
     }

@@ -1799,6 +1799,8 @@ summary.chat-tool-row-head:focus-visible {
 .chat-status-mode.is-workspace { color: var(--ui-accent); }
 
 .chat-status-mode.is-full { color: var(--tone-warning-ink); font-weight: 600; }
+/* The project folder's own instructions are guiding the conversation. */
+.chat-status-instructions.is-on { color: var(--ui-accent); }
 
 .chat-status-web .chat-status-state { color: var(--ui-faint); }
 

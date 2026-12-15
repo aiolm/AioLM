@@ -9,8 +9,8 @@ import type { ProjectActions } from "./ProjectGroup";
 import { useSidebarState } from "../../hooks/sidebar/useSidebarState";
 import type { ThreadRowActions } from "./ThreadRow";
 
-const site: ChatProject = { id: "p-site", name: "site", path: "C:\\work\\site", exists: true, defaultMode: "ask" };
-const gone: ChatProject = { id: "p-gone", name: "gone", path: "C:\\work\\gone", exists: false, defaultMode: "workspace" };
+const site: ChatProject = { id: "p-site", name: "site", path: "C:\\work\\site", exists: true, defaultMode: "ask", instructions: false };
+const gone: ChatProject = { id: "p-gone", name: "gone", path: "C:\\work\\gone", exists: false, defaultMode: "workspace", instructions: false };
 
 function threadsIn(count: number, projectId?: string): ChatThread[] {
   return Array.from({ length: count }, (_, index) => ({
@@ -21,7 +21,7 @@ function threadsIn(count: number, projectId?: string): ChatThread[] {
 
 function renderSidebar(threads: ChatThread[], projects: ChatProject[] | null = [site, gone], onReorderProjects = vi.fn(), query = "") {
   const projectActions: ProjectActions = {
-    onNewChat: vi.fn(), onOpenFolder: vi.fn(), onCopyPath: vi.fn(), onRename: vi.fn(), onSetDefaultMode: vi.fn(), onRemove: vi.fn(),
+    onNewChat: vi.fn(), onOpenFolder: vi.fn(), onCopyPath: vi.fn(), onRename: vi.fn(), onSetDefaultMode: vi.fn(), onSetInstructions: vi.fn(), onRemove: vi.fn(),
   };
   const threadActions: ThreadRowActions = {
     onSelect: vi.fn(), onRename: vi.fn(), onTogglePin: vi.fn(), onCopyMarkdown: vi.fn(), onExportMarkdown: vi.fn(), onDelete: vi.fn(),

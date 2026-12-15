@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  chatProjectAdd, chatProjectRemove, chatProjectReorder, chatProjectRename, chatProjectSetDefaultMode, chatProjects,
+  CHAT_PROJECTS_CHANGED_EVENT, chatProjectAdd, chatProjectRemove, chatProjectReorder, chatProjectRename, chatProjectSetDefaultMode, chatProjects,
   type ChatProject, type ChatToolAccessMode,
 } from "@/shared/api/chatTools";
 import { isIpcErrorKind } from "@/shared/api/ipcError";
+import { setProjectInstructions } from "../../lib/context/projectInstructions";
 
 export interface ChatProjectsState {
   /** `null` until read, and always in the browser build. */
@@ -13,6 +14,8 @@ export interface ChatProjectsState {
   add: () => Promise<ChatProject | null>;
   rename: (id: string, name: string) => Promise<boolean>;
   setDefaultMode: (id: string, mode: ChatToolAccessMode) => Promise<void>;
+  /** Turning it on asks natively; declining changes nothing and reports nothing. */
+  setInstructions: (id: string, enabled: boolean) => Promise<void>;
   remove: (id: string) => Promise<boolean>;
   /** Show the new order at once and keep it natively; a refused order is read back. */
   reorder: (ids: string[]) => Promise<void>;
@@ -36,6 +39,14 @@ export function useChatProjects(enabled: boolean): ChatProjectsState {
     });
     return () => { current = false; };
   }, [enabled, revision]);
+
+  // A project changed from a conversation's status bar is read again here.
+  useEffect(() => {
+    if (!enabled) return;
+    const onChanged = () => setRevision((value) => value + 1);
+    window.addEventListener(CHAT_PROJECTS_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(CHAT_PROJECTS_CHANGED_EVENT, onChanged);
+  }, [enabled]);
 
   const replace = useCallback((project: ChatProject) => {
     setProjects((list) => {
@@ -66,6 +77,7 @@ export function useChatProjects(enabled: boolean): ChatProjectsState {
     }, null),
     rename: (id, name) => attempt(async () => { replace(await chatProjectRename(id, name)); return true; }, false),
     setDefaultMode: (id, mode) => attempt(async () => { replace(await chatProjectSetDefaultMode(id, mode)); }, undefined, true),
+    setInstructions: (id, on) => attempt(async () => { replace(await setProjectInstructions(id, on)); }, undefined, true),
     remove: (id) => attempt(async () => {
       await chatProjectRemove(id);
       setProjects((list) => list?.filter((item) => item.id !== id) ?? list);

@@ -70,7 +70,7 @@ describe("skill tool calls", () => {
     vi.mocked(readSkillFile).mockResolvedValueOnce("     1\t# Grid\n").mockRejectedValueOnce(new Error("that path leads outside the skill folder"));
     await expect(answerSkillToolCall(call('{"id":"aiolm:pdf","path":"guides/grid.md","offset":2}'), turn))
       .resolves.toEqual({ skill: pdf, path: "guides/grid.md", content: "Skill file: pdf (aiolm:pdf) guides/grid.md\n\n     1\t# Grid\n" });
-    expect(readSkillFile).toHaveBeenCalledWith("aiolm:pdf", "guides/grid.md", 2, undefined);
+    expect(readSkillFile).toHaveBeenCalledWith("aiolm:pdf", "guides/grid.md", 2, undefined, undefined);
     const failed = await answerSkillToolCall(call('{"id":"aiolm:pdf","path":"../x"}'), turn);
     expect(failed.content).toBe("Error: could not read ../x in skill aiolm:pdf: that path leads outside the skill folder");
     expect(readSkill).not.toHaveBeenCalled();

@@ -3,7 +3,7 @@ import type { ChatProject } from "@/shared/api/chatTools";
 import { createChatThread } from "../history/chatWorkspace";
 import { groupThreads, relativeTime } from "./groupThreads";
 
-const project = (id: string, name: string): ChatProject => ({ id, name, path: `C:\\work\\${name}`, exists: true, defaultMode: "ask" });
+const project = (id: string, name: string): ChatProject => ({ id, name, path: `C:\\work\\${name}`, exists: true, defaultMode: "ask", instructions: false });
 const thread = (id: string, updatedAt: number, over: Partial<ReturnType<typeof createChatThread>> = {}) =>
   ({ ...createChatThread(updatedAt, id, id), updatedAt, ...over });
 

@@ -4,11 +4,13 @@ import { isNativeRuntimeAvailable } from "@/shared/api/transport";
 import { isSafeSkillId } from "../../lib/context/chatPersonalization";
 
 /**
- * The skills the manual picker offers, shared by every open conversation.
- * The catalog shown here is only for choosing; every send reloads its own
+ * The skills the manual picker offers. Without `threadId` the catalog is the
+ * personal one, shared by every open conversation outside a project; with it,
+ * the conversation's project adds its skills once the user allows them. The
+ * catalog shown here is only for choosing; every send reloads its own
  * snapshot, so a stale list can never inject an outdated skill body.
  */
-export function useChatSkillCatalog() {
+export function useChatSkillCatalog(threadId?: string) {
   const [catalog, setCatalog] = useState<ChatSkill[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -22,7 +24,7 @@ export function useChatSkillCatalog() {
     const request = ++requestRef.current;
     setLoading(true);
     try {
-      const context = await getChatPersonalization();
+      const context = await getChatPersonalization(threadId);
       if (request !== requestRef.current) return;
       setCatalog(context.skills.filter((skill) => isSafeSkillId(skill.id)));
       // The picker is where skills are chosen, so it names skill problems too.
@@ -36,7 +38,7 @@ export function useChatSkillCatalog() {
     } finally {
       if (request === requestRef.current) setLoading(false);
     }
-  }, []);
+  }, [threadId]);
 
   useEffect(() => {
     const onChanged = () => { if (loadedRef.current) void refreshSkills(); };
@@ -54,9 +56,15 @@ export function useChatSkillCatalog() {
 
 export type ChatSkillCatalog = ReturnType<typeof useChatSkillCatalog>;
 
-/** The skills one conversation's composer has picked for its next message. */
-export function useChatSkills(skillCatalog: ChatSkillCatalog) {
-  const { catalog } = skillCatalog;
+/**
+ * The skills one conversation's composer has picked for its next message. A
+ * conversation in a project (`projectThreadId`) keeps its own catalog, since
+ * its project may add skills; any other uses the shared one.
+ */
+export function useChatSkills(skillCatalog: ChatSkillCatalog, projectThreadId?: string) {
+  const projectCatalog = useChatSkillCatalog(projectThreadId);
+  const source = projectThreadId ? projectCatalog : skillCatalog;
+  const { catalog } = source;
   const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
   const toggleSkill = useCallback((id: string) => {
     setSelectedSkillIds((current) => current.includes(id) ? current.filter((item) => item !== id) : [...current, id]);
@@ -65,7 +73,7 @@ export function useChatSkills(skillCatalog: ChatSkillCatalog) {
   const selectedSkills = selectedSkillIds.map((id) => catalog.find((skill) => skill.id === id) ?? { id, name: id, description: "", source: "aiolm" as const, path: "" });
 
   return {
-    ...skillCatalog,
+    ...source,
     selectedSkillIds, setSelectedSkillIds, selectedSkills, toggleSkill, clearSelectedSkills,
   };
 }

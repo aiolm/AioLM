@@ -365,6 +365,7 @@ pub fn run() {
             commands::chat_tools::chat_project_add,
             commands::chat_tools::chat_project_rename,
             commands::chat_tools::chat_project_set_default_mode,
+            commands::chat_tools::chat_project_set_instructions,
             commands::chat_tools::chat_project_reorder,
             commands::chat_tools::chat_project_remove,
             commands::chat_tools::chat_workspace_use,

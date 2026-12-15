@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { chatWorkspaceInfo, chatWorkspaceSetMode, type ChatToolAccessMode, type ChatWorkspaceInfo } from "@/shared/api/chatTools";
+import { CHAT_PROJECTS_CHANGED_EVENT, chatWorkspaceInfo, chatWorkspaceSetMode, type ChatToolAccessMode, type ChatWorkspaceInfo } from "@/shared/api/chatTools";
 import { isIpcErrorKind } from "@/shared/api/ipcError";
+import { setProjectInstructions } from "../../lib/context/projectInstructions";
 
 export interface ChatWorkspaceState {
   /** The conversation's project folder; `null` for a plain chat. */
@@ -8,6 +9,8 @@ export interface ChatWorkspaceState {
   busy: boolean;
   error: "declined" | { message: string } | null;
   setMode: (mode: ChatToolAccessMode) => Promise<void>;
+  /** Follow the project folder's instructions and skills; turning it on asks natively, and declining is quiet. */
+  setInstructions: (enabled: boolean) => Promise<void>;
   /** Read the folder again, after the conversation was linked to a project. */
   refresh: () => void;
   clearError: () => void;
@@ -33,6 +36,19 @@ export function useChatWorkspace(threadId: string | undefined, enabled: boolean,
     return () => { current = false; };
   }, [enabled, threadId, projectId, revision]);
 
+  // The project changed elsewhere, e.g. from the sidebar: read it again in place.
+  useEffect(() => {
+    if (!enabled || !threadId || !projectId) return;
+    let current = true;
+    const onChanged = (event: Event) => {
+      const changed = (event as CustomEvent<{ projectId?: string }>).detail?.projectId;
+      if (changed && changed !== projectId) return;
+      void chatWorkspaceInfo(threadId).then((next) => { if (current) setInfo(next); }, () => undefined);
+    };
+    window.addEventListener(CHAT_PROJECTS_CHANGED_EVENT, onChanged);
+    return () => { current = false; window.removeEventListener(CHAT_PROJECTS_CHANGED_EVENT, onChanged); };
+  }, [enabled, threadId, projectId]);
+
   const setMode = useCallback(async (mode: ChatToolAccessMode) => {
     if (!threadId) return;
     setBusy(true);
@@ -46,8 +62,22 @@ export function useChatWorkspace(threadId: string | undefined, enabled: boolean,
     }
   }, [threadId]);
 
+  const setInstructions = useCallback(async (on: boolean) => {
+    if (!info) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const project = await setProjectInstructions(info.projectId, on);
+      setInfo((current) => current && current.projectId === project.id ? { ...current, instructions: project.instructions } : current);
+    } catch (caught) {
+      if (!isIpcErrorKind(caught, "denied")) setError({ message: caught instanceof Error ? caught.message : String(caught) });
+    } finally {
+      setBusy(false);
+    }
+  }, [info]);
+
   return {
-    info, busy, error, setMode,
+    info, busy, error, setMode, setInstructions,
     refresh: () => setRevision((value) => value + 1),
     clearError: () => setError(null),
   };

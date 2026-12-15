@@ -12,6 +12,16 @@ export interface ChatProject {
   exists: boolean;
   /** The mode new conversations in the project start with; never `full`. */
   defaultMode: ChatToolAccessMode;
+  /** Conversations in the project follow the folder's own instructions and skills. */
+  instructions: boolean;
+}
+
+/** What a project folder offers the chat. */
+export interface ChatProjectFiles {
+  /** `AGENTS.md` or `CLAUDE.md`, whichever would be read; null when neither exists. */
+  instructionsFile: string | null;
+  /** Skill folders in `.agents/skills`. */
+  skills: number;
 }
 
 /** A conversation's project folder as the native side keeps it. */
@@ -20,7 +30,13 @@ export interface ChatWorkspaceInfo {
   path: string;
   name: string;
   mode: ChatToolAccessMode;
+  /** The project's instructions and skills are in use. */
+  instructions: boolean;
+  projectFiles: ChatProjectFiles;
 }
+
+/** Sent after a project's settings change, so every view reads them again. */
+export const CHAT_PROJECTS_CHANGED_EVENT = "aiolm-chat-projects-changed";
 
 /** What the approval card shows for a call waiting on the user. */
 export interface ChatToolApprovalRequest {
@@ -49,9 +65,16 @@ export const chatProjectRename = (projectId: string, name: string) => invoke<Cha
 /** Raising the default asks natively first and rejects as `denied` when declined. */
 export const chatProjectSetDefaultMode = (projectId: string, mode: ChatToolAccessMode) =>
   invoke<ChatProject>("chat_project_set_default_mode", { projectId, mode });
-/** The project's conversations lose the folder; the folder itself is untouched. */
+/**
+ * Lets the project's conversations follow the folder's AGENTS.md (or CLAUDE.md)
+ * and `.agents/skills`. Turning it on asks natively first and rejects as
+ * `denied` when declined.
+ */
+export const chatProjectSetInstructions = (projectId: string, enabled: boolean) =>
+  invoke<ChatProject>("chat_project_set_instructions", { projectId, enabled });
 /** Arrange the projects; `projectIds` names every project once. */
 export const chatProjectReorder = (projectIds: string[]) => invoke<ChatProject[]>("chat_project_reorder", { projectIds });
+/** The project's conversations lose the folder; the folder itself is untouched. */
 export const chatProjectRemove = (projectId: string) => invoke<void>("chat_project_remove", { projectId });
 export const chatWorkspaceInfo = (threadId: string) => invoke<ChatWorkspaceInfo | null>("chat_workspace_info", { threadId });
 /** Start a conversation in a project, by id only. */

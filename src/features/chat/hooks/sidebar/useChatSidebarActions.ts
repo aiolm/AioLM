@@ -25,7 +25,7 @@ export interface ProjectRemoval {
  * the chat out; every action here goes through the thread and project hooks.
  */
 export function useChatSidebarActions({ locale, fallbackTitle, threads, liveMessages, projects, onSelect, onDelete,
-  onUpdateThread, onReleaseProject, onNewChat, notify, fail }: {
+  onUpdateThread, canReleaseProject = () => true, onReleaseProject, onNewChat, notify, fail }: {
   locale: Locale;
   fallbackTitle: string;
   threads: ChatThread[];
@@ -35,6 +35,7 @@ export function useChatSidebarActions({ locale, fallbackTitle, threads, liveMess
   onSelect: (thread: ChatThread) => void;
   onDelete: (thread: ChatThread) => void;
   onUpdateThread: (id: string, patch: Partial<Pick<ChatThread, "title" | "pinned">>) => void;
+  canReleaseProject?: (projectId: string) => boolean;
   onReleaseProject: (projectId: string, deleteThreads: boolean) => boolean;
   onNewChat: (projectId?: string) => void;
   notify: (message: string) => void;
@@ -77,13 +78,21 @@ export function useChatSidebarActions({ locale, fallbackTitle, threads, liveMess
     },
     onRename: (project, name) => { void projects.rename(project.id, name); },
     onSetDefaultMode: (project, mode) => { void projects.setDefaultMode(project.id, mode); },
-    onRemove: (project) => setRemoval({ project, count: threads.filter((thread) => thread.projectId === project.id).length, deleteThreads: false }),
+    onSetInstructions: (project, enabled) => { void projects.setInstructions(project.id, enabled); },
+    onRemove: (project) => {
+      if (!canReleaseProject(project.id)) return;
+      setRemoval({ project, count: threads.filter((thread) => thread.projectId === project.id).length, deleteThreads: false });
+    },
   };
 
   // Native first: a project that could not be removed keeps its conversations.
   const confirmRemoval = async () => {
     if (!removal) return;
     const { project, deleteThreads } = removal;
+    if (!canReleaseProject(project.id)) {
+      setRemoval(null);
+      return;
+    }
     setRemoval(null);
     if (await projects.remove(project.id)) onReleaseProject(project.id, deleteThreads);
   };

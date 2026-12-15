@@ -4,9 +4,12 @@ import { chatWorkspaceInfo, chatWorkspaceSetMode } from "@/shared/api/chatTools"
 import { IpcError } from "@/shared/api/ipcError";
 import { useChatWorkspace } from "./useChatWorkspace";
 
-vi.mock("@/shared/api/chatTools", () => ({ chatWorkspaceInfo: vi.fn(), chatWorkspaceSetMode: vi.fn() }));
+vi.mock("@/shared/api/chatTools", () => ({
+  CHAT_PROJECTS_CHANGED_EVENT: "aiolm-chat-projects-changed",
+  chatWorkspaceInfo: vi.fn(), chatWorkspaceSetMode: vi.fn(), chatProjectSetInstructions: vi.fn(),
+}));
 
-const site = { projectId: "p-site", path: "C:\\work\\site", name: "site", mode: "ask" as const };
+const site = { projectId: "p-site", path: "C:\\work\\site", name: "site", mode: "ask" as const, instructions: false, projectFiles: { instructionsFile: null, skills: 0 } };
 
 beforeEach(() => {
   vi.mocked(chatWorkspaceInfo).mockReset().mockResolvedValue(site);

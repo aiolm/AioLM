@@ -34,3 +34,13 @@ describe('save conflicts', () => {
     expect(isAgentsFileConflict(undefined)).toBe(false);
   });
 });
+
+describe('project personalization', () => {
+  it('reads a conversation\'s project instructions and skills through its id', async () => {
+    vi.mocked(invoke).mockResolvedValue({ instructions: [], skills: [], warnings: [], skill_warnings: [] });
+    await getChatPersonalization('t-project');
+    expect(invoke).toHaveBeenCalledWith('chat_personalization', expect.objectContaining({ threadId: 't-project' }));
+    await getChatPersonalization();
+    expect(invoke).toHaveBeenLastCalledWith('chat_personalization', expect.objectContaining({ threadId: null }));
+  });
+});

@@ -72,6 +72,30 @@ pub(crate) async fn chat_project_set_default_mode(
     blocking_task(move || store.set_project_default_mode(&project_id, mode)).await
 }
 
+/// Let the project's conversations follow the folder's own `AGENTS.md` and
+/// `.agents/skills`, or stop. Turning it on asks natively first, because a
+/// folder's files can tell the model what to do.
+#[tauri::command]
+pub(crate) async fn chat_project_set_instructions(
+    project_id: String,
+    enabled: bool,
+) -> Result<access::ProjectInfo, AppError> {
+    let store = access::store()?;
+    if enabled && !store.project_instructions(&project_id)? {
+        let folder = store.project_path(&project_id)?;
+        let description = format!(
+            "Let conversations in this project follow the folder's own instructions and skills?\n\nFolder: {folder}\n\nAioLM will add the folder's AGENTS.md (or CLAUDE.md) to every request and offer the skills in .agents/skills. These files can tell the model what to do, so only allow this for folders you trust."
+        );
+        let approved = crate::native_confirm::confirm("Use project instructions", &description)
+            .await
+            .map_err(AppError::unavailable)?;
+        if !approved {
+            return Err(AppError::denied("the change was declined"));
+        }
+    }
+    blocking_task(move || store.set_project_instructions(&project_id, enabled)).await
+}
+
 /// Arrange the sidebar's projects; `project_ids` names every project once.
 #[tauri::command]
 pub(crate) async fn chat_project_reorder(

@@ -4,14 +4,14 @@ import FeedbackBanner from "@/shared/components/feedback/FeedbackBanner";
 import StableLabel from "@/shared/components/display/StableLabel";
 import StatusBadge from "@/shared/components/display/StatusBadge";
 import { isNativeRuntimeAvailable } from "@/shared/api/index";
-import { PERSONALIZATION_CHANGED_EVENT, isAgentsFileConflict, readAgentsFile, saveAgentsFile, type AgentInstructionsFile, type PersonalizationSource } from "@/shared/api/personalization";
+import { PERSONALIZATION_CHANGED_EVENT, isAgentsFileConflict, readAgentsFile, saveAgentsFile, type AgentInstructionsFile, type PersonalSource } from "@/shared/api/personalization";
 import { useI18n } from "@/shared/i18n/i18n";
 import { personalizationText } from "@/shared/i18n/copy/personalizationCopy";
 import { normalizeDisplayPath, normalizeDisplayText } from "@/shared/lib/displayPaths";
 import type { AppPreferences } from "@/shared/config/preferences";
 
 // When both files are selected, shared instructions precede AioLM-specific ones.
-const sources: { id: PersonalizationSource; file: string }[] = [
+const sources: { id: PersonalSource; file: string }[] = [
   { id: "agents", file: "~/.agents/AGENTS.md" },
   { id: "aiolm", file: "~/.aiolm/AGENTS.md" },
 ];
@@ -30,14 +30,14 @@ const isDirty = (entry: Entry) => entry.file !== null && entry.draft !== entry.f
  * ever updates its own file's entry.
  */
 export function usePersonalizationEditor() {
-  const [source, setSource] = useState<PersonalizationSource>("agents");
-  const [entries, setEntries] = useState<Record<PersonalizationSource, Entry>>({ agents: emptyEntry, aiolm: emptyEntry });
-  const requests = useRef<Record<PersonalizationSource, number>>({ agents: 0, aiolm: 0 });
-  const patch = useCallback((target: PersonalizationSource, next: (entry: Entry) => Partial<Entry>) => {
+  const [source, setSource] = useState<PersonalSource>("agents");
+  const [entries, setEntries] = useState<Record<PersonalSource, Entry>>({ agents: emptyEntry, aiolm: emptyEntry });
+  const requests = useRef<Record<PersonalSource, number>>({ agents: 0, aiolm: 0 });
+  const patch = useCallback((target: PersonalSource, next: (entry: Entry) => Partial<Entry>) => {
     setEntries((current) => ({ ...current, [target]: { ...current[target], ...next(current[target]) } }));
   }, []);
 
-  const load = useCallback(async (target: PersonalizationSource) => {
+  const load = useCallback(async (target: PersonalSource) => {
     const request = ++requests.current[target];
     patch(target, () => ({ phase: "loading", notice: null, detail: null }));
     try {
@@ -48,7 +48,7 @@ export function usePersonalizationEditor() {
     }
   }, [patch]);
 
-  const save = async (target: PersonalizationSource) => {
+  const save = async (target: PersonalSource) => {
     const entry = entries[target];
     if (!entry.file || entry.phase !== "idle") return;
     const request = ++requests.current[target];
@@ -67,7 +67,7 @@ export function usePersonalizationEditor() {
     }
   };
 
-  const edit = (target: PersonalizationSource, draft: string) => patch(target, (entry) => ({ draft, notice: entry.notice === "saved" ? null : entry.notice }));
+  const edit = (target: PersonalSource, draft: string) => patch(target, (entry) => ({ draft, notice: entry.notice === "saved" ? null : entry.notice }));
 
   return { source, setSource, entries, load, save, edit };
 }

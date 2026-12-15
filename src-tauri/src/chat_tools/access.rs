@@ -84,6 +84,11 @@ struct StoredProject {
     /// The mode a new conversation in the project starts with; never `full`.
     #[serde(default)]
     default_mode: AccessMode,
+    /// The user lets the folder's own `AGENTS.md` and `.agents/skills` guide
+    /// its conversations. Off until the user turns it on, which asks natively,
+    /// because a folder's files can tell the model what to do.
+    #[serde(default)]
+    instructions: bool,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -104,6 +109,8 @@ pub(crate) struct ProjectInfo {
     /// False once the folder was moved or deleted; its conversations stay readable.
     pub(crate) exists: bool,
     pub(crate) default_mode: AccessMode,
+    /// Conversations in the project follow the folder's instructions and skills.
+    pub(crate) instructions: bool,
 }
 
 /// What a conversation shows about its folder.
@@ -114,6 +121,10 @@ pub(crate) struct WorkspaceInfo {
     pub(crate) path: String,
     pub(crate) name: String,
     pub(crate) mode: AccessMode,
+    /// The project's instructions and skills are in use.
+    pub(crate) instructions: bool,
+    /// What the folder offers, so the chat can say there is something to turn on.
+    pub(crate) project_files: crate::personalization::ProjectFiles,
 }
 
 /// The folder a call runs against, canonical as it was added.
@@ -143,6 +154,7 @@ fn project_info(project: &StoredProject) -> ProjectInfo {
         path: super::paths::display(&project.path),
         exists: project.path.is_dir(),
         default_mode: project.default_mode,
+        instructions: project.instructions,
     }
 }
 
@@ -284,6 +296,7 @@ impl AccessStore {
             path: canonical,
             added: now_secs(),
             default_mode: AccessMode::Ask,
+            instructions: false,
         };
         let info = project_info(&project);
         state.projects.push(project);
@@ -359,6 +372,44 @@ impl AccessStore {
             project.default_mode = mode;
             Ok(())
         })
+    }
+
+    pub(crate) fn project_instructions(&self, id: &str) -> Result<bool, AppError> {
+        self.lock()
+            .projects
+            .iter()
+            .find(|project| project.id == id)
+            .map(|project| project.instructions)
+            .ok_or_else(|| AppError::not_found("the project no longer exists"))
+    }
+
+    /// Whether the project's conversations follow the folder's own
+    /// instructions and skills. Turning it on is the caller's to confirm
+    /// natively first.
+    pub(crate) fn set_project_instructions(
+        &self,
+        id: &str,
+        enabled: bool,
+    ) -> Result<ProjectInfo, AppError> {
+        self.with_project(id, |project| {
+            project.instructions = enabled;
+            Ok(())
+        })
+    }
+
+    /// The folder whose instructions and skills a conversation follows: its
+    /// project's, while the user lets that project supply them and the folder
+    /// still exists.
+    pub(crate) fn instruction_folder(&self, thread: &str) -> Result<Option<PathBuf>, AppError> {
+        checked(thread)?;
+        let state = self.lock();
+        Ok(state
+            .threads
+            .get(thread)
+            .and_then(|stored| stored.project.as_ref())
+            .and_then(|id| state.projects.iter().find(|project| &project.id == id))
+            .filter(|project| project.instructions && project.path.is_dir())
+            .map(|project| project.path.clone()))
     }
 
     /// Arrange the projects in the sidebar's order. `ids` must name every
@@ -447,25 +498,32 @@ impl AccessStore {
 
     pub(crate) fn info(&self, thread: &str) -> Result<Option<WorkspaceInfo>, AppError> {
         checked(thread)?;
-        let state = self.lock();
-        let Some((project, mode)) = state.threads.get(thread).and_then(|stored| {
-            let project = stored
-                .project
-                .as_ref()
-                .and_then(|id| state.projects.iter().find(|project| &project.id == id))?;
-            Some((project, stored.mode))
-        }) else {
-            return Ok(None);
+        let (project, mode) = {
+            let state = self.lock();
+            let Some((project, mode)) = state.threads.get(thread).and_then(|stored| {
+                let project = stored
+                    .project
+                    .as_ref()
+                    .and_then(|id| state.projects.iter().find(|project| &project.id == id))?;
+                Some((project.clone(), stored.mode))
+            }) else {
+                return Ok(None);
+            };
+            (project, mode)
         };
+        // The folder is looked at without holding the store.
+        let project_files = crate::personalization::project_files(&project.path);
         Ok(Some(WorkspaceInfo {
-            project_id: project.id.clone(),
+            project_id: project.id,
             path: super::paths::display(&project.path),
-            name: project.name.clone(),
+            name: project.name,
             mode: if self.is_full(thread) {
                 AccessMode::Full
             } else {
                 mode
             },
+            instructions: project.instructions,
+            project_files,
         }))
     }
 
@@ -838,6 +896,50 @@ mod tests {
             "a relative path is never a project"
         );
         assert!(store.workspace("bad id").is_err());
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn a_project_supplies_instructions_only_after_the_user_turns_them_on() {
+        let home = home();
+        let site_folder = folder(&home, "site");
+        std::fs::write(site_folder.join("AGENTS.md"), b"Use tabs.").unwrap();
+        let store = AccessStore::open(home.clone());
+        let site = store.add_project(&site_folder).unwrap();
+        assert!(!site.instructions, "a new project starts without them");
+        store.start_in_project("a", &site.id).unwrap();
+        assert_eq!(store.instruction_folder("a").unwrap(), None);
+        let info = store.info("a").unwrap().unwrap();
+        assert!(!info.instructions);
+        assert_eq!(
+            info.project_files.instructions_file.as_deref(),
+            Some("AGENTS.md"),
+            "the folder still says what it offers"
+        );
+
+        assert!(
+            store
+                .set_project_instructions(&site.id, true)
+                .unwrap()
+                .instructions
+        );
+        let canonical = site_folder.canonicalize().unwrap();
+        assert_eq!(
+            store.instruction_folder("a").unwrap(),
+            Some(canonical.clone())
+        );
+        assert_eq!(store.instruction_folder("other").unwrap(), None);
+
+        let reopened = AccessStore::open(home.clone());
+        assert!(reopened.project_instructions(&site.id).unwrap());
+        assert_eq!(reopened.instruction_folder("a").unwrap(), Some(canonical));
+
+        std::fs::remove_dir_all(&site_folder).unwrap();
+        assert_eq!(
+            reopened.instruction_folder("a").unwrap(),
+            None,
+            "a missing folder supplies nothing"
+        );
         std::fs::remove_dir_all(home).unwrap();
     }
 
