@@ -4,6 +4,7 @@ import type { Locale } from "@/shared/i18n/i18nCatalog";
 import { normalizeDisplayText } from "@/shared/lib/displayPaths";
 import ChatMarkdown from "../message/ChatMarkdown";
 import FileReference from "../message/FileReference";
+import ReasoningBlock from "../message/ReasoningBlock";
 import { chatToolCopy, fillToolCopy } from "../../copy/chatToolCopy";
 
 export function formatToolDuration(ms: number): string {
@@ -31,7 +32,7 @@ function toolLabel(row: ChatToolActivity, locale: Locale): string {
   return copy.toolNames[row.name] ?? row.name;
 }
 
-function ToolRow({ row, locale }: { row: ChatToolActivity; locale: Locale }) {
+function ToolRow({ row, locale, expandReasoning = false }: { row: ChatToolActivity; locale: Locale; expandReasoning?: boolean }) {
   const copy = chatToolCopy[locale];
   const running = row.status === "running";
   const detail = !!(row.output || row.error || row.files?.length || row.links?.length);
@@ -54,6 +55,7 @@ function ToolRow({ row, locale }: { row: ChatToolActivity; locale: Locale }) {
   );
   return (
     <li className={`chat-tool-row is-${row.status}`}>
+      {row.reasoning && <ReasoningBlock reasoning={row.reasoning} expandReasoning={expandReasoning} locale={locale} />}
       {row.note && <div className="chat-tool-note"><ChatMarkdown source={row.note} locale={locale} /></div>}
       {detail ? (
         <details className="chat-tool-row-details">
@@ -86,21 +88,23 @@ function ToolRow({ row, locale }: { row: ChatToolActivity; locale: Locale }) {
  * While the turn runs the steps stay open; once it ends they fold into a
  * single "N steps · 1m 3s" line that opens them again.
  */
-export default function ChatToolActivityList({ tools, locale, active = false }: { tools: ChatToolActivity[]; locale: Locale; active?: boolean }) {
+export default function ChatToolActivityList({ tools, locale, active = false, expandReasoning = false }: { tools: ChatToolActivity[]; locale: Locale; active?: boolean; expandReasoning?: boolean }) {
   const copy = chatToolCopy[locale];
   const working = active || tools.some((row) => row.status === "running" || row.status === "waiting");
-  const [open, setOpen] = useState(false);
+  const hasReasoning = tools.some((row) => !!row.reasoning);
+  const [userToggled, setUserToggled] = useState<boolean | null>(null);
+  const open = userToggled ?? (expandReasoning && hasReasoning);
   const total = tools.reduce((sum, row) => sum + (row.durationMs ?? 0), 0);
   const failed = tools.filter((row) => row.status === "failed" || row.status === "rejected").length;
   const list = (
     <ul className="chat-tools" aria-label={copy.workLog}>
-      {tools.map((row) => <ToolRow key={row.id} row={row} locale={locale} />)}
+      {tools.map((row) => <ToolRow key={row.id} row={row} locale={locale} expandReasoning={expandReasoning} />)}
     </ul>
   );
   if (working) return <div className="chat-work-log is-working">{list}</div>;
   return (
     <div className={`chat-work-log${open ? " is-open" : ""}`}>
-      <button type="button" className="chat-work-summary" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+      <button type="button" className="chat-work-summary" aria-expanded={open} onClick={() => setUserToggled(!open)}>
         <svg className="chat-work-caret" width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><path d="M3 1.5 7 5 3 8.5z" /></svg>
         <span>{fillToolCopy(copy.workSteps, { count: tools.length })}</span>
         {total > 0 && <span className="chat-work-time">{formatToolDuration(total)}</span>}

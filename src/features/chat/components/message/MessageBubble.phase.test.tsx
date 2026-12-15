@@ -1,8 +1,8 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
-import MessageBubble from './MessageBubble';
-import type { ChatHistoryMessage } from '@/shared/api/types/conversations'
-import type { ChatPhase } from '../../lib/send/chatSendTypes';
+import { fireEvent, render, screen } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import MessageBubble from "./MessageBubble";
+import type { ChatHistoryMessage } from "@/shared/api/types/conversations";
+import type { ChatPhase } from "../../lib/send/chatSendTypes";
 
 function bubble(message: ChatHistoryMessage, phase: ChatPhase, isLast = true) {
   return <MessageBubble message={message} index={0} isLast={isLast} phase={phase} copied={false} locale="ko" onCopy={vi.fn()} />;
@@ -72,4 +72,39 @@ it('opens reasoning automatically when the setting is on, from the first streame
   view.unmount();
   const fresh = render(<MessageBubble {...props} message={{ ...streaming, content: 'Answer' }} phase="idle" />);
   expect(fresh.container.querySelector('details')).not.toHaveAttribute('open');
+});
+
+it('renders earlier tool reasoning before the final round reasoning and answer', () => {
+  const { container } = render(
+    <MessageBubble
+      index={0}
+      isLast
+      phase="idle"
+      copied={false}
+      expandReasoning
+      locale="en"
+      onCopy={vi.fn()}
+      message={{
+        role: 'assistant',
+        content: 'Final answer',
+        reasoning: 'Round 2 reasoning',
+        finishReason: 'stop',
+        tools: [{
+          id: 'call-1:a',
+          name: 'aiolm_web_search',
+          source: 'web',
+          summary: 'query',
+          status: 'done',
+          reasoning: 'Round 1 reasoning',
+        }],
+      }}
+    />,
+  );
+  const workLog = container.querySelector('.chat-work-log')!;
+  const roundOneReasoning = screen.getByText('Round 1 reasoning');
+  const roundTwoReasoning = screen.getByText('Round 2 reasoning');
+  const finalAnswer = screen.getByText('Final answer');
+  expect(workLog).toContainElement(roundOneReasoning);
+  expect(Boolean(workLog.compareDocumentPosition(roundTwoReasoning) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+  expect(Boolean(roundTwoReasoning.compareDocumentPosition(finalAnswer) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
 });

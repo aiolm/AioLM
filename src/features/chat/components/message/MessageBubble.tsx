@@ -12,6 +12,7 @@ import StableLabel from "@/shared/components/display/StableLabel";
 import type { Locale } from "@/shared/i18n/i18nCatalog";
 import ChatMarkdown from "./ChatMarkdown";
 import ChatToolActivityList from "../tools/ChatToolActivityList";
+import ReasoningBlock from "./ReasoningBlock";
 import ResponseMetrics from "./ResponseMetrics";
 import { chatReplyStateCopy } from "../../copy/chatRetryCopy";
 import { formatMessageTime } from "../../lib/message/messageTime";
@@ -23,6 +24,8 @@ interface MessageBubbleProps {
   /** The immutable placeholder identifies an append-only markdown stream. */
   stream?: object;
   phase: ChatPhase;
+  /** True while the reply is still running (including tool calls and follow-up preparation). */
+  inProgress?: boolean;
   copied: boolean;
   /** Reasoning starts open; the reader can still fold it away. */
   expandReasoning?: boolean;
@@ -46,7 +49,7 @@ interface MessageBubbleProps {
 // verify the memoization contract itself, by re-wrapping this in `memo()` and
 // spying on calls — see MessageBubble.perf.test.tsx.
 export function MessageBubble({
-  message, index, isLast, stream, phase, copied, expandReasoning = false, locale, onCopy,
+  message, index, isLast, stream, phase, inProgress = false, copied, expandReasoning = false, locale, onCopy,
   onEditMessage, editDisabled = false, onRegenerate, onContinue, regenerateDisabled = false,
 }: MessageBubbleProps) {
   const text = (key: ChatTextKey) => translate(locale, `chat.${key}`);
@@ -54,35 +57,21 @@ export function MessageBubble({
   const replyState = chatReplyStateCopy[locale];
   const sentAt = formatMessageTime(message.createdAt, locale);
   const timeLabel = sentAt && <time className="chat-message-time" dateTime={sentAt.iso} title={sentAt.full}>{sentAt.short}</time>;
-  const withoutOutput = !message.content && !message.reasoning;
+  const withoutOutput = !message.content && !message.reasoning
+    && !message.tools?.some((row) => !!row.reasoning || !!row.note || row.status === "done" || row.status === "failed");
   const activeReply = !isUser && isLast && phase !== 'idle'
     && !message.interrupted && !message.failed && !message.finishReason && !message.toolRound;
-  const showLastActions = !isUser && isLast && !stream && phase === 'idle'
+  const ongoing = inProgress || activeReply;
+  const showLastActions = !isUser && isLast && !stream && phase === 'idle' && !ongoing
     && !message.interrupted && !message.failed && !message.toolRound && message.finishReason !== 'tool_calls';
   return (
-    <div className={`chat-message-row ${!stream && !activeReply ? "chat-message-completed " : ""}flex ${isUser ? "justify-end" : "justify-start"}`}>
+    <div className={`chat-message-row ${!stream && !ongoing ? "chat-message-completed " : ""}flex ${isUser ? "justify-end" : "justify-start"}`}>
       <div className={`chat-message ${isUser ? "chat-message-user" : "chat-message-assistant"}`}>
         <div className={isUser ? "chat-bubble-user min-w-0" : "chat-bubble-assistant min-w-0"}>
+        {!isUser && message.tools?.length ? <ChatToolActivityList tools={message.tools} locale={locale} active={ongoing} expandReasoning={expandReasoning} /> : null}
         {message.role === "assistant" && message.reasoning && (
-          // React applies `open` only when the setting changes, so a block the
-          // reader folded or unfolded stays that way through streaming updates.
-          <details open={expandReasoning} className="chat-reasoning">
-            <summary className="cursor-pointer select-none font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-focus)] ui-color-faint" >{text("thinking")}</summary>
-            {/* The body collapses on click too, so a long trace can be put away
-                from wherever the reader's eye already is. Copying text out of it
-                still works: a click that ends a selection is not a toggle. */}
-            <button
-              type="button"
-              className="chat-reasoning-body mt-1.5 block select-text whitespace-pre-wrap break-words text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-focus)]"
-              onClick={(event) => {
-                if (!window.getSelection()?.isCollapsed) return;
-                const details = event.currentTarget.closest("details");
-                if (details) details.open = false;
-              }}
-            >{message.reasoning}</button>
-          </details>
+          <ReasoningBlock reasoning={message.reasoning} expandReasoning={expandReasoning} locale={locale} />
         )}
-        {!isUser && message.tools?.length ? <ChatToolActivityList tools={message.tools} locale={locale} active={phase !== "idle"} /> : null}
         {message.images?.length ? <div className="mb-2.5 flex flex-wrap gap-2">{message.images.map((image) => <MediaPreview locale={locale} key={image.ref ?? image.dataUrl} attachment={image} />)}</div> : null}
         {message.documents?.length ? <div className="mb-2 flex flex-wrap gap-1.5">{message.documents.map((document) => <Badge key={document.path}>{text("document")} · {normalizeDisplayText(document.name)}</Badge>)}</div> : null}
         {/* Only the assistant's side is markdown. What the user typed is shown
@@ -151,7 +140,7 @@ export function MessageBubble({
           {message.metrics && <ResponseMetrics
             metrics={message.metrics}
             locale={locale}
-            pending={!!stream || activeReply || !!message.interrupted || !!message.failed}
+            pending={!!stream || ongoing || !!message.interrupted || !!message.failed || message.finishReason === "tool_calls"}
           />}
           <div className="chat-message-actions">
             {showLastActions && message.finishReason === 'length' && onContinue && (

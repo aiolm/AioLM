@@ -143,16 +143,17 @@ export function useChatSend({
     batchRef.current = null;
     turnRef.current = null;
     failedRef.current = null;
+    const cancelledAt = Date.now();
     setMsgs((current) => {
       const last = current[current.length - 1];
       if (last?.role !== "assistant") return current;
       // A call that only waited for approval did nothing, so a reply with
       // nothing else to show goes.
-      const acted = last.tools?.some((row) => row.status === "done" || row.status === "failed" || !!row.note);
+      const acted = last.tools?.some((row) => row.status === "done" || row.status === "failed" || !!row.note || !!row.reasoning);
       if (!last.content && !last.reasoning && !acted) return current.slice(0, -1);
       const next = current.slice();
       const tools = last.tools?.map((row) => row.status === "waiting" || row.status === "running" ? { ...row, status: "cancelled" as const } : row);
-      next[next.length - 1] = { ...last, interrupted: true, ...(tools ? { tools } : {}) };
+      next[next.length - 1] = { ...last, interrupted: true, createdAt: cancelledAt, ...(tools ? { tools } : {}) };
       return next;
     });
     setReplyInProgress(false);
@@ -658,13 +659,12 @@ export function useChatSend({
         const { assistant: toolCallAssistant, reasoning: toolCallReasoning } = streamRef.current;
         if (responseMetrics) metricRoundsRef.current = [...metricRoundsRef.current, responseMetrics];
         cancelScheduledRender();
-        const finishedAt = Date.now();
         setMsgs((current) => {
           if (!isCurrent()) return current;
           const last = current[current.length - 1];
           if (last?.role !== "assistant") return current;
           const next = current.slice();
-          next[next.length - 1] = { ...last, content: toolCallAssistant, reasoning: toolCallReasoning, metrics: replyMetrics, finishReason: streamRef.current.finishReason, createdAt: finishedAt };
+          next[next.length - 1] = { ...last, content: toolCallAssistant, reasoning: toolCallReasoning, metrics: replyMetrics, finishReason: streamRef.current.finishReason };
           return next;
         });
         setStreamingDraft(null);

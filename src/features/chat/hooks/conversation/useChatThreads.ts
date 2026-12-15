@@ -14,7 +14,7 @@ type Msg = ChatHistoryMessage;
 /** What a conversation that is open in the panel reports about its own turn. */
 export interface ChatThreadLive {
   /** Shown beside the conversation in the sidebar while it takes a turn. */
-  state: "generating" | "approval" | null;
+  state: "generating" | "approval" | "paused" | null;
   /**
    * The conversation holds work that must outlive the reader leaving it: a
    * turn, an approval, queued messages, or a reply not yet written back.

@@ -121,10 +121,11 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
       if (generation !== turnGeneration.current) return current;
       const last = current.at(-1);
       if (last?.role !== "assistant") return current;
-      // The text written before the calls moves onto their first row, so it
-      // stays in place when the continued reply replaces the content.
+      // The text and reasoning written before the calls move onto their first row,
+      // so they stay in place when the continued reply replaces them.
       const content = row.note && last.content.trim() === row.note ? "" : last.content;
-      return [...current.slice(0, -1), { ...last, content, tools: [...(last.tools ?? []), row] }];
+      const reasoning = row.reasoning && last.reasoning === row.reasoning ? "" : last.reasoning;
+      return [...current.slice(0, -1), { ...last, content, reasoning, tools: [...(last.tools ?? []), row] }];
     });
   };
 
@@ -145,6 +146,7 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
     addActivity(generation, {
       id, name: call.function.name, source, summary, status, startedAt: Date.now(),
       ...(index === 0 && batch.note ? { note: batch.note } : {}),
+      ...(index === 0 && batch.reasoning ? { reasoning: batch.reasoning } : {}),
     });
     return id;
   };
@@ -243,12 +245,13 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
     // Recorded from what the app saw, not from a finish reason the runtime may omit.
     const cancelled = isCancellation(caught, signal);
     const toolRound = cancelled ? "cancelled" as const : "failed" as const;
+    const finishedAt = Date.now();
     setMsgs((current) => {
       if (generation !== turnGeneration.current) return current;
       const last = current.at(-1);
       if (last?.role !== "assistant") return current;
       const tools = last.tools?.map((row) => row.status === "running" || row.status === "waiting" ? { ...row, status: toolRound === "cancelled" ? "cancelled" as const : "failed" as const } : row);
-      return [...current.slice(0, -1), { ...last, toolRound, ...(tools ? { tools } : {}) }];
+      return [...current.slice(0, -1), { ...last, toolRound, createdAt: finishedAt, ...(tools ? { tools } : {}) }];
     });
     if (!cancelled) setError(wrap ? translate(locale, "chat.mcpCallFailed", { error: errorText(caught) }) : errorText(caught));
   };
@@ -456,6 +459,7 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
     setPendingToolCall(null);
     setReplyInProgress(false);
     failedRef.current = null;
+    const finishedAt = Date.now();
     setMsgs((current) => {
       const last = current.at(-1);
       if (last?.role !== "assistant") return current;
@@ -463,7 +467,7 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
       if (!acted) return current.slice(0, -1);
       const tools = last.tools?.map((row) => row.id === rowId || row.status === "waiting" || row.status === "running" ? { ...row, status: "rejected" as const } : row);
       const { retry: _retry, ...rest } = last;
-      return [...current.slice(0, -1), { ...rest, finishReason: undefined, tools }];
+      return [...current.slice(0, -1), { ...rest, finishReason: undefined, createdAt: finishedAt, tools }];
     });
     setError(kind === "builtin" ? copy.rejected : translate(locale, "chat.mcpCallRejected"));
     setPhase("idle");

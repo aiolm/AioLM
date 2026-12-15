@@ -61,6 +61,8 @@ export interface ChatToolActivity {
   exitCode?: number;
   /** What the model wrote just before this batch of calls. */
   note?: string;
+  /** What the model thought just before this batch of calls. */
+  reasoning?: string;
 }
 
 export type ChatRetryUnavailableReason = "not-saved" | "local-instructions" | "too-large" | "tools-not-saved";

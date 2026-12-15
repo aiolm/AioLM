@@ -22,6 +22,9 @@ import { titleFromMessage } from '../../lib/history/chatWorkspace';
 import { CHAT_WORKSPACE_CLEAR_EVENT } from '../../lib/history/chatHistory';
 import { unfinishedReply } from '../../lib/send/chatRetrySnapshot';
 import { useChatSkills, type ChatSkillCatalog } from './useChatSkills';
+import { useChatUndo } from './useChatUndo';
+import { useChatContextLimit } from './useChatContextLimit';
+import { conversationContext } from '../../lib/context/contextUsage';
 import { canPrepareAttachment } from '../../lib/composer/mediaPreprocessing';
 import { chatTemplateCopy } from '../../copy/chatTemplateCopy';
 import { chatTaskCopy } from '../../copy/chatTaskCopy';
@@ -116,6 +119,8 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   const atBottomRef = useRef(true);
   const threadRef = useRef(thread);
   threadRef.current = thread;
+  const visibleRef = useRef(visible);
+  visibleRef.current = visible;
 
   const attachmentState = useChatAttachments({ visionReady, modalities, locale,
     audioPreprocessAvailable: !!mediaOptions.audioSessionId, videoPreprocessAvailable: session.videoFrames && visionReady,
@@ -126,8 +131,8 @@ export function useChatConversationController({ thread, visible, shared }: { thr
 
   /** `elsewhere` reports the reason while another conversation is on screen. */
   const requireIdle = (elsewhere?: (message: string) => void) => {
-    if (phase === 'idle' && !pendingToolCall && !hasQueued) return true;
-    const queued = phase === 'idle' && !pendingToolCall;
+    if (phase === 'idle' && !pendingToolCall && !toolCheckpoint && !hasQueued) return true;
+    const queued = phase === 'idle' && !pendingToolCall && !toolCheckpoint;
     const message = queued ? queueCopy.clearQueueFirst : ct('stopCurrentResponseFirst');
     if (elsewhere && !visible) elsewhere(message);
     // Not a turn failure: waiting messages must not pause the queue asked about.
@@ -139,6 +144,15 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   // Only uncommitted turn messages live outside the persisted workspace.
   const [buffer, setBuffer] = useState<Msg[] | null>(null);
   const msgs = buffer ?? thread.messages;
+  const measuredContextValue = conversationContext(msgs, serverOn && model ? model : undefined);
+  const engineInstance = serverOn ? String(selectedStatus.pid ?? '') : '';
+  // Read for the meter while the engine runs; unloaded sessions show only the used tokens.
+  const contextLimit = useChatContextLimit(
+    serverOn && baseUrl
+      ? { baseUrl, apiKey, model, config: effectiveConfig, engine: selectedStatus.engine, instance: engineInstance }
+      : null,
+    engineInstance,
+  );
   const setMsgs = useCallback((action: SetStateAction<Msg[]>) => {
     setBuffer((current) => {
       const messages = current ?? threadRef.current.messages;
@@ -161,7 +175,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   // command tools are offered only then.
   const toolWorkspace = useChatWorkspace(thread.id, nativeTools, thread.projectId);
   const turn = useChatSend({
-    store, effectiveConfig, engine: selectedStatus.engine, mediaPreprocessing: mediaOptions,
+    store, effectiveConfig, engine: selectedStatus.engine, engineInstance, mediaPreprocessing: mediaOptions,
     embeddingTarget: embeddingChoice ? { model: embeddingChoice.engine!.embedding_model!, baseUrl: embeddingChoice.url!, apiKey: embeddingChoice.api_key ?? '',
       namespace: embeddingChoice.engine!.embedding_namespace ?? `${embeddingChoice.engine!.provider}:${embeddingChoice.model}` }
       : selectedStatus.engine || embeddingSelection !== 'auto' ? { model: '', baseUrl: '', apiKey: '', namespace: '' } : undefined,
@@ -172,7 +186,9 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     selectedSkillIds: skills.selectedSkillIds, onSkillsAccepted: skills.clearSelectedSkills, locale,
     onQueuedNotSent: (message) => restoreUnsentRef.current(message),
   });
-  const { setError, error, aborting, pendingToolCall, toolCallInProgress, retryToolsMissing, sendQueued, regenerate, continueResponse, compact, stop, rejectPendingTool, resetChatState } = turn;
+  const {
+    setError, error, aborting, pendingToolCall, toolCheckpoint, toolCallInProgress, retryToolsMissing, sendQueued, regenerate, continueResponse, compact, stop, rejectPendingTool, dismissToolCheckpoint, resetChatState,
+  } = turn;
 
   // Erasing every conversation ends this one's turn, queue and draft too.
   const resetComposerRef = useRef(() => undefined as void);
@@ -203,10 +219,20 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   });
   const { startingSession } = sessionLoad;
 
+  // Keep background conversations with an unseen turn error mounted until
+  // the user switches back to see or clear it.
+  const errorNoticeRef = useRef<{ error: string | null; unseen: boolean }>({ error: null, unseen: false });
+  if (error !== errorNoticeRef.current.error) {
+    errorNoticeRef.current = { error, unseen: error !== null && !visible };
+  } else if (visible && errorNoticeRef.current.unseen) {
+    errorNoticeRef.current = { error, unseen: false };
+  }
+  const unseenError = errorNoticeRef.current.unseen;
+
   // The panel shows this conversation's turn in the sidebar, and keeps the
   // conversation open while it holds work that must outlive the reader leaving.
-  const liveState = pendingToolCall !== null ? 'approval' : phase !== 'idle' ? 'generating' : null;
-  const keepAlive = phase !== 'idle' || pendingToolCall !== null || toolCallInProgress || aborting || hasQueued || buffer !== null || startingSession;
+  const liveState = pendingToolCall !== null ? 'approval' : toolCheckpoint !== null ? 'paused' : phase !== 'idle' ? 'generating' : null;
+  const keepAlive = phase !== 'idle' || pendingToolCall !== null || toolCheckpoint !== null || toolCallInProgress || aborting || hasQueued || buffer !== null || startingSession || unseenError;
   useEffect(() => {
     onLive(thread.id, { state: liveState, keepAlive, messages: buffer });
   }, [onLive, thread.id, liveState, keepAlive, buffer]);
@@ -218,7 +244,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     return () => registerRequireIdle(thread.id, null);
   }, [registerRequireIdle, thread.id]);
 
-  const sessionSelectionLocked = phase !== 'idle' || pendingToolCall !== null || startingSession;
+  const sessionSelectionLocked = phase !== 'idle' || pendingToolCall !== null || toolCheckpoint !== null || startingSession;
   const restoredForThreadRef = useRef<{ threadId: string; sessionId: string | undefined } | null>(null);
   const rememberThreadSession = (sessionId: string) => {
     const normalized = sessionId.trim();
@@ -257,7 +283,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   // A session that serves only other tasks (embeddings, transcription) is explained by those tasks, not as a missing chat template.
   const chatUnavailable = !serverOn ? null : !generates ? chatTaskCopy(locale, selectedStatus.engine?.tasks ?? []) : !chatSupported ? chatTemplateCopy[locale] : null;
   // Whether this conversation can start a turn now, whether or not it is on screen.
-  const turnReady = serverOn && chatSupported && !startingSession && !clearingWorkspace && generates && !!apiKey && !!model && phase === 'idle' && !pendingToolCall && !aborting && !store.busy;
+  const turnReady = serverOn && chatSupported && !startingSession && !clearingWorkspace && generates && !!apiKey && !!model && phase === 'idle' && !pendingToolCall && !toolCheckpoint && !aborting && !store.busy;
   const composerReady = !incompatibleMedia && attachmentStatus !== 'reading' && (!!input.trim() || attachments.length > 0 || documents.length > 0);
   const canSend = visible && turnReady && composerReady;
   const loadingModel = !serverOn && selectedStatus.state !== 'failed' && selectedStatus.state !== 'crashed' && (selectedStatus.state === 'starting' || store.busy || startingSession);
@@ -267,13 +293,13 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   // session that cannot chat at all or for a model nobody is loading: it would
   // never leave the queue.
   const canQueue = visible && !clearingWorkspace && composerReady && !chatUnavailable && !modelUnavailable;
-  const turnBusy = phase !== 'idle' || pendingToolCall !== null;
+  const turnBusy = phase !== 'idle' || pendingToolCall !== null || toolCheckpoint !== null;
   const busySubmit: ChatBusySubmit = preferences?.chat.busySubmit ?? 'queue';
   const canEditMessages = visible && phase === 'idle' && !pendingToolCall && !toolCallInProgress && !aborting;
   const canRegenerate = visible && serverOn && chatSupported && !startingSession && !clearingWorkspace && generates && !!apiKey && !!model && phase === 'idle' && !pendingToolCall && !toolCallInProgress && !aborting && !store.busy;
   const disabled = !serverOn || !model || !apiKey;
   const { isDragOver } = useNativeAttachmentDrop({ targetRef: composerDropRef, active: shown,
-    enabled: shown && phase === 'idle' && pendingToolCall === null && attachmentStatus !== 'reading',
+    enabled: shown && phase === 'idle' && pendingToolCall === null && toolCheckpoint === null && attachmentStatus !== 'reading',
     onDrop: addDroppedAttachments, setError: setUiError, locale });
 
   // The log mounts again whenever the conversation is shown again.
@@ -382,6 +408,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     if (steering) setQueue((current) => [steering, ...current]);
     setSteering(item);
     if (pendingToolCall) rejectPendingTool();
+    else if (toolCheckpoint) dismissToolCheckpoint();
     else if (phase !== 'idle' && !aborting) stop();
   };
 
@@ -404,7 +431,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   const restoreUnsentRef = useRef<(message: QueuedChatMessage) => void>(() => undefined);
   restoreUnsentRef.current = (message) => {
     const composer = composerRef.current;
-    if (!composer.input.trim() && composer.attachments.length === 0 && composer.documents.length === 0) {
+    if (visibleRef.current && !composer.input.trim() && composer.attachments.length === 0 && composer.documents.length === 0) {
       composerRef.current = { input: message.text, attachments: message.images, documents: message.documents };
       setInput(message.text);
       setAttachments(message.images);
@@ -534,7 +561,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     : lastMessage?.finishReason === 'tool_calls' || lastMessage?.toolRound ? 'tool-request'
     : lastMessage?.role === 'assistant' ? 'complete' : 'none';
   // Retry belongs to this conversation, once nothing is running or awaiting approval.
-  const recoverable = visible && phase === 'idle' && !pendingToolCall && !toolCallInProgress && unfinishedReply(lastMessage);
+  const recoverable = visible && phase === 'idle' && !pendingToolCall && !toolCheckpoint && !toolCallInProgress && unfinishedReply(lastMessage);
   const retry = useChatRetryTools({
     retryToolsMissing, mcpCatalog, selectedMcpTools, mcpCatalogLoaded,
     threadId: thread.id, reply: msgs.at(-1), viewingLiveThread: visible,
@@ -550,6 +577,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     settingsOpenRevision, openConversationSettings, composerNotice, copyConversation, compactConversation,
     canRegenerateLast, canContinueLast, canCompact,
     enterToSend, onKeyDown, lastMessage, responseState, recoverable,
+    context: { ...contextLimit, measured: measuredContextValue },
     queueState: {
       queue, steering, queuePaused, queuePauseReason, modelUnavailable, canQueue, turnBusy, busySubmit,
       queueMessage: () => submitComposer('queue'), steerMessage: () => submitComposer('steer'),

@@ -4,6 +4,7 @@ import ChatStatusBar from "./ChatStatusBar";
 import ChatConversationHeader from "./ChatConversationHeader";
 import ChatMessageLog from "./ChatMessageLog";
 import ChatComposer from "../composer/ChatComposer";
+import ContextMeter from "../composer/ContextMeter";
 import { providerCopy } from '@/shared/i18n/copy/providerCopy';
 import { modelSettingsCopy } from "@/shared/i18n/copy/modelSettingsCopy";
 import { formatModelLabel, isModelFilePath, normalizeDisplayPath } from "@/shared/lib/displayPaths";
@@ -62,8 +63,9 @@ export default function ChatConversationPane({ thread, visible, project, shared,
     attachmentState: { attachments, documents, attachmentStatus, addAttachment, attachTypedPath, addPastedImages, removeAttachment, removeDocument },
     skills, msgs,
     turn: {
-      contextWarning, personalizationWarnings, contextSources, error, aborting, pendingToolCall, toolCallInProgress, streamingDraftStore,
+      contextWarning, personalizationWarnings, contextSources, error, aborting, replyInProgress, pendingToolCall, toolCheckpoint, toolCallInProgress, streamingDraftStore,
       canRetry, retryUnavailable, setError, send, approvePendingTool, rejectPendingTool,
+      continueToolCheckpoint, wrapUpToolCheckpoint, dismissToolCheckpoint,
     },
     scroll: { scrollRef, onDraftRendered, onScrollAtBottomChange, showScrollToBottom, scrollToBottom },
     toolWorkspace, nativeTools,
@@ -72,8 +74,8 @@ export default function ChatConversationPane({ thread, visible, project, shared,
     chatUnavailable, canSend, canEditMessages, canRegenerate, disabled, loadingModel,
     copyMessage, editUserMessage, regenerateLast, continueLast, sendMessage, selectChatSession, updateActiveThread,
     settingsOpenRevision, openConversationSettings, composerNotice, copyConversation, compactConversation,
-    canRegenerateLast, canContinueLast, canCompact,
-    enterToSend, onKeyDown, lastMessage, responseState, recoverable, queueState,
+    canRegenerateLast, canContinueLast, canCompact, undo,
+    enterToSend, onKeyDown, lastMessage, responseState, recoverable, queueState, context,
   } = useChatConversationController({ thread, visible, shared });
   const { store, preferences, mcp, webSearch, composerTextareaRef } = shared;
   const { mcpCatalog, mcpCatalogLoaded, selectedMcpTools, loadingMcpTools, refreshMcpTools, toggleMcpTool, selectAllMcpTools, clearMcpTools, mcpDefinitions } = mcp;
@@ -144,6 +146,7 @@ export default function ChatConversationPane({ thread, visible, project, shared,
       streamingDraftStore,
       onDraftRendered,
       phase,
+      replyInProgress,
       copiedIndex: copied,
       expandReasoning: preferences?.chat.expandReasoning ?? false,
     }),
@@ -152,6 +155,7 @@ export default function ChatConversationPane({ thread, visible, project, shared,
       streamingDraftStore,
       onDraftRendered,
       phase,
+      replyInProgress,
       copied,
       preferences?.chat.expandReasoning,
     ],
@@ -194,8 +198,8 @@ export default function ChatConversationPane({ thread, visible, project, shared,
         menu={frame.menu}
         activeThread={thread}
         phase={phase}
-        targetBusy={pendingToolCall !== null || startingSession}
-        threadFieldsLocked={phase !== 'idle' || pendingToolCall !== null}
+        targetBusy={pendingToolCall !== null || toolCheckpoint !== null || startingSession}
+        threadFieldsLocked={phase !== 'idle' || pendingToolCall !== null || toolCheckpoint !== null}
         openSettingsRevision={settingsOpenRevision}
         onUpdateThread={updateActiveThread}
         embedding={(serverOn && selectedStatus.engine) || availableEmbeddingSessions.length ? {
@@ -213,7 +217,7 @@ export default function ChatConversationPane({ thread, visible, project, shared,
             <p id="chat-media-preprocessing-hint" className="text-xs ui-color-muted">{mediaCopy.hint}</p>
             <label className="chat-media-target text-xs ui-color-muted">
               {mediaCopy.audio}
-              <CustomSelect value={audioSessionId} disabled={phase !== 'idle' || pendingToolCall !== null}
+              <CustomSelect value={audioSessionId} disabled={phase !== 'idle' || pendingToolCall !== null || toolCheckpoint !== null}
                 onChange={setAudioSessionId} ariaLabel={mediaCopy.audio}
                 options={[{ value: '', label: mediaCopy.native },
                   ...speechSessions.map(session => {
@@ -231,7 +235,7 @@ export default function ChatConversationPane({ thread, visible, project, shared,
                     ? [{ value: audioSessionId, label: `${audioSessionId} · ${t('ui.sessionStopped')}`, disabled: true }] : [])]} />
             </label>
             <label className="chat-media-video flex items-center gap-2 text-xs ui-color-ink">
-              <input type="checkbox" checked={videoFrames} disabled={!visionReady || phase !== 'idle' || pendingToolCall !== null}
+              <input type="checkbox" checked={videoFrames} disabled={!visionReady || phase !== 'idle' || pendingToolCall !== null || toolCheckpoint !== null}
                 onChange={event => setVideoFrames(event.target.checked)} />
               {mediaCopy.video}
             </label>
@@ -291,9 +295,13 @@ export default function ChatConversationPane({ thread, visible, project, shared,
         refreshMcpTools={() => void refreshMcpTools()}
         mcpDefinitions={mcpDefinitions}
         pendingToolCall={pendingToolCall}
+        toolCheckpoint={toolCheckpoint}
         toolCallInProgress={toolCallInProgress}
         onApproveTool={(keep) => { void approvePendingTool(keep); }}
         onRejectTool={() => { rejectPendingTool(); }}
+        onContinueToolCheckpoint={() => { void continueToolCheckpoint(); }}
+        onWrapUpToolCheckpoint={() => { void wrapUpToolCheckpoint(); }}
+        onDismissToolCheckpoint={() => { dismissToolCheckpoint(); }}
         attachments={attachments}
         onRemoveAttachment={removeAttachment}
         attachmentStatus={attachmentStatus}
@@ -312,8 +320,12 @@ export default function ChatConversationPane({ thread, visible, project, shared,
         onSend={sendMessage}
         canSend={canSend}
         msgsLength={msgs.length}
+        contextMeter={<ContextMeter locale={locale} used={context.measured?.tokens ?? null} estimated={context.measured?.estimated === true} limit={context.limit}
+          promptKey={context.targetKey ?? undefined} stale={serverOn && !!context.measured?.model && !!model && context.measured.model !== model}
+          autoCompact={preferences?.chat.autoCompact !== false} onSetSize={context.setSize} />}
         responseState={responseState}
-        responseWithoutOutput={lastMessage?.role === 'assistant' && !lastMessage.content && !lastMessage.reasoning}
+        responseWithoutOutput={lastMessage?.role === 'assistant' && !lastMessage.content && !lastMessage.reasoning
+          && !lastMessage.tools?.some((row) => !!row.reasoning || !!row.note || row.status === "done" || row.status === "failed")}
         responseFinishReason={lastMessage?.finishReason}
         ct={ct}
         skills={{
@@ -331,7 +343,7 @@ export default function ChatConversationPane({ thread, visible, project, shared,
         }}
         selectedSkills={skills.selectedSkills}
         onRemoveSkill={skills.toggleSkill}
-        skillsLocked={phase !== "idle" || pendingToolCall !== null}
+        skillsLocked={phase !== "idle" || pendingToolCall !== null || toolCheckpoint !== null}
         selectedSkillsLabel={pt("selectedSkills")}
         removeSkillLabel={pt("removeSkill")}
         onAttachPath={nativeTools ? (path) => void attachTypedPath(path) : undefined}

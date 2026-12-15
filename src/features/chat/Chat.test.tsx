@@ -1875,4 +1875,59 @@ describe("ChatPanel per-conversation session memory", () => {
     expect(screen.getByLabelText("Loaded sessions")).toHaveTextContent("vision.gguf");
     await waitFor(() => expect(loadChatWorkspace().threads.find(thread => thread.id === threadA.id)?.messages.at(-1)?.content).toBe("Done on work"));
   });
+
+  it("keeps unseen background preparation errors and unsent drafts in a paused queue when switching back", async () => {
+    mocked.sessionList.mockResolvedValue([]);
+    let rejectWakeup!: (error: Error) => void;
+    mocked.serverActivity.mockImplementationOnce((action: string) => {
+      if (action === "start") {
+        return new Promise<void>((_resolve, reject) => { rejectWakeup = reject; });
+      }
+      return Promise.resolve();
+    });
+
+    renderPanel();
+    await waitFor(() => expect(localStorage.getItem("aiolm.chat-workspace.v2")).not.toBeNull());
+    await sendMessage("Unsent background prompt");
+    await waitFor(() => expect(mocked.serverActivity).toHaveBeenCalledWith("start", "default"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
+    fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    await act(async () => { rejectWakeup(new Error("Wakeup failed")); });
+
+    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
+    fireEvent.click(screen.getByRole("button", { name: "Unsent background prompt" }));
+    expect(await screen.findByText(/Wakeup failed/)).toBeVisible();
+    expect(screen.getByText(chatQueueCopy.en.paused)).toBeVisible();
+    expect(screen.getByRole("region", { name: /Queued messages/ })).toHaveTextContent("Unsent background prompt");
+  });
+
+  it("keeps unseen background streaming errors visible until the conversation is opened and unmounts once left again", async () => {
+    mocked.sessionList.mockResolvedValue([]);
+    let rejectStream!: (error: Error) => void;
+    mocked.chatStream.mockImplementationOnce(() => new Promise<string>((_resolve, reject) => { rejectStream = reject; }));
+
+    renderPanel();
+    await waitFor(() => expect(localStorage.getItem("aiolm.chat-workspace.v2")).not.toBeNull());
+    await sendMessage("Streaming background failure");
+    await waitFor(() => expect(mocked.chatStream).toHaveBeenCalledOnce());
+
+    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
+    fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
+
+    await act(async () => { rejectStream(new Error("Background stream error")); });
+
+    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
+    fireEvent.click(screen.getByRole("button", { name: "Streaming background failure" }));
+    expect(await screen.findByText(/Background stream error/)).toBeVisible();
+
+    // Once the user has seen the error and switched away again, the idle pane unmounts.
+    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
+    fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
+    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
+    fireEvent.click(screen.getByRole("button", { name: "Streaming background failure" }));
+    expect(screen.queryByText(/Background stream error/)).not.toBeInTheDocument();
+  });
 });

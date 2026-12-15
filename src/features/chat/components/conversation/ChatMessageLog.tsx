@@ -33,6 +33,7 @@ export interface ChatMessageLogMessages {
   streamingDraftStore: StreamingDraftStore | null;
   onDraftRendered: () => void;
   phase: ChatPhase;
+  replyInProgress?: boolean;
   copiedIndex: number | null;
   /** Reasoning blocks start open instead of collapsed. */
   expandReasoning?: boolean;
@@ -118,6 +119,7 @@ function ChatMessageLog({
     streamingDraftStore,
     onDraftRendered,
     phase,
+    replyInProgress = false,
     copiedIndex,
     expandReasoning = false,
   } = messages;
@@ -203,6 +205,7 @@ function ChatMessageLog({
             const bubbleProps = {
               message, index, isLast,
               phase: isLast && phase !== 'preparing' ? phase : 'idle' as const,
+              inProgress: isLast && replyInProgress,
               copied: copiedIndex === index, expandReasoning, locale, onCopy,
               onEditMessage, editDisabled,
               onRegenerate: isLast ? onRegenerate : undefined,

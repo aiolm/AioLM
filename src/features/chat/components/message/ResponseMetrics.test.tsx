@@ -97,6 +97,10 @@ describe("response metrics", () => {
     expect(screen.queryByText(responseMetricUnavailableCopy.en)).not.toBeInTheDocument();
     rerender(<MessageBubble {...bubbleProps} message={{ role: "assistant", content: "", metrics: waiting, failed: true }} />);
     expect(screen.queryByText(responseMetricUnavailableCopy.en)).not.toBeInTheDocument();
+    rerender(<MessageBubble {...bubbleProps} message={{ role: "assistant", content: "", metrics: waiting, finishReason: "tool_calls" }} />);
+    expect(screen.queryByText(responseMetricUnavailableCopy.en)).not.toBeInTheDocument();
+    rerender(<MessageBubble {...bubbleProps} inProgress message={{ role: "assistant", content: "", metrics: waiting }} />);
+    expect(screen.queryByText(responseMetricUnavailableCopy.en)).not.toBeInTheDocument();
     rerender(<MessageBubble {...bubbleProps} message={{ role: "assistant", content: "Done", metrics: waiting, finishReason: "stop" }} />);
     expect(screen.getByText(responseMetricUnavailableCopy.en)).toBeVisible();
   });

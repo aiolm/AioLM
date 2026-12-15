@@ -53,7 +53,7 @@ function toolLinks(value: unknown): ChatToolLink[] {
  * waiting when the conversation was saved can no longer finish, so it reads
  * as stopped.
  */
-export function sanitizeToolActivities(value: unknown): ChatToolActivity[] | undefined {
+export function sanitizeToolActivities(value: unknown, reasoningLimit = Infinity): ChatToolActivity[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const rows = value.slice(0, TOOL_ACTIVITY_LIMIT).flatMap((item): ChatToolActivity[] => {
     if (!isRecord(item)) return [];
@@ -73,6 +73,8 @@ export function sanitizeToolActivities(value: unknown): ChatToolActivity[] | und
     if (error) row.error = error;
     const note = shortText(item.note, TOOL_OUTPUT_LIMIT);
     if (note) row.note = note;
+    const reasoning = shortText(item.reasoning, reasoningLimit);
+    if (reasoning) row.reasoning = reasoning;
     const files = shortStrings(item.files, 50, 4096);
     if (files.length) row.files = files;
     const links = toolLinks(item.links);
@@ -275,7 +277,7 @@ export function safeThread(thread: ChatThread, nativeRuntime: boolean): ChatThre
       }
       if (message.citations !== undefined) safeMessage.citations = message.citations.slice(0, limits.citations);
       if (message.role === "assistant") {
-        const tools = sanitizeToolActivities(message.tools);
+        const tools = sanitizeToolActivities(message.tools, limits.reasoning);
         if (tools) safeMessage.tools = tools;
       }
       const metrics = sanitizeResponseMetrics(message.metrics);

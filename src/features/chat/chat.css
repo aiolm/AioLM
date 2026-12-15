@@ -900,6 +900,10 @@
   list-style: none;
 }
 
+.chat-tool-row > .chat-reasoning {
+  margin-bottom: 6px;
+}
+
 .chat-tool-note {
   margin-bottom: 6px;
 }
@@ -1863,8 +1867,8 @@ summary.chat-tool-row-head:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
-  padding: 0 10px 0 9px;
+  min-block-size: 32px;
+  padding: 4px 10px 4px 9px;
   border: 1px solid color-mix(in oklab, var(--ui-accent) 40%, var(--ui-border));
   border-radius: var(--ui-radius-pill, 999px);
   background: color-mix(in oklab, var(--ui-accent) 10%, transparent);
@@ -1872,8 +1876,11 @@ summary.chat-tool-row-head:focus-visible {
   font: inherit;
   font-size: 0.8125rem;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
 }
+
+.chat-tool-chip > svg { flex-shrink: 0; }
 
 .chat-tool-chip:hover:not(:disabled) { border-color: var(--ui-accent); }
 

@@ -50,6 +50,25 @@ describe("saved tool rows", () => {
     expect(saved.messages[1]?.tools).toEqual([row]);
   });
 
+  it("preserves per-row reasoning through normalization and safe persistence with native vs browser limits", () => {
+    const longReasoning = "r".repeat(20_000);
+    const thread = normalizeThread({
+      id: "t", title: "Tools", messages: [
+        { role: "assistant", content: "Done", tools: [
+          { ...row, reasoning: longReasoning },
+          { ...row, id: "call-2:b", reasoning: 123 },
+        ] },
+      ],
+    });
+    expect(thread?.messages[0]?.tools?.[0]?.reasoning).toBe(longReasoning);
+    expect(thread?.messages[0]?.tools?.[1]?.reasoning).toBeUndefined();
+
+    const nativeSaved = safeThread(thread!, true);
+    expect(nativeSaved.messages[0]?.tools?.[0]?.reasoning).toHaveLength(20_000);
+    const browserSaved = safeThread(thread!, false);
+    expect(browserSaved.messages[0]?.tools?.[0]?.reasoning).toHaveLength(16 * 1024);
+  });
+
   it("lists tool calls in the markdown export", () => {
     const markdown = formatConversationMarkdown("Tools", [
       { role: "assistant", content: "Answer", tools: [{ ...row, source: "builtin", status: "done", note: "Checking." } as never] },
