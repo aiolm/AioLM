@@ -21,6 +21,8 @@ export interface StreamUsage {
   prompt_tokens?: number;
   completion_tokens?: number;
   total_tokens?: number;
+  input_tokens?: number;
+  output_tokens?: number;
   prompt_tokens_details?: { cached_tokens?: number; [key: string]: unknown } | null;
   [key: string]: unknown;
 }

@@ -33,7 +33,7 @@ The response also shows these details:
 - **Preparation time:** time spent preparing the send before starting the chat
   request, including server wake-up and document retrieval.
 - **Request time:** elapsed client time from starting the chat request to its
-  completion or interruption; it updates on streamed events while active.
+  completion or interruption; it updates while active, including during prefill.
 - **Cached tokens:** the server-reported prompt tokens reused from cache.
 
 Prefill/Decode durations and rates use server phase measurements. Preparation and client
@@ -62,7 +62,7 @@ stopped before any output remains marked interrupted with its retry context.
 Retrying starts fresh measurements. A tool request keeps its measurements while
 awaiting approval or execution. Each follow-up request adds to the same response,
 whose rows then show the total across its requests, and a list of each request's
-own Prefill/Decode values opens below them. Token counts, phase durations,
+own Prefill/Decode and timing/cache values opens below them. Token counts, phase durations,
 preparation time, request time and cached tokens are summed; a phase rate divides
 the total tokens by the time each request's own rate implies; time to first token
 is the first request's. A total stays `—` when a completed request did not report

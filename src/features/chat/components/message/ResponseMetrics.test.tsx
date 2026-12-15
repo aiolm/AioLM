@@ -114,4 +114,31 @@ describe("response metrics", () => {
     expect(breakdown!.textContent).toContain("2,000.0 tok/s");
     expect(breakdown!.textContent).toContain("500.0 tok/s");
   });
+
+  it("shows per-request timing and cache details inside the breakdown after combined totals", () => {
+    const first: ResponseMetricsData = {
+      pp: { tokens: 1000, durationMs: 500, tokensPerSecond: 2000 },
+      tg: { tokens: 40, durationMs: 800, tokensPerSecond: 50 },
+      firstTokenMs: 120, preparationMs: 50, requestMs: 900, cachedTokens: 256,
+    };
+    const second: ResponseMetricsData = {
+      pp: { tokens: 200, durationMs: 400, tokensPerSecond: 500 },
+      tg: { tokens: 60, durationMs: 1200, tokensPerSecond: 50 },
+      firstTokenMs: 220, preparationMs: 0, requestMs: 1600, cachedTokens: 768,
+    };
+    render(<ResponseMetrics metrics={{ ...metrics, requests: [first, second] }} locale="en" />);
+    const panel = screen.getByRole("group", { name: "Response metrics" });
+    const combinedDetails = panel.querySelector(":scope > .chat-response-metrics-details")!;
+    const breakdown = panel.querySelector(":scope > details.chat-response-metrics-requests")!;
+    expect(Boolean(combinedDetails.compareDocumentPosition(breakdown) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+
+    const items = breakdown.querySelectorAll("ol > li");
+    expect(items).toHaveLength(2);
+    for (const value of ["0.12 s", "0.05 s", "0.90 s", "256 tok"]) {
+      expect(within(items[0] as HTMLElement).getByText(value)).toBeInTheDocument();
+    }
+    for (const value of ["0.22 s", "0.00 s", "1.60 s", "768 tok"]) {
+      expect(within(items[1] as HTMLElement).getByText(value)).toBeInTheDocument();
+    }
+  });
 });

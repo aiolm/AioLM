@@ -100,6 +100,27 @@ describe("response metrics", () => {
     ).tg).toEqual({ durationMs: Number.MIN_VALUE });
     expect(buildResponseMetrics(undefined, { predicted_n: 1, predicted_ms: Number.MIN_VALUE }).tg.tokensPerSecond).toBeUndefined();
   });
+
+  it("keeps cached prompt tokens in contextTokens when timings.prompt_n arrives without timings.cache_n, and supports input/output tokens", () => {
+    expect(buildResponseMetrics(
+      { prompt_tokens: 1000, completion_tokens: 80, prompt_tokens_details: { cached_tokens: 600 } },
+      { prompt_n: 400, predicted_n: 80 },
+    )).toEqual({
+      pp: { tokens: 400 }, tg: { tokens: 80 }, cachedTokens: 600, contextTokens: 1000,
+    });
+    expect(buildResponseMetrics(
+      undefined,
+      { prompt_n: 400, predicted_n: 80 },
+    )).toEqual({
+      pp: { tokens: 400 }, tg: { tokens: 80 }, contextTokens: 400,
+    });
+    expect(buildResponseMetrics(
+      { input_tokens: 320, output_tokens: 45 },
+      undefined,
+    )).toEqual({
+      pp: {}, tg: { tokens: 45 }, contextTokens: 320,
+    });
+  });
 });
 
 describe("persisted response metrics", () => {
@@ -126,6 +147,24 @@ describe("persisted response metrics", () => {
       expect(sanitizeResponseMetrics(value)).toBeUndefined();
     },
   );
+
+  it("retains valid promptEstimate values and discards invalid ones across builds and combines", () => {
+    const built = buildResponseMetrics({ prompt_tokens: 120 }, undefined, { promptEstimate: 100 });
+    expect(built.promptEstimate).toBe(100);
+    expect(buildResponseMetrics({ prompt_tokens: 120 }, undefined, { promptEstimate: -5 }).promptEstimate).toBeUndefined();
+    expect(buildResponseMetrics({ prompt_tokens: 120 }, undefined, { promptEstimate: 10.5 }).promptEstimate).toBeUndefined();
+    expect(sanitizeResponseMetrics({ pp: {}, tg: {}, contextTokens: 120, promptEstimate: 100 })).toEqual({
+      pp: {}, tg: {}, contextTokens: 120, promptEstimate: 100,
+    });
+    expect(sanitizeResponseMetrics({ pp: {}, tg: {}, contextTokens: 120, promptEstimate: -1 })).toEqual({
+      pp: {}, tg: {}, contextTokens: 120,
+    });
+    const combined = combineResponseMetrics([
+      { pp: {}, tg: {}, contextTokens: 100, promptEstimate: 90 },
+      { pp: {}, tg: {}, contextTokens: 250, promptEstimate: 210 },
+    ]);
+    expect(combined).toMatchObject({ contextTokens: 250, promptEstimate: 210 });
+  });
 });
 
 describe("reply metrics across tool-call requests", () => {
@@ -191,5 +230,43 @@ describe("reply metrics across tool-call requests", () => {
     expect(sanitizeResponseMetrics({ ...stored, requests: Array.from({ length: 65 }, () => toolRequest) })).toEqual(totals);
     expect(sanitizeResponseMetrics({ ...stored, requests: [{ ...toolRequest, requests: [answerRequest] }, answerRequest] })?.requests)
       .toEqual([toolRequest, answerRequest]);
+  });
+
+  it("preserves cachedTokens, contextTokens, and promptEstimate from completed rounds while current has not reported them", () => {
+    const completed: ResponseMetrics = {
+      pp: { tokens: 100, durationMs: 50, tokensPerSecond: 2000 },
+      tg: { tokens: 20, durationMs: 400, tokensPerSecond: 50 },
+      preparationMs: 100, firstTokenMs: 60, requestMs: 500,
+      cachedTokens: 400, contextTokens: 1200, promptEstimate: 1100,
+    };
+    const waiting: ResponseMetrics = { pp: {}, tg: {}, preparationMs: 0, requestMs: 150, promptEstimate: 1350 };
+    expect(combineResponseMetrics([completed], waiting)).toEqual({
+      pp: completed.pp,
+      tg: completed.tg,
+      preparationMs: 100,
+      firstTokenMs: 60,
+      requestMs: 650,
+      cachedTokens: 400,
+      contextTokens: 1200,
+      promptEstimate: 1350,
+      requests: [completed, waiting],
+    });
+    const withoutEstimate: ResponseMetrics = { pp: {}, tg: {}, preparationMs: 0, requestMs: 150 };
+    expect(combineResponseMetrics([completed], withoutEstimate)?.promptEstimate).toBe(1100);
+  });
+
+  it("keeps earlier phase rate intact when current has partial phase tokens without a rate", () => {
+    const completed: ResponseMetrics = {
+      pp: { tokens: 100, durationMs: 50, tokensPerSecond: 2000 },
+      tg: { tokens: 20, durationMs: 400, tokensPerSecond: 50 },
+    };
+    const tokenOne = combineResponseMetrics([completed], { pp: {}, tg: { tokens: 1, durationMs: 0 } });
+    expect(tokenOne?.tg).toEqual({ tokens: 21, durationMs: 400, tokensPerSecond: 50 });
+
+    const usageOnly = combineResponseMetrics([completed], { pp: {}, tg: { tokens: 5 } });
+    expect(usageOnly?.tg).toEqual({ tokens: 25, durationMs: 400, tokensPerSecond: 50 });
+
+    const settled = combineResponseMetrics([completed], { pp: {}, tg: { tokens: 10, durationMs: 100, tokensPerSecond: 100 } });
+    expect(settled?.tg).toEqual({ tokens: 30, durationMs: 500, tokensPerSecond: 60 });
   });
 });

@@ -16,6 +16,12 @@ export interface ResponseMetrics {
   /** The whole prompt in context, cached tokens included. */
   contextTokens?: number;
   /**
+   * AioLM's own estimate of the same prompt from its text. Beside
+   * `contextTokens` it says how the engine counts this conversation, so an
+   * estimate of a changed request can be scaled to the engine's count.
+   */
+  promptEstimate?: number;
+  /**
    * Each model request behind one reply, in order, when tool calls made it
    * take more than one. The fields above then hold their combined values.
    */
@@ -29,6 +35,7 @@ interface ObservedMetrics {
   preparationMs?: number;
   firstTokenMs?: number;
   requestMs?: number;
+  promptEstimate?: number;
 }
 
 function nonnegativeNumber(value: unknown): number | undefined {
@@ -63,19 +70,22 @@ export function buildResponseMetrics(
   observed: ObservedMetrics = {},
   serverMetrics?: StreamMetrics,
 ): ResponseMetrics {
-  const cachedTokens = tokenCount(timings?.cache_n) ?? tokenCount(usage?.prompt_tokens_details?.cached_tokens);
-  const promptTokens = tokenCount(usage?.prompt_tokens);
+  const nativeCacheTokens = tokenCount(timings?.cache_n);
+  const cachedTokens = nativeCacheTokens ?? tokenCount(usage?.prompt_tokens_details?.cached_tokens);
+  const promptTokens = tokenCount(usage?.prompt_tokens) ?? tokenCount(usage?.input_tokens);
   const nativePromptTokens = tokenCount(timings?.prompt_n);
   // llama.cpp splits the prompt into processed and cached parts; usage totals include both.
-  const contextTokens = nativePromptTokens !== undefined
-    ? nativePromptTokens + (tokenCount(timings?.cache_n) ?? 0) : promptTokens;
+  const contextTokens = nativePromptTokens !== undefined && nativeCacheTokens !== undefined
+    ? nativePromptTokens + nativeCacheTokens
+    : promptTokens ?? (nativePromptTokens !== undefined ? nativePromptTokens + (cachedTokens ?? 0) : undefined);
   // A prompt total alone cannot distinguish newly processed tokens from cache reuse.
   const uncachedTokens = promptTokens !== undefined && cachedTokens !== undefined && cachedTokens <= promptTokens
     ? promptTokens - cachedTokens : undefined;
   const preparationMs = nonnegativeNumber(observed.preparationMs);
   const firstTokenMs = nonnegativeNumber(observed.firstTokenMs);
   const requestMs = nonnegativeNumber(observed.requestMs);
-  const generationTokens = tokenCount(timings?.predicted_n) ?? tokenCount(usage?.completion_tokens);
+  const promptEstimate = tokenCount(observed.promptEstimate);
+  const generationTokens = tokenCount(timings?.predicted_n) ?? tokenCount(usage?.completion_tokens) ?? tokenCount(usage?.output_tokens);
   const nativeGenerationMs = nonnegativeNumber(timings?.predicted_ms);
   const serverGenerationMs = nonnegativeNumber(serverMetrics?.generation_time_ms);
   // vLLM measures first-to-last output, which contains N-1 decode intervals.
@@ -90,6 +100,7 @@ export function buildResponseMetrics(
     ...(requestMs !== undefined ? { requestMs } : {}),
     ...(cachedTokens !== undefined ? { cachedTokens } : {}),
     ...(contextTokens !== undefined ? { contextTokens } : {}),
+    ...(promptEstimate !== undefined ? { promptEstimate } : {}),
   };
 }
 
@@ -102,16 +113,36 @@ function sum(values: (number | undefined)[]): number | undefined {
   return total;
 }
 
-function combinePhase(phases: PhaseMetrics[]): PhaseMetrics {
-  const tokens = sum(phases.map(phase => phase.tokens));
-  const durationMs = sum(phases.map(phase => phase.durationMs));
+function phaseRateMs(phase: PhaseMetrics): number | undefined {
+  if (phase.tokens === 0) return 0;
+  return phase.tokens !== undefined && phase.tokensPerSecond !== undefined && phase.tokensPerSecond > 0
+    ? phase.tokens / phase.tokensPerSecond * 1000 : undefined;
+}
+
+function hasPhaseRate(phase: PhaseMetrics): boolean {
+  return phaseRateMs(phase) !== undefined;
+}
+
+function combinePhase(completedPhases: PhaseMetrics[], currentPhase?: PhaseMetrics): PhaseMetrics {
+  const tokens = sum([
+    ...completedPhases.map(phase => phase.tokens),
+    ...(currentPhase && currentPhase.tokens !== undefined ? [currentPhase.tokens] : []),
+  ]);
+  const durationMs = sum([
+    ...completedPhases.map(phase => phase.durationMs),
+    ...(currentPhase && currentPhase.durationMs !== undefined ? [currentPhase.durationMs] : []),
+  ]);
   // Each request's own rate defines its time, so a runtime that times N-1
-  // decode intervals is weighed the way it reported itself.
-  const rateMs = sum(phases.map(phase => phase.tokens === 0 ? 0
-    : phase.tokens !== undefined && phase.tokensPerSecond !== undefined && phase.tokensPerSecond > 0
-      ? phase.tokens / phase.tokensPerSecond * 1000 : undefined));
-  const tokensPerSecond = tokens !== undefined && rateMs !== undefined && rateMs > 0
-    ? nonnegativeNumber(tokens / rateMs * 1000) : undefined;
+  // decode intervals is weighed the way it reported itself. An in-progress
+  // request without a rate yet is left out so earlier rounds keep theirs.
+  const ratePhases = [
+    ...completedPhases,
+    ...(currentPhase && hasPhaseRate(currentPhase) ? [currentPhase] : []),
+  ];
+  const rateMs = sum(ratePhases.map(phaseRateMs));
+  const rateTokens = sum(ratePhases.map(phase => phase.tokens));
+  const tokensPerSecond = rateTokens !== undefined && rateMs !== undefined && rateMs > 0
+    ? nonnegativeNumber(rateTokens / rateMs * 1000) : undefined;
   return {
     ...(tokens !== undefined ? { tokens } : {}),
     ...(durationMs !== undefined ? { durationMs } : {}),
@@ -119,29 +150,29 @@ function combinePhase(phases: PhaseMetrics[]): PhaseMetrics {
   };
 }
 
-function isEmptyPhase(phase: PhaseMetrics): boolean {
-  return phase.tokens === undefined && phase.durationMs === undefined && phase.tokensPerSecond === undefined;
-}
-
 /**
  * Combines the model requests behind one reply. `completed` requests count
  * as they are, so a value a runtime never reported stays unknown in the
  * total. The `current` request may still be running or have been stopped:
- * a phase it has not reported anything for has not happened yet and is left
- * out, so earlier requests keep showing their totals.
+ * a field or rate it has not reported yet is left out so earlier requests
+ * keep showing their totals.
  */
 export function combineResponseMetrics(completed: ResponseMetrics[], current?: ResponseMetrics): ResponseMetrics | undefined {
   const requests = (current ? [...completed, current] : completed).map(({ requests: _nested, ...request }) => request);
   if (requests.length <= 1) return requests[0];
-  const phase = (stage: "pp" | "tg") => combinePhase([
-    ...completed.map(request => request[stage]),
-    ...(current && !isEmptyPhase(current[stage]) ? [current[stage]] : []),
-  ]);
+  const phase = (stage: "pp" | "tg") => combinePhase(completed.map(request => request[stage]), current?.[stage]);
   const first = requests[0]!;
   const last = requests[requests.length - 1]!;
-  const preparationMs = sum(requests.map(request => request.preparationMs));
-  const requestMs = sum(requests.map(request => request.requestMs));
-  const cachedTokens = sum(requests.map(request => request.cachedTokens));
+  const latestCompleted = completed[completed.length - 1];
+  const sumWithCurrent = (pick: (request: ResponseMetrics) => number | undefined) => sum([
+    ...completed.map(pick),
+    ...(current && pick(current) !== undefined ? [pick(current)] : []),
+  ]);
+  const preparationMs = sumWithCurrent(request => request.preparationMs);
+  const requestMs = sumWithCurrent(request => request.requestMs);
+  const cachedTokens = sumWithCurrent(request => request.cachedTokens);
+  const contextTokens = current ? (current.contextTokens ?? latestCompleted?.contextTokens) : last.contextTokens;
+  const promptEstimate = current ? (current.promptEstimate ?? latestCompleted?.promptEstimate) : last.promptEstimate;
   return {
     pp: phase("pp"),
     tg: phase("tg"),
@@ -151,7 +182,8 @@ export function combineResponseMetrics(completed: ResponseMetrics[], current?: R
     ...(requestMs !== undefined ? { requestMs } : {}),
     ...(cachedTokens !== undefined ? { cachedTokens } : {}),
     // The context is what the latest request held, not a sum.
-    ...(last.contextTokens !== undefined ? { contextTokens: last.contextTokens } : {}),
+    ...(contextTokens !== undefined ? { contextTokens } : {}),
+    ...(promptEstimate !== undefined ? { promptEstimate } : {}),
     requests,
   };
 }
@@ -174,7 +206,7 @@ function sanitizeRequest(record: Record<string, unknown>): ResponseMetrics | und
     const duration = nonnegativeNumber(record[key]);
     if (duration !== undefined) result[key] = duration;
   }
-  for (const key of ["cachedTokens", "contextTokens"] as const) {
+  for (const key of ["cachedTokens", "contextTokens", "promptEstimate"] as const) {
     const tokens = tokenCount(record[key]);
     if (tokens !== undefined) result[key] = tokens;
   }

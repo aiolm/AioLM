@@ -53,6 +53,24 @@ function StageRows({ metrics, locale }: { metrics: Pick<ResponseMetricsData, "pp
   );
 }
 
+function RequestDetails({ metrics, locale }: { metrics: ResponseMetricsData; locale: Locale }) {
+  const text = (key: ChatTextKey) => translate(locale, `chat.${key}`);
+  const items = [
+    metrics.firstTokenMs !== undefined ? { key: "firstToken", label: text("metricsFirstToken"), value: `${seconds(metrics.firstTokenMs, locale)} s` } : null,
+    metrics.preparationMs !== undefined ? { key: "preparation", label: text("metricsPreparation"), value: `${seconds(metrics.preparationMs, locale)} s` } : null,
+    metrics.requestMs !== undefined ? { key: "request", label: text("metricsRequest"), value: `${seconds(metrics.requestMs, locale)} s` } : null,
+    metrics.cachedTokens !== undefined ? { key: "cachedTokens", label: text("metricsCachedTokens"), value: `${formatMetric(metrics.cachedTokens, locale, 0)} tok` } : null,
+  ].filter((item): item is { key: string; label: string; value: string } => item !== null);
+  if (items.length === 0) return null;
+  return (
+    <dl className="chat-response-metrics-details">
+      {items.map((item) => (
+        <div key={item.key}><dt>{item.label}</dt><dd>{item.value}</dd></div>
+      ))}
+    </dl>
+  );
+}
+
 export default function ResponseMetrics({ metrics, locale, pending = false }: ResponseMetricsProps) {
   const text = (key: ChatTextKey) => translate(locale, `chat.${key}`);
   const hasMissingPhaseMeasurement = [metrics.pp, metrics.tg].some(values =>
@@ -61,22 +79,6 @@ export default function ResponseMetrics({ metrics, locale, pending = false }: Re
   return (
     <div className="chat-response-metrics" role="group" aria-label={text("metricsLabel")}>
       <StageRows metrics={metrics} locale={locale} />
-      {/* Tool calls split a reply into several requests: the rows above add
-          them up, and each one's own Prefill/Decode stays a click away. */}
-      {requests && (
-        <details className="chat-response-metrics-requests">
-          <summary>{responseMetricRequestsCopy[locale].replace("{count}", String(requests.length))}</summary>
-          <ol>
-            {requests.map((request, index) => (
-              <li key={index}>
-                <span className="chat-response-metrics-request-label">{responseMetricRequestCopy[locale].replace("{index}", String(index + 1))}</span>
-                <StageRows metrics={request} locale={locale} />
-              </li>
-            ))}
-          </ol>
-        </details>
-      )}
-      {hasMissingPhaseMeasurement && !pending && <div className="chat-response-metrics-unavailable">{responseMetricUnavailableCopy[locale]}</div>}
       {/* Shown outright rather than behind a disclosure: laid out in one strip
           these four numbers cost a single line, which is less than the control
           that used to hide them, and they are what a run is judged on. */}
@@ -86,6 +88,23 @@ export default function ResponseMetrics({ metrics, locale, pending = false }: Re
         <div><dt>{text("metricsRequest")}</dt><dd>{seconds(metrics.requestMs, locale)} s</dd></div>
         <div><dt>{text("metricsCachedTokens")}</dt><dd>{formatMetric(metrics.cachedTokens, locale, 0)} tok</dd></div>
       </dl>
+      {hasMissingPhaseMeasurement && !pending && <div className="chat-response-metrics-unavailable">{responseMetricUnavailableCopy[locale]}</div>}
+      {/* Tool calls split a reply into several requests: the rows above add
+          them up, and each one's own measurements stay a click away. */}
+      {requests && (
+        <details className="chat-response-metrics-requests">
+          <summary>{responseMetricRequestsCopy[locale].replace("{count}", String(requests.length))}</summary>
+          <ol>
+            {requests.map((request, index) => (
+              <li key={index}>
+                <span className="chat-response-metrics-request-label">{responseMetricRequestCopy[locale].replace("{index}", String(index + 1))}</span>
+                <StageRows metrics={request} locale={locale} />
+                <RequestDetails metrics={request} locale={locale} />
+              </li>
+            ))}
+          </ol>
+        </details>
+      )}
     </div>
   );
 }

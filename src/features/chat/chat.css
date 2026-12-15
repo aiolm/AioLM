@@ -1247,8 +1247,16 @@ summary.chat-tool-row-head:focus-visible {
 }
 
 .chat-response-metrics-requests > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   cursor: pointer;
   user-select: none;
+}
+
+.chat-response-metrics-requests > summary::after {
+  float: none;
+  margin-inline-start: 0;
 }
 
 .chat-response-metrics-requests > summary:focus-visible {
@@ -1258,8 +1266,8 @@ summary.chat-tool-row-head:focus-visible {
 
 .chat-response-metrics-requests > ol {
   display: grid;
-  gap: 2px;
-  margin: 2px 0 0;
+  gap: 4px;
+  margin: 4px 0 0;
   padding-inline-start: 12px;
   list-style: none;
 }
@@ -1267,7 +1275,8 @@ summary.chat-tool-row-head:focus-visible {
 .chat-response-metrics-requests > ol > li {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 10px;
+  align-items: baseline;
+  gap: 2px 10px;
   min-width: 0;
 }
 
