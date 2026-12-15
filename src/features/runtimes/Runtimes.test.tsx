@@ -1039,6 +1039,49 @@ describe('neutral inference engine inventory', () => {
     expect(cfg).toEqual(before); expect(updateConfig).not.toHaveBeenCalled();
   });
 
+  it('reloads config when connecting an automatic runtime replaces an existing runtime', async () => {
+    const candidate: runtimeAuto.RuntimeCandidate = {
+      id: 'synthetic-discovery', source: 'local_process', display_name: 'Unfamiliar executable', entrypoint_path: '/synthetic/service',
+      command: { program: '/synthetic/service', args: [], argv_source: 'os_arguments' },
+      endpoints: [{ host: '127.0.0.1', port: 43122 }], entrypoint_kind: 'native', state: 'needs_configuration', reasons: [],
+    };
+    const prepared: runtimeAuto.PreparedRuntimeConnection = {
+      kind: 'attached', candidate, models: [{ id: 'synthetic-model', name: 'Model A' }], base_url: 'http://127.0.0.1:43122/v1',
+      plan: 'synthetic-opaque-token', detail: 'Synthetic discovery evidence',
+    };
+    const loadConfig = vi.fn(async () => undefined);
+    const localStore = { ...store, cfg: structuredClone(testConfig), loadConfig } as unknown as AppStore;
+    vi.mocked(runtimeAuto.runtimeAutoDiscover).mockResolvedValueOnce({ candidates: [candidate], warnings: [], truncated: false });
+    vi.mocked(runtimeAuto.runtimeAutoInspect).mockResolvedValueOnce(prepared);
+    vi.mocked(runtimeAuto.runtimeAutoConnect).mockResolvedValueOnce({
+      engine_id: 'custom.synthetic', runtime_id: 'build-1', display_name: 'Synthetic',
+      mode: 'attached', checks: ['model-list'], replaced: [],
+    });
+
+    const first = render(panel({ store: localStore }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add inference engine' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Find running engines' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Connect' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    await screen.findByRole('group', { name: 'Synthetic · build-1 is registered' });
+    expect(loadConfig).not.toHaveBeenCalled();
+    first.unmount();
+
+    vi.mocked(runtimeAuto.runtimeAutoDiscover).mockResolvedValueOnce({ candidates: [candidate], warnings: [], truncated: false });
+    vi.mocked(runtimeAuto.runtimeAutoInspect).mockResolvedValueOnce(prepared);
+    vi.mocked(runtimeAuto.runtimeAutoConnect).mockResolvedValueOnce({
+      engine_id: 'custom.synthetic', runtime_id: 'build-2', display_name: 'Synthetic',
+      mode: 'attached', checks: ['model-list'], replaced: ['connection-old'],
+    });
+    render(panel({ store: localStore }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add inference engine' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Find running engines' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Connect' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
+    await screen.findByRole('group', { name: 'Synthetic · build-2 is registered' });
+    await waitFor(() => expect(loadConfig).toHaveBeenCalledOnce());
+  });
+
   it('filters to a registered fourth engine, opens its own runtimes and returns focus to it in the kept search', async () => {
     mocked.providerCatalog.mockResolvedValue([...BUILTINS, SYNTHETIC]);
     mocked.providerRuntimes.mockResolvedValue([SYNTHETIC_RUNTIME]);

@@ -240,7 +240,11 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, on
             {(rt.runtimeBusy || providerBusy || manifestBusy || wizardBusy) && <p>{autoCopy.operationLocked}</p>}
           </FeedbackBanner>}
           <AutomaticRuntimeConnection key={`auto-${wizardKey}`} titleRef={wizardHeading} locked={rt.serverRunning || rt.runtimeBusy || providerBusy || manifestBusy || wizardBusy}
-            onConnected={result => { notifyRuntimeInventoryChanged(); onRegistered(result.engine_id, result); }} onBusyChange={setAutoBusy} />
+            onConnected={result => {
+              if (result.replaced?.length) void store.loadConfig();
+              notifyRuntimeInventoryChanged();
+              onRegistered(result.engine_id, result);
+            }} onBusyChange={setAutoBusy} />
           <details className="runtime-advanced">
             <summary>{copy.advancedManual}</summary>
             <div className="runtime-advanced__body">
