@@ -43,7 +43,12 @@ fn entries(folder: &Path) -> Vec<(String, PathBuf, bool)> {
                 return None;
             }
             let path = entry.path();
-            Some((name, path.clone(), path.is_dir()))
+            let metadata = fs::symlink_metadata(&path).ok()?;
+            let file_type = metadata.file_type();
+            if file_type.is_symlink() || (!file_type.is_dir() && !file_type.is_file()) {
+                return None;
+            }
+            Some((name, path, file_type.is_dir()))
         })
         .collect();
     entries.sort_by(|left, right| left.0.cmp(&right.0));
@@ -52,16 +57,26 @@ fn entries(folder: &Path) -> Vec<(String, PathBuf, bool)> {
 
 fn count_files(folder: &Path, budget: &mut usize) -> usize {
     let mut count = 0;
-    for (_, path, is_dir) in entries(folder) {
+    let mut stack: Vec<(PathBuf, bool)> = entries(folder)
+        .into_iter()
+        .rev()
+        .map(|(_, path, is_dir)| (path, is_dir))
+        .collect();
+    while let Some((path, is_dir)) = stack.pop() {
         if *budget == 0 {
             break;
         }
         *budget -= 1;
-        count += if is_dir {
-            count_files(&path, budget)
+        if is_dir {
+            stack.extend(
+                entries(&path)
+                    .into_iter()
+                    .rev()
+                    .map(|(_, child, child_is_dir)| (child, child_is_dir)),
+            );
         } else {
-            1
-        };
+            count += 1;
+        }
     }
     count
 }
@@ -121,28 +136,35 @@ fn relative(path: &str) -> Result<PathBuf, AppError> {
 }
 
 fn listing(root: &Path, folder: &Path) -> String {
-    fn walk(root: &Path, folder: &Path, lines: &mut Vec<String>, budget: &mut usize) {
-        for (_, path, is_dir) in entries(folder) {
-            if *budget == 0 {
-                return;
-            }
-            *budget -= 1;
-            let shown = path
-                .strip_prefix(root)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .replace('\\', "/");
-            if is_dir {
-                lines.push(format!("{shown}/"));
-                walk(root, &path, lines, budget);
-            } else {
-                lines.push(shown);
-            }
-        }
-    }
     let mut lines = Vec::new();
     let mut budget = MAX_VISITED;
-    walk(root, folder, &mut lines, &mut budget);
+    let mut stack: Vec<(PathBuf, bool)> = entries(folder)
+        .into_iter()
+        .rev()
+        .map(|(_, path, is_dir)| (path, is_dir))
+        .collect();
+    while let Some((path, is_dir)) = stack.pop() {
+        if budget == 0 {
+            break;
+        }
+        budget -= 1;
+        let shown = path
+            .strip_prefix(root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        if is_dir {
+            lines.push(format!("{shown}/"));
+            stack.extend(
+                entries(&path)
+                    .into_iter()
+                    .rev()
+                    .map(|(_, child, child_is_dir)| (child, child_is_dir)),
+            );
+        } else {
+            lines.push(shown);
+        }
+    }
     if lines.is_empty() {
         return "(empty folder)\n".to_owned();
     }
@@ -275,6 +297,42 @@ mod tests {
         )
         .unwrap();
         assert!(read(&folder, "leak.md", None, None).is_err());
+        cleanup(&folder);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_to_external_targets_and_cycles_are_omitted_from_summary_and_listing() {
+        let folder = skill();
+        let outside_dir = folder.parent().unwrap().join("outside-dir");
+        fs::create_dir_all(&outside_dir).unwrap();
+        fs::write(outside_dir.join("hidden.txt"), "secret").unwrap();
+        std::os::unix::fs::symlink(
+            folder.parent().unwrap().join("secret.txt"),
+            folder.join("leak.md"),
+        )
+        .unwrap();
+        std::os::unix::fs::symlink(&outside_dir, folder.join("escape")).unwrap();
+        std::os::unix::fs::symlink(&folder, folder.join("loop")).unwrap();
+
+        assert_eq!(summary(&folder), vec!["guides/ (2 files)", "template.html"]);
+        assert_eq!(
+            read(&folder, "", None, None).unwrap(),
+            "SKILL.md\nguides/\nguides/css/\nguides/css/grid.md\nguides/index.md\ntemplate.html\n"
+        );
+        cleanup(&folder);
+    }
+
+    #[test]
+    fn iterative_listing_and_count_preserve_preorder_across_nested_folders() {
+        let folder = skill();
+        fs::create_dir_all(folder.join("guides/deep/nested")).unwrap();
+        fs::write(folder.join("guides/deep/nested/doc.md"), "doc").unwrap();
+        assert_eq!(summary(&folder), vec!["guides/ (3 files)", "template.html"]);
+        assert_eq!(
+            read(&folder, "guides", None, None).unwrap(),
+            "guides/css/\nguides/css/grid.md\nguides/deep/\nguides/deep/nested/\nguides/deep/nested/doc.md\nguides/index.md\n"
+        );
         cleanup(&folder);
     }
 }
