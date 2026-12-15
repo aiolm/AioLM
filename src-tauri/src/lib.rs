@@ -373,6 +373,8 @@ pub fn run() {
             commands::chat_tools::chat_workspace_forget,
             commands::chat_tools::chat_export_markdown,
             commands::chat_tools::chat_tool_call,
+            commands::chat_tools::chat_undo_preview,
+            commands::chat_tools::chat_undo,
             commands::chat_tools::chat_web_settings,
             commands::chat_tools::chat_web_update_settings,
             commands::chat_tools::chat_web_set_key,

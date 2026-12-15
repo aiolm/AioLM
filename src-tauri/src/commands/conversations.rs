@@ -47,5 +47,10 @@ pub(crate) async fn conversations_import(threads: Vec<Value>) -> Result<usize, A
 
 #[tauri::command]
 pub(crate) async fn conversations_clear() -> Result<(), AppError> {
-    in_store(conversations::clear).await
+    in_store(|root| {
+        conversations::clear(root)?;
+        crate::chat_tools::checkpoints::store()?.clear()?;
+        crate::chat_tools::access::store()?.clear_threads()
+    })
+    .await
 }

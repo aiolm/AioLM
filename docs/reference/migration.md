@@ -21,6 +21,7 @@ AioLM keeps its data in one folder: `.aiolm` in your home folder (`%USERPROFILE%
 | `benchmarks` | Benchmark history, model identities and download receipts |
 | `cli` | CLI server state and log |
 | `conversations` | Conversations: one folder each, with `thread.json` and its images in `attachments` |
+| `chat-checkpoints` | Copies of files a chat reply changed, kept so the reply can be undone; one folder per conversation |
 | `downloads` | Transient downloads |
 
 Some data lives outside this folder:

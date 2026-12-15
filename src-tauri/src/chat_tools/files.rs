@@ -309,7 +309,7 @@ pub(crate) struct WriteReport {
 
 /// Replace `path` with `content` through a temporary file in the same folder,
 /// so a failed write never leaves half a file behind.
-fn write_atomically(path: &Path, content: &[u8]) -> Result<(), AppError> {
+pub(crate) fn write_atomically(path: &Path, content: &[u8]) -> Result<(), AppError> {
     let parent = path
         .parent()
         .ok_or_else(|| AppError::validation("path has no parent folder"))?;

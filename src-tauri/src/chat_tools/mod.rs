@@ -9,7 +9,10 @@
 //! runs, so a compromised page cannot approve on the user's behalf. The user
 //! may also keep allowing calls like it for the rest of the conversation
 //! ([`session_rules`]); that, too, is granted only through the native prompt.
+//! Writes and edits made during a reply are recorded so the reply can be
+//! undone ([`checkpoints`]).
 pub(crate) mod access;
+pub(crate) mod checkpoints;
 mod command;
 pub(crate) mod files;
 pub(crate) mod paths;
@@ -222,13 +225,22 @@ pub(crate) struct Approval {
     pub(crate) keep: bool,
 }
 
+/// Which reply a call belongs to, so its writes can be undone with the reply.
+#[derive(Clone, Copy)]
+pub(crate) struct Reply<'a> {
+    pub(crate) checkpoints: &'static checkpoints::Checkpoints,
+    pub(crate) turn: &'a str,
+}
+
 /// Run one model tool call for `thread`. A call that needs approval still
 /// asks natively before it runs, unless a rule the user kept covers it.
+/// With `turn`, writes and edits are recorded for undo under that reply.
 pub(crate) async fn call<F, Fut>(
     thread: &str,
     name: &str,
     arguments: Value,
     call_id: &str,
+    turn: Option<&str>,
     approval: Approval,
     confirm: F,
 ) -> Result<ToolOutcome, AppError>
@@ -236,24 +248,34 @@ where
     F: FnOnce(String) -> Fut,
     Fut: std::future::Future<Output = Result<bool, String>>,
 {
+    let reply = match turn {
+        Some(turn) => Some(Reply {
+            checkpoints: checkpoints::store()?,
+            turn,
+        }),
+        None => None,
+    };
     call_in(
         access::store()?,
         thread,
         name,
         arguments,
         call_id,
+        reply,
         approval,
         confirm,
     )
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn call_in<F, Fut>(
     store: &access::AccessStore,
     thread: &str,
     name: &str,
     arguments: Value,
     call_id: &str,
+    reply: Option<Reply<'_>>,
     approval: Approval,
     confirm: F,
 ) -> Result<ToolOutcome, AppError>
@@ -322,7 +344,8 @@ where
             store.rules().add(thread, rule);
         }
     }
-    execute(tool, &arguments, resolved.path, &mut cancel).await
+    let undo = reply.map(|reply| (thread, reply));
+    execute(tool, &arguments, resolved.path, undo, &mut cancel).await
 }
 
 async fn blocking<T: Send + 'static>(
@@ -333,10 +356,36 @@ async fn blocking<T: Send + 'static>(
         .map_err(|error| AppError::internal(format!("tool task failed: {error}")))?
 }
 
+/// Keep a copy of `path` for undo before a write changes it. Without a copy
+/// the write does not happen, so a reply never changes what it cannot undo.
+async fn before_write(
+    undo: Option<(&str, Reply<'_>)>,
+    path: &std::path::Path,
+) -> Result<(), AppError> {
+    let Some((thread, reply)) = undo else {
+        return Ok(());
+    };
+    let (thread, turn, path) = (thread.to_owned(), reply.turn.to_owned(), path.to_owned());
+    let checkpoints = reply.checkpoints;
+    blocking(move || checkpoints.before_change(&thread, &turn, &path)).await
+}
+
+/// Note what a write left in `path`. The write already happened, so a
+/// failure here only means undo will leave this file alone.
+async fn after_write(undo: Option<(&str, Reply<'_>)>, path: &std::path::Path) {
+    let Some((thread, reply)) = undo else {
+        return;
+    };
+    let (thread, turn, path) = (thread.to_owned(), reply.turn.to_owned(), path.to_owned());
+    let checkpoints = reply.checkpoints;
+    let _ = blocking(move || checkpoints.after_change(&thread, &turn, &path)).await;
+}
+
 async fn execute(
     tool: Tool,
     arguments: &Value,
     path: PathBuf,
+    undo: Option<(&str, Reply<'_>)>,
     cancel: &mut crate::mcp::CallCancel,
 ) -> Result<ToolOutcome, AppError> {
     let shown = paths::display(&path);
@@ -367,8 +416,10 @@ async fn execute(
         }
         Tool::WriteFile => {
             let content = required(arguments, "content")?.to_owned();
+            before_write(undo, &path).await?;
             let target = path.clone();
             let report = blocking(move || files::write_file(&target, &content)).await?;
+            after_write(undo, &path).await;
             Ok(ToolOutcome::Done {
                 content: format!(
                     "{} {shown} ({} bytes).",
@@ -394,9 +445,11 @@ async fn execute(
                 .get("replace_all")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
+            before_write(undo, &path).await?;
             let target = path.clone();
             let count =
                 blocking(move || files::edit_file(&target, &old, &new, replace_all)).await?;
+            after_write(undo, &path).await;
             Ok(ToolOutcome::Done {
                 content: format!("Edited {shown}: replaced {count} occurrence(s)."),
                 files: vec![shown],
@@ -467,6 +520,7 @@ mod tests {
         home: PathBuf,
         folder: PathBuf,
         store: access::AccessStore,
+        checkpoints: &'static checkpoints::Checkpoints,
     }
 
     impl Fixture {
@@ -478,11 +532,20 @@ mod tests {
             let store = access::AccessStore::open(home.clone());
             let project = store.add_project(&folder).unwrap();
             store.start_in_project("t", &project.id).unwrap();
+            let checkpoints = Box::leak(Box::new(checkpoints::Checkpoints::open(&home)));
             Self {
                 home,
                 folder,
                 store,
+                checkpoints,
             }
+        }
+
+        fn reply(&self) -> Option<Reply<'static>> {
+            Some(Reply {
+                checkpoints: self.checkpoints,
+                turn: "r1",
+            })
         }
 
         async fn call(
@@ -496,7 +559,7 @@ mod tests {
                 confirmed,
                 keep: false,
             };
-            call_in(&self.store, "t", name, arguments, &uuid::Uuid::new_v4().to_string(), approval, |_| async move {
+            call_in(&self.store, "t", name, arguments, &uuid::Uuid::new_v4().to_string(), self.reply(), approval, |_| async move {
                 answer.ok_or_else(|| "this call must not ask natively".to_owned())
             })
             .await
@@ -522,6 +585,7 @@ mod tests {
                 name,
                 arguments,
                 &uuid::Uuid::new_v4().to_string(),
+                self.reply(),
                 approval,
                 |description| async move {
                     *seen.lock().unwrap() = description;
@@ -706,6 +770,7 @@ mod tests {
             "aiolm_read_file",
             read("b.md"),
             "x",
+            None,
             Approval::default(),
             |_| async { Err::<bool, String>("must not ask".to_owned()) },
         )
@@ -801,6 +866,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_reply_s_writes_and_edits_can_be_undone() {
+        let fixture = Fixture::new();
+        fixture.store.set_mode("t", AccessMode::Workspace).unwrap();
+        std::fs::write(fixture.folder.join("a.txt"), "one\n").unwrap();
+        fixture
+            .call(
+                "aiolm_edit_file",
+                json!({"path": "a.txt", "old_string": "one", "new_string": "two"}),
+                false,
+                None,
+            )
+            .await
+            .unwrap();
+        fixture
+            .call(
+                "aiolm_write_file",
+                json!({"path": "made.txt", "content": "new"}),
+                false,
+                None,
+            )
+            .await
+            .unwrap();
+        // A failed edit changes nothing, so it adds nothing to undo.
+        assert!(fixture
+            .call(
+                "aiolm_edit_file",
+                json!({"path": "a.txt", "old_string": "absent", "new_string": "x"}),
+                false,
+                None,
+            )
+            .await
+            .is_err());
+        let preview = fixture.checkpoints.preview("t", "r1").unwrap();
+        assert_eq!(preview.len(), 2);
+        fixture.checkpoints.undo("t", "r1", false).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(fixture.folder.join("a.txt")).unwrap(),
+            "one\n"
+        );
+        assert!(!fixture.folder.join("made.txt").exists());
+    }
+
+    #[tokio::test]
     async fn full_mode_runs_outside_the_folder_without_asking() {
         let fixture = Fixture::new();
         fixture.store.set_mode("t", AccessMode::Full).unwrap();
@@ -828,6 +936,7 @@ mod tests {
             "aiolm_list_directory",
             json!({}),
             &uuid::Uuid::new_v4().to_string(),
+            None,
             Approval::default(),
             |_| async { Err::<bool, String>("must not ask".to_owned()) },
         )

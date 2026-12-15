@@ -640,6 +640,22 @@ impl AccessStore {
         }
         Ok(())
     }
+
+    /// Erase all conversation folder links, access modes, and kept approvals.
+    /// Registered projects and their folders stay intact.
+    pub(crate) fn clear_threads(&self) -> Result<(), AppError> {
+        self.rules.clear();
+        self.full
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clear();
+        let mut state = self.lock();
+        if !state.threads.is_empty() {
+            state.threads.clear();
+            self.save(&state)?;
+        }
+        Ok(())
+    }
 }
 
 /// The app's store, opened on first use so an unused chat costs nothing.
@@ -955,6 +971,41 @@ mod tests {
         assert!(mine.join("note.txt").is_file());
         assert!(store.workspace("thread-4").unwrap().is_none());
         assert_eq!(store.projects().len(), 1, "the project stays");
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn clearing_threads_drops_all_thread_state_on_disk_and_in_memory_while_keeping_projects() {
+        let home = home();
+        let mine = folder(&home, "mine");
+        std::fs::write(mine.join("note.txt"), b"keep").unwrap();
+        let store = AccessStore::open(home.clone());
+        let project = store.add_project(&mine).unwrap();
+        store.start_in_project("thread-a", &project.id).unwrap();
+        store.set_mode("thread-a", AccessMode::Workspace).unwrap();
+        store.set_mode("thread-b", AccessMode::Full).unwrap();
+        store.rules().add(
+            "thread-a",
+            super::super::session_rules::Rule::ReadFolder(mine.canonicalize().unwrap()),
+        );
+
+        store.clear_threads().unwrap();
+
+        assert!(store.workspace("thread-a").unwrap().is_none());
+        assert_eq!(store.mode("thread-b").unwrap(), AccessMode::Ask);
+        assert!(!store.rules().allows(
+            "thread-a",
+            &super::super::session_rules::Call {
+                access: Access::Read,
+                target: &mine.join("note.txt").canonicalize().unwrap(),
+                inside: false,
+                command: None,
+            }
+        ));
+        let reopened = AccessStore::open(home.clone());
+        assert!(reopened.workspace("thread-a").unwrap().is_none());
+        assert_eq!(reopened.projects().len(), 1);
+        assert!(mine.join("note.txt").is_file());
         std::fs::remove_dir_all(home).unwrap();
     }
 }

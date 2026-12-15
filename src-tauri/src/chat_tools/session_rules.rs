@@ -253,6 +253,10 @@ impl SessionRules {
     pub(crate) fn forget(&self, thread: &str) {
         self.lock().remove(thread);
     }
+
+    pub(crate) fn clear(&self) {
+        self.lock().clear();
+    }
 }
 
 #[cfg(test)]

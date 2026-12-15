@@ -2,7 +2,7 @@
 //!
 //! A running call stops through `mcp_cancel_tool_call` with the same call id:
 //! built-in tools share the MCP call registry and its shutdown sweep.
-use crate::chat_tools::{self, access, access::AccessMode};
+use crate::chat_tools::{self, access, access::AccessMode, checkpoints};
 use crate::error::AppError;
 use crate::web_tools;
 
@@ -207,13 +207,21 @@ pub(crate) async fn chat_workspace_set_mode(
         .ok_or_else(|| AppError::internal("the project was lost"))
 }
 
-/// A deleted conversation forgets its project and mode; the folder is untouched.
+/// A deleted conversation forgets its project, mode and undo records; the
+/// folder and its files are untouched.
 #[tauri::command]
 pub(crate) async fn chat_workspace_forget(thread_id: String) -> Result<(), AppError> {
     let store = access::store()?;
-    blocking_task(move || store.forget(&thread_id)).await
+    let undo = checkpoints::store()?;
+    blocking_task(move || {
+        undo.forget(&thread_id);
+        store.forget(&thread_id)
+    })
+    .await
 }
 
+/// Run one built-in tool call. With `turn_id`, the reply's writes and edits
+/// are recorded so the reply can be undone.
 #[tauri::command]
 pub(crate) async fn chat_tool_call(
     thread_id: String,
@@ -222,12 +230,14 @@ pub(crate) async fn chat_tool_call(
     call_id: String,
     confirmed: bool,
     keep: Option<bool>,
+    turn_id: Option<String>,
 ) -> Result<chat_tools::ToolOutcome, AppError> {
     chat_tools::call(
         &thread_id,
         &name,
         arguments,
         &call_id,
+        turn_id.as_deref(),
         chat_tools::Approval {
             confirmed,
             keep: keep.unwrap_or(false),
@@ -237,6 +247,40 @@ pub(crate) async fn chat_tool_call(
         },
     )
     .await
+}
+
+/// The files undoing a reply would put back, and where each stands now.
+#[tauri::command]
+pub(crate) async fn chat_undo_preview(
+    thread_id: String,
+    turn_id: String,
+) -> Result<Vec<checkpoints::UndoFile>, AppError> {
+    let undo = checkpoints::store()?;
+    blocking_task(move || undo.preview(&thread_id, &turn_id)).await
+}
+
+/// Undo the file changes of a reply and every later one, after a native
+/// prompt that names the files. A file changed since the chat wrote it is
+/// replaced only with `overwrite_changed`.
+#[tauri::command]
+pub(crate) async fn chat_undo(
+    thread_id: String,
+    turn_id: String,
+    overwrite_changed: bool,
+) -> Result<checkpoints::UndoReport, AppError> {
+    let undo = checkpoints::store()?;
+    let files = {
+        let (thread_id, turn_id) = (thread_id.clone(), turn_id.clone());
+        blocking_task(move || undo.preview(&thread_id, &turn_id)).await?
+    };
+    let description = checkpoints::confirm_text(&files, overwrite_changed);
+    let approved = crate::native_confirm::confirm("Undo file changes", &description)
+        .await
+        .map_err(AppError::unavailable)?;
+    if !approved {
+        return Err(AppError::denied("the undo was declined"));
+    }
+    blocking_task(move || undo.undo(&thread_id, &turn_id, overwrite_changed)).await
 }
 
 /// Whether web search is on, the provider and which providers have a key.
