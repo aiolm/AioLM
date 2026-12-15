@@ -1,5 +1,5 @@
 import StableLabel from "@/shared/components/display/StableLabel";
-import { memo, useLayoutEffect, useMemo, useSyncExternalStore, type ComponentProps, type ReactNode, type RefObject } from "react";
+import { Fragment, memo, useLayoutEffect, useMemo, useSyncExternalStore, type ComponentProps, type ReactNode, type RefObject } from "react";
 import type * as api from "@/shared/api/types";
 import type { ChatHistoryMessage } from "@/shared/api/types/conversations";
 import type { ChatPhase } from "../../lib/send/chatSendTypes";
@@ -7,6 +7,7 @@ import type { ChatTextKey } from "@/shared/i18n/chatI18n";
 import type { Locale } from "@/shared/i18n/i18nCatalog";
 import { normalizeDisplayText } from "@/shared/lib/displayPaths";
 import MessageBubble from "../message/MessageBubble";
+import ContextSummaryDivider from "../message/ContextSummaryDivider";
 import EmptyState from "@/shared/components/display/EmptyState";
 import FeedbackBanner from "@/shared/components/feedback/FeedbackBanner";
 import RuntimeFailureDetails from "@/shared/components/feedback/RuntimeFailureDetails";
@@ -208,9 +209,13 @@ function ChatMessageLog({
               onContinue: isLast ? onContinue : undefined,
               regenerateDisabled,
             };
-            return isLast && message.role === "assistant" && streamingDraftStore
-              ? <StreamingMessageBubble key={`${message.role}-${index}`} {...bubbleProps} store={streamingDraftStore} onDraftRendered={onDraftRendered} />
-              : <MessageBubble key={`${message.role}-${index}`} {...bubbleProps} />;
+            const bubble = isLast && message.role === "assistant" && streamingDraftStore
+              ? <StreamingMessageBubble {...bubbleProps} store={streamingDraftStore} onDraftRendered={onDraftRendered} />
+              : <MessageBubble {...bubbleProps} />;
+            return <Fragment key={`${message.role}-${index}`}>
+              {bubble}
+              {message.contextSummary && <ContextSummaryDivider summary={message.contextSummary} locale={locale} />}
+            </Fragment>;
           })}
 
           {hasFailureDetails && !showsEmptyState && (

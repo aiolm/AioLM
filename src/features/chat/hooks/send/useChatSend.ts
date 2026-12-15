@@ -18,9 +18,13 @@ import { canPrepareAttachment } from '../../lib/composer/mediaPreprocessing';
 import { toolSource, useChatToolRunner } from "./useChatToolRunner";
 import { useChatStreamingDraft } from "./useChatStreamingDraft";
 import { createHistoryConversionCache, type HistoryConversionCache } from "../../lib/history/chatHistoryConversion";
-import { buildTurnRequest, prepareTurnMedia, prepareTurnSkills, retrieveTurnDocuments } from "../../lib/send/chatTurnPreparation";
-import { buildCompactionRequest } from "../../lib/send/chatCompaction";
+import { buildTurnRequest, prepareTurnMedia, prepareTurnSkills, retrieveTurnDocuments, summarizeTurnHistory, withContextSummary } from "../../lib/send/chatTurnPreparation";
+import { buildCompactionRequest, latestToolRound, pruneToolResults, summarizedHistory } from "../../lib/send/chatCompaction";
+import { contextOverflow, learnContextLimit, resolveContextLimit, SUMMARY_THRESHOLD, type ContextTarget } from "../../lib/context/contextLimit";
+import { previousPromptCount, requestScale, silentCutSize, withoutContextCount } from "../../lib/context/contextUsage";
+import { estimateRequestTokens } from "../../lib/chatUtils";
 import { chatComposerPaletteCopy } from "../../copy/chatComposerPaletteCopy";
+import { chatContextCopy, fillContextCopy } from "../../copy/chatContextCopy";
 import type { ChatTurnSnapshot, UseChatSendOptions } from "../../lib/send/chatSendOptions";
 import { useChatRetryState } from "./useChatRetryState";
 
@@ -70,7 +74,7 @@ function reportChatTelemetry(
 // bubble alone. The draft flushes into `msgs` once per stream (completion, tool
 // call, or error), with pending animation frames cancelled at each transition.
 export function useChatSend({
-  store, effectiveConfig, modelProfile, engine, embeddingTarget, mediaPreprocessing, sessionId = "default", preferences, webTools: webToolsOn = false, fileTools: fileToolsOn = false, baseUrl, apiKey, model, activeThread, msgs, setMsgs,
+  store, effectiveConfig, modelProfile, engine, engineInstance, embeddingTarget, mediaPreprocessing, sessionId = "default", preferences, webTools: webToolsOn = false, fileTools: fileToolsOn = false, baseUrl, apiKey, model, activeThread, msgs, setMsgs,
   input, setInput, attachments, documents, setAttachments, setDocuments,
   mcpEntryByFunctionName, mcpDefinitions, atBottomRef, phase, setPhase,
   selectedSkillIds = [], onSkillsAccepted, onQueuedNotSent, locale = "en",
@@ -80,8 +84,10 @@ export function useChatSend({
   const [personalizationWarnings, setPersonalizationWarnings] = useState<string[]>([]);
   const [contextSources, setContextSources] = useState<string[]>([]);
   const [aborting, setAborting] = useState(false);
+  const [replyInProgress, setReplyInProgress] = useState(false);
   const { streamingDraftStore, setStreamingDraft, renderFrameRef, streamRef, metricsRef, metricRoundsRef,
-    cancelScheduledRender, snapshotMetrics, snapshotMessageMetrics, scheduleAssistantRender } = useChatStreamingDraft();
+    cancelScheduledRender, snapshotMetrics, snapshotMessageMetrics, scheduleAssistantRender,
+    startPrefillTick, stopPrefillTick } = useChatStreamingDraft();
   const reportCompletedChatTelemetry = (sessionId: string, metrics: ResponseMetrics | undefined) => {
     const { firstTokenAt, lastTokenAt } = metricsRef.current;
     const { assistant, reasoning } = streamRef.current;
@@ -112,7 +118,7 @@ export function useChatSend({
   };
   const { pendingToolCall, setPendingToolCall, toolCallInProgress, setToolCallInProgress, batchRef, runToolBatch, approvePendingTool, rejectPendingTool } = useChatToolRunner({
     phase, ctrlRef, turnGeneration, failedRef, turnRef,
-    releaseActivity, setAborting, setPhase, setMsgs, setError, locale,
+    releaseActivity, setAborting, setReplyInProgress, setPhase, setMsgs, setError, setContextWarning, locale,
     sendFollowup: history => send(false, history),
   });
   const cancelActiveTurnRef = useRef<() => void>(() => {});
@@ -139,6 +145,7 @@ export function useChatSend({
       next[next.length - 1] = { ...last, interrupted: true, ...(tools ? { tools } : {}) };
       return next;
     });
+    setReplyInProgress(false);
     setPhase("idle");
     releaseActivity();
   };
@@ -150,7 +157,7 @@ export function useChatSend({
     const releaseOnTearDown = () => {
       turnGeneration.current += 1;
       ctrlRef.current?.abort();
-      if (renderFrameRef.current !== null) window.cancelAnimationFrame(renderFrameRef.current);
+      cancelScheduledRender();
       const activity = activityRef.current;
       activityRef.current = null;
       if (activity) {
@@ -166,13 +173,14 @@ export function useChatSend({
       window.removeEventListener("beforeunload", releaseOnTearDown);
       releaseOnTearDown();
     };
-  }, [renderFrameRef]);
+  }, [cancelScheduledRender]);
 
 
   const resetChatState = () => {
     cancelScheduledRender();
     setStreamingDraft(null);
     setToolCallInProgress(false);
+    setReplyInProgress(false);
     failedRef.current = null;
     supersededRef.current = null;
     setError(null);
@@ -193,7 +201,7 @@ export function useChatSend({
       turnGeneration.current += 1;
       ctrlRef.current?.abort();
       ctrlRef.current = null;
-      if (renderFrameRef.current !== null) window.cancelAnimationFrame(renderFrameRef.current);
+      cancelScheduledRender();
       renderFrameRef.current = null;
       const activity = activityRef.current;
       activityRef.current = null;
@@ -212,6 +220,7 @@ export function useChatSend({
       setPendingToolCall(null);
       batchRef.current = null;
       setToolCallInProgress(false);
+      setReplyInProgress(false);
       setStreamingDraft(null);
       setAborting(false);
       setError(null);
@@ -312,6 +321,7 @@ export function useChatSend({
       turnRef.current = {
         config,
         engine: engine ? structuredClone(engine) : undefined,
+        engineInstance,
         mediaPreprocessing: mediaPreprocessing ? structuredClone(mediaPreprocessing) : undefined,
         embeddingTarget: embeddingTarget ? structuredClone(embeddingTarget) : undefined,
         baseUrl: baseUrl!, apiKey, model, sessionId,
@@ -355,6 +365,7 @@ export function useChatSend({
     const sentInput = input;
     const sentAttachments = attachments;
     const sentDocuments = documents;
+    const contextCopy = chatContextCopy[locale];
     try {
       if (!activityRef.current) {
         const activity: { sessionId: string; started: boolean; unregister?: () => void } = { sessionId: turn.sessionId, started: false };
@@ -371,6 +382,12 @@ export function useChatSend({
       }
       controller.signal.throwIfAborted();
 
+      const contextTarget: ContextTarget = {
+        baseUrl: turn.baseUrl, apiKey: turn.apiKey, model: turn.model, config: turn.config, engine: turn.engine, instance: turn.engineInstance,
+      };
+      // Read before every new message, once the engine is awake: a restarted
+      // engine may run with another size. Tool follow-ups keep their reply's.
+      if (!toolFollowup || !turn.contextLimit) turn.contextLimit = await resolveContextLimit(contextTarget, controller.signal);
       if (!toolFollowup) {
         images = await prepareTurnMedia(turn, images, controller.signal);
         await prepareTurnSkills(turn, skillIds, retry, failed, controller.signal, locale, preferences?.personalization.autoSkills !== false);
@@ -379,13 +396,101 @@ export function useChatSend({
       controller.signal.throwIfAborted();
       setContextSources(retrievalSources);
       const historySourceMsgs = regenerate ? msgs.slice(0, -2) : msgs;
-      const { bounded, runtimeContext, maxContextTokens, warnings, personalizationWarnings: turnPersonalizationWarnings, sampling } = buildTurnRequest({
-        turn, text, images, documentContext,
-        suppliedHistory: historyOverride ?? (retry && failed ? failed.history : undefined),
-        msgs: historySourceMsgs, cache: historyConversionCacheRef.current!, toolFollowup,
+      const suppliedHistory = historyOverride ?? (retry && failed ? failed.history : undefined);
+      const requestFor = (history: Msg[], supplied = suppliedHistory) => buildTurnRequest({
+        turn, text, images, documentContext, suppliedHistory: supplied,
+        msgs: history, cache: historyConversionCacheRef.current!, toolFollowup,
         locale,
       });
-      setContextWarning(warnings.length > 0 ? warnings.join(" ") : null);
+      const autoCompact = preferences?.chat.autoCompact !== false;
+      /** Summarizes what no longer fits and keeps the summary with the conversation; `null` when nothing new could be. */
+      const summarize = async (history: Msg[], budget: number): Promise<Msg[] | null> => {
+        setContextWarning(contextCopy.summarizing);
+        const summarized = await summarizeTurnHistory({ turn, msgs: history, maxContextTokens: budget, signal: controller.signal, stream: api.chatStream });
+        controller.signal.throwIfAborted();
+        if (!summarized) return null;
+        const covered = history[summarized.through];
+        // Kept with the message, so later requests start from the summary.
+        setMsgs((current) => isCurrent() && current[summarized.through] === covered
+          ? withContextSummary(current, summarized.through, summarized.summary)
+          : current);
+        return withContextSummary(history, summarized.through, summarized.summary);
+      };
+      /** Why a summary failed, as the note sent with the request that went without it. */
+      const summaryFailure = (caught: unknown, trimmed: boolean) => {
+        if (controller.signal.aborted || isIpcErrorKind(caught, "cancelled") || (caught instanceof DOMException && caught.name === "AbortError")) throw caught;
+        return fillContextCopy(trimmed ? contextCopy.summaryFailed : contextCopy.summaryFailedKept, { error: caught instanceof Error ? caught.message : String(caught) });
+      };
+      let activeHistory = historySourceMsgs;
+      let request = requestFor(activeHistory);
+      // Past the threshold, by the engine's own count where it gave one, the
+      // conversation is summarized first, so the request sends the summary in
+      // place of what would otherwise be left out. A frozen retry or a tool
+      // follow-up keeps the history it already had.
+      let summarizedNote: string | null = null;
+      let summaryError: unknown = null;
+      if (request.needsSummary && autoCompact) {
+        try {
+          // In estimated tokens, so the part kept word for word fits by the engine's count.
+          const summarized = await summarize(historySourceMsgs, request.messageBudget);
+          if (summarized) {
+            activeHistory = summarized;
+            request = requestFor(summarized);
+            summarizedNote = contextCopy.summarized;
+          }
+        } catch (caught) {
+          summaryError = caught;
+        }
+      }
+      let { bounded, sampling } = request;
+      const { warnings, personalizationWarnings: turnPersonalizationWarnings } = request;
+      // A failed summary already says whether the oldest messages were left out.
+      const summaryFailedNote = summaryError === null ? null : summaryFailure(summaryError, bounded.trimmed);
+      const contextNotes = summaryFailedNote ? [summaryFailedNote] : [...(summarizedNote ? [summarizedNote] : []), ...warnings];
+      /**
+       * Fits a request the engine rejected as too long to the size it named,
+       * or to half of what was tried when it named none: older tool results
+       * of a reply go first, otherwise the conversation is summarized, or cut
+       * when it cannot be. `null` when nothing could be made smaller.
+       */
+      const refit = async (named: number | null, lead: string | null = null) => {
+        if (named !== null) learnContextLimit(contextTarget, named);
+        const size = named ?? Math.max(256, Math.floor(Math.min(request.limit.size, request.projected) / 2));
+        turn.contextLimit = { size, source: "engine" };
+        if (toolFollowup) {
+          const pruned = pruneToolResults(bounded.messages, latestToolRound(bounded.messages), 0);
+          if (pruned.pruned === 0) return null;
+          setContextWarning([lead, fillContextCopy(contextCopy.toolResultsPruned, { count: pruned.pruned })].filter(Boolean).join(" "));
+          return requestFor(historySourceMsgs, pruned.messages);
+        }
+        let history = activeHistory;
+        let note: string | null = null;
+        let failure: unknown = null;
+        if (suppliedHistory === undefined && autoCompact) {
+          try {
+            const summarized = await summarize(history, Math.max(64, size * SUMMARY_THRESHOLD / request.scale - request.toolsTokens));
+            if (summarized) {
+              history = summarized;
+              activeHistory = summarized;
+              note = contextCopy.summarized;
+            }
+          } catch (caught) {
+            failure = caught;
+          }
+        }
+        const next = suppliedHistory === undefined ? requestFor(history) : requestFor(history, bounded.messages);
+        const summarizedOk = failure === null && note !== null;
+        if (failure !== null) note = summaryFailure(failure, next.bounded.trimmed);
+        if (!summarizedOk && !next.bounded.trimmed) {
+          setContextWarning((current) => current === contextCopy.summarizing ? null : current);
+          return null;
+        }
+        setContextWarning([lead, note, ...next.warnings].filter(Boolean).join(" "));
+        return next;
+      };
+      // A tool follow-up is never trimmed; what the reply's first request (or
+      // a shortened tool result) reported stays shown until the reply ends.
+      if (!toolFollowup) setContextWarning(contextNotes.length > 0 ? contextNotes.join(" ") : null);
       setPersonalizationWarnings(turnPersonalizationWarnings);
       // A tool follow-up carries no user input of its own: keep the original request so Retry can still resend it.
       failedRef.current = toolFollowup && failed
@@ -422,11 +527,13 @@ export function useChatSend({
         return [...withoutDanglingAssistant, ...(hasUserBubble ? [] : [{ role: "user" as const, content: text, createdAt: sentAt, images, documents: pendingDocuments }]), reply];
       });
       assistantAppended = true;
+      setReplyInProgress(true);
       const handleDelta = createStreamDeltaHandler({ streamRef, metricsRef, setPhase, scheduleAssistantRender });
       let lastLiveTelemetryAt = Number.NEGATIVE_INFINITY;
       const onDelta = (delta: api.ChatDelta) => {
         if (isCurrent() && !controller.signal.aborted && ctrlRef.current === controller) {
           handleDelta(delta);
+          if (metricsRef.current.firstTokenAt !== undefined) stopPrefillTick();
           if (delta.timings || delta.usage || delta.metrics) {
             const now = performance.now();
             if (now - lastLiveTelemetryAt >= 300) {
@@ -439,11 +546,67 @@ export function useChatSend({
           }
         }
       };
-      metricsRef.current.requestStartedAt = performance.now();
-      setStreamingDraft({ content: "", reasoning: "", metrics: snapshotMessageMetrics(metricsRef.current.requestStartedAt) });
-      setPhase("prefill");
-      const full = await api.chatStream(turn.baseUrl, turn.apiKey, turn.model, bounded.messages, sampling, onDelta, controller.signal);
+      const beginPrefill = (preparationStartedAt: number) => {
+        const requestStartedAt = performance.now();
+        metricsRef.current = {
+          preparationStartedAt,
+          requestStartedAt,
+          promptEstimate: estimateRequestTokens(bounded.messages, sampling.tools),
+        };
+        setStreamingDraft({ content: "", reasoning: "", metrics: snapshotMessageMetrics(requestStartedAt) });
+        setPhase("prefill");
+        startPrefillTick(() => isCurrent() && !controller.signal.aborted && ctrlRef.current === controller && metricsRef.current.firstTokenAt === undefined);
+      };
+      beginPrefill(metricsRef.current.preparationStartedAt);
+      const sendRequest = () => {
+        // Kept beside the engine's count, so later requests can be scaled to it.
+        metricsRef.current.promptEstimate = estimateRequestTokens(bounded.messages, sampling.tools);
+        return api.chatStream(turn.baseUrl, turn.apiKey, turn.model, bounded.messages, sampling, onDelta, controller.signal);
+      };
+      /** Makes the request fit `size`; false when nothing could be made smaller. */
+      const fitTo = async (size: number | null, lead: string | null = null) => {
+        const refitted = await refit(size, lead);
+        if (!refitted || !isCurrent()) return false;
+        ({ bounded, sampling } = refitted);
+        if (failedRef.current) failedRef.current = { ...failedRef.current, history: bounded.messages };
+        return true;
+      };
+      // A request is fitted and sent again at most once per request.
+      let refitted = false;
+      let full: string;
+      try {
+        full = await sendRequest();
+      } catch (caught) {
+        // Rejected as too long before anything streamed: made to fit and sent once more.
+        const streamed = streamRef.current.assistant || streamRef.current.reasoning || streamRef.current.toolCalls.length > 0;
+        const overflow = controller.signal.aborted || streamed ? null : contextOverflow(caught);
+        stopPrefillTick();
+        if (!overflow || !(await fitTo(overflow.size))) throw caught;
+        refitted = true;
+        streamRef.current = { assistant: "", reasoning: "", toolCalls: [] };
+        beginPrefill(metricsRef.current.preparationStartedAt);
+        full = await sendRequest();
+      }
       if (!isCurrent()) return;
+      // An engine that reports no size may drop the start of a prompt too long
+      // for it instead of rejecting it, which only its count gives away. What
+      // it wrote from the cut prompt is discarded and written again.
+      const reportedSize = request.limit.source === "engine" || request.limit.source === "config";
+      const previousPrompt = toolFollowup || suppliedHistory !== undefined ? null : previousPromptCount(activeHistory, turn.model);
+      const cutSize = refitted || reportedSize || controller.signal.aborted ? null
+        : silentCutSize(snapshotMetrics(), Math.ceil((metricsRef.current.promptEstimate ?? 0) * request.scale), previousPrompt);
+      if (cutSize !== null) {
+        stopPrefillTick();
+        const refitStartedAt = performance.now();
+        if (await fitTo(cutSize, contextCopy.silentCut)) {
+          streamRef.current = { assistant: "", reasoning: "", toolCalls: [] };
+          beginPrefill(refitStartedAt);
+          full = await sendRequest();
+          if (!isCurrent()) return;
+        } else if (isCurrent()) {
+          setContextWarning(contextCopy.silentCutKept);
+        }
+      }
       // Telemetry stays per request; the reply shows all of its requests.
       const responseMetrics = snapshotMetrics();
       reportCompletedChatTelemetry(turn.sessionId, responseMetrics);
@@ -505,6 +668,7 @@ export function useChatSend({
       if (!controller.signal.aborted && streamRef.current.finishReason !== 'length') void notifyCompletion("chat");
     } catch (caught) {
       if (!isCurrent()) return;
+      setContextWarning((current) => current === contextCopy.summarizing ? null : current);
       // Stopped or failed before the request went out: nothing reached the
       // conversation, so the message goes back to the user instead of vanishing.
       if (queued && !assistantAppended) onQueuedNotSent?.(queued);
@@ -541,9 +705,11 @@ export function useChatSend({
       }
     } finally {
       if (isCurrent()) {
+        stopPrefillTick();
         if (!awaitingTool) {
           releaseActivity();
           turnRef.current = null;
+          setReplyInProgress(false);
         }
         ctrlRef.current = null;
         setAborting(false);
@@ -597,7 +763,10 @@ export function useChatSend({
       controller.signal.throwIfAborted();
 
       const requestConfig = structuredClone(effectiveConfig ?? store.cfg);
-      const { messages, sampling } = buildCompactionRequest({ msgs, focus, config: requestConfig, engine });
+      const contextLimit = await resolveContextLimit({ baseUrl, apiKey, model, config: requestConfig, engine, instance: engineInstance }, controller.signal);
+      // An automatic summary already stands in for the messages it covers.
+      const earlier = summarizedHistory(msgs);
+      const { messages, sampling } = buildCompactionRequest({ msgs: earlier.messages, previousSummary: earlier.summary, focus, config: requestConfig, engine, contextLimit });
       const handleDelta = createStreamDeltaHandler({
         streamRef,
         metricsRef,
@@ -625,7 +794,9 @@ export function useChatSend({
           content: summary,
           createdAt: finishedAt,
           model,
-          metrics: responseMetrics,
+          // The summary request read the whole conversation; its prompt count
+          // says nothing about what the next request will fill.
+          metrics: responseMetrics && withoutContextCount(responseMetrics),
           finishReason: streamRef.current.finishReason,
         },
       ]);

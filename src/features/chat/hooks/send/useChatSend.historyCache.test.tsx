@@ -11,6 +11,7 @@ import type { ImageAttachment } from "../../lib/chatTypes";
 import { toChatMessage } from "../../lib/send/chatSendHelpers";
 import { useChatSend } from "./useChatSend";
 import type { ChatPhase } from "../../lib/send/chatSendTypes";
+import { defaultPreferences } from "@/shared/config/preferences";
 
 const conversion = vi.hoisted(() => ({
   calls: [] as Array<{ message: unknown; mediaBeforeText: boolean }>,
@@ -67,6 +68,8 @@ function setup(messages: ChatHistoryMessage[], thread = createChatThread(1, "cac
       activeThread: currentThread, msgs: currentMessages, setMsgs, input: currentInput, setInput,
       attachments: [], documents: [], setAttachments, setDocuments, atBottomRef, phase, setPhase,
       mcpDefinitions: [], mcpEntryByFunctionName: new Map(),
+      // These tests are about the trimmed request itself, not the summary that would replace it.
+      preferences: { ...defaultPreferences(), chat: { ...defaultPreferences().chat, autoCompact: false } },
     });
     return { ...send, phase };
   }, { initialProps: { messages, thread, sessionId, input } });

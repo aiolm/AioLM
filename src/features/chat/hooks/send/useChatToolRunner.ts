@@ -69,7 +69,7 @@ function isCancellation(caught: unknown, signal: AbortSignal): boolean {
  * once; an MCP call, or a built-in call the native side wants approved, waits
  * on the approval card and resumes the batch once answered.
  */
-export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, turnRef, releaseActivity, setAborting, setPhase, setMsgs, setError, sendFollowup, locale }: {
+export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, turnRef, releaseActivity, setAborting, setReplyInProgress, setPhase, setMsgs, setError, setContextWarning, sendFollowup, locale }: {
   phase: ChatPhase;
   ctrlRef: MutableRefObject<AbortController | null>;
   turnGeneration: MutableRefObject<number>;
@@ -77,9 +77,11 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
   turnRef: MutableRefObject<ChatTurnSnapshot | null>;
   releaseActivity: () => void;
   setAborting: Dispatch<SetStateAction<boolean>>;
+  setReplyInProgress: Dispatch<SetStateAction<boolean>>;
   setPhase: Dispatch<SetStateAction<ChatPhase>>;
   setMsgs: Dispatch<SetStateAction<ChatHistoryMessage[]>>;
   setError: Dispatch<SetStateAction<string | null>>;
+  setContextWarning: Dispatch<SetStateAction<string | null>>;
   sendFollowup: (history: api.ChatMessage[]) => Promise<void>;
   locale: Locale;
 }) {
@@ -218,6 +220,7 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
     ctrlRef.current = null;
     setAborting(false);
     setToolCallInProgress(false);
+    setReplyInProgress(false);
     setPhase("idle");
     // Recorded from what the app saw, not from a finish reason the runtime may omit.
     const cancelled = isCancellation(caught, signal);
@@ -273,6 +276,7 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
           batchRef.current = batch;
           ctrlRef.current = null;
           setToolCallInProgress(false);
+          setReplyInProgress(false);
           setPendingToolCall(step.pending);
           setPhase("idle");
           return;
@@ -297,6 +301,7 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
     const generation = turnGeneration.current;
     setPendingToolCall(null);
     setToolCallInProgress(true);
+    setReplyInProgress(true);
     setError(null);
     setPhase("preparing");
     const controller = new AbortController();
@@ -358,6 +363,7 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
     releaseActivity();
     turnRef.current = null;
     setPendingToolCall(null);
+    setReplyInProgress(false);
     failedRef.current = null;
     setMsgs((current) => {
       const last = current.at(-1);

@@ -7,7 +7,9 @@ import { createTestStore } from "@/testing/appStore";
 import { defined } from "@/testing/assertDefined";
 import type { ChatHistoryMessage } from "@/shared/api/types/conversations";
 import type { DocumentAttachment, ImageAttachment } from "@/shared/api/types/media";
+import { defaultPreferences } from "@/shared/config/preferences";
 import { useChatSend } from "./useChatSend";
+import { estimateRequestTokens } from "../../lib/chatUtils";
 import type { ChatPhase } from "../../lib/send/chatSendTypes";
 
 vi.mock("@/shared/api/index", () => ({
@@ -22,10 +24,11 @@ type Options = Parameters<typeof useChatSend>[0];
 let now = 1000;
 let renderFrame: FrameRequestCallback | undefined;
 
-function setup(overrides: Partial<Options> = {}) {
-  const store = createTestStore();
+function setup(overrides: Partial<Options> & { initialMsgs?: ChatHistoryMessage[]; configOverrides?: Partial<api.AppConfig> } = {}) {
+  const { initialMsgs = [], configOverrides, ...sendOverrides } = overrides;
+  const store = createTestStore(configOverrides);
   return renderHook(() => {
-    const [msgs, setMsgs] = useState<ChatHistoryMessage[]>([]);
+    const [msgs, setMsgs] = useState<ChatHistoryMessage[]>(initialMsgs);
     const [input, setInput] = useState("Hello");
     const [phase, setPhase] = useState<ChatPhase>("idle");
     const [attachments, setAttachments] = useState<ImageAttachment[]>([]);
@@ -36,7 +39,7 @@ function setup(overrides: Partial<Options> = {}) {
       sessionId: "metrics-session", baseUrl: "http://127.0.0.1:8080", apiKey: "test-key", model: "model.gguf",
       activeThread: undefined, msgs, setMsgs, input, setInput, phase, setPhase,
       attachments, setAttachments, documents, setDocuments, atBottomRef,
-      mcpDefinitions: [], mcpEntryByFunctionName: new Map(), ...overrides,
+      mcpDefinitions: [], mcpEntryByFunctionName: new Map(), ...sendOverrides,
     });
     const streamingDraft = useSyncExternalStore(send.streamingDraftStore.subscribe, send.streamingDraftStore.getSnapshot, send.streamingDraftStore.getSnapshot);
     return { ...send, streamingDraft, msgs, phase, store };
@@ -223,7 +226,9 @@ describe("request-scoped response metrics", () => {
     await stream.finish("Answer");
     expect(result.current.msgs.at(-1)?.metrics).toEqual({
       pp: { tokens: 80 }, tg: { tokens: 6, durationMs: 100, tokensPerSecond: 50 },
-      cachedTokens: 20, contextTokens: 100, firstTokenMs: 300, preparationMs: 0, requestMs: 400,
+      cachedTokens: 20, contextTokens: 100,
+      promptEstimate: estimateRequestTokens(defined(vi.mocked(api.chatStream).mock.calls[0])[3]),
+      firstTokenMs: 300, preparationMs: 0, requestMs: 400,
     });
   });
 
@@ -364,12 +369,15 @@ describe("request-scoped response metrics", () => {
     await followup.finish("Final answer");
     expect(result.current.phase).toBe("idle");
     expect(result.current.msgs).toHaveLength(2);
+    const lookupTool: api.ChatToolDefinition[] = [{ type: "function", function: { name: "lookup", parameters: { type: "object" } } }];
+    const firstEstimate = estimateRequestTokens(defined(vi.mocked(api.chatStream).mock.calls[0])[3], lookupTool);
+    const followupEstimate = estimateRequestTokens(defined(vi.mocked(api.chatStream).mock.calls[1])[3], lookupTool);
     expect(result.current.msgs.at(-1)?.metrics).toEqual({
       pp: {}, tg: { tokens: 12, durationMs: 300, tokensPerSecond: 40 }, preparationMs: 0, firstTokenMs: 100, requestMs: 300,
-      contextTokens: 40,
+      contextTokens: 40, promptEstimate: followupEstimate,
       requests: [
-        { pp: {}, tg: { tokens: 10, durationMs: 100, tokensPerSecond: 100 }, preparationMs: 0, firstTokenMs: 100, requestMs: 100 },
-        { pp: {}, tg: { tokens: 2, durationMs: 200, tokensPerSecond: 10 }, preparationMs: 0, firstTokenMs: 200, requestMs: 200, contextTokens: 40 },
+        { pp: {}, tg: { tokens: 10, durationMs: 100, tokensPerSecond: 100 }, preparationMs: 0, firstTokenMs: 100, requestMs: 100, promptEstimate: firstEstimate },
+        { pp: {}, tg: { tokens: 2, durationMs: 200, tokensPerSecond: 10 }, preparationMs: 0, firstTokenMs: 200, requestMs: 200, contextTokens: 40, promptEstimate: followupEstimate },
       ],
     });
     expect(vi.mocked(api.serverActivity).mock.calls).toEqual([["start", "metrics-session"], ["end", "metrics-session"]]);
@@ -474,5 +482,243 @@ describe("request-scoped response metrics", () => {
     expect(api.telemetryRecordInference).toHaveBeenCalledExactlyOnceWith({
       sessionId: "metrics-session", source: "chat", phase: "complete", ttftMs: 100,
     }, { requestMs: 600, outputSpanMs: 200, outputBytes: 8 });
+  });
+
+  it("updates requestMs live during prefill, preserves cache/context across tool follow-ups, and stamps createdAt only when finished", async () => {
+    const intervals: Array<{ id: number; callback: () => void; cleared: boolean }> = [];
+    const realSetInterval = window.setInterval.bind(window);
+    const realClearInterval = window.clearInterval.bind(window);
+    let nextTimerId = 9000;
+    vi.spyOn(window, "setInterval").mockImplementation(((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
+      if (timeout === 250 && typeof handler === "function") {
+        const id = ++nextTimerId;
+        const callback = handler as (...fnArgs: unknown[]) => void;
+        intervals.push({ id, callback: () => { callback(...args); }, cleared: false });
+        return id;
+      }
+      return realSetInterval(handler, timeout, ...args);
+    }) as typeof window.setInterval);
+    vi.spyOn(window, "clearInterval").mockImplementation(((id?: number) => {
+      const entry = intervals.find((item) => item.id === id);
+      if (entry) {
+        entry.cleared = true;
+        return;
+      }
+      realClearInterval(id);
+    }) as typeof window.clearInterval);
+
+    let finishTool!: (result: unknown) => void;
+    vi.mocked(api.mcpCallTool).mockImplementationOnce(() => new Promise((resolve) => { finishTool = resolve; }));
+    const stream = controlledStream();
+    const { result } = setup({
+      mcpEntryByFunctionName: new Map([["lookup", {
+        serverId: "catalog", serverName: "Catalog", tool: { name: "lookup", input_schema: { type: "object" } },
+      }]]),
+      mcpDefinitions: [{ type: "function", function: { name: "lookup", parameters: { type: "object" } } }],
+    });
+
+    act(() => { void result.current.send(); });
+    await waitFor(() => expect(api.chatStream).toHaveBeenCalledOnce());
+    expect(intervals).toHaveLength(1);
+    now = 1250;
+    act(() => {
+      intervals[0]!.callback();
+      const frame = renderFrame;
+      renderFrame = undefined;
+      frame?.(now);
+    });
+    expect(result.current.streamingDraft?.metrics?.requestMs).toBe(250);
+
+    now = 1400;
+    stream.emit({
+      tool_calls: [{ index: 0, id: "call-1", name: "lookup", arguments: "{}" }],
+      usage: { prompt_tokens: 100, prompt_tokens_details: { cached_tokens: 40 } },
+      timings: { prompt_n: 60, prompt_ms: 120, predicted_n: 10, predicted_ms: 100 },
+    });
+    expect(intervals[0]!.cleared).toBe(true);
+    await stream.finish("");
+    // Still awaiting tool approval/execution: no final createdAt stamp yet.
+    expect(result.current.msgs.at(-1)?.createdAt).toBeUndefined();
+    expect(result.current.replyInProgress).toBe(false);
+
+    now = 5000;
+    const followup = controlledStream();
+    act(() => { void result.current.approvePendingTool(); });
+    await waitFor(() => expect(api.mcpCallTool).toHaveBeenCalledOnce());
+    expect(result.current.replyInProgress).toBe(true);
+    await act(async () => { finishTool({ content: "Tool result" }); });
+    await waitFor(() => expect(api.chatStream).toHaveBeenCalledTimes(2));
+
+    expect(intervals).toHaveLength(2);
+    expect(result.current.streamingDraft?.metrics).toMatchObject({
+      requestMs: 400, cachedTokens: 40, contextTokens: 100,
+    });
+    now = 5300;
+    act(() => {
+      intervals[1]!.callback();
+      const frame = renderFrame;
+      renderFrame = undefined;
+      frame?.(now);
+    });
+    expect(result.current.streamingDraft?.metrics).toMatchObject({
+      requestMs: 700, cachedTokens: 40, contextTokens: 100,
+    });
+
+    now = 5400;
+    followup.emit({ content: "Final answer", timings: { predicted_n: 4, predicted_ms: 200 } });
+    expect(intervals[1]!.cleared).toBe(true);
+    await followup.finish("Final answer");
+    expect(result.current.replyInProgress).toBe(false);
+    expect(result.current.msgs.at(-1)?.createdAt).toEqual(expect.any(Number));
+  });
+
+  it("does not double-count responseMetrics when MCP tool validation throws after a round", async () => {
+    const stream1 = controlledStream();
+    const { result } = setup({
+      mcpEntryByFunctionName: new Map([["lookup", {
+        serverId: "catalog", serverName: "Catalog", tool: { name: "lookup", input_schema: { type: "object" } },
+      }]]),
+      mcpDefinitions: [{ type: "function", function: { name: "lookup", parameters: { type: "object" } } }],
+    });
+    act(() => { void result.current.send(); });
+    await waitFor(() => expect(api.chatStream).toHaveBeenCalledOnce());
+    now = 1100;
+    stream1.emit({ tool_calls: [{ index: 0, id: "call-1", name: "lookup", arguments: "{}" }], timings: { predicted_n: 10, predicted_ms: 100 } });
+    await stream1.finish("");
+
+    const stream2 = controlledStream();
+    now = 2000;
+    act(() => { void result.current.approvePendingTool(); });
+    await waitFor(() => expect(api.chatStream).toHaveBeenCalledTimes(2));
+    now = 2150;
+    stream2.emit({ tool_calls: [{ index: 0, id: "call-2", name: "lookup", arguments: "{invalid-json" }], timings: { predicted_n: 5, predicted_ms: 50 } });
+    await stream2.finish("");
+
+    const reply = defined(result.current.msgs.at(-1));
+    expect(reply.failed).toBe(true);
+    expect(reply.metrics?.requests).toHaveLength(2);
+    expect(reply.metrics?.tg).toEqual({ tokens: 15, durationMs: 150, tokensPerSecond: 100 });
+  });
+
+  it("resets request timing cleanly on context-overflow refit", async () => {
+    const history: ChatHistoryMessage[] = Array.from({ length: 12 }, (_, index) => ({
+      role: index % 2 === 0 ? "user" as const : "assistant" as const,
+      content: `Turn ${index}: ${"word ".repeat(120)}`,
+    }));
+    const defaults = defaultPreferences();
+    const first = controlledStream();
+    const { result } = setup({
+      baseUrl: "http://127.0.0.1:19101/v1",
+      initialMsgs: history,
+      preferences: { ...defaults, chat: { ...defaults.chat, autoCompact: false } },
+    });
+
+    act(() => { void result.current.send(); });
+    await waitFor(() => expect(api.chatStream).toHaveBeenCalledOnce());
+    now = 1300;
+    const second = controlledStream();
+    await first.fail(new Error("HTTP 400: request exceeds the available context size (1024 tokens)"));
+    await waitFor(() => expect(api.chatStream).toHaveBeenCalledTimes(2));
+
+    now = 1450;
+    second.emit({ content: "Recovered", timings: { predicted_n: 4, predicted_ms: 100 } });
+    now = 1750;
+    await second.finish("Recovered");
+    expect(result.current.msgs.at(-1)?.metrics).toMatchObject({
+      preparationMs: 300,
+      firstTokenMs: 150,
+      requestMs: 450,
+    });
+  });
+
+  it("excludes the discarded generation from preparationMs on silent-cut refit", async () => {
+    const history: ChatHistoryMessage[] = Array.from({ length: 16 }, (_, index) => ({
+      role: index % 2 === 0 ? "user" as const : "assistant" as const,
+      content: `Turn ${index}: ${"word ".repeat(120)}`,
+    }));
+    const { result } = setup({
+      baseUrl: "http://127.0.0.1:19102/v1",
+      initialMsgs: history,
+      configOverrides: { active_provider: "vllm", provider_options: { vllm: {} } },
+    });
+
+    vi.mocked(api.chatStream)
+      .mockImplementationOnce(async (_url, _key, _model, _messages, _sampling, onDelta) => {
+        now = 6000;
+        onDelta({ content: "Cut answer", usage: { prompt_tokens: 1400, completion_tokens: 500 } });
+        return "Cut answer";
+      })
+      .mockImplementationOnce(async () => {
+        now = 6200;
+        return "## Goal\nSummary";
+      })
+      .mockImplementationOnce(async (_url, _key, _model, _messages, _sampling, onDelta) => {
+        now = 6350;
+        onDelta({ content: "Full answer", usage: { prompt_tokens: 900, completion_tokens: 20 } });
+        now = 6700;
+        return "Full answer";
+      });
+
+    await act(async () => { await result.current.send(); });
+    expect(api.chatStream).toHaveBeenCalledTimes(3);
+    expect(result.current.msgs.at(-1)?.content).toBe("Full answer");
+    expect(result.current.msgs.at(-1)?.metrics).toMatchObject({
+      preparationMs: 200,
+      firstTokenMs: 150,
+      requestMs: 500,
+    });
+  });
+
+  it("preserves prior completed tool rows and metrics when retrying a failed follow-up round", async () => {
+    let finishTool!: (result: unknown) => void;
+    vi.mocked(api.mcpCallTool).mockImplementationOnce(() => new Promise((resolve) => { finishTool = resolve; }));
+    const round1 = controlledStream();
+    const { result } = setup({
+      mcpEntryByFunctionName: new Map([["lookup", {
+        serverId: "catalog", serverName: "Catalog", tool: { name: "lookup", input_schema: { type: "object" } },
+      }]]),
+      mcpDefinitions: [{ type: "function", function: { name: "lookup", parameters: { type: "object" } } }],
+    });
+
+    act(() => { void result.current.send(); });
+    await waitFor(() => expect(api.chatStream).toHaveBeenCalledOnce());
+    now = 1100;
+    round1.emit({
+      reasoning: "Round 1 reasoning",
+      tool_calls: [{ index: 0, id: "call-1", name: "lookup", arguments: "{}" }],
+      timings: { prompt_n: 40, predicted_n: 10, predicted_ms: 100 },
+    });
+    await round1.finish("");
+
+    const round2 = controlledStream();
+    now = 2000;
+    act(() => { void result.current.approvePendingTool(); });
+    await waitFor(() => expect(api.mcpCallTool).toHaveBeenCalledOnce());
+    await act(async () => { finishTool({ content: "Tool output" }); });
+    await waitFor(() => expect(api.chatStream).toHaveBeenCalledTimes(2));
+    now = 2250;
+    await round2.fail(new Error("Round 2 network failure"));
+    expect(result.current.error).toBe("Round 2 network failure");
+
+    const retry = controlledStream();
+    now = 3000;
+    act(() => { void result.current.send(true); });
+    await waitFor(() => expect(api.chatStream).toHaveBeenCalledTimes(3));
+    now = 3150;
+    retry.emit({ content: "Recovered after retry", timings: { predicted_n: 6, predicted_ms: 150 } });
+    await retry.finish("Recovered after retry");
+
+    const finalReply = defined(result.current.msgs.at(-1));
+    expect(finalReply.content).toBe("Recovered after retry");
+    expect(finalReply.failed).toBeUndefined();
+    expect(finalReply.tools).toHaveLength(1);
+    expect(finalReply.tools?.[0]?.id).toMatch(/^call-1/);
+    expect(finalReply.tools?.[0]).toMatchObject({
+      name: "lookup",
+      status: "done",
+      reasoning: "Round 1 reasoning",
+    });
+    expect(finalReply.metrics?.requests).toHaveLength(2);
+    expect(finalReply.metrics?.tg).toEqual({ tokens: 16, durationMs: 250, tokensPerSecond: 64 });
   });
 });

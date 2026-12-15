@@ -1,16 +1,18 @@
-import type { ChatMessage } from "@/shared/api/types";
+import type { ChatMessage, ChatSampling } from "@/shared/api/types";
 import type { ChatHistoryMessage } from "@/shared/api/types/conversations";
 import type { DocumentAttachment, ImageAttachment } from "@/shared/api/types/media";
 import type { Locale } from "@/shared/i18n/i18nCatalog";
 import { translate } from "@/shared/i18n/i18nUnified";
 import { chatPersonalizationText } from "../../copy/chatPersonalizationCopy";
 import { CHAT_REQUEST_FALLBACKS } from "./chatRequestFallbacks";
-import { buildMultimodalContent, capMaxTokens, estimateChatTokens, estimateMessageTokens, trimChatHistory } from "../chatUtils";
+import { buildMultimodalContent, capMaxTokens, estimateChatTokens, estimateMessageTokens, estimateRequestTokens, estimateToolDefinitionsTokens, trimChatHistory } from "../chatUtils";
 import { buildPersonalizedSystemPrompt, hasPersonalization, prepareTurnPersonalization, SKILL_TOOL_NAME, skillToolDefinition } from "../context/chatPersonalization";
 import { prepareChatAttachments } from "../composer/mediaPreprocessing";
 import { retrieveDocumentContext } from "./chatSendHelpers";
 import { convertHistoryMessage, type HistoryConversionCache } from "../history/chatHistoryConversion";
-import { chatContextBudget } from "../context/providerChatContext";
+import { ASSUMED_CONTEXT_SIZE, isKnownLimit, SUMMARY_THRESHOLD, type ContextLimit } from "../context/contextLimit";
+import { calibratedScale, MAX_SCALE, measuredContext, withoutContextCount } from "../context/contextUsage";
+import { buildCompactionRequest, planContextSummary, summarizedHistory, summaryRequestMessages } from "./chatCompaction";
 import { withToolAvailability } from "../context/toolAvailability";
 import type { ChatTurnSnapshot } from "./chatSendOptions";
 import type { FailedRequest } from "./chatSendTypes";
@@ -61,6 +63,46 @@ function turnTools(turn: ChatTurnSnapshot) {
   return { fileTools: turn.fileTools, webTools: turn.webTools, skills };
 }
 
+type ChatStream = (baseUrl: string, apiKey: string, model: string, messages: ChatMessage[], sampling: ChatSampling, onDelta: () => void, signal?: AbortSignal) => Promise<string>;
+
+/**
+ * Asks the model to summarize the messages that no longer fit, so the turn
+ * can send the summary in their place. The newest turns stay word for word;
+ * an earlier summary is updated rather than written again. `null` when there
+ * is nothing new to summarize.
+ */
+export async function summarizeTurnHistory({ turn, msgs, maxContextTokens, signal, stream }: {
+  turn: ChatTurnSnapshot;
+  msgs: readonly ChatHistoryMessage[];
+  maxContextTokens: number;
+  signal: AbortSignal;
+  stream: ChatStream;
+}): Promise<{ through: number; summary: string } | null> {
+  const plan = planContextSummary(msgs, maxContextTokens);
+  if (!plan) return null;
+  const { messages, sampling } = buildCompactionRequest({ msgs: plan.messages, previousSummary: plan.previousSummary, config: turn.config, engine: turn.engine, contextLimit: turn.contextLimit });
+  const summary = (await stream(turn.baseUrl, turn.apiKey, turn.model, messages, sampling, () => undefined, signal)).trim();
+  if (!summary) throw new Error("the model returned an empty summary");
+  return { through: plan.through, summary };
+}
+
+/**
+ * The conversation with `summary` attached to the message at `through`. The
+ * replies after it were counted with what the summary now replaces, so their
+ * counts no longer say what the conversation fills and are dropped.
+ */
+export function withContextSummary<T extends ChatHistoryMessage>(msgs: readonly T[], through: number, summary: string): T[] {
+  return msgs.map((message, index) => index === through
+    ? { ...message, contextSummary: summary }
+    : index > through && message.metrics ? { ...message, metrics: withoutContextCount(message.metrics) } : message);
+}
+
+/** Cuts the oldest messages after `head`, which always goes: the system prompt and the summary standing in for what came before. */
+function trimAfter(head: ChatMessage[], rest: ChatMessage[], budget: number) {
+  const tail = trimChatHistory(rest, budget - estimateChatTokens(head));
+  return { messages: [...head, ...tail.messages], trimmed: tail.trimmed };
+}
+
 export function buildTurnRequest({ turn, text, images, documentContext, suppliedHistory, msgs, cache, toolFollowup, locale }: {
   turn: ChatTurnSnapshot;
   text: string;
@@ -82,20 +124,72 @@ export function buildTurnRequest({ turn, text, images, documentContext, supplied
   const systemMessage: ChatMessage | undefined = suppliedHistory === undefined
     ? { role: "system", content: withToolAvailability(buildPersonalizedSystemPrompt(turn.systemPrompt, turn.personalization), turnTools(turn)) }
     : undefined;
-  const rawHistory = suppliedHistory ?? [
+  // A summary stands in for the messages it covers; they stay shown, not sent.
+  const { summary, messages: recent } = summarizedHistory(msgs);
+  const convertedRecent = recent.map(message => convertHistoryMessage(cache, message, turn.mediaBeforeText));
+  const head = [
     ...(systemMessage?.content ? [systemMessage] : []),
-    ...msgs.map(message => convertHistoryMessage(cache, message, turn.mediaBeforeText)), userMessage,
+    ...(summary ? summaryRequestMessages(summary) : []),
   ];
-  const { contextSize, runtimeContext } = chatContextBudget(requestConfig);
-  const maxContextTokens = Math.max(1, Math.floor(contextSize * 0.75));
-  if (systemMessage && !runtimeContext && hasPersonalization(turn.personalization)) {
-    const systemTokens = estimateMessageTokens(systemMessage);
+  const rawHistory = suppliedHistory ?? [...head, ...convertedRecent, userMessage];
+  const limit: ContextLimit = turn.contextLimit ?? { size: ASSUMED_CONTEXT_SIZE, source: "assumed" };
+  const known = isKnownLimit(limit);
+  const maxContextTokens = Math.max(1, Math.floor(limit.size * SUMMARY_THRESHOLD));
+  const calibrated = calibratedScale(msgs, turn.model);
+  const scale = calibrated ?? 1;
+  if (systemMessage && known && hasPersonalization(turn.personalization)) {
+    const systemTokens = Math.ceil(estimateMessageTokens(systemMessage) * scale);
     if (systemTokens > maxContextTokens - 32) throw new Error(chatPersonalizationText(locale, "contextTooLarge", { tokens: systemTokens, budget: maxContextTokens }));
   }
-  // Runtime context sizing supersedes the old manual token limit.
-  const bounded = toolFollowup || runtimeContext ? { messages: rawHistory, trimmed: false } : trimChatHistory(rawHistory, maxContextTokens);
-  const promptTokens = estimateChatTokens(bounded.messages);
-  const chatOptions = runtimeContext ? (requestConfig?.chat_options ?? {}) : capMaxTokens(requestConfig?.chat_options ?? {}, promptTokens, contextSize);
+  const requestTools = toolFollowup && turn.toolsDisabledForWrapup
+    ? []
+    : turn.tools;
+  const toolsTokens = estimateToolDefinitionsTokens(requestTools);
+  // The request's estimate, scaled by how the engine counted this
+  // conversation's newest reply against its estimate. When a legacy or
+  // unusually large engine count has no trusted scale ratio, fall back to
+  // the last engine count plus estimated newer messages instead of dropping it.
+  const estimated = Math.max(1, estimateRequestTokens(rawHistory, requestTools));
+  let projected: number;
+  if (calibrated !== null) {
+    projected = Math.ceil(estimated * calibrated);
+  } else if (!toolFollowup && suppliedHistory === undefined) {
+    const measured = measuredContext(msgs);
+    if (measured !== null && (!measured.model || measured.model === turn.model)) {
+      const measuredFirst = msgs[measured.index]?.metrics?.requests?.[0] ?? msgs[measured.index]?.metrics;
+      const added = estimateChatTokens([
+        ...msgs.slice(measured.index + 1).map(message => convertHistoryMessage(cache, message, turn.mediaBeforeText)),
+        userMessage,
+      ]);
+      const measuredProjected = measured.tokens + added;
+      if (measuredFirst?.promptEstimate === undefined) {
+        projected = measuredProjected;
+      } else if (
+        measuredFirst.promptEstimate > 0
+        && measuredFirst.contextTokens !== undefined
+        && measuredFirst.contextTokens / measuredFirst.promptEstimate > MAX_SCALE
+      ) {
+        projected = Math.max(estimated, measuredProjected);
+      } else {
+        projected = estimated;
+      }
+    } else {
+      projected = estimated;
+    }
+  } else {
+    projected = estimated;
+  }
+  const budgetScale = calibrated ?? (projected > estimated ? projected / estimated : 1);
+  const messageBudget = Math.max(64, maxContextTokens / budgetScale - toolsTokens);
+  const needsSummary = !toolFollowup && suppliedHistory === undefined && projected > maxContextTokens;
+  // Only a known size cuts the history, and only when projected tokens exceed
+  // the threshold; an assumed one may be far too small.
+  const bounded = toolFollowup || !known || projected <= maxContextTokens
+    ? { messages: rawHistory, trimmed: false }
+    : suppliedHistory === undefined && summary ? trimAfter(head, [...convertedRecent, userMessage], messageBudget)
+    : trimChatHistory(rawHistory, messageBudget);
+  const promptTokens = bounded.trimmed ? Math.ceil(estimateRequestTokens(bounded.messages, requestTools) * budgetScale) : projected;
+  const chatOptions = known ? capMaxTokens(requestConfig?.chat_options ?? {}, promptTokens, limit.size) : (requestConfig?.chat_options ?? {});
   const warnings = [
     bounded.trimmed ? translate(locale, "chat.historyTrimmed") : null,
   ].filter((warning): warning is string => warning !== null);
@@ -103,7 +197,7 @@ export function buildTurnRequest({ turn, text, images, documentContext, supplied
     provider: requestConfig?.active_provider,
     provider_options: requestConfig?.provider_options?.[requestConfig.active_provider ?? 'llama.cpp'],
     engine: turn.engine,
-    max_tokens_limit: runtimeContext ? undefined : Math.max(1, Math.floor(contextSize - promptTokens - 64)),
+    max_tokens_limit: known ? Math.max(1, Math.floor(limit.size - promptTokens - 64)) : undefined,
     temperature: requestConfig?.temperature ?? CHAT_REQUEST_FALLBACKS.temperature,
     runtime_defaults: requestConfig?.runtime_defaults,
     top_p: requestConfig?.top_p ?? CHAT_REQUEST_FALLBACKS.top_p,
@@ -111,7 +205,7 @@ export function buildTurnRequest({ turn, text, images, documentContext, supplied
     reasoning: requestConfig?.reasoning ?? CHAT_REQUEST_FALLBACKS.reasoning,
     reasoning_effort: requestConfig?.reasoning_effort ?? CHAT_REQUEST_FALLBACKS.reasoning_effort,
     options: chatOptions,
-    tools: turn.tools,
+    tools: requestTools,
   };
   // Instruction and skill warnings stay separate so the composer can let the
   // user dismiss them; the other warnings describe this turn only. Skill
@@ -123,5 +217,5 @@ export function buildTurnRequest({ turn, text, images, documentContext, supplied
     ...personalization?.warnings ?? [],
     ...(usesSkills ? personalization?.skillWarnings ?? [] : []),
   ];
-  return { bounded, runtimeContext, maxContextTokens, warnings, personalizationWarnings, sampling };
+  return { bounded, limit, maxContextTokens, projected, scale, toolsTokens, messageBudget, needsSummary, warnings, personalizationWarnings, sampling };
 }

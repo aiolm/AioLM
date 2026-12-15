@@ -2006,3 +2006,106 @@ summary.chat-tool-row-head:focus-visible {
 @media (forced-colors: active) {
   .chat-tool-chip { border-color: Highlight; color: Highlight; }
 }
+
+@property --context-fill {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+/* The context meter beside the send button: [tokens] [fill ring] [percent]. */
+.chat-context-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ui-faint);
+  font: inherit;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.chat-context-meter-ring {
+  --ring-size: 14px;
+  --ring-thickness: 2.5px;
+  --ring-fill: currentColor;
+  --ring-track: color-mix(in oklab, currentColor 24%, transparent);
+  display: inline-block;
+  flex-shrink: 0;
+  width: var(--ring-size);
+  height: var(--ring-size);
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: var(--ring-thickness) solid transparent;
+  background: conic-gradient(var(--ring-fill) calc(var(--context-fill) * 1%), var(--ring-track) 0);
+  background-clip: border-area;
+  background-origin: border-box;
+  transition: --context-fill 0s ease-in-out;
+}
+
+.chat-context-meter.is-normal:not(.is-prompt) .chat-context-meter-ring {
+  --ring-fill: var(--ui-muted);
+}
+
+@supports not (background-clip: border-area) {
+  .chat-context-meter-ring {
+    border: 0;
+    -webkit-mask-image: radial-gradient(
+      transparent calc(50% - var(--ring-thickness)),
+      black calc(50% - var(--ring-thickness) + 0.5px)
+    );
+    mask-image: radial-gradient(
+      transparent calc(50% - var(--ring-thickness)),
+      black calc(50% - var(--ring-thickness) + 0.5px)
+    );
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat-context-meter-ring {
+    transition-duration: 0.35s;
+  }
+}
+
+.app-reduce-motion .chat-context-meter-ring {
+  transition-duration: 0s;
+}
+
+@media (forced-colors: active) {
+  .chat-context-meter-ring {
+    forced-color-adjust: none;
+    --ring-fill: Highlight;
+    --ring-track: GrayText;
+  }
+}
+
+.chat-context-meter.is-editable { cursor: pointer; }
+
+.chat-context-meter.is-editable:hover { color: var(--ui-muted); background: var(--ui-row-hover); }
+
+.chat-context-meter.is-prompt {
+  border: 1px solid color-mix(in oklab, var(--ui-accent) 45%, transparent);
+  background: color-mix(in oklab, var(--ui-accent) 10%, var(--ui-surface));
+  color: var(--ui-accent);
+}
+
+.chat-context-meter.is-prompt:hover {
+  background: color-mix(in oklab, var(--ui-accent) 16%, var(--ui-surface));
+  color: var(--ui-accent);
+}
+
+.chat-context-meter.is-warning { color: var(--ui-warning); }
+
+.chat-context-meter.is-danger { color: var(--ui-danger); }
+
+.chat-context-meter.is-stale { opacity: 0.55; }
+
+.chat-context-size {
+  display: grid;
+  gap: 6px;
+}
+
+.chat-context-size p { margin: 0; }

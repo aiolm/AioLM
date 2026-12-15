@@ -1,4 +1,4 @@
-import type { ChatContentPart, ChatMessage } from "@/shared/api/types";
+import type { ChatContentPart, ChatMessage, ChatToolDefinition } from "@/shared/api/types";
 import type { JsonObject } from "@/shared/config/tuning/tuningValidation";
 import type { ChatCitation, DocumentAttachment, ImageAttachment } from "@/shared/api/types/media.ts";
 import type { DocumentChunk, RankedDocumentChunk } from "./chatTypes.ts";
@@ -216,6 +216,17 @@ export function estimateMessageTokens(message: ChatMessage): number {
 
 export function estimateChatTokens(messages: ChatMessage[]): number {
   return messages.reduce((total, message) => total + estimateMessageTokens(message), 0);
+}
+
+/** Estimates tokens contributed by function tool schemas sent alongside the messages. */
+export function estimateToolDefinitionsTokens(tools: readonly ChatToolDefinition[] | undefined): number {
+  if (!tools?.length) return 0;
+  return estimateTextTokens(JSON.stringify(tools));
+}
+
+/** Estimates total tokens of a chat request including messages and tool definitions. */
+export function estimateRequestTokens(messages: ChatMessage[], tools?: readonly ChatToolDefinition[]): number {
+  return estimateChatTokens(messages) + estimateToolDefinitionsTokens(tools);
 }
 
 export function capMaxTokens(options: JsonObject, promptTokens: number, contextSize: number): JsonObject {
