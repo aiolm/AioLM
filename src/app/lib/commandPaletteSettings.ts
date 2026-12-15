@@ -88,6 +88,13 @@ export function buildSettingsPaletteItems({
     : preferences.chat.lineSpacing === "relaxed"
       ? prefCopy.lineSpacingRelaxed
       : prefCopy.lineSpacingNormal;
+  const currentToolRoundLimit = preferences.chat.toolRoundLimit === 50
+    ? prefCopy.toolRoundLimit50
+    : preferences.chat.toolRoundLimit === 100
+      ? prefCopy.toolRoundLimit100
+      : preferences.chat.toolRoundLimit === 0
+        ? prefCopy.toolRoundLimitUnlimited
+        : prefCopy.toolRoundLimit25;
 
   const items: CommandPaletteItem[] = [
     // General
@@ -165,6 +172,22 @@ export function buildSettingsPaletteItems({
       prefCopy.expandReasoning,
       `${prefCopy.expandReasoningDesc} reasoning thinking collapse expand 생각 추론 펼치기`,
       stateText(preferences.chat.expandReasoning),
+    ),
+    item(
+      "auto-compact",
+      "chat",
+      "settings-chat-auto-compact",
+      prefCopy.autoCompact,
+      `${prefCopy.autoCompactDesc} compact summarize context window 요약 압축 컨텍스트`,
+      stateText(preferences.chat.autoCompact),
+    ),
+    item(
+      "tool-round-limit",
+      "chat",
+      "settings-chat-tool-round-limit",
+      prefCopy.toolRoundLimit,
+      `${prefCopy.toolRoundLimitDesc} tool rounds limit loop checkpoint pause 도구 라운드 반복 일시정지`,
+      currentToolRoundLimit,
     ),
     item(
       "line-spacing",

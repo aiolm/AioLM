@@ -10,6 +10,9 @@ export interface PreferenceCopy {
   lineSpacingPreview: string; lineSpacingPreviewText: string;
   busySubmit: string; busySubmitDesc: string; busySubmitQueue: string; busySubmitSteer: string;
   expandReasoning: string; expandReasoningDesc: string;
+  autoCompact: string; autoCompactDesc: string;
+  toolRoundLimit: string; toolRoundLimitDesc: string;
+  toolRoundLimit25: string; toolRoundLimit50: string; toolRoundLimit100: string; toolRoundLimitUnlimited: string;
   notifications: string;
   permission: string; permissionDesc: string;
   statusChecking: string; statusGranted: string; statusDenied: string; statusDefault: string; statusUnavailable: string;
@@ -33,6 +36,9 @@ export const preferenceText: Record<Locale, PreferenceCopy> = {
     busySubmit: "While a reply is running", busySubmitDesc: "What Enter does when you send another message before the current reply finishes. The other choice stays available as a button and with Alt+Enter.",
     busySubmitQueue: "Queue the message", busySubmitSteer: "Stop the reply and send now",
     expandReasoning: "Expand thinking automatically", expandReasoningDesc: "Show the model's thinking open in every reply, including while it is being generated. You can still collapse each one.",
+    autoCompact: "Summarize long conversations", autoCompactDesc: "When a conversation no longer fits the model's context window, the model first summarizes earlier messages and later requests send that summary in their place. Every message stays on screen. Off: the oldest messages are left out instead.",
+    toolRoundLimit: "Tool rounds before pausing", toolRoundLimitDesc: "How many tool rounds one reply runs before pausing so you can continue with full context or have the model summarize and finish. Detected loops still pause earlier.",
+    toolRoundLimit25: "25 rounds", toolRoundLimit50: "50 rounds", toolRoundLimit100: "100 rounds", toolRoundLimitUnlimited: "Unlimited",
     notifications: "Notifications",
     permission: "System notifications", permissionDesc: "The status shows whether AioLM can submit notification requests. Your system may ask for permission on the first notification, including a test, and controls whether alerts appear.",
     statusChecking: "Checking…", statusGranted: "Ready to send", statusDenied: "Blocked", statusDefault: "Not allowed yet", statusUnavailable: "Unavailable",
@@ -59,6 +65,9 @@ export const preferenceText: Record<Locale, PreferenceCopy> = {
     busySubmit: "응답 생성 중 전송", busySubmitDesc: "현재 응답이 끝나기 전에 다음 메시지를 보낼 때 Enter가 하는 동작입니다. 다른 동작도 버튼과 Alt+Enter로 언제든 선택할 수 있습니다.",
     busySubmitQueue: "대기열에 추가", busySubmitSteer: "응답을 중지하고 즉시 전송",
     expandReasoning: "생각 과정 자동 펼치기", expandReasoningDesc: "생성 중인 응답을 포함해 모든 응답의 생각 과정을 펼친 상태로 보여 줍니다. 각 항목은 직접 접을 수 있습니다.",
+    autoCompact: "긴 대화 요약", autoCompactDesc: "대화가 모델의 컨텍스트 창에 더 들어가지 않으면 모델이 먼저 앞부분을 요약하고, 이후 요청에는 그 요약을 대신 보냅니다. 메시지는 모두 화면에 남습니다. 끄면 가장 오래된 메시지를 빼고 보냅니다.",
+    toolRoundLimit: "도구 호출 일시 정지 기준", toolRoundLimitDesc: "한 응답에서 도구를 몇 라운드 실행한 뒤 일시 정지하고 계속할지 정리할지 물을지 정합니다. 반복 루프가 감지되면 그보다 먼저 멈춥니다.",
+    toolRoundLimit25: "25라운드", toolRoundLimit50: "50라운드", toolRoundLimit100: "100라운드", toolRoundLimitUnlimited: "무제한",
     notifications: "알림",
     permission: "시스템 알림", permissionDesc: "이 상태는 AioLM이 알림 전송을 요청할 수 있는지를 나타냅니다. 시스템이 테스트를 포함한 첫 알림에서 권한을 물을 수 있으며, 실제 표시 여부는 시스템 알림 설정에서 결정됩니다.",
     statusChecking: "확인 중…", statusGranted: "전송 가능", statusDenied: "차단됨", statusDefault: "아직 허용 안 됨", statusUnavailable: "사용할 수 없음",
@@ -85,6 +94,9 @@ export const preferenceText: Record<Locale, PreferenceCopy> = {
     busySubmit: "応答の生成中に送信", busySubmitDesc: "現在の応答が終わる前に次のメッセージを送るときの Enter の動作です。もう一方の動作もボタンと Alt+Enter でいつでも選べます。",
     busySubmitQueue: "キューに追加", busySubmitSteer: "応答を停止して今すぐ送信",
     expandReasoning: "思考過程を自動で展開", expandReasoningDesc: "生成中の応答を含め、すべての応答の思考過程を開いた状態で表示します。個別に折りたたむこともできます。",
+    autoCompact: "長い会話を要約", autoCompactDesc: "会話がモデルのコンテキストウィンドウに収まらなくなると、モデルがまず前半を要約し、以降のリクエストではその要約を代わりに送ります。メッセージはすべて画面に残ります。オフにすると最も古いメッセージを除いて送ります。",
+    toolRoundLimit: "ツール呼び出しの一時停止基準", toolRoundLimitDesc: "1 つの応答でツールを何ラウンド実行したら一時停止し、続行するかまとめるかを確認するかを決めます。ループを検出した場合はそれより前に一時停止します。",
+    toolRoundLimit25: "25 ラウンド", toolRoundLimit50: "50 ラウンド", toolRoundLimit100: "100 ラウンド", toolRoundLimitUnlimited: "無制限",
     notifications: "通知",
     permission: "システム通知", permissionDesc: "この状態は、AioLMが通知の送信を依頼できるかを示します。テストを含む最初の通知でシステムが許可を求める場合があり、表示されるかどうかはシステムの通知設定で決まります。",
     statusChecking: "確認中…", statusGranted: "送信可能", statusDenied: "ブロック中", statusDefault: "未許可", statusUnavailable: "利用不可",
@@ -111,6 +123,9 @@ export const preferenceText: Record<Locale, PreferenceCopy> = {
     busySubmit: "回复生成期间发送", busySubmitDesc: "在当前回复结束前发送下一条消息时 Enter 的行为。另一种行为也可随时通过按钮和 Alt+Enter 选择。",
     busySubmitQueue: "加入队列", busySubmitSteer: "停止回复并立即发送",
     expandReasoning: "自动展开思考过程", expandReasoningDesc: "以展开状态显示所有回复（包括正在生成的回复）的思考过程。仍可单独折叠每一项。",
+    autoCompact: "总结较长的对话", autoCompactDesc: "当对话超出模型的上下文窗口时，模型会先总结前面的消息，之后的请求改为发送该总结。所有消息仍显示在屏幕上。关闭后则省略最早的消息。",
+    toolRoundLimit: "工具调用暂停间隔", toolRoundLimitDesc: "一次回复中运行多少轮工具调用后暂停，由你决定保留上下文继续还是让模型总结收尾。检测到循环时仍会提前暂停。",
+    toolRoundLimit25: "25 轮", toolRoundLimit50: "50 轮", toolRoundLimit100: "100 轮", toolRoundLimitUnlimited: "不限制",
     notifications: "通知",
     permission: "系统通知", permissionDesc: "此状态表示 AioLM 是否可以提交通知请求。系统可能在首次通知（包括测试通知）时请求权限，是否显示提醒由系统通知设置决定。",
     statusChecking: "正在检查…", statusGranted: "可发送", statusDenied: "已阻止", statusDefault: "尚未允许", statusUnavailable: "不可用",

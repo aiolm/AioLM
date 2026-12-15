@@ -207,4 +207,22 @@ describe("desktop settings", () => {
     expect(screen.getByRole("button", { name: "Configure" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Clear" })).not.toBeInTheDocument();
   });
+
+  it("lets the user configure tool rounds before pausing in Chat settings", () => {
+    const update = vi.fn();
+    const prefs = defaultPreferences();
+    render(<I18nProvider initialLocale="en"><SettingsPanel preferences={prefs} update={update} reset={vi.fn()} store={createTestStore()} /></I18nProvider>);
+    fireEvent.click(screen.getByRole("tab", { name: "Chat" }));
+
+    const select = screen.getByRole("combobox", { name: "Tool rounds before pausing" });
+    expect(select).toHaveTextContent("25 rounds");
+
+    fireEvent.click(select);
+    fireEvent.click(screen.getByRole("option", { name: "50 rounds" }));
+    expect(update).toHaveBeenCalledWith({ chat: { ...prefs.chat, toolRoundLimit: 50 } });
+
+    fireEvent.click(select);
+    fireEvent.click(screen.getByRole("option", { name: "Unlimited" }));
+    expect(update).toHaveBeenLastCalledWith({ chat: { ...prefs.chat, toolRoundLimit: 0 } });
+  });
 });

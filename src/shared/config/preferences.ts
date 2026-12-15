@@ -4,6 +4,14 @@ import type { Locale } from "../i18n/i18nCatalog";
 export type ChatLineSpacing = "compact" | "normal" | "relaxed";
 export type AppFontFamily = "default" | "system" | "serif";
 /**
+ * How many tool rounds a single reply runs before pausing so the user can
+ * continue with full context or ask the model to wrap up. `0` means unlimited
+ * (still pauses on detected loops or context limits).
+ */
+export type ChatToolRoundLimit = 25 | 50 | 100 | 0;
+export const CHAT_TOOL_ROUND_LIMITS: readonly ChatToolRoundLimit[] = [25, 50, 100, 0];
+export const DEFAULT_CHAT_TOOL_ROUND_LIMIT: ChatToolRoundLimit = 25;
+/**
  * What submitting a message does while a reply is still running or awaiting
  * MCP approval: wait in the queue, or stop that reply and send at once.
  */
@@ -14,7 +22,8 @@ export interface NotificationPreferences { chat: boolean; downloads: boolean; be
 export interface AppPreferences {
   locale: Locale;
   theme: ThemeMode;
-  chat: { enterToSend: boolean; expandReasoning: boolean; lineSpacing: ChatLineSpacing; busySubmit: ChatBusySubmit };
+  /** `autoCompact`: summarize earlier messages when the conversation no longer fits the context window. */
+  chat: { enterToSend: boolean; expandReasoning: boolean; lineSpacing: ChatLineSpacing; busySubmit: ChatBusySubmit; autoCompact: boolean; toolRoundLimit: ChatToolRoundLimit };
   server: { autoStart: boolean };
   /** `density` also sets the spacing of chat messages. */
   appearance: { reduceMotion: boolean; density: "comfortable" | "compact"; fontFamily: AppFontFamily };
@@ -32,7 +41,7 @@ const KEY = "aiolm-preferences";
 export const defaultPreferences = (): AppPreferences => ({
   locale: "en", theme: "system",
   // Queueing never interrupts a reply the user did not explicitly stop.
-  chat: { enterToSend: true, expandReasoning: false, lineSpacing: "normal", busySubmit: "queue" },
+  chat: { enterToSend: true, expandReasoning: false, lineSpacing: "normal", busySubmit: "queue", autoCompact: true, toolRoundLimit: DEFAULT_CHAT_TOOL_ROUND_LIMIT },
   server: { autoStart: false },
   // "default" keeps the bundled typography the app shipped with.
   appearance: { reduceMotion: false, density: "comfortable", fontFamily: "default" },
@@ -44,6 +53,7 @@ export const defaultPreferences = (): AppPreferences => ({
 const isLocale = (v: unknown): v is Locale => v === "ko" || v === "en" || v === "ja" || v === "zh";
 const isTheme = (v: unknown): v is ThemeMode => v === "light" || v === "dark" || v === "system";
 const oneOf = <T extends string>(values: readonly T[], v: unknown, fallback: T): T => values.includes(v as T) ? v as T : fallback;
+const oneOfNumber = <T extends number>(values: readonly T[], v: unknown, fallback: T): T => typeof v === "number" && values.includes(v as T) ? v as T : fallback;
 const strictBool = (v: unknown, fallback: boolean): boolean => typeof v === "boolean" ? v : fallback;
 /**
  * Removes retired settings from a freshly built group copy. Other keys a
@@ -65,7 +75,7 @@ export function validatePreferences(input: Partial<AppPreferences> | null | unde
     // the code font) are dropped so they cannot ride along into state. The
     // advanced group held only retired switches (developer mode, destructive
     // action confirmation) and is no longer built at all.
-    chat: withoutRetired({ ...d.chat, ...(p.chat ?? {}), enterToSend: Boolean(p.chat?.enterToSend ?? d.chat.enterToSend), expandReasoning: strictBool(p.chat?.expandReasoning, d.chat.expandReasoning), lineSpacing: oneOf(["compact", "normal", "relaxed"], p.chat?.lineSpacing, d.chat.lineSpacing), busySubmit: oneOf(["queue", "steer"], p.chat?.busySubmit, d.chat.busySubmit) }, "showTimestamps", "streamResponses", "compactMessages"),
+    chat: withoutRetired({ ...d.chat, ...(p.chat ?? {}), enterToSend: Boolean(p.chat?.enterToSend ?? d.chat.enterToSend), expandReasoning: strictBool(p.chat?.expandReasoning, d.chat.expandReasoning), lineSpacing: oneOf(["compact", "normal", "relaxed"], p.chat?.lineSpacing, d.chat.lineSpacing), busySubmit: oneOf(["queue", "steer"], p.chat?.busySubmit, d.chat.busySubmit), autoCompact: strictBool(p.chat?.autoCompact, d.chat.autoCompact), toolRoundLimit: oneOfNumber(CHAT_TOOL_ROUND_LIMITS, p.chat?.toolRoundLimit, d.chat.toolRoundLimit) }, "showTimestamps", "streamResponses", "compactMessages"),
     server: withoutRetired({ ...d.server, ...(p.server ?? {}), autoStart: Boolean(p.server?.autoStart ?? d.server.autoStart) }, "autoStopOnExit", "pollIntervalMs"),
     appearance: withoutRetired({ ...d.appearance, ...(p.appearance ?? {}), reduceMotion: Boolean(p.appearance?.reduceMotion ?? d.appearance.reduceMotion), density: p.appearance?.density === "compact" ? "compact" : "comfortable", fontFamily: oneOf(["default", "system", "serif"], p.appearance?.fontFamily, d.appearance.fontFamily) }, "codeFontFamily"),
     // Built field by field: preferences saved before this group existed, or a

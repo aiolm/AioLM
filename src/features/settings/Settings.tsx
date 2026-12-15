@@ -14,7 +14,7 @@ import { localeOptions, useI18n } from "@/shared/i18n/i18n";
 import { profileDisplayName } from "@/shared/i18n/copy/profileNames";
 import { clearChatWorkspace } from "@/features/chat/lib/history/chatHistory";
 import { clearDocumentIndex } from "@/features/chat/lib/context/documentIndex";
-import type { AppFontFamily, AppPreferences, ChatBusySubmit, ChatLineSpacing, NotificationPreferences } from "@/shared/config/preferences";
+import type { AppFontFamily, AppPreferences, ChatBusySubmit, ChatLineSpacing, ChatToolRoundLimit, NotificationPreferences } from "@/shared/config/preferences";
 import { appFontFamilyValue, chatLineHeights } from "@/shared/config/typography";
 import { preferenceText } from "@/shared/i18n/copy/preferenceCopy";
 import { getNotificationPermission, requestNotificationPermission, sendTestNotification, type NotificationPermission } from "@/shared/lib/notifications";
@@ -397,7 +397,7 @@ export default function SettingsPanel({ preferences, update, reset, store, updat
     showSaved("saved");
     setConfirmReset(false);
   };
-  const toggle = (key: "enterToSend" | "expandReasoning", value: boolean) => patch({ chat: { ...preferences.chat, [key]: value } });
+  const toggle = (key: "enterToSend" | "expandReasoning" | "autoCompact", value: boolean) => patch({ chat: { ...preferences.chat, [key]: value } });
   const bool = (id: string, checked: boolean, onChange: (value: boolean) => void) => <Switch id={id} {...settingAria(id)} checked={checked} onChange={onChange} />;
   const setAutoStart = (value: boolean) => patch({ server: { ...preferences.server, autoStart: value } });
 
@@ -446,6 +446,22 @@ export default function SettingsPanel({ preferences, update, reset, store, updat
             <CustomSelect<ChatBusySubmit> id="settings-chat-busy-submit" {...settingAria("settings-chat-busy-submit")} value={preferences.chat.busySubmit} options={[{ value: "queue", label: prefCopy.busySubmitQueue }, { value: "steer", label: prefCopy.busySubmitSteer }]} onChange={(busySubmit) => patch({ chat: { ...preferences.chat, busySubmit } })} triggerClassName="settings-select" />
           </Row>
           <Row id="settings-expand-reasoning" label={prefCopy.expandReasoning} description={prefCopy.expandReasoningDesc}>{bool("settings-expand-reasoning", preferences.chat.expandReasoning, (value) => toggle("expandReasoning", value))}</Row>
+          <Row id="settings-chat-auto-compact" label={prefCopy.autoCompact} description={prefCopy.autoCompactDesc}>{bool("settings-chat-auto-compact", preferences.chat.autoCompact, (value) => toggle("autoCompact", value))}</Row>
+          <Row id="settings-chat-tool-round-limit" label={prefCopy.toolRoundLimit} description={prefCopy.toolRoundLimitDesc}>
+            <CustomSelect<ChatToolRoundLimit>
+              id="settings-chat-tool-round-limit"
+              {...settingAria("settings-chat-tool-round-limit")}
+              value={preferences.chat.toolRoundLimit}
+              options={[
+                { value: 25, label: prefCopy.toolRoundLimit25 },
+                { value: 50, label: prefCopy.toolRoundLimit50 },
+                { value: 100, label: prefCopy.toolRoundLimit100 },
+                { value: 0, label: prefCopy.toolRoundLimitUnlimited },
+              ]}
+              onChange={(toolRoundLimit) => patch({ chat: { ...preferences.chat, toolRoundLimit } })}
+              triggerClassName="settings-select"
+            />
+          </Row>
           <Row id="settings-chat-line-spacing" label={prefCopy.lineSpacing} description={prefCopy.lineSpacingDesc}>
             <CustomSelect<ChatLineSpacing> id="settings-chat-line-spacing" {...settingAria("settings-chat-line-spacing")} value={preferences.chat.lineSpacing} options={[{ value: "compact", label: prefCopy.lineSpacingCompact }, { value: "normal", label: prefCopy.lineSpacingNormal }, { value: "relaxed", label: prefCopy.lineSpacingRelaxed }]} onChange={(lineSpacing) => patch({ chat: { ...preferences.chat, lineSpacing } })} triggerClassName="settings-select" />
           </Row>

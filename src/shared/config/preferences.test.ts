@@ -127,7 +127,7 @@ describe("typography and notification preferences", () => {
 
   it("starts with the shipped typography and every notification category off", () => {
     expect(loadPreferences()).toMatchObject({
-      chat: { lineSpacing: "normal" },
+      chat: { lineSpacing: "normal", toolRoundLimit: 25 },
       appearance: { fontFamily: "default" },
       notifications: { chat: false, downloads: false, benchmark: false },
     });
@@ -142,7 +142,7 @@ describe("typography and notification preferences", () => {
     expect(loadPreferences()).toMatchObject({
       locale: "ja", theme: "dark",
       // Saved before the busy-submit choice existed: queueing never interrupts a reply.
-      chat: { enterToSend: false, lineSpacing: "normal", busySubmit: "queue", expandReasoning: false },
+      chat: { enterToSend: false, lineSpacing: "normal", busySubmit: "queue", expandReasoning: false, autoCompact: true, toolRoundLimit: 25 },
       appearance: { reduceMotion: true, density: "compact", fontFamily: "default" },
       notifications: { chat: false, downloads: false, benchmark: false },
     });
@@ -152,13 +152,18 @@ describe("typography and notification preferences", () => {
     const d = defaultPreferences();
     const parsed = validatePreferences({
       ...d,
-      chat: { ...d.chat, lineSpacing: "double", busySubmit: "interrupt", expandReasoning: "yes" },
+      chat: { ...d.chat, lineSpacing: "double", busySubmit: "interrupt", expandReasoning: "yes", autoCompact: "no", toolRoundLimit: "25" },
       appearance: { ...d.appearance, fontFamily: "Comic Sans MS" },
       notifications: { chat: "true", downloads: 1, benchmark: true },
     } as unknown as AppPreferences);
     expect(parsed.chat.lineSpacing).toBe("normal");
     expect(parsed.chat.busySubmit).toBe("queue");
     expect(parsed.chat.expandReasoning).toBe(false);
+    expect(parsed.chat.autoCompact).toBe(true);
+    expect(parsed.chat.toolRoundLimit).toBe(25);
+    expect(validatePreferences({ ...d, chat: { ...d.chat, toolRoundLimit: -1 as never } }).chat.toolRoundLimit).toBe(25);
+    expect(validatePreferences({ ...d, chat: { ...d.chat, toolRoundLimit: 15 as never } }).chat.toolRoundLimit).toBe(25);
+    expect(validatePreferences({ ...d, chat: { ...d.chat, toolRoundLimit: Number.NaN as never } }).chat.toolRoundLimit).toBe(25);
     expect(parsed.appearance).toMatchObject({ fontFamily: "default" });
     expect(parsed.notifications).toEqual({ chat: false, downloads: false, benchmark: true });
     expect(validatePreferences({ notifications: "all" } as unknown as AppPreferences).notifications).toEqual(d.notifications);
@@ -167,14 +172,16 @@ describe("typography and notification preferences", () => {
 
   it("persists and resets the new settings", () => {
     const d = defaultPreferences();
-    const values: AppPreferences = {
-      ...d,
-      chat: { ...d.chat, lineSpacing: "relaxed", busySubmit: "steer", expandReasoning: true },
-      appearance: { ...d.appearance, fontFamily: "serif" },
-      notifications: { chat: true, downloads: false, benchmark: true },
-    };
-    savePreferences(values);
-    expect(loadPreferences()).toEqual(values);
+    for (const toolRoundLimit of [50, 100, 0] as const) {
+      const values: AppPreferences = {
+        ...d,
+        chat: { ...d.chat, lineSpacing: "relaxed", busySubmit: "steer", expandReasoning: true, autoCompact: false, toolRoundLimit },
+        appearance: { ...d.appearance, fontFamily: "serif" },
+        notifications: { chat: true, downloads: false, benchmark: true },
+      };
+      savePreferences(values);
+      expect(loadPreferences()).toEqual(values);
+    }
     expect(resetPreferences()).toEqual(d);
     expect(loadPreferences()).toEqual(d);
   });
