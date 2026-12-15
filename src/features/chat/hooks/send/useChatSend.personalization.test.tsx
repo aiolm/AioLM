@@ -167,7 +167,7 @@ describe("chat personalization", () => {
     answers("Done");
     const { result, accepted } = setup({ input: "Summarize $review for the $5 invoice, and ignore $missing-skill", selected: ["aiolm:pdf"] });
     await act(async () => { await result.current.send(); });
-    expect(readMock.mock.calls).toEqual([["aiolm:pdf"]]);
+    expect(readMock.mock.calls).toEqual([["aiolm:pdf", "t1"]]);
     expect(systemText(0).split("BODY-OF-aiolm:pdf").length - 1).toBe(1);
     expect(accepted).toHaveBeenCalledOnce();
     expect(result.current.input).toBe("");
@@ -223,6 +223,31 @@ describe("chat personalization", () => {
     const instructions = setup({ autoSkills: false });
     await act(async () => { await instructions.result.current.send(); });
     expect(instructions.result.current.personalizationWarnings).toEqual(["synthetic/AGENTS.md is not UTF-8 text."]);
+
+    // When automatic skills are enabled, broken skills are still reported even if none loaded into the catalog.
+    loadMock.mockResolvedValue(context({ instructions: [], skills: [], warnings: [], skill_warnings: [skillProblem] }));
+    answers("Done");
+    const brokenCatalog = setup({ autoSkills: true });
+    await act(async () => { await brokenCatalog.result.current.send(); });
+    expect(brokenCatalog.result.current.personalizationWarnings).toEqual([skillProblem]);
+
+    // Runtimes without automatic tool calls stay quiet when no skill was explicitly chosen.
+    answers("Done");
+    const noToolsEngine = setup({
+      autoSkills: true,
+      engine: {
+        provider: "custom.synthetic" as const,
+        runtime_id: "synthetic",
+        upstream_model: "model.gguf",
+        modalities: { text: true, image: false, audio: false, video: false },
+        tasks: ["generate"],
+        request_fields: {},
+        chat_supported: true,
+        tools_auto: false,
+      },
+    });
+    await act(async () => { await noToolsEngine.result.current.send(); });
+    expect(noToolsEngine.result.current.personalizationWarnings).toEqual([]);
   });
 
   it("reads a catalog skill automatically, continues the stream and announces only the final answer", async () => {
@@ -231,7 +256,7 @@ describe("chat personalization", () => {
     const { result } = setup();
     await act(async () => { await result.current.send(); });
     expect(result.current.pendingToolCall).toBeNull();
-    expect(readMock.mock.calls).toEqual([["agents:review"]]);
+    expect(readMock.mock.calls).toEqual([["agents:review", "t1"]]);
     const followup = requestMessages(1);
     expect(followup.at(-1)).toMatchObject({ role: "tool", name: "aiolm_read_skill", tool_call_id: "call-1" });
     expect(textContent(followup.at(-1)!.content)).toContain("BODY-OF-agents:review");
@@ -267,7 +292,16 @@ describe("chat personalization", () => {
   });
 
   it("keeps answering skill reads past the former four-read limit until the model replies", async () => {
-    for (let index = 0; index < 5; index += 1) callsTool("aiolm_read_skill", JSON.stringify({ id: "aiolm:pdf" }));
+    const skills: ChatSkill[] = Array.from({ length: 5 }, (_, index) => ({
+      id: `aiolm:skill-${index}`,
+      name: `skill-${index}`,
+      description: `Skill ${index}`,
+      source: "aiolm",
+      path: `synthetic/aiolm/skills/skill-${index}`,
+    }));
+    loadMock.mockResolvedValueOnce(context({ skills }));
+    readMock.mockImplementation(async (id) => ({ skill: skills.find((skill) => skill.id === id)!, content: `BODY-OF-${id}` }));
+    for (const skill of skills) callsTool("aiolm_read_skill", JSON.stringify({ id: skill.id }));
     answers("Done after five reads");
     const { result } = setup();
     await act(async () => { await result.current.send(); });

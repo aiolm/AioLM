@@ -20,6 +20,9 @@ const ClipIcon = () => (
 const SparkIcon = () => (
   <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true"><path d="M10 2.8 11.7 8.3 17.2 10l-5.5 1.7L10 17.2l-1.7-5.5L2.8 10l5.5-1.7Z" /></svg>
 );
+const ChipCloseIcon = () => (
+  <svg className="chat-tool-chip-close" width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 3 9 9M9 3 3 9" /></svg>
+);
 
 /** Whether the model looks through the skill catalog on its own; saved as a preference. */
 export interface ChatSkillsSwitch {
@@ -33,8 +36,9 @@ export const GlobeIcon = () => (
 
 /**
  * The composer's + button: attach a file, turn automatic skills and web
- * search on or off, and reach the search settings. While web search is on, a
- * chip beside the button says so and turns it off in one click.
+ * search on or off, and reach the search settings. While automatic skills or
+ * web search is on, a chip beside the button says so and turns it off in one
+ * click.
  */
 export default function ChatAddMenu({ locale, attach, web, skills }: { locale: Locale; attach: ChatAttachAction; web?: ChatWebState; skills?: ChatSkillsSwitch }) {
   const copy = chatToolCopy[locale];
@@ -61,12 +65,20 @@ export default function ChatAddMenu({ locale, attach, web, skills }: { locale: L
   return <>
     <RowMenu label={copy.addMenu} align="start" items={items}
       trigger={{ className: "chat-attach-button app-icon-button", ariaLabel: copy.addMenu, title: copy.addMenu, content: <PlusIcon /> }} />
+    {skills?.on && (
+      <button type="button" className="chat-tool-chip" onClick={() => skills.onToggle(false)}
+        aria-label={copy.autoSkillsOff} title={copy.autoSkillsOff}>
+        <SparkIcon />
+        <span>{copy.autoSkills}</span>
+        <ChipCloseIcon />
+      </button>
+    )}
     {web && on && (
       <button type="button" className="chat-tool-chip" disabled={web.busy} onClick={() => void web.update({ enabled: false })}
         aria-label={copy.webSearchOff} title={copy.webSearchOff}>
         <GlobeIcon />
         <span>{copy.webSearchToggle}</span>
-        <svg className="chat-tool-chip-close" width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 3 9 9M9 3 3 9" /></svg>
+        <ChipCloseIcon />
       </button>
     )}
     {web?.error && !settingsOpen && <span className="chat-tool-chip-error" role="status">{fillToolCopy(copy.webFailed, { error: web.error })}</span>}

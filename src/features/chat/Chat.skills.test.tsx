@@ -117,7 +117,8 @@ describe("chat /skills picker", () => {
     fireEvent.change(textarea, { target: { value: "Use $nope please" } });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     await screen.findByText("Reviewed", { exact: true });
-    expect(readMock.mock.calls).toEqual([["agents:review"]]);
+    // Read through the conversation, so a project skill would be found too.
+    expect(readMock.mock.calls).toEqual([["agents:review", expect.any(String)]]);
     const content = defined(defined(streamMock.mock.calls[0])[3][0]).content;
     expect(typeof content).toBe("string");
     if (typeof content !== "string") throw new Error("Expected text content");

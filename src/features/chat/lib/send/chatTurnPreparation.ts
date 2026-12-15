@@ -29,13 +29,16 @@ export async function prepareTurnMedia(turn: ChatTurnSnapshot, images: ImageAtta
 export async function prepareTurnSkills(turn: ChatTurnSnapshot, skillIds: string[], retry: boolean, failed: FailedRequest | null, signal: AbortSignal, locale: Locale, autoSkills = true) {
   const frozen = retry && failed;
   turn.personalization = frozen ? failed.personalization ?? null : await prepareTurnPersonalization(skillIds, signal,
-    (key, vars) => chatPersonalizationText(locale, key, vars));
+    (key, vars) => chatPersonalizationText(locale, key, vars), turn.threadId);
   signal.throwIfAborted();
-  // With automatic skills off the model is not shown the catalog; skills
-  // chosen via /skills still apply to the turn.
-  if (!frozen && !autoSkills && turn.personalization?.catalog.length) turn.personalization = { ...turn.personalization, catalog: [] };
-  // Explicitly selected skills stay inline on runtimes without tool calls.
-  if (turn.personalization?.catalog.length && turn.engine?.tools_auto === false) turn.personalization = { ...turn.personalization, catalog: [] };
+  // With automatic skills off, or on runtimes without tool calls, the model is
+  // not shown the catalog; skills chosen via /skills still apply to the turn.
+  if (!frozen && turn.personalization) {
+    const offered = autoSkills && turn.engine?.tools_auto !== false;
+    turn.personalization = { ...turn.personalization, catalog: offered ? turn.personalization.catalog : [], autoSkillsOffered: offered };
+  } else if (turn.personalization && turn.engine?.tools_auto === false) {
+    turn.personalization = { ...turn.personalization, catalog: [], autoSkillsOffered: false };
+  }
   if (turn.personalization?.catalog.length && !turn.toolEntries.has(SKILL_TOOL_NAME)) turn.tools = [...turn.tools, skillToolDefinition()];
 }
 
@@ -115,7 +118,7 @@ export function buildTurnRequest({ turn, text, images, documentContext, supplied
   // warnings matter only when the turn offers or invokes skills, so a turn
   // with automatic skills off and none chosen stays quiet about them.
   const personalization = turn.personalization;
-  const usesSkills = !!(personalization?.catalog.length || personalization?.invoked.length);
+  const usesSkills = !!(personalization?.autoSkillsOffered || personalization?.catalog.length || personalization?.invoked.length);
   const personalizationWarnings = [
     ...personalization?.warnings ?? [],
     ...(usesSkills ? personalization?.skillWarnings ?? [] : []),

@@ -166,12 +166,23 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
   // is taking a turn or still holds one.
   const keeping = (keepId: string) => (item: ChatThread) => item.id === keepId || isLive(item.id) || !isPristineThread(item);
 
+  // Forget native links for dropped untouched project threads outside React's
+  // setState updater so StrictMode never invokes the IPC twice.
+  const forgetDropped = (keep: (item: ChatThread) => boolean) => {
+    if (!isNativeRuntimeAvailable()) return;
+    for (const item of workspace.threads) {
+      if (!keep(item) && item.projectId) void chatWorkspaceForget(item.id).catch(() => undefined);
+    }
+  };
+
   // Reading another conversation is always allowed: each one keeps its own
   // turn, so a reply still arriving stays with the conversation that asked.
   const selectThread = (thread: ChatThread) => {
     setThreadPanelOpen(false);
     if (thread.id === workspace.activeThreadId) return;
-    setWorkspace((current) => ({ activeThreadId: thread.id, threads: current.threads.filter(keeping(thread.id)) }));
+    const keep = keeping(thread.id);
+    forgetDropped(keep);
+    setWorkspace((current) => ({ activeThreadId: thread.id, threads: current.threads.filter(keep) }));
     switched();
   };
 
@@ -195,8 +206,10 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
     const now = Date.now();
     const created = createChatThread(now, id ?? nextThreadId());
     const thread = reusable ?? (projectId ? { ...created, projectId } : created);
+    const keep = keeping(thread.id);
+    forgetDropped(keep);
     setWorkspace((current) => {
-      const kept = current.threads.filter(keeping(thread.id));
+      const kept = current.threads.filter(keep);
       return { activeThreadId: thread.id, threads: reusable ? kept : [thread, ...kept] };
     });
     switched();
@@ -241,6 +254,12 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
     });
   }, []);
 
+  /** True when none of `projectId`'s conversations hold active or queued work. */
+  const canReleaseProject = (projectId: string) =>
+    workspace.threads
+      .filter((thread) => thread.projectId === projectId)
+      .every((thread) => requireIdle(thread.id));
+
   /**
    * A removed project's conversations become plain chats, or are deleted with
    * it. Returns false, changing nothing, while one of them is taking a turn.
@@ -282,6 +301,6 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
     threadQuery, setThreadQuery, threadPanelOpen, setThreadPanelOpen,
     pendingDelete, setPendingDelete, visibleThreads,
     selectThread, newThread, reusableThread, nextThreadId, deleteThread, performDeleteThread,
-    updateThread, releaseProject,
+    updateThread, canReleaseProject, releaseProject,
   };
 }

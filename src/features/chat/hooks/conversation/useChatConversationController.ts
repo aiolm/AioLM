@@ -122,7 +122,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     setError: setUiError });
   const { attachments, documents, attachmentStatus, setAttachments, setDocuments, addDroppedAttachments, clearComposerAttachments } = attachmentState;
   const { mcpCatalog, mcpCatalogLoaded, selectedMcpTools, setSelectedMcpTools, mcpSelectionRevision, refreshMcpTools, mcpEntryByFunctionName, mcpDefinitions } = mcp;
-  const skills = useChatSkills(shared.skillCatalog);
+  const skills = useChatSkills(shared.skillCatalog, thread.projectId ? thread.id : undefined);
 
   /** `elsewhere` reports the reason while another conversation is on screen. */
   const requireIdle = (elsewhere?: (message: string) => void) => {

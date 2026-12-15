@@ -3,6 +3,8 @@ import { act, renderHook } from "@testing-library/react";
 import type { ChatThread, ChatWorkspace } from "@/shared/api/types/conversations";
 import { loadChatWorkspaceAsync, saveChatWorkspaceAsync } from "../../lib/history/chatHistory";
 import { createChatThread } from "../../lib/history/chatWorkspace";
+import { chatWorkspaceForget } from "@/shared/api/chatTools";
+import { isNativeRuntimeAvailable } from "@/shared/api/transport";
 import { useChatThreads, type ChatThreadLive } from "./useChatThreads";
 import { defined } from "@/testing/assertDefined";
 
@@ -15,6 +17,12 @@ const workspace: ChatWorkspace = {
   threads: [thread("older", "Recipes", 1), thread("newer", "Release notes", 2)],
 };
 
+vi.mock("@/shared/api/chatTools", () => ({
+  chatWorkspaceForget: vi.fn(async () => undefined),
+}));
+vi.mock("@/shared/api/transport", () => ({
+  isNativeRuntimeAvailable: vi.fn(() => false),
+}));
 vi.mock("../../lib/history/chatHistory", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../lib/history/chatHistory")>(),
   loadChatWorkspace: () => workspace,
@@ -29,6 +37,8 @@ describe("useChatThreads", () => {
   beforeEach(() => {
     vi.mocked(loadChatWorkspaceAsync).mockResolvedValue(workspace);
     vi.mocked(saveChatWorkspaceAsync).mockReset().mockResolvedValue("local");
+    vi.mocked(isNativeRuntimeAvailable).mockReset().mockReturnValue(false);
+    vi.mocked(chatWorkspaceForget).mockReset().mockResolvedValue(undefined);
   });
 
   it("writes a settled turn into its own conversation while another one is being read", async () => {
@@ -149,5 +159,36 @@ describe("useChatThreads", () => {
 
     act(() => result.current.setThreadQuery("recipes"));
     expect(result.current.visibleThreads.map((item) => item.id)).toEqual(["older"]);
+  });
+
+  it("reports whether a project can be released and forgets dropped pristine project threads natively", async () => {
+    vi.mocked(isNativeRuntimeAvailable).mockReturnValue(true);
+    const projectDraft = { ...createChatThread(5, "proj-draft"), projectId: "proj-busy" };
+    const plainDraft = createChatThread(4, "plain-draft");
+    const busyOther = { ...thread("busy-thread", "Active work", 3), projectId: "proj-busy" };
+    const idleProjectThread = { ...thread("idle-thread", "Idle work", 2), projectId: "proj-idle" };
+    vi.mocked(loadChatWorkspaceAsync).mockResolvedValue({
+      activeThreadId: projectDraft.id,
+      threads: [projectDraft, plainDraft, busyOther, idleProjectThread],
+    });
+    const requireIdle = vi.fn((id: string) => id !== busyOther.id);
+    const { result } = renderHook(() => useChatThreads({ requireIdle }));
+    await act(async () => { await Promise.resolve(); });
+
+    expect(result.current.canReleaseProject("proj-busy")).toBe(false);
+    expect(result.current.canReleaseProject("proj-idle")).toBe(true);
+
+    // Switching away drops both pristine drafts, forgetting only the project-linked one natively.
+    act(() => result.current.selectThread(idleProjectThread));
+    expect(vi.mocked(chatWorkspaceForget)).toHaveBeenCalledExactlyOnceWith("proj-draft");
+    expect(result.current.workspace.threads.some((item) => item.id === "proj-draft")).toBe(false);
+
+    vi.mocked(chatWorkspaceForget).mockClear();
+    const secondProjectDraft = { ...createChatThread(6, "proj-draft-2"), projectId: "proj-idle" };
+    act(() => {
+      result.current.newThread({ id: secondProjectDraft.id, projectId: "proj-idle" });
+    });
+    act(() => result.current.newThread());
+    expect(vi.mocked(chatWorkspaceForget)).toHaveBeenCalledExactlyOnceWith("proj-draft-2");
   });
 });

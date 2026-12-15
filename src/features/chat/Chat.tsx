@@ -61,7 +61,7 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
   const {
     workspace, activeThread, clearingWorkspace, commitMessages, switchRevision, updateThread, saveFailed, retrySave,
     threadQuery, setThreadQuery, threadPanelOpen, setThreadPanelOpen, pendingDelete, setPendingDelete,
-    visibleThreads, selectThread, deleteThread, performDeleteThread, releaseProject,
+    visibleThreads, selectThread, deleteThread, performDeleteThread, canReleaseProject, releaseProject,
   } = threads;
 
   // Shared by every conversation: the sessions to answer with, the tools and
@@ -133,7 +133,8 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
   const sidebarLayout = useSidebarState();
   const sidebar = useChatSidebarActions({
     locale, fallbackTitle, threads: workspace.threads, liveMessages, projects,
-    onSelect: selectThread, onDelete: deleteThread, onUpdateThread: updateThread, onReleaseProject: releaseProject,
+    onSelect: selectThread, onDelete: deleteThread, onUpdateThread: updateThread,
+    canReleaseProject, onReleaseProject: releaseProject,
     onNewChat: startChat, notify: showNotice, fail: setPanelError,
   });
   const sidebarLive = useMemo(() => {

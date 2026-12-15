@@ -1858,7 +1858,7 @@ summary.chat-tool-row-head:focus-visible {
   .chat-status-item:hover { border-color: CanvasText; }
 }
 
-/* The + menu's companions: a chip while web search is on, and its settings window. */
+/* The + menu's companions: chips while automatic skills or web search are on, and the web search settings window. */
 .chat-tool-chip {
   display: inline-flex;
   align-items: center;
