@@ -19,6 +19,7 @@ Cold Prompt benchmarks (`openai-chat-serving@5`) use the same capped streaming c
 - A command palette (Ctrl+K, or ⌘K on macOS) to reach any screen, setting, conversation, model or engine
 - Streaming chat with local conversations, document search and MCP tools
 - Personal AGENTS.md instructions and local skills, edited in **Settings → Personalization**
+- Project folders for chat: a folder's own AGENTS.md and skills once trusted, undo for a reply's file changes, and automatic summaries of long conversations ([Chat projects](docs/reference/chat-projects.md))
 - A local API server for OpenAI- and Anthropic-compatible clients
 - Serving benchmarks with history, exports and optional public sharing
 - Automatic connection of other local inference engines

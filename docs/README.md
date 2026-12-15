@@ -23,6 +23,7 @@ The following guides are in English.
 - **Configure and load models:** [Model selection and settings](reference/model-settings.md) covers settings profiles, resource estimates and loaded-model actions. [Server options](reference/server-options.md) explains tuning controls.
 - **Use models from other applications:** [API server and model lifecycle](guides/local-api.md).
 - **Chat with your own instructions and skills:** [Chat personalization](reference/personalization.md) and [chat response metrics](reference/chat-metrics.md).
+- **Work in a project folder:** [Chat projects, undo and long conversations](reference/chat-projects.md) covers a folder's own instructions and skills, undoing a reply's file changes and automatic summaries.
 - **Measure performance:** [Benchmarks](reference/benchmarks.md) and [benchmark history and sharing](reference/benchmark-sharing.md).
 - **Find, back up or move your data:** [Data folder and migration](reference/migration.md).
 - **Use AMD GPUs on Windows with ROCm:** [Windows ROCm runtimes](reference/windows-rocm.md).

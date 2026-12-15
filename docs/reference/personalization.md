@@ -78,6 +78,13 @@ instruction files are always shown, while skipped skills are shown only when
 that message offered the skill catalog (automatic skills on) or used a chosen
 skill.
 
+## Project folders
+
+A project folder can add its own `AGENTS.md` (or `CLAUDE.md`) and
+`.agents/skills` to its conversations once you turn this on for the project.
+They come after the personal instructions and replace personal skills of the
+same name. See [Chat projects, undo and long conversations](chat-projects.md#folder-instructions-and-skills).
+
 AGENTS.md and loaded skill text become part of the request to the selected chat
 endpoint. They are not copied into the conversation's stored system prompt or
 preference exports.
