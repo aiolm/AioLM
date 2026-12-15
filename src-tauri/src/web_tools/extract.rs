@@ -13,9 +13,11 @@ pub(crate) struct Extracted {
 fn charset_label(content_type: &str, body: &[u8]) -> Option<String> {
     let from_header = content_type
         .split(';')
-        .filter_map(|part| part.trim().strip_prefix("charset="))
-        .map(|label| label.trim_matches('"').to_owned())
-        .next();
+        .skip(1)
+        .filter_map(|part| part.split_once('='))
+        .find(|(name, _)| name.trim().eq_ignore_ascii_case("charset"))
+        .map(|(_, value)| value.trim().trim_matches(['"', '\'']).trim().to_owned())
+        .filter(|label| !label.is_empty());
     if from_header.is_some() {
         return from_header;
     }
@@ -135,8 +137,11 @@ mod tests {
     fn declared_charsets_are_honored() {
         let (bytes, _, _) = encoding_rs::EUC_KR.encode("강물");
         assert_eq!(decode("text/html; charset=euc-kr", &bytes), "강물");
+        assert_eq!(decode("text/html; CHARSET=\"EUC-KR\"", &bytes), "강물");
+        let (sjis, _, _) = encoding_rs::SHIFT_JIS.encode("川");
+        assert_eq!(decode("text/html; Charset = 'shift_jis'", &sjis), "川");
         let mut page = b"<meta charset=\"shift_jis\">".to_vec();
-        page.extend_from_slice(&encoding_rs::SHIFT_JIS.encode("川").0);
+        page.extend_from_slice(&sjis);
         assert!(decode("text/html", &page).ends_with('川'));
         assert_eq!(decode("", "plain".as_bytes()), "plain");
     }

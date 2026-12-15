@@ -294,8 +294,9 @@ pub(crate) async fn call(
     let settings = web.settings();
     if !settings.enabled {
         return Err(AppError::denied(
-            "web search is turned off; ask the user to turn on Web search in the chat's Tools menu",
-        ));
+            "web search is turned off; ask the user to turn on Web search in the + menu beside the message box",
+        )
+        .with_code("web_search_disabled"));
     }
     match name {
         SEARCH_TOOL => {

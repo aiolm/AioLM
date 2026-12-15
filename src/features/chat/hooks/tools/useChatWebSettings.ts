@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   chatWebClearKey, chatWebSetKey, chatWebSettings, chatWebUpdateSettings,
   type ChatWebProvider, type ChatWebSettings,
@@ -8,6 +8,7 @@ export interface ChatWebState {
   settings: ChatWebSettings | null;
   busy: boolean;
   error: string | null;
+  clearError?: () => void;
   update: (patch: Partial<Pick<ChatWebSettings, "enabled" | "provider" | "searxngUrl">>) => Promise<boolean>;
   /** Applies what the settings window collected in one go; resolves false when any part failed. */
   save: (draft: ChatWebDraft) => Promise<boolean>;
@@ -29,6 +30,7 @@ export function useChatWebSettings(enabled: boolean): ChatWebState {
   const [settings, setSettings] = useState<ChatWebSettings | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const busyRef = useRef(false);
 
   useEffect(() => {
     if (!enabled) return;
@@ -38,6 +40,8 @@ export function useChatWebSettings(enabled: boolean): ChatWebState {
   }, [enabled]);
 
   const run = useCallback(async (action: () => Promise<ChatWebSettings>) => {
+    if (busyRef.current) return false;
+    busyRef.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -47,12 +51,15 @@ export function useChatWebSettings(enabled: boolean): ChatWebState {
       setError(caught instanceof Error ? caught.message : String(caught));
       return false;
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }, []);
 
+  const clearError = useCallback(() => setError(null), []);
+
   return {
-    settings, busy, error,
+    settings, busy, error, clearError,
     update: (patch) => {
       if (!settings) return Promise.resolve(false);
       const next = { ...settings, ...patch };
@@ -62,9 +69,13 @@ export function useChatWebSettings(enabled: boolean): ChatWebState {
       if (!settings) return Promise.resolve(false);
       return run(async () => {
         const trimmed = key?.trim();
+        let activeSettings = settings;
         // Keep the stored key in view even if switching the provider fails after it.
-        if (trimmed) setSettings(await chatWebSetKey(provider, trimmed));
-        return chatWebUpdateSettings(settings.enabled, provider, searxngUrl);
+        if (trimmed) {
+          activeSettings = await chatWebSetKey(provider, trimmed);
+          setSettings(activeSettings);
+        }
+        return chatWebUpdateSettings(activeSettings.enabled, provider, searxngUrl);
       });
     },
     clearKey: (provider) => run(() => chatWebClearKey(provider)),

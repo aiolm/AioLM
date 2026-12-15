@@ -103,6 +103,24 @@ fn duckduckgo_target(href: &str) -> Option<String> {
     Some(absolute)
 }
 
+pub(crate) fn duckduckgo_results(
+    status: reqwest::StatusCode,
+    html: &str,
+    limit: usize,
+) -> Result<Vec<SearchResult>, AppError> {
+    let results = parse_duckduckgo(html, limit);
+    if results.is_empty()
+        && (status == reqwest::StatusCode::ACCEPTED
+            || html.to_ascii_lowercase().contains("anomaly"))
+    {
+        return Err(AppError::unavailable(
+            "DuckDuckGo refused the automated search; try again later or choose another provider in Web search settings under the + menu",
+        )
+        .with_code("web_search_duckduckgo_refused"));
+    }
+    Ok(results)
+}
+
 pub(crate) fn parse_duckduckgo(html: &str, limit: usize) -> Vec<SearchResult> {
     let document = Document::from(html);
     document
@@ -157,11 +175,16 @@ pub(crate) fn parse_searxng(value: &Value, limit: usize) -> Vec<SearchResult> {
 
 fn http_error(provider: Provider, status: reqwest::StatusCode) -> AppError {
     match status.as_u16() {
-        401 | 403 => AppError::denied(format!("{} refused the API key", provider.label())),
-        429 => AppError::busy(format!(
-            "{} is rate limiting searches; try again later",
+        401 | 403 => AppError::denied(format!(
+            "{} refused the API key; check it in Web search settings under the + menu",
             provider.label()
-        )),
+        ))
+        .with_code("web_search_key_refused"),
+        429 => AppError::busy(format!(
+            "{} is rate limiting searches; try again later or choose another provider in Web search settings under the + menu",
+            provider.label()
+        ))
+        .with_code("web_search_rate_limited"),
         code => AppError::unavailable(format!("{} answered HTTP {code}", provider.label())),
     }
 }
@@ -197,9 +220,10 @@ pub(crate) async fn search(
     let client = client()?;
     let missing_key = || {
         AppError::validation(format!(
-            "add a {} API key in the chat's Tools menu",
+            "add a {} API key in Web search settings under the + menu",
             provider.label()
         ))
+        .with_code("web_search_key_missing")
     };
     match provider {
         Provider::Duckduckgo => {
@@ -211,19 +235,14 @@ pub(crate) async fn search(
                 .map_err(|error| {
                     AppError::unavailable(format!("cannot reach DuckDuckGo: {error}"))
                 })?;
-            if !response.status().is_success() {
-                return Err(http_error(provider, response.status()));
+            let status = response.status();
+            if !status.is_success() {
+                return Err(http_error(provider, status));
             }
             let html = response.text().await.map_err(|error| {
                 AppError::unavailable(format!("reading DuckDuckGo failed: {error}"))
             })?;
-            let results = parse_duckduckgo(&html, limit);
-            if results.is_empty() && html.contains("anomaly") {
-                return Err(AppError::unavailable(
-                    "DuckDuckGo refused the automated search; try again later or choose another provider in the chat's Tools menu",
-                ));
-            }
-            Ok(results)
+            duckduckgo_results(status, &html, limit)
         }
         Provider::Brave => {
             let key = key.ok_or_else(missing_key)?;
@@ -246,7 +265,10 @@ pub(crate) async fn search(
             let base = searxng
                 .and_then(|url| Url::parse(url).ok())
                 .ok_or_else(|| {
-                    AppError::validation("set the SearXNG address in the chat's Tools menu")
+                    AppError::validation(
+                        "set the SearXNG address in Web search settings under the + menu",
+                    )
+                    .with_code("web_search_searxng_missing")
                 })?;
             let endpoint = base
                 .join("search")
@@ -362,5 +384,48 @@ mod tests {
             describe(Provider::Brave, "x", &[]),
             "Brave Search found nothing for \"x\"."
         );
+    }
+
+    #[test]
+    fn duckduckgo_challenge_and_http_errors_use_plus_menu_wording_and_codes() {
+        let accepted =
+            duckduckgo_results(reqwest::StatusCode::ACCEPTED, "<html>challenge</html>", 5)
+                .expect_err("202 challenge without results must error");
+        assert_eq!(accepted.kind, crate::error::ErrorKind::Unavailable);
+        assert_eq!(accepted.code, Some("web_search_duckduckgo_refused"));
+        assert!(accepted
+            .message
+            .contains("Web search settings under the + menu"));
+        assert!(!accepted.message.contains("Tools menu"));
+
+        let anomaly = duckduckgo_results(
+            reqwest::StatusCode::OK,
+            "<div class=\"ANOMALY-modal\"></div>",
+            5,
+        )
+        .expect_err("anomaly modal must error case-insensitively");
+        assert_eq!(anomaly.kind, crate::error::ErrorKind::Unavailable);
+        assert_eq!(anomaly.code, Some("web_search_duckduckgo_refused"));
+
+        assert_eq!(
+            duckduckgo_results(reqwest::StatusCode::OK, DUCKDUCKGO, 5)
+                .unwrap()
+                .len(),
+            2
+        );
+
+        let key_refused = http_error(Provider::Brave, reqwest::StatusCode::UNAUTHORIZED);
+        assert_eq!(key_refused.kind, crate::error::ErrorKind::Denied);
+        assert_eq!(key_refused.code, Some("web_search_key_refused"));
+        assert!(key_refused
+            .message
+            .contains("Web search settings under the + menu"));
+
+        let rate_limited = http_error(Provider::Tavily, reqwest::StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(rate_limited.kind, crate::error::ErrorKind::Busy);
+        assert_eq!(rate_limited.code, Some("web_search_rate_limited"));
+        assert!(rate_limited
+            .message
+            .contains("Web search settings under the + menu"));
     }
 }

@@ -28,6 +28,8 @@ export default function ChatWebSettingsDialog({ locale, web, onClose }: { locale
   const dialogRef = useRef<HTMLDialogElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const clearErrorRef = useRef(web.clearError);
+  clearErrorRef.current = web.clearError;
   const settings = web.settings;
   const [provider, setProvider] = useState<ChatWebProvider>(() => settings?.provider ?? "duckduckgo");
   const [address, setAddress] = useState(() => settings?.searxngUrl ?? "");
@@ -36,6 +38,7 @@ export default function ChatWebSettingsDialog({ locale, web, onClose }: { locale
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
+    clearErrorRef.current?.();
     const invoker = document.activeElement as HTMLElement | null;
     if (!dialog.open) dialog.showModal();
     // Start on the provider in use rather than the close button at the top.
@@ -43,6 +46,7 @@ export default function ChatWebSettingsDialog({ locale, web, onClose }: { locale
     return () => {
       if (dialog.open) dialog.close();
       if (invoker?.isConnected) invoker.focus();
+      clearErrorRef.current?.();
     };
   }, []);
 
