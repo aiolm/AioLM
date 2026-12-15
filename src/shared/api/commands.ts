@@ -219,6 +219,9 @@ export function normalizeSessionList(value: SessionStatus[] | SessionListResult)
 export const deviceProfile = () => invoke<DeviceReport>("device_profile");
 export const modelMetadata = (path: string) =>
   invoke<ModelMetadata>("model_metadata", { path });
+/** The longest context the model itself declares, from its GGUF header or `config.json`. */
+export const modelContextLength = (path: string) =>
+  invoke<number | null>("model_context_length", { path });
 export const estimateModelResources = (config: AppConfig, runtimeDevices: readonly string[] = []) =>
   invoke<ResourceEstimate>("estimate_model_resources", { config, runtimeDevices });
 

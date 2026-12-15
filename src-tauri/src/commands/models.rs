@@ -42,6 +42,51 @@ pub(crate) async fn snapshot_model_name(
     .map_err(|error| AppError::internal(format!("snapshot name task failed: {error}")))
 }
 
+/// The longest context the model itself declares: a GGUF header's
+/// `context_length`, or a snapshot's `config.json` position limit. Chat falls
+/// back to it when a running engine does not report its own context size.
+#[tauri::command]
+pub(crate) async fn model_context_length(path: String) -> Result<Option<u64>, AppError> {
+    tokio::task::spawn_blocking(move || declared_context_length(Path::new(&path)))
+        .await
+        .map_err(|error| AppError::internal(format!("context length task failed: {error}")))
+}
+
+/// Largest `config.json` read for a context length; real ones are a few KiB.
+const MAX_MODEL_CONFIG_BYTES: u64 = 4 * 1024 * 1024;
+
+fn declared_context_length(path: &Path) -> Option<u64> {
+    if path.is_file() {
+        return gguf::read_metadata(path)
+            .ok()?
+            .context_length
+            .filter(|length| *length > 0);
+    }
+    let config = path.join("config.json");
+    if fs::metadata(&config).ok()?.len() > MAX_MODEL_CONFIG_BYTES {
+        return None;
+    }
+    let value: serde_json::Value = serde_json::from_slice(&fs::read(config).ok()?).ok()?;
+    // Multimodal snapshots keep the language model's limits in a nested config.
+    let sections = [
+        &value,
+        &value["text_config"],
+        &value["llm_config"],
+        &value["language_config"],
+    ];
+    let keys = [
+        "max_position_embeddings",
+        "max_sequence_length",
+        "seq_length",
+        "n_positions",
+    ];
+    let length = sections
+        .iter()
+        .flat_map(|section| keys.iter().filter_map(|key| section[key].as_u64()))
+        .find(|length| *length > 0);
+    length
+}
+
 /// Pre-load VRAM and RAM/SSD offload plan for the configuration being edited.
 ///
 /// Only file metadata and bounded GGUF headers are read, off the async
@@ -1389,6 +1434,32 @@ pub fn delete_owned_model_file(path: &Path) -> Result<(), AppError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn declared_context_length_reads_a_snapshot_config_and_its_nested_text_config() {
+        let dir =
+            std::env::temp_dir().join(format!("aiolm-context-length-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(super::declared_context_length(&dir), None);
+        std::fs::write(
+            dir.join("config.json"),
+            r#"{"max_position_embeddings":32768}"#,
+        )
+        .unwrap();
+        assert_eq!(super::declared_context_length(&dir), Some(32768));
+        std::fs::write(
+            dir.join("config.json"),
+            r#"{"model_type":"vlm","text_config":{"max_position_embeddings":131072}}"#,
+        )
+        .unwrap();
+        assert_eq!(super::declared_context_length(&dir), Some(131072));
+        std::fs::write(dir.join("config.json"), r#"{"max_position_embeddings":0}"#).unwrap();
+        assert_eq!(super::declared_context_length(&dir), None);
+        std::fs::write(dir.join("config.json"), b"not json").unwrap();
+        assert_eq!(super::declared_context_length(&dir), None);
+        assert_eq!(super::declared_context_length(&dir.join("missing")), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[tokio::test]
     async fn deletion_is_rejected_at_once_while_a_benchmark_holds_the_operation_gate() {
         let state = crate::state::AppState::default();

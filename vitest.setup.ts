@@ -35,3 +35,9 @@ vi.mock("@tauri-apps/api/core", () => ({
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(async () => () => undefined),
 }));
+
+// No inference engine runs under tests: asking one for its context size
+// answers nothing, rather than reaching for a real local port.
+vi.mock("./src/shared/api/engineContext.ts", () => ({
+  readEngineContextLimit: vi.fn(async () => null),
+}));

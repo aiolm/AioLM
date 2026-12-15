@@ -7,6 +7,7 @@ export * from './providers.ts';
 export * from './runtimeHelp.ts';
 export * from "./models.ts";
 export * from "./chat.ts";
+export * from "./engineContext.ts";
 export * from "./benchmarkSharing.ts";
 export * from "./personalization.ts";
 export * from "./errors.ts";

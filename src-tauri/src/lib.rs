@@ -326,6 +326,7 @@ pub fn run() {
             commands::personalization::personalization_save_agents,
             commands::models::list_models,
             commands::models::model_metadata,
+            commands::models::model_context_length,
             commands::models::estimate_model_resources,
             commands::models::cancel_model_scan,
             commands::models::delete_model,
