@@ -3,7 +3,6 @@ import type { DashboardSnapshot, ThroughputStats } from "@/shared/api/telemetry"
 import type { DashboardCopy } from "../copy/dashboardCopy";
 import {
   buildModelThroughputRows,
-  formatDeltaPercent,
   formatDurationMs,
   formatTokenCount,
   formatTps,
@@ -53,8 +52,6 @@ export default function DashboardChartsZone({
   const liveTg = positiveRate(overall.liveTgTps);
   const currentPp = livePp ?? positiveRate(overall.lastPpTps);
   const currentTg = liveTg ?? positiveRate(overall.lastTgTps);
-  const ppDelta = livePp !== null ? null : formatDeltaPercent(overall.lastPpTps, overall.avgPpTps);
-  const tgDelta = liveTg !== null ? null : formatDeltaPercent(overall.lastTgTps, overall.avgTgTps);
   const overallTtft = positiveRate(overall.lastTtftMs) ?? positiveRate(overall.avgTtftMs);
 
   const maxAvgPp = modelRows.reduce((max, row) => Math.max(max, positiveRate(row.throughput.avgPpTps) ?? 0), 0);
@@ -108,10 +105,6 @@ export default function DashboardChartsZone({
             </div>
             {livePp !== null ? (
               <span className="dashboard-tp-live-badge">{copy.liveBadge}</span>
-            ) : ppDelta ? (
-              <span className={`dashboard-kpi-delta dashboard-kpi-delta--${ppDelta.tone} app-mono`}>
-                {ppDelta.text}
-              </span>
             ) : null}
           </div>
           <div className="dashboard-tp-overall-value">
@@ -139,10 +132,6 @@ export default function DashboardChartsZone({
             </div>
             {liveTg !== null ? (
               <span className="dashboard-tp-live-badge">{copy.liveBadge}</span>
-            ) : tgDelta ? (
-              <span className={`dashboard-kpi-delta dashboard-kpi-delta--${tgDelta.tone} app-mono`}>
-                {tgDelta.text}
-              </span>
             ) : null}
           </div>
           <div className="dashboard-tp-overall-value">

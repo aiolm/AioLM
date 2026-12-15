@@ -5,7 +5,6 @@ import {
   chartWindow,
   formatClockTime,
   formatCpuFrequency,
-  formatDeltaPercent,
   formatDurationMs,
   formatGibPair,
   formatMemorySize,
@@ -58,7 +57,7 @@ function session(overrides: Partial<SessionTelemetry> = {}): SessionTelemetry {
 }
 
 describe("dashboard formatting helpers", () => {
-  it("formats throughput rates, percentages, deltas, and uptimes", () => {
+  it("formats throughput rates, percentages, and uptimes", () => {
     expect(formatTps(null)).toBe("—");
     expect(formatTps(0)).toBe("—");
     expect(formatTps(48.64)).toBe("48.6");
@@ -75,12 +74,6 @@ describe("dashboard formatting helpers", () => {
     expect(formatPercent(undefined)).toBe("—");
     expect(formatPercent(76.44)).toBe("76.4%");
     expect(formatPercent(110, 0)).toBe("100%");
-
-    expect(formatDeltaPercent(null, 50)).toBeNull();
-    expect(formatDeltaPercent(120, 100)).toEqual({ text: "+20.0%", tone: "positive" });
-    expect(formatDeltaPercent(45, 50)).toEqual({ text: "-10.0%", tone: "negative" });
-    expect(formatDeltaPercent(50.1, 50)).toEqual({ text: "+0.2%", tone: "neutral" });
-    expect(formatDeltaPercent(50, 50)).toEqual({ text: "0.0%", tone: "neutral" });
 
     expect(formatUptime(null)).toBe("—");
     expect(formatUptime(65)).toBe("01:05");

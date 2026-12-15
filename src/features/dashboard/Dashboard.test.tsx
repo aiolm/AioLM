@@ -160,7 +160,7 @@ describe("Dashboard panel", () => {
     );
   });
 
-  it("shows delta vs average and overall TTFT fallback when idle, and renders empty state with no models", async () => {
+  it("omits delta vs average while showing last rates and overall TTFT fallback when idle, and renders empty state with no models", async () => {
     const base = buildSyntheticSnapshot();
     const idleSnapshot: DashboardSnapshot = {
       ...base,
@@ -196,8 +196,13 @@ describe("Dashboard panel", () => {
 
     const tpZone = await screen.findByTestId("dashboard-throughput-zone");
     expect(within(tpZone).queryByText("Live")).not.toBeInTheDocument();
-    expect(within(tpZone).getByText("+22.8%")).toBeVisible();
-    expect(within(tpZone).getByText("+20.7%")).toBeVisible();
+    expect(tpZone.querySelector(".dashboard-kpi-delta")).toBeNull();
+    expect(within(tpZone).queryByText("+22.8%")).not.toBeInTheDocument();
+    expect(within(tpZone).queryByText("+20.7%")).not.toBeInTheDocument();
+    expect(within(tpZone).getByText("1,842")).toBeVisible();
+    expect(within(tpZone).getByText("72.4")).toBeVisible();
+    expect(within(tpZone).getByText("Avg 1,500 tok/s")).toBeVisible();
+    expect(within(tpZone).getByText("Avg 60.0 tok/s")).toBeVisible();
     expect(within(tpZone).getByText(/TTFT 260ms/)).toBeVisible();
 
     await waitFor(() => {

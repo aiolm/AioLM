@@ -600,23 +600,6 @@
   font-weight: 600;
 }
 
-.dashboard-kpi-delta {
-  font-size: var(--ui-text-caption);
-  font-weight: 600;
-}
-
-.dashboard-kpi-delta--positive {
-  color: var(--ui-success);
-}
-
-.dashboard-kpi-delta--negative {
-  color: var(--ui-danger);
-}
-
-.dashboard-kpi-delta--neutral {
-  color: var(--ui-muted);
-}
-
 @container throughput (max-width: 380px) {
   .dashboard-tp-overall-grid {
     grid-template-columns: minmax(0, 1fr);

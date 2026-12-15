@@ -11,11 +11,6 @@ import { modelDisplayName } from "@/shared/lib/displayPaths";
 
 const GIB_BYTES = 1024 ** 3;
 
-export interface DeltaBadge {
-  text: string;
-  tone: "positive" | "negative" | "neutral";
-}
-
 export interface GibPairDisplay {
   used: string;
   total: string;
@@ -113,34 +108,6 @@ export function formatPercent(value: number | null | undefined, decimals = 1): s
     return "—";
   }
   return `${Math.min(100, value).toFixed(decimals)}%`;
-}
-
-export function formatDeltaPercent(
-  live: number | null | undefined,
-  avg: number | null | undefined,
-): DeltaBadge | null {
-  if (
-    live === null ||
-    live === undefined ||
-    avg === null ||
-    avg === undefined ||
-    !Number.isFinite(live) ||
-    !Number.isFinite(avg) ||
-    live <= 0 ||
-    avg <= 0
-  ) {
-    return null;
-  }
-  const delta = ((live - avg) / avg) * 100;
-  if (!Number.isFinite(delta)) return null;
-  const rounded = Math.abs(delta) < 0.05 ? 0 : Number(delta.toFixed(1));
-  const sign = rounded > 0 ? "+" : rounded < 0 ? "-" : "";
-  const tone: DeltaBadge["tone"] =
-    rounded > 0.5 ? "positive" : rounded < -0.5 ? "negative" : "neutral";
-  return {
-    text: `${sign}${Math.abs(rounded).toFixed(1)}%`,
-    tone,
-  };
 }
 
 export function formatUptime(seconds: number | null | undefined): string {
