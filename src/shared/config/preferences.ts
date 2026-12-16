@@ -29,8 +29,10 @@ export interface AppPreferences {
   appearance: { reduceMotion: boolean; density: "comfortable" | "compact"; fontFamily: AppFontFamily };
   notifications: NotificationPreferences;
   /**
-   * `autoSkills`: the chat lists the skill catalog for the model, which reads
-   * the skills it needs on its own. Off, only skills chosen with /skills apply.
+   * `autoSkills`: default for conversations (initially off). When enabled, the
+   * chat lists the skill catalog for the model so it can read skills it needs;
+   * off, only skills chosen with /skills apply. The chat + menu overrides it
+   * per conversation.
    */
   personalization: { instructionSources: { agents: boolean; aiolm: boolean }; autoSkills: boolean };
 }
@@ -47,7 +49,7 @@ export const defaultPreferences = (): AppPreferences => ({
   appearance: { reduceMotion: false, density: "comfortable", fontFamily: "default" },
   // Off until the user opts in, so an upgrade never starts raising OS alerts.
   notifications: { chat: false, downloads: false, benchmark: false },
-  personalization: { instructionSources: { agents: true, aiolm: true }, autoSkills: true },
+  personalization: { instructionSources: { agents: true, aiolm: true }, autoSkills: false },
 });
 
 const isLocale = (v: unknown): v is Locale => v === "ko" || v === "en" || v === "ja" || v === "zh";

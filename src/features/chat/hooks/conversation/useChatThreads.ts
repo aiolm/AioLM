@@ -24,7 +24,7 @@ export interface ChatThreadLive {
   messages: Msg[] | null;
 }
 
-export type ChatThreadPatch = Partial<Pick<ChatThread, "title" | "pinned" | "systemPrompt" | "useDefaultSystemPrompt" | "mediaBeforeText" | "sessionId">>;
+export type ChatThreadPatch = Partial<Pick<ChatThread, "title" | "pinned" | "systemPrompt" | "useDefaultSystemPrompt" | "mediaBeforeText" | "autoSkills" | "sessionId">>;
 
 interface UseChatThreadsOptions {
   defaultThreadTitle?: string;
@@ -250,6 +250,7 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
       if (!target) return current;
       const next = { ...target, ...patch, ...(touch ? { updatedAt: Date.now() } : {}) };
       if (patch.pinned === false) delete next.pinned;
+      if ("autoSkills" in patch && patch.autoSkills === undefined) delete next.autoSkills;
       return { ...current, threads: current.threads.map((thread) => thread.id === id ? next : thread) };
     });
   }, []);

@@ -51,9 +51,9 @@ describe("preferences persistence", () => {
 describe("personalization instruction source preferences", () => {
   beforeEach(() => localStorage.clear());
 
-  it("enables both instruction sources for clean installs and existing version 1 settings", () => {
-    expect(defaultPreferences().personalization).toEqual({ instructionSources: { agents: true, aiolm: true }, autoSkills: true });
-    expect(loadPreferences().personalization).toEqual({ instructionSources: { agents: true, aiolm: true }, autoSkills: true });
+  it("enables both instruction sources and disables automatic skills for clean installs and existing version 1 settings", () => {
+    expect(defaultPreferences().personalization).toEqual({ instructionSources: { agents: true, aiolm: true }, autoSkills: false });
+    expect(loadPreferences().personalization).toEqual({ instructionSources: { agents: true, aiolm: true }, autoSkills: false });
 
     localStorage.setItem("aiolm-preferences", JSON.stringify({ version: 1, values: {
       locale: "ja", theme: "dark",
@@ -62,7 +62,7 @@ describe("personalization instruction source preferences", () => {
     expect(loadPreferences()).toMatchObject({
       locale: "ja", theme: "dark",
       chat: { enterToSend: false, lineSpacing: "relaxed" },
-      personalization: { instructionSources: { agents: true, aiolm: true } },
+      personalization: { instructionSources: { agents: true, aiolm: true }, autoSkills: false },
     });
   });
 
@@ -78,10 +78,10 @@ describe("personalization instruction source preferences", () => {
     expect(JSON.parse(localStorage.getItem("aiolm-preferences")!)).toHaveProperty("version", 1);
   });
 
-  it("restores both sources when resetting preferences", () => {
-    savePreferences({ ...defaultPreferences(), personalization: { instructionSources: { agents: false, aiolm: false }, autoSkills: false } });
-    expect(resetPreferences().personalization).toEqual({ instructionSources: { agents: true, aiolm: true }, autoSkills: true });
-    expect(loadPreferences().personalization).toEqual({ instructionSources: { agents: true, aiolm: true }, autoSkills: true });
+  it("restores default personalization choices when resetting preferences", () => {
+    savePreferences({ ...defaultPreferences(), personalization: { instructionSources: { agents: false, aiolm: false }, autoSkills: true } });
+    expect(resetPreferences().personalization).toEqual({ instructionSources: { agents: true, aiolm: true }, autoSkills: false });
+    expect(loadPreferences().personalization).toEqual({ instructionSources: { agents: true, aiolm: true }, autoSkills: false });
   });
 
   it.each([
@@ -101,10 +101,21 @@ describe("personalization instruction source preferences", () => {
     { name: "object fields", personalization: { instructionSources: { agents: {}, aiolm: [] } }, expected: { agents: true, aiolm: true } },
   ])("defaults malformed $name without replacing valid false selections", ({ personalization, expected }) => {
     const values = { personalization } as unknown as AppPreferences;
-    expect(validatePreferences(values).personalization).toEqual({ instructionSources: expected, autoSkills: true });
+    expect(validatePreferences(values).personalization).toEqual({ instructionSources: expected, autoSkills: false });
 
     localStorage.setItem("aiolm-preferences", JSON.stringify({ version: 1, values }));
-    expect(loadPreferences().personalization).toEqual({ instructionSources: expected, autoSkills: true });
+    expect(loadPreferences().personalization).toEqual({ instructionSources: expected, autoSkills: false });
+  });
+
+  it("defaults malformed autoSkills to false while preserving explicit true", () => {
+    for (const autoSkills of ["true", 1, null, {}]) {
+      const values = { personalization: { autoSkills } } as unknown as AppPreferences;
+      expect(validatePreferences(values).personalization.autoSkills).toBe(false);
+    }
+    const enabled = { ...defaultPreferences(), personalization: { instructionSources: { agents: true, aiolm: true }, autoSkills: true } };
+    expect(validatePreferences(enabled).personalization.autoSkills).toBe(true);
+    savePreferences(enabled);
+    expect(loadPreferences().personalization.autoSkills).toBe(true);
   });
 
   it("stores only booleans, not instruction paths or contents", () => {
@@ -116,7 +127,7 @@ describe("personalization instruction source preferences", () => {
         contents: "private instruction body",
       },
     } as unknown as AppPreferences;
-    const expected = { instructionSources: { agents: false, aiolm: true }, autoSkills: true };
+    const expected = { instructionSources: { agents: false, aiolm: true }, autoSkills: false };
     savePreferences(values);
     expect(JSON.parse(localStorage.getItem("aiolm-preferences")!)).toHaveProperty("values.personalization", expected);
   });

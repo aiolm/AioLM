@@ -28,7 +28,7 @@ export async function prepareTurnMedia(turn: ChatTurnSnapshot, images: ImageAtta
 }
 
 /** Retry uses the accepted turn's frozen instructions, never rereading local files. */
-export async function prepareTurnSkills(turn: ChatTurnSnapshot, skillIds: string[], retry: boolean, failed: FailedRequest | null, signal: AbortSignal, locale: Locale, autoSkills = true) {
+export async function prepareTurnSkills(turn: ChatTurnSnapshot, skillIds: string[], retry: boolean, failed: FailedRequest | null, signal: AbortSignal, locale: Locale, autoSkills = false) {
   const frozen = retry && failed;
   turn.personalization = frozen ? failed.personalization ?? null : await prepareTurnPersonalization(skillIds, signal,
     (key, vars) => chatPersonalizationText(locale, key, vars), turn.threadId);

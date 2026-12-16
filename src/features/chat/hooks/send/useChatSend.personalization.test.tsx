@@ -49,9 +49,12 @@ function context(overrides: Partial<ChatPersonalization> = {}): ChatPersonalizat
 
 const thread: ChatThread = { id: "t1", title: "Synthetic chat", systemPrompt: "THREAD-PROMPT", messages: [], createdAt: 1, updatedAt: 1 };
 
-function setup(options: { input?: string; selected?: string[]; ctxSize?: number; withMcp?: boolean; engine?: Parameters<typeof useChatSend>[0]["engine"]; autoSkills?: boolean } = {}) {
+function setup(options: { input?: string; selected?: string[]; ctxSize?: number; withMcp?: boolean; engine?: Parameters<typeof useChatSend>[0]["engine"]; autoSkills?: boolean; omitPreferences?: boolean; threadAutoSkills?: boolean } = {}) {
   const defaults = defaultPreferences();
-  const preferences = { ...defaults, personalization: { ...defaults.personalization, autoSkills: options.autoSkills ?? true } };
+  const preferences = options.omitPreferences
+    ? undefined
+    : { ...defaults, personalization: { ...defaults.personalization, autoSkills: options.autoSkills ?? true } };
+  const activeThread = options.threadAutoSkills === undefined ? thread : { ...thread, autoSkills: options.threadAutoSkills };
   const store = createTestStore(options.ctxSize ? { ctx_size: options.ctxSize } : {});
   const accepted = vi.fn();
   const hook = renderHook(() => {
@@ -64,7 +67,7 @@ function setup(options: { input?: string; selected?: string[]; ctxSize?: number;
     const send = useChatSend({
       store, effectiveConfig: store.cfg, modelProfile: null, engine: options.engine, preferences,
       sessionId: "skills-session", baseUrl: "http://127.0.0.1:8080", apiKey: "test-key", model: "model.gguf",
-      activeThread: thread, msgs, setMsgs, input, setInput, phase, setPhase,
+      activeThread, msgs, setMsgs, input, setInput, phase, setPhase,
       attachments, setAttachments, documents, setDocuments, atBottomRef,
       mcpEntryByFunctionName: options.withMcp
         ? new Map([["catalog__lookup", { serverId: "catalog", serverName: "Catalog", tool: { name: "lookup", input_schema: { type: "object" } } }]])
@@ -161,6 +164,35 @@ describe("chat personalization", () => {
     await act(async () => { await on.result.current.send(); });
     expect(systemText(1)).toContain("id: agents:review");
     expect(defined(streamMock.mock.calls[1])[4].tools?.map((tool) => tool.function.name)).toContain("aiolm_read_skill");
+  });
+
+  it("keeps automatic skills off by default when using defaultPreferences or omitted preferences", async () => {
+    answers("Done");
+    const usingDefaults = setup({ input: "Hello", autoSkills: defaultPreferences().personalization.autoSkills });
+    await act(async () => { await usingDefaults.result.current.send(); });
+    expect(defined(streamMock.mock.calls[0])[4].tools?.map((tool) => tool.function.name) ?? []).not.toContain("aiolm_read_skill");
+    expect(systemText(0)).not.toContain("id: agents:review");
+
+    answers("Done");
+    const omitted = setup({ input: "Use the pdf helper", selected: ["aiolm:pdf"], omitPreferences: true });
+    await act(async () => { await omitted.result.current.send(); });
+    expect(defined(streamMock.mock.calls[1])[4].tools?.map((tool) => tool.function.name) ?? []).not.toContain("aiolm_read_skill");
+    expect(systemText(1)).not.toContain("id: agents:review");
+    expect(systemText(1)).toContain("BODY-OF-aiolm:pdf");
+  });
+
+  it("lets a conversation override the Settings automatic skills default in both directions", async () => {
+    answers("Done");
+    const enabledInThread = setup({ input: "Hello", autoSkills: false, threadAutoSkills: true });
+    await act(async () => { await enabledInThread.result.current.send(); });
+    expect(defined(streamMock.mock.calls[0])[4].tools?.map((tool) => tool.function.name)).toContain("aiolm_read_skill");
+    expect(systemText(0)).toContain("id: agents:review");
+
+    answers("Done");
+    const disabledInThread = setup({ input: "Hello", autoSkills: true, threadAutoSkills: false });
+    await act(async () => { await disabledInThread.result.current.send(); });
+    expect(defined(streamMock.mock.calls[1])[4].tools?.map((tool) => tool.function.name) ?? []).not.toContain("aiolm_read_skill");
+    expect(systemText(1)).not.toContain("id: agents:review");
   });
 
   it("includes skills chosen via /skills and leaves literal $ tokens untouched in user prose", async () => {

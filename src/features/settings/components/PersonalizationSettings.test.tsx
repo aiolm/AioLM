@@ -183,10 +183,10 @@ describe("personalization settings", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Personalization" }));
     await waitFor(() => expect(read).toHaveBeenCalled());
     const box = screen.getByRole("checkbox", { name: "Let the model look through your skills and read the ones it needs" });
-    expect(box).toBeChecked();
+    expect(box).not.toBeChecked();
     expect(box.closest("fieldset")).toHaveAccessibleDescription(/only skills you pick with \/skills apply/);
     fireEvent.click(box);
-    expect(update).toHaveBeenCalledWith({ personalization: { instructionSources: { agents: true, aiolm: true }, autoSkills: false } });
+    expect(update).toHaveBeenCalledWith({ personalization: { instructionSources: { agents: true, aiolm: true }, autoSkills: true } });
   });
 
   it("explains that editing needs the desktop app in the browser preview", () => {

@@ -157,7 +157,7 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     webSearchHint: 'Let the model search the web and read pages; queries leave this computer',
     autoSkills: 'Automatic skills',
     autoSkillsOff: 'Turn off automatic skills',
-    autoSkillsHint: 'The model looks through your skills and reads the ones it needs. Off, only skills chosen with /skills apply',
+    autoSkillsHint: 'Let the model look through your skills and read the ones it needs in this conversation. Off, only skills chosen with /skills apply',
     searchProvider: 'Search provider',
     providers: {
       duckduckgo: { tags: ['Free', 'No key', 'Privacy-minded'], detail: 'Reads DuckDuckGo\'s results page rather than an official API, so it works right away. Searching many times in a short while can get searches refused for a time.' },
@@ -252,7 +252,7 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     webSearchHint: '모델이 웹을 검색하고 페이지를 읽도록 허용합니다. 검색어가 외부로 전송됩니다',
     autoSkills: '스킬 자동 사용',
     autoSkillsOff: '스킬 자동 사용 끄기',
-    autoSkillsHint: '모델이 스킬 목록을 훑어보고 필요한 스킬을 스스로 읽습니다. 끄면 /skills로 고른 스킬만 적용됩니다',
+    autoSkillsHint: '이 대화에서 모델이 스킬 목록을 훑어보고 필요한 스킬을 스스로 읽습니다. 끄면 /skills로 고른 스킬만 적용됩니다',
     searchProvider: '검색 제공자',
     providers: {
       duckduckgo: { tags: ['무료', '키 불필요', '개인정보 보호'], detail: '공식 API 대신 DuckDuckGo 검색 결과 페이지를 읽어서 바로 쓸 수 있습니다. 짧은 시간에 여러 번 검색하면 한동안 거부될 수 있습니다.' },
@@ -347,7 +347,7 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     webSearchHint: 'モデルにウェブ検索とページの読み取りを許可します。検索語は外部に送信されます',
     autoSkills: 'スキルの自動使用',
     autoSkillsOff: 'スキルの自動使用をオフ',
-    autoSkillsHint: 'モデルがスキル一覧を確認し、必要なスキルを自分で読み込みます。オフにすると/skillsで選んだスキルだけを適用します',
+    autoSkillsHint: 'この会話でモデルがスキル一覧を確認し、必要なスキルを自分で読み込みます。オフにすると/skillsで選んだスキルだけを適用します',
     searchProvider: '検索プロバイダー',
     providers: {
       duckduckgo: { tags: ['無料', 'キー不要', 'プライバシー重視'], detail: '公式 API ではなく DuckDuckGo の検索結果ページを読むため、すぐに使えます。短時間に何度も検索すると、しばらく拒否されることがあります。' },
@@ -442,7 +442,7 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     webSearchHint: '允许模型搜索网页并读取页面；搜索词会发送到外部',
     autoSkills: '自动使用技能',
     autoSkillsOff: '关闭自动使用技能',
-    autoSkillsHint: '模型浏览技能列表并自行读取需要的技能。关闭后只应用用 /skills 选择的技能',
+    autoSkillsHint: '在此对话中让模型浏览技能列表并自行读取需要的技能。关闭后只应用用 /skills 选择的技能',
     searchProvider: '搜索服务',
     providers: {
       duckduckgo: { tags: ['免费', '无需密钥', '注重隐私'], detail: '不使用官方 API，而是读取 DuckDuckGo 的搜索结果页面，因此可以直接使用。短时间内搜索太多次可能会暂时被拒绝。' },

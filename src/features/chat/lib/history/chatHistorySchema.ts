@@ -204,6 +204,7 @@ export function normalizeThread(value: unknown): ChatThread | null {
     systemPrompt: typeof thread.systemPrompt === "string" ? thread.systemPrompt : "You are a helpful assistant.",
     ...(thread.useDefaultSystemPrompt === false ? { useDefaultSystemPrompt: false } : {}),
     ...(thread.mediaBeforeText === true ? { mediaBeforeText: true } : {}),
+    ...(typeof thread.autoSkills === "boolean" ? { autoSkills: thread.autoSkills } : {}),
     ...(sessionId ? { sessionId } : {}),
     ...(validProjectId(thread.projectId) ? { projectId: thread.projectId } : {}),
     ...(thread.pinned === true ? { pinned: true } : {}),
@@ -251,11 +252,12 @@ export function parseWorkspace(raw: string | null): ChatWorkspace | null {
 }
 
 export function safeThread(thread: ChatThread, nativeRuntime: boolean): ChatThread {
-  const { sessionId: rawSessionId, ...rest } = thread;
+  const { sessionId: rawSessionId, autoSkills: rawAutoSkills, ...rest } = thread;
   const sessionId = sanitizeSessionId(rawSessionId);
   const limits = persistLimits(nativeRuntime);
   return {
     ...rest,
+    ...(typeof rawAutoSkills === "boolean" ? { autoSkills: rawAutoSkills } : {}),
     ...(sessionId ? { sessionId } : {}),
     systemPrompt: thread.systemPrompt.slice(0, limits.text),
     messages: thread.messages.slice(-limits.messages).map((message, index, kept) => {
@@ -325,6 +327,7 @@ export function isPristineThread(thread: ChatThread): boolean {
     && !thread.systemPrompt.trim()
     && thread.useDefaultSystemPrompt !== false
     && thread.mediaBeforeText !== true
+    && thread.autoSkills === undefined
     && thread.pinned !== true
     && thread.title === "New conversation";
 }

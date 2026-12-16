@@ -426,7 +426,7 @@ export function useChatSend({
       if (!toolFollowup || !turn.contextLimit) turn.contextLimit = await resolveContextLimit(contextTarget, controller.signal);
       if (!toolFollowup) {
         images = await prepareTurnMedia(turn, images, controller.signal);
-        await prepareTurnSkills(turn, skillIds, retry, failed, controller.signal, locale, preferences?.personalization.autoSkills !== false);
+        await prepareTurnSkills(turn, skillIds, retry, failed, controller.signal, locale, activeThread?.autoSkills ?? (preferences?.personalization.autoSkills === true));
       }
       const { documentContext, retrievalSources, retrievalCitations } = await retrieveTurnDocuments(turn, pendingDocuments, text, controller.signal);
       controller.signal.throwIfAborted();

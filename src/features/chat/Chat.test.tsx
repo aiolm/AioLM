@@ -684,6 +684,8 @@ describe("ChatPanel document context warning", () => {
   it.each([
     { useDefaultSystemPrompt: false },
     { mediaBeforeText: true },
+    { autoSkills: true },
+    { autoSkills: false },
   ])("does not reuse a configured empty conversation as a new draft: %j", async configuration => {
     const configured = { ...createChatThread(1, 'configured-draft'), ...configuration };
     saveChatWorkspace({ activeThreadId: configured.id, threads: [configured] });

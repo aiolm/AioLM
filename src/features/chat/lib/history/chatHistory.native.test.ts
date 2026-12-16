@@ -78,6 +78,8 @@ describe("conversations in the data folder", () => {
     { systemPrompt: 'Synthetic instructions' },
     { useDefaultSystemPrompt: false },
     { mediaBeforeText: true },
+    { autoSkills: true },
+    { autoSkills: false },
   ])('keeps configured empty conversations when another conversation becomes active: %j', async configuration => {
     const configured: ChatThread = { id: 'configured', title: 'New conversation', systemPrompt: '', messages: [], createdAt: 1, updatedAt: 1, ...configuration };
     const used = thread('used', 'Synthetic question', 2);

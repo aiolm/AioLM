@@ -78,7 +78,7 @@ export default function ChatConversationPane({ thread, visible, project, shared,
     canRegenerateLast, canContinueLast, canCompact, undo,
     enterToSend, onKeyDown, lastMessage, responseState, recoverable, queueState, context,
   } = useChatConversationController({ thread, visible, shared });
-  const { store, preferences, mcp, webSearch, composerTextareaRef } = shared;
+  const { store, preferences, mcp, webSearch, updateThread, composerTextareaRef } = shared;
   const { mcpCatalog, mcpCatalogLoaded, selectedMcpTools, loadingMcpTools, refreshMcpTools, toggleMcpTool, selectAllMcpTools, clearMcpTools, mcpDefinitions } = mcp;
   const sideCopy = chatSidebarCopy[locale];
   const embeddingCopy = embeddingTargetCopy[locale];
@@ -276,10 +276,15 @@ export default function ChatConversationPane({ thread, visible, project, shared,
       </PanelFeedback>
       <ChatComposer
         addMenu={nativeTools ? (attach) => <ChatAddMenu locale={locale} attach={attach} web={webSearch.settings ? webSearch : undefined}
-          skills={preferences && frame.onPreferencesChange ? {
-            on: preferences.personalization.autoSkills,
-            onToggle: (autoSkills) => frame.onPreferencesChange?.({ personalization: { ...preferences.personalization, autoSkills } }),
-          } : undefined} /> : undefined}
+          skills={{
+            on: thread.autoSkills ?? (preferences?.personalization.autoSkills === true),
+            onToggle: (autoSkills) => {
+              const defaultOn = preferences?.personalization.autoSkills === true;
+              updateThread(thread.id, {
+                autoSkills: msgs.length === 0 && autoSkills === defaultOn ? undefined : autoSkills,
+              });
+            },
+          }} /> : undefined}
         dropTargetRef={composerDropRef}
         isDragOver={isDragOver}
         textareaRef={composerTextareaRef}

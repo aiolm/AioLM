@@ -57,12 +57,16 @@ Identify the main idea and the details needed to understand it.
 When both roots contain the same skill name, the AioLM-specific skill is used.
 When several folders in one root declare the same name, the first folder in
 name order is used. Neither case is reported, because the name still resolves
-to a working skill. Discovery reads the catalog's names and descriptions first. Chat can request the
-full entry point through the read-only `aiolm_read_skill` tool when it needs a
-skill. When the running engine does not declare tool-call support, chat leaves
-the catalog and this tool out so messages still work. For manual invocation,
-which works with every engine, choose a skill in the composer or include
-`$concise-summary` in a message. Selecting a skill and naming it in the same
+to a working skill. Automatic skills start off; **Settings → Personalization**
+sets the default for new and unchanged conversations, and the chat **+** menu
+overrides it for the current conversation without changing the Settings default.
+When enabled, discovery reads the catalog's names and descriptions first, and
+chat can request the full entry point through the read-only `aiolm_read_skill`
+tool when it needs a skill. When the running engine does not declare tool-call
+support, chat leaves the catalog and this tool out so messages still work. For
+manual invocation, which works with every engine, choose a skill in the composer
+or include `$concise-summary` in a message. Selecting a skill and naming it in
+the same
 message includes its instructions once. Refresh the skill list after adding or
 changing files outside the app.
 

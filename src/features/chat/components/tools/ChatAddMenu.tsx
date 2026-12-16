@@ -24,7 +24,7 @@ const ChipCloseIcon = () => (
   <svg className="chat-tool-chip-close" width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 3 9 9M9 3 3 9" /></svg>
 );
 
-/** Whether the model looks through the skill catalog on its own; saved as a preference. */
+/** Whether the model looks through the skill catalog on its own; toggled for the current conversation (default comes from preferences). */
 export interface ChatSkillsSwitch {
   on: boolean;
   onToggle: (on: boolean) => void;

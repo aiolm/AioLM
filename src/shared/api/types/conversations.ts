@@ -122,6 +122,8 @@ export interface ChatThread {
   useDefaultSystemPrompt?: boolean;
   /** Explicit model compatibility choice; legacy conversations keep text first. */
   mediaBeforeText?: boolean;
+  /** Per-conversation automatic skills override; absent inherits the preference default. */
+  autoSkills?: boolean;
   /** Last selected runtime session for this conversation. */
   sessionId?: string;
   /** The project (folder) the conversation started in; absent for a plain chat. */

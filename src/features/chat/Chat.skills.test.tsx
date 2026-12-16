@@ -8,6 +8,7 @@ import { getChatPersonalization, readSkill, type ChatSkill } from "@/shared/api/
 import { isNativeRuntimeAvailable } from "@/shared/api/transport";
 import { createTestStore } from "@/testing/appStore";
 import { defined } from "@/testing/assertDefined";
+import { defaultPreferences, type AppPreferences } from "@/shared/config/preferences";
 import type { AppStore } from "@/shared/state/store";
 import { resetPersonalizationWarningDismissalForTests } from "./lib/context/personalizationWarningDismissal";
 
@@ -47,10 +48,10 @@ const nativeMock = vi.mocked(isNativeRuntimeAvailable);
 const pdf: ChatSkill = { id: "aiolm:pdf", name: "pdf", description: "Work with PDF files", source: "aiolm", path: "synthetic/pdf" };
 const review: ChatSkill = { id: "agents:review", name: "review", description: "Review code changes", source: "agents", path: "synthetic/review" };
 
-function renderPanel() {
+function renderPanel(preferences?: AppPreferences, onPreferencesChange?: (patch: Partial<AppPreferences>) => void) {
   const base = createTestStore();
   const store = { ...base, status: { state: "running", url: "http://127.0.0.1:8080", api_key: "test-key", model: "model.gguf" } } as AppStore;
-  return render(createElement(I18nProvider, { initialLocale: "en", children: createElement(ChatPanel, { store }) }));
+  return render(createElement(I18nProvider, { initialLocale: "en", children: createElement(ChatPanel, { store, preferences, onPreferencesChange }) }));
 }
 
 function answers(text: string) {
@@ -129,7 +130,8 @@ describe("chat /skills picker", () => {
   it("lets a skill warning that returns on every refresh and send be dismissed until it changes", async () => {
     const skipped = "Skill skipped: synthetic/huge/SKILL.md is larger than 64 KiB.";
     loadMock.mockResolvedValue({ instructions: [], skills: [pdf], warnings: [], skill_warnings: [skipped] });
-    renderPanel();
+    const defaults = defaultPreferences();
+    renderPanel({ ...defaults, personalization: { ...defaults.personalization, autoSkills: true } });
     await screen.findByRole("log", { name: "Conversation" });
     const { textarea, list } = openSkillsView();
     const palette = list.closest(".chat-cli-palette") as HTMLElement;
@@ -215,5 +217,48 @@ describe("chat /skills picker", () => {
     expect(within(palette).getByText(/unreadable/)).toBeInTheDocument();
     await act(async () => { resolveStale({ instructions: [], skills: [], warnings: [], skill_warnings: [] }); });
     expect(within(list).getByRole("option", { name: "pdf" })).toBeInTheDocument();
+  });
+
+  it("uses Settings as the default for new conversations and toggles per conversation in the + menu without changing preferences", async () => {
+    const onPreferencesChange = vi.fn();
+    const offDefault = renderPanel(defaultPreferences(), onPreferencesChange);
+    await screen.findByRole("log", { name: "Conversation" });
+    expect(screen.queryByRole("button", { name: "Turn off automatic skills" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add files and tools" }));
+    fireEvent.click(screen.getByRole("menuitemcheckbox", { name: /Automatic skills/ }));
+    expect(onPreferencesChange).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Turn off automatic skills" })).toBeInTheDocument();
+
+    answers("Offered");
+    const textarea = screen.getByLabelText("Chat message");
+    fireEvent.change(textarea, { target: { value: "Hello" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await screen.findByText("Offered", { exact: true });
+    expect(defined(streamMock.mock.calls[0])[4].tools?.map((tool) => tool.function.name)).toContain("aiolm_read_skill");
+
+    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
+    fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
+    expect(screen.queryByRole("button", { name: "Turn off automatic skills" })).toBeNull();
+    offDefault.unmount();
+
+    const defaults = defaultPreferences();
+    renderPanel({ ...defaults, personalization: { ...defaults.personalization, autoSkills: true } }, onPreferencesChange);
+    await screen.findByRole("log", { name: "Conversation" });
+    const chip = screen.getByRole("button", { name: "Turn off automatic skills" });
+    fireEvent.click(chip);
+    expect(onPreferencesChange).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Turn off automatic skills" })).toBeNull();
+
+    answers("Omitted");
+    const nextTextarea = screen.getByLabelText("Chat message");
+    fireEvent.change(nextTextarea, { target: { value: "Hello" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await screen.findByText("Omitted", { exact: true });
+    expect(defined(streamMock.mock.calls[1])[4].tools?.map((tool) => tool.function.name) ?? []).not.toContain("aiolm_read_skill");
+
+    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
+    fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
+    expect(screen.getByRole("button", { name: "Turn off automatic skills" })).toBeInTheDocument();
   });
 });
