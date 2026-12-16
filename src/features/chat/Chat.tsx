@@ -162,7 +162,19 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
       setPanelError(null);
       autoTitle.generateManual(thread, liveMessages(thread.id) ?? thread.messages);
     },
-    canReleaseProject, onReleaseProject: releaseProject,
+    canReleaseProject,
+    // A removed project's threads lose their title requests only once the
+    // release itself succeeded and they are being deleted with it; kept
+    // conversations, a failed removal and a thread that turned busy in between
+    // keep theirs.
+    onReleaseProject: (projectId, deleteThreads) => {
+      const affected = workspace.threads.filter((item) => item.projectId === projectId);
+      const released = releaseProject(projectId, deleteThreads);
+      if (released && deleteThreads) {
+        for (const item of affected) autoTitle.cancel(item.id);
+      }
+      return released;
+    },
     onNewChat: startChat, notify: showNotice, fail: setPanelError,
   });
   const sidebarLive = useMemo(() => {
@@ -302,12 +314,6 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
         </>}
         confirmLabel={sideCopy.removeConfirm}
         onConfirm={() => {
-          const removal = sidebar.removal;
-          if (removal?.deleteThreads) {
-            for (const item of workspace.threads) {
-              if (item.projectId === removal.project.id) autoTitle.cancel(item.id);
-            }
-          }
           void sidebar.confirmRemoval();
         }}
         onCancel={() => sidebar.setRemoval(null)}

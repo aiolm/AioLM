@@ -360,13 +360,17 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     updateThread(thread.id, patch, true);
   };
 
+  // Editing truncates the conversation, so a title request for the pre-edit
+  // history must not land after it. Kept in the ref so the stable callback
+  // identity of editUserMessage does not depend on the thread.
+  const stopTitleRun = () => { pendingAutoTitleRef.current = null; cancelAutoTitle(thread.id); };
   const bubbleActionRef = useRef({
     canEditMessages, canRegenerate, msgs, setMsgs, setInput, setAttachments, setDocuments,
-    resetChatState, setUiError, regenerate, continueResponse,
+    resetChatState, setUiError, regenerate, continueResponse, stopTitleRun,
   });
   bubbleActionRef.current = {
     canEditMessages, canRegenerate, msgs, setMsgs, setInput, setAttachments, setDocuments,
-    resetChatState, setUiError, regenerate, continueResponse,
+    resetChatState, setUiError, regenerate, continueResponse, stopTitleRun,
   };
 
   // Stable identity (not the inline `ct` closure) so MessageBubble's memo bailout
@@ -389,6 +393,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     if (!target || target.role !== 'user') return;
     state.resetChatState();
     state.setUiError(null);
+    state.stopTitleRun();
     state.setMsgs((current) => current.slice(0, index));
     state.setInput(target.content);
     state.setAttachments(target.images ?? []);

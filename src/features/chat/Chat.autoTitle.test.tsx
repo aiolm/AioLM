@@ -2,6 +2,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { I18nProvider } from "@/shared/i18n/i18n";
 import * as api from "@/shared/api/index";
+import * as chatTools from "@/shared/api/chatTools";
+import type { ChatProject } from "@/shared/api/chatTools";
+import * as transport from "@/shared/api/transport";
 import { defaultPreferences, type AppPreferences } from "@/shared/config/preferences";
 import { cancelSessionActivity } from "@/shared/state/sessionActivity";
 import type { AppStore } from "@/shared/state/store";
@@ -9,6 +12,7 @@ import { createTestStore } from "@/testing/appStore";
 import ChatPanel from "./Chat";
 import { chooseThreadMenuItem } from "./components/sidebar/sidebarTestUtils";
 import { clearChatWorkspace, loadChatWorkspace, saveChatWorkspace } from "./lib/history/chatHistory";
+import { ChatTitleTimeoutError, TITLE_TIMEOUT_MS } from "./lib/history/chatTitleGeneration";
 import { createChatThread } from "./lib/history/chatWorkspace";
 
 vi.mock("@/shared/state/modelSettingsContext", async (importOriginal) => ({
@@ -33,6 +37,41 @@ vi.mock("@/shared/api/index", () => ({
   sessionStart: vi.fn(),
   sessionStop: vi.fn(async () => undefined),
   normalizeSessionList: vi.fn((value: unknown): unknown[] => (Array.isArray(value) ? value : [])),
+}));
+
+vi.mock("@/shared/api/transport", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/shared/api/transport")>(),
+  isNativeRuntimeAvailable: vi.fn(() => false),
+}));
+
+vi.mock("@/shared/api/chatTools", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/shared/api/chatTools")>(),
+  chatProjects: vi.fn(async () => []),
+  chatProjectRemove: vi.fn(async () => undefined),
+  chatWorkspaceForget: vi.fn(async () => undefined),
+}));
+
+// The data-folder store the native-runtime tests stand in for. The transport
+// flag mock only reaches importers; the guard inside transport still rejects
+// real IPC, so the module the workspace migration and saves go through is
+// replaced with an in-memory copy instead.
+const { nativeThreads } = vi.hoisted(() => ({ nativeThreads: new Map<string, { projectId?: string }>() }));
+
+vi.mock("@/shared/api/conversations", () => ({
+  conversationsLoad: vi.fn(async () => ({ threads: [...nativeThreads.values()], warnings: [] as string[] })),
+  conversationsImport: vi.fn(async (threads: { id: string; projectId?: string }[]) => {
+    for (const thread of threads) nativeThreads.set(thread.id, thread);
+    return threads.length;
+  }),
+  conversationsClear: vi.fn(async () => { nativeThreads.clear(); }),
+  conversationSave: vi.fn(async (thread: { id: string; projectId?: string }) => { nativeThreads.set(thread.id, thread); }),
+  conversationDelete: vi.fn(async (id: string) => { nativeThreads.delete(id); }),
+}));
+
+vi.mock("@/shared/api/personalization", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/shared/api/personalization")>(),
+  getChatPersonalization: vi.fn(async () => ({ instructions: [], skills: [], warnings: [], skill_warnings: [] })),
+  readSkill: vi.fn(),
 }));
 
 const mocked = api as unknown as { [K in keyof typeof api]: Mock };
@@ -116,6 +155,11 @@ beforeEach(async () => {
   vi.clearAllMocks();
   mocked.chatStream.mockReset();
   mocked.sessionList.mockResolvedValue([]);
+  mocked.isNativeRuntimeAvailable.mockReturnValue(false);
+  vi.mocked(transport.isNativeRuntimeAvailable).mockReturnValue(false);
+  vi.mocked(chatTools.chatProjects).mockResolvedValue([]);
+  vi.mocked(chatTools.chatProjectRemove).mockImplementation(async () => undefined);
+  nativeThreads.clear();
   await clearChatWorkspace();
 });
 
@@ -294,5 +338,200 @@ describe("ChatPanel automatic and manual title generation", () => {
     act(() => { cancelSessionActivity("default"); });
     await waitFor(() => expect(unloadTitleReq.signal?.aborted).toBe(true));
     expect(screen.queryByText("Naming…")).not.toBeInTheDocument();
+  });
+
+  it("shows an error when a manual title regeneration times out", async () => {
+    const prefs = defaultPreferences();
+    prefs.chat.autoTitle = false;
+    const active = {
+      ...createChatThread(21, "timeout-thread", "Old Timeout Title"),
+      messages: [
+        { role: "user" as const, content: "Explain timeout handling" },
+        { role: "assistant" as const, content: "Reject the request with its own error." },
+      ],
+    };
+    saveChatWorkspace({ activeThreadId: active.id, threads: [active] });
+
+    mocked.chatStream.mockRejectedValueOnce(new ChatTitleTimeoutError());
+    await renderChat(prefs);
+    await screen.findByRole("heading", { name: "Old Timeout Title" });
+
+    const headerMenuButtons = screen.getAllByRole("button", { name: "More for Old Timeout Title" });
+    fireEvent.click(headerMenuButtons.at(-1)!);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Regenerate title" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not generate a title for this conversation.");
+    expect(screen.getByRole("heading", { name: "Old Timeout Title" })).toBeInTheDocument();
+  });
+
+  it("fails silently when an automatic title generation times out", async () => {
+    streamAnswer("First answer");
+    mocked.chatStream.mockRejectedValueOnce(new ChatTitleTimeoutError());
+
+    await renderChat();
+    sendFromComposer("A question that gets titled");
+    expect(await screen.findByText("First answer")).toBeInTheDocument();
+    await waitFor(() => expect(mocked.chatStream).toHaveBeenCalledTimes(2));
+    await act(async () => { await Promise.resolve(); });
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "New conversation" })).toBeInTheDocument();
+    expect(loadChatWorkspace().threads[0]?.titleSource).not.toBe("auto");
+  });
+
+  it("surfaces the manual failure notification when a real title timeout expires", async () => {
+    const prefs = defaultPreferences();
+    prefs.chat.autoTitle = false;
+    const active = {
+      ...createChatThread(22, "real-timeout-thread", "Real Timeout Title"),
+      messages: [
+        { role: "user" as const, content: "Explain retries" },
+        { role: "assistant" as const, content: "Retry with backoff." },
+      ],
+    };
+    saveChatWorkspace({ activeThreadId: active.id, threads: [active] });
+    const titleRequest = heldStream();
+    await renderChat(prefs);
+    await screen.findByRole("heading", { name: "Real Timeout Title" });
+
+    const headerMenuButtons = screen.getAllByRole("button", { name: "More for Real Timeout Title" });
+    fireEvent.click(headerMenuButtons.at(-1)!);
+    // The menu interaction stays on real timers; the 20s deadline inside
+    // generateChatTitle is what this test drives.
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole("menuitem", { name: "Regenerate title" }));
+      expect(titleRequest.signal?.aborted).toBe(false);
+      await act(async () => { await vi.advanceTimersByTimeAsync(TITLE_TIMEOUT_MS); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(screen.getByRole("alert")).toHaveTextContent("Could not generate a title for this conversation.");
+      expect(screen.getByRole("heading", { name: "Real Timeout Title" })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stays silent when a real automatic title timeout expires", async () => {
+    streamAnswer("First answer");
+    const titleRequest = heldStream();
+    await renderChat();
+    await screen.findByRole("heading", { name: "New conversation" });
+
+    vi.useFakeTimers();
+    try {
+      sendFromComposer("A question that gets titled");
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      expect(mocked.chatStream).toHaveBeenCalledTimes(2);
+      expect(titleRequest.signal?.aborted).toBe(false);
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(TITLE_TIMEOUT_MS); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "New conversation" })).toBeInTheDocument();
+      expect(screen.queryByText("Naming…")).not.toBeInTheDocument();
+      expect(loadChatWorkspace().threads[0]?.titleSource).not.toBe("auto");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancels an in-flight auto-title request when the user edits their message", async () => {
+    streamAnswer("First reply");
+    const titleRequest = heldStream();
+    await renderChat();
+
+    sendFromComposer("Original question");
+    await waitFor(() => expect(mocked.chatStream).toHaveBeenCalledTimes(2));
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(titleRequest.signal?.aborted).toBe(true);
+
+    await titleRequest.finish("Stale pre-edit title");
+    expect(screen.queryByText("Naming…")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "New conversation" })).toBeInTheDocument();
+    expect(loadChatWorkspace().threads[0]?.titleSource).not.toBe("auto");
+  });
+
+  describe("project removal", () => {
+    const project: ChatProject = {
+      id: "proj-1",
+      name: "repo",
+      path: "C:\\work\\repo",
+      exists: true,
+      defaultMode: "ask",
+      instructions: false,
+    };
+
+    async function renderProjectChatWithPendingTitle() {
+      vi.mocked(transport.isNativeRuntimeAvailable).mockReturnValue(true);
+      mocked.isNativeRuntimeAvailable.mockReturnValue(true);
+      vi.mocked(chatTools.chatProjects).mockResolvedValue([project]);
+      // Saved with a failed reply so the migration keeps the thread (pristine
+      // ones are dropped) and the new turn is still its first completed one.
+      const thread = {
+        ...createChatThread(50, "proj-thread"),
+        projectId: project.id,
+        messages: [
+          { role: "user" as const, content: "Old question" },
+          { role: "assistant" as const, content: "", failed: true },
+        ],
+      };
+      saveChatWorkspace({ activeThreadId: thread.id, threads: [thread] });
+      streamAnswer("Project answer");
+      const titleRequest = heldStream();
+      await renderChat();
+      await screen.findByRole("heading", { name: "New conversation" });
+      sendFromComposer("Question about the project");
+      await waitFor(() => expect(mocked.chatStream).toHaveBeenCalledTimes(2));
+      return titleRequest;
+    }
+
+    async function confirmProjectRemoval(alsoDelete: boolean) {
+      fireEvent.click(screen.getByRole("button", { name: "More for repo" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Remove project" }));
+      const dialog = await screen.findByRole("dialog", { name: "Remove project?" });
+      if (alsoDelete) {
+        fireEvent.click(within(dialog).getByRole("checkbox", { name: "Also delete its 1 conversations" }));
+      }
+      fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+    }
+
+    it("cancels the project's title requests once removal with deletion succeeded", async () => {
+      const titleRequest = await renderProjectChatWithPendingTitle();
+      await confirmProjectRemoval(true);
+
+      await waitFor(() => expect(titleRequest.signal?.aborted).toBe(true));
+      // The removed thread is forgotten natively and dropped from the store.
+      await waitFor(() => expect(chatTools.chatWorkspaceForget).toHaveBeenCalledWith("proj-thread"));
+      expect(chatTools.chatProjectRemove).toHaveBeenCalledWith("proj-1");
+    });
+
+    it("keeps the title request when the native removal fails", async () => {
+      vi.mocked(chatTools.chatProjectRemove).mockRejectedValueOnce(new Error("Synthetic removal failure"));
+      const titleRequest = await renderProjectChatWithPendingTitle();
+      await confirmProjectRemoval(true);
+
+      // The saved history carries its own failed-reply alert, so the removal
+      // error is matched by its text instead of the alert role.
+      expect(await screen.findByText("Synthetic removal failure")).toBeInTheDocument();
+      expect(titleRequest.signal?.aborted).not.toBe(true);
+      expect(chatTools.chatWorkspaceForget).not.toHaveBeenCalled();
+      expect(nativeThreads.has("proj-thread")).toBe(true);
+    });
+
+    it("keeps the title request and the conversation when it stays behind", async () => {
+      const titleRequest = await renderProjectChatWithPendingTitle();
+      await confirmProjectRemoval(false);
+
+      await waitFor(() => {
+        const saved = nativeThreads.get("proj-thread");
+        expect(saved).toBeDefined();
+        expect(saved?.projectId).toBeUndefined();
+      });
+      expect(titleRequest.signal?.aborted).not.toBe(true);
+      expect(chatTools.chatWorkspaceForget).not.toHaveBeenCalled();
+    });
   });
 });
