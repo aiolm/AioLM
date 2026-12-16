@@ -189,6 +189,22 @@ describe("download transfer layout stability", () => {
   });
 });
 
+describe("chat header title", () => {
+  const chat = css("../features/chat/chat.css");
+
+  it("keeps a short title whole and shows an ellipsis only past one line", () => {
+    const title = rule(chat, null, ".chat-page-title");
+    expect(title).toMatchObject({ overflow: "hidden", "white-space": "nowrap", "text-overflow": "ellipsis" });
+
+    // The button covers the title edge with a 6px negative start margin, so its
+    // width cap has to include that margin; otherwise every title loses 6px and
+    // is ellipsized even when the text fits on one line.
+    const button = rule(chat, null, ".chat-page-title-button");
+    expect(button["margin-inline-start"]).toBe("-6px");
+    expect(button["max-width"]).toBe("calc(100% + 6px)");
+  });
+});
+
 describe("model settings single-column option layout", () => {
   const modelSettings = css("../features/model-settings/components/model-settings.css");
   const components = css("./app-components.css");
