@@ -905,7 +905,10 @@ mod tests {
             assert!(response.starts_with("HTTP/1.1 200 "));
             let (_, body) = response.split_once("\r\n\r\n").unwrap();
             let listed: Value = serde_json::from_str(body).unwrap();
-            assert!(listed["data"][0].get("context_length").is_none(), "{invalid:?}");
+            assert!(
+                listed["data"][0].get("context_length").is_none(),
+                "{invalid:?}"
+            );
         }
         assert!(upstream.recorded.lock().await.is_empty());
     }
