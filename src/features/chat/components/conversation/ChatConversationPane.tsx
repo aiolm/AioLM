@@ -75,7 +75,7 @@ export default function ChatConversationPane({ thread, visible, project, shared,
     chatUnavailable, canSend, canEditMessages, canRegenerate, disabled, loadingModel,
     copyMessage, editUserMessage, regenerateLast, continueLast, sendMessage, selectChatSession, updateActiveThread,
     settingsOpenRevision, openConversationSettings, composerNotice, copyConversation, compactConversation,
-    canRegenerateLast, canContinueLast, canCompact, undo,
+    canRegenerateLast, canContinueLast, canCompact, undo, namingTitle,
     enterToSend, onKeyDown, lastMessage, responseState, recoverable, queueState, context,
   } = useChatConversationController({ thread, visible, shared });
   const { store, preferences, mcp, webSearch, updateThread, composerTextareaRef } = shared;
@@ -197,6 +197,8 @@ export default function ChatConversationPane({ thread, visible, project, shared,
         project={project ? { name: project.name, path: normalizeDisplayPath(project.path) } : undefined}
         onRename={frame.onRename}
         renameLabel={sideCopy.rename}
+        namingTitle={namingTitle}
+        namingTitleLabel={sideCopy.namingTitle}
         menu={frame.menu}
         activeThread={thread}
         phase={phase}

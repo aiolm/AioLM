@@ -196,6 +196,43 @@ describe("ChatSidebar", () => {
     expect(screen.queryByRole("menuitem", { name: "Move down" })).toBeNull();
     expect(onReorderProjects).not.toHaveBeenCalled();
   });
+
+  it("offers Regenerate title with live naming indicator and disabled guards", () => {
+    const nonEmpty = { ...threadsIn(1)[0]!, messages: [{ role: "user" as const, content: "Explain Rust lifetimes" }] };
+    const empty = createChatThread(900, "plain-empty", "New conversation");
+    const onRegenerateTitle = vi.fn();
+    const projectActions: ProjectActions = {
+      onNewChat: vi.fn(), onOpenFolder: vi.fn(), onCopyPath: vi.fn(), onRename: vi.fn(), onSetDefaultMode: vi.fn(), onSetInstructions: vi.fn(), onRemove: vi.fn(),
+    };
+    const threadActions: ThreadRowActions = {
+      onSelect: vi.fn(), onRename: vi.fn(), onRegenerateTitle, onTogglePin: vi.fn(), onCopyMarkdown: vi.fn(), onExportMarkdown: vi.fn(), onDelete: vi.fn(),
+    };
+    function Harness({ naming = new Set<string>(), canRegenerateTitle = true }: { naming?: ReadonlySet<string>; canRegenerateTitle?: boolean }) {
+      const layout = useSidebarState();
+      return (
+        <ChatSidebar locale="en" label="Conversations" clearLabel="Clear" open={false} threads={[nonEmpty, empty]} query="" setQuery={() => undefined}
+          projects={null} selectedId={empty.id} fallbackTitle="New conversation"
+          live={{ states: new Map(), buffered: new Set(), naming, canRegenerateTitle, liveLabels: { generating: "Generating", approval: "Needs approval", naming: "Naming…" } }}
+          layout={layout} onNewPlainChat={vi.fn()} projectActions={projectActions} threadActions={threadActions} />
+      );
+    }
+
+    const view = render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: `More for ${nonEmpty.title}` }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Regenerate title" }));
+    expect(onRegenerateTitle).toHaveBeenCalledExactlyOnceWith(nonEmpty);
+
+    fireEvent.click(screen.getByRole("button", { name: "More for New conversation" }));
+    expect(screen.getByRole("menuitem", { name: "Regenerate title" })).toHaveAttribute("aria-disabled", "true");
+    fireEvent.keyDown(screen.getByRole("menuitem", { name: "Regenerate title" }), { key: "Escape" });
+
+    view.rerender(<Harness naming={new Set([nonEmpty.id])} />);
+    const row = screen.getByRole("button", { name: nonEmpty.title });
+    expect(within(row).getByText("Naming…")).toBeInTheDocument();
+    expect(row.querySelector(".chat-side-title")).toHaveClass("is-naming");
+    fireEvent.click(screen.getByRole("button", { name: `More for ${nonEmpty.title}` }));
+    expect(screen.getByRole("menuitem", { name: "Regenerate title" })).toHaveAttribute("aria-disabled", "true");
+  });
 });
 
 describe("moveId", () => {

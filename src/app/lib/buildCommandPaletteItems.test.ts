@@ -172,6 +172,16 @@ describe("buildCommandPaletteItems", () => {
     reduceMotion?.onSelect();
     expect(opts.openSetting).toHaveBeenCalledWith({ section: "appearance", focusId: "settings-reduce-motion" });
 
+    const autoTitle = items.find((item) => item.id === "setting:auto-title");
+    expect(autoTitle).toMatchObject({
+      label: "Generate chat titles automatically",
+      group: "settings",
+      subtitle: "Chat · On",
+      searchOnly: true,
+    });
+    autoTitle?.onSelect();
+    expect(opts.openSetting).toHaveBeenCalledWith({ section: "chat", focusId: "settings-chat-auto-title" });
+
     const engine = items.find((item) => item.id === "engine:llama.cpp");
     expect(engine).toMatchObject({
       label: "llama.cpp",

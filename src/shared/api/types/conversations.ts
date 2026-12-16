@@ -114,9 +114,13 @@ export type SavedChatRetry =
   | { kind: "ready"; snapshot: Extract<ChatRetrySnapshot, { history: ChatRequestMessage[] }> }
   | { kind: "unavailable"; reason: ChatRetryUnavailableReason };
 
+export type ChatThreadTitleSource = "default" | "fallback" | "auto" | "user";
+
 export interface ChatThread {
   id: string;
   title: string;
+  /** Origin of `title`, used to keep manual titles from being overwritten automatically. */
+  titleSource?: ChatThreadTitleSource;
   systemPrompt: string;
   /** Legacy conversations keep the automatic prompt unless explicitly disabled. */
   useDefaultSystemPrompt?: boolean;

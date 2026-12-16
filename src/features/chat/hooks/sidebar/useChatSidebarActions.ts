@@ -25,7 +25,7 @@ export interface ProjectRemoval {
  * the chat out; every action here goes through the thread and project hooks.
  */
 export function useChatSidebarActions({ locale, fallbackTitle, threads, liveMessages, projects, onSelect, onDelete,
-  onUpdateThread, canReleaseProject = () => true, onReleaseProject, onNewChat, notify, fail }: {
+  onUpdateThread, onCancelAutoTitle, onRegenerateTitle, canReleaseProject = () => true, onReleaseProject, onNewChat, notify, fail }: {
   locale: Locale;
   fallbackTitle: string;
   threads: ChatThread[];
@@ -34,7 +34,9 @@ export function useChatSidebarActions({ locale, fallbackTitle, threads, liveMess
   projects: ChatProjectsState;
   onSelect: (thread: ChatThread) => void;
   onDelete: (thread: ChatThread) => void;
-  onUpdateThread: (id: string, patch: Partial<Pick<ChatThread, "title" | "pinned">>) => void;
+  onUpdateThread: (id: string, patch: Partial<Pick<ChatThread, "title" | "titleSource" | "pinned">>) => void;
+  onCancelAutoTitle?: (threadId: string) => void;
+  onRegenerateTitle?: (thread: ChatThread) => void;
   canReleaseProject?: (projectId: string) => boolean;
   onReleaseProject: (projectId: string, deleteThreads: boolean) => boolean;
   onNewChat: (projectId?: string) => void;
@@ -53,7 +55,11 @@ export function useChatSidebarActions({ locale, fallbackTitle, threads, liveMess
   const threadActions: ThreadRowActions = {
     onSelect,
     onDelete,
-    onRename: (thread, title) => onUpdateThread(thread.id, { title }),
+    onRename: (thread, title) => {
+      onCancelAutoTitle?.(thread.id);
+      onUpdateThread(thread.id, { title, titleSource: "user" });
+    },
+    ...(onRegenerateTitle ? { onRegenerateTitle } : {}),
     onTogglePin: (thread) => onUpdateThread(thread.id, { pinned: !thread.pinned }),
     onCopyMarkdown: (thread) => {
       void navigator.clipboard.writeText(markdownOf(thread)).then(() => notify(copy.copied), () => fail(copy.copyFailed));

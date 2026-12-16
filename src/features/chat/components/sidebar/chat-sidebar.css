@@ -260,6 +260,31 @@
 
 .chat-side-live.is-approval { color: var(--tone-warning-ink); }
 
+.chat-side-title.is-naming {
+  color: var(--ui-muted);
+}
+
+.chat-thread-live-dot.is-naming-dot,
+.chat-side-live.is-naming {
+  color: var(--ui-accent);
+}
+
+@keyframes chat-title-pulse {
+  50% { opacity: 0.45; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat-thread-live-dot.is-pulsing,
+  .chat-side-title.is-naming {
+    animation: chat-title-pulse 1.4s ease-in-out infinite;
+  }
+}
+
+.app-reduce-motion .chat-thread-live-dot.is-pulsing,
+.app-reduce-motion .chat-side-title.is-naming {
+  animation: none;
+}
+
 .chat-side-caret {
   flex: none;
   color: var(--ui-faint);

@@ -18,6 +18,7 @@ import { loadChatWorkspace, saveChatWorkspace } from "./lib/history/chatHistory"
 import { createChatThread } from "./lib/history/chatWorkspace";
 import type { ChatRetrySnapshot } from "@/shared/api/types/conversations";
 import { chatQueueCopy } from "./copy/chatQueueCopy";
+import { defaultPreferences } from "@/shared/config/preferences";
 import { getTaskSnapshot, removeTask } from '@/shared/state/taskRegistry';
 import { chooseThreadMenuItem } from './components/sidebar/sidebarTestUtils';
 
@@ -102,8 +103,13 @@ const store = {
   refreshStatus: async () => undefined,
 } as unknown as AppStore;
 
+const manualTitlePreferences = {
+  ...defaultPreferences(),
+  chat: { ...defaultPreferences().chat, autoTitle: false },
+};
+
 function renderPanel(panelStore = store) {
-  return render(createElement(I18nProvider, { initialLocale: "en", children: createElement(ChatPanel, { store: panelStore }) }));
+  return render(createElement(I18nProvider, { initialLocale: "en", children: createElement(ChatPanel, { store: panelStore, preferences: manualTitlePreferences }) }));
 }
 
 describe('initial model guidance', () => {
@@ -1075,7 +1081,7 @@ describe('ChatPanel completion-only models', () => {
     expect(mocked.chatStream).not.toHaveBeenCalled();
     expect(input).toHaveValue('hello');
     panelStore.status = { ...panelStore.status, engine: { ...panelStore.status.engine!, chat_supported: true } };
-    view.rerender(createElement(I18nProvider, { initialLocale: 'en', children: createElement(ChatPanel, { store: panelStore }) }));
+    view.rerender(createElement(I18nProvider, { initialLocale: 'en', children: createElement(ChatPanel, { store: panelStore, preferences: manualTitlePreferences }) }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled());
     respondWithText('Ready');
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }));

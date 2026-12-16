@@ -709,17 +709,53 @@
 }
 
 .chat-conversation-title {
+  display: flex;
   flex: 1 1 auto;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
 }
 
 .chat-page-title {
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   font-size: 1rem;
   font-weight: 650;
   line-height: 1.35;
+}
+
+.chat-page-title.is-naming {
+  color: var(--ui-muted);
+}
+
+.chat-title-naming {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  color: var(--ui-accent);
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+@keyframes chat-title-pulse {
+  50% { opacity: 0.45; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat-thread-live-dot.is-pulsing,
+  .chat-page-title.is-naming {
+    animation: chat-title-pulse 1.4s ease-in-out infinite;
+  }
+}
+
+.app-reduce-motion .chat-thread-live-dot.is-pulsing,
+.app-reduce-motion .chat-page-title.is-naming {
+  animation: none;
 }
 
 /* Square attach control sized and toned to sit beside the session picker. */
@@ -1688,10 +1724,7 @@ summary.chat-tool-row-head:focus-visible {
 
 @container conversation (min-width: 640px) {
   .chat-conversation-title {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 10px;
+    gap: 8px;
   }
 
   .chat-page-title {
@@ -1764,7 +1797,9 @@ summary.chat-tool-row-head:focus-visible {
 .chat-heading-separator { color: var(--ui-faint); }
 
 .chat-page-title-button {
-  max-width: 100%;
+  /* The start margin pulls the button over the title's edge; include it in the
+     cap so a short title is not clipped by 6px and marked with an ellipsis. */
+  max-width: calc(100% + 6px);
   overflow: hidden;
   padding: 2px 6px;
   margin-inline-start: -6px;

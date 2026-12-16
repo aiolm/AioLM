@@ -61,6 +61,16 @@ describe("useChatThreads", () => {
     expect(defined(result.current.workspace.threads[0]).title).toBe("Synthetic first question");
   });
 
+  it("keeps the default conversation title on commit when titleFromFirstMessage is disabled", async () => {
+    const fresh = createChatThread(3, "fresh");
+    vi.mocked(loadChatWorkspaceAsync).mockResolvedValue({ activeThreadId: fresh.id, threads: [fresh] });
+    const { result } = renderHook(() => useChatThreads({ titleFromFirstMessage: false }));
+    await act(async () => { await Promise.resolve(); });
+    act(() => result.current.commitMessages(fresh.id, [{ role: "user", content: "Synthetic first question" }]));
+    expect(defined(result.current.workspace.threads[0]).title).toBe("New conversation");
+    expect(defined(result.current.workspace.threads[0]).titleSource).toBeUndefined();
+  });
+
   it("keeps committed messages available and retries saving the current workspace", async () => {
     vi.mocked(saveChatWorkspaceAsync).mockResolvedValue("unavailable");
     const { result } = renderHook(() => useChatThreads());

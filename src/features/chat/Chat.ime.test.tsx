@@ -21,6 +21,7 @@ async function composer(enterToSend = true, locale: Locale = 'en') {
   store.status = { state: 'running', url: 'http://127.0.0.1:8080', api_key: 'synthetic-key', model: 'model.gguf' };
   const preferences = defaultPreferences();
   preferences.chat.enterToSend = enterToSend;
+  preferences.chat.autoTitle = false;
   render(<I18nProvider initialLocale={locale}><ChatPanel store={store} preferences={preferences} /></I18nProvider>);
   await screen.findByRole('log', { name: chatText[locale].conversation });
   return screen.getByRole<HTMLTextAreaElement>('textbox', { name: chatText[locale].chatMessage });

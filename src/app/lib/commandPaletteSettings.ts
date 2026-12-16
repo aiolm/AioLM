@@ -182,6 +182,14 @@ export function buildSettingsPaletteItems({
       stateText(preferences.chat.autoCompact),
     ),
     item(
+      "auto-title",
+      "chat",
+      "settings-chat-auto-title",
+      prefCopy.autoTitle,
+      `${prefCopy.autoTitleDesc} title name auto generate rename 제목 자동 이름`,
+      stateText(preferences.chat.autoTitle),
+    ),
+    item(
       "tool-round-limit",
       "chat",
       "settings-chat-tool-round-limit",

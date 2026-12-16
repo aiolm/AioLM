@@ -24,10 +24,12 @@ export interface ChatThreadLive {
   messages: Msg[] | null;
 }
 
-export type ChatThreadPatch = Partial<Pick<ChatThread, "title" | "pinned" | "systemPrompt" | "useDefaultSystemPrompt" | "mediaBeforeText" | "autoSkills" | "sessionId">>;
+export type ChatThreadPatch = Partial<Pick<ChatThread, "title" | "titleSource" | "pinned" | "systemPrompt" | "useDefaultSystemPrompt" | "mediaBeforeText" | "autoSkills" | "sessionId">>;
 
 interface UseChatThreadsOptions {
   defaultThreadTitle?: string;
+  /** Fall back to naming an untitled conversation after its first user message. */
+  titleFromFirstMessage?: boolean;
   /** Read when needed: the conversations open in the panel, by thread id. */
   liveThreads?: () => ReadonlyMap<string, ChatThreadLive>;
   /**
@@ -46,11 +48,19 @@ function orphanedDocumentPaths(removed: ChatThread, remaining: ChatThread[]): st
   return [...pathsOf([removed])].filter((path) => !kept.has(path));
 }
 
-/** A finished turn's messages, with the automatic title its first message gives. */
-function withMessages(thread: ChatThread, messages: Msg[]): ChatThread {
-  const firstUser = messages.find((message) => message.role === "user");
-  const title = isGeneratedChatTitle(thread.title) && firstUser ? titleFromMessage(firstUser.content) : thread.title;
-  return { ...thread, messages, title, updatedAt: thread.messages === messages ? thread.updatedAt : Date.now() };
+/** A finished turn's messages, optionally named from its first user message. */
+function withMessages(thread: ChatThread, messages: Msg[], titleFromFirstMessage: boolean): ChatThread {
+  const firstUser = titleFromFirstMessage ? messages.find((message) => message.role === "user") : undefined;
+  const isGenerated = isGeneratedChatTitle(thread.title);
+  const title = isGenerated && firstUser ? titleFromMessage(firstUser.content) : thread.title;
+  const titleSource = isGenerated && firstUser && title !== "New conversation" ? "fallback" : thread.titleSource;
+  return {
+    ...thread,
+    messages,
+    title,
+    ...(titleSource ? { titleSource } : {}),
+    updatedAt: thread.messages === messages ? thread.updatedAt : Date.now(),
+  };
 }
 
 const noLiveThreads = () => new Map<string, ChatThreadLive>();
@@ -60,7 +70,7 @@ const noLiveThreads = () => new Map<string, ChatThreadLive>();
  * the panel takes its own turns and keeps its uncommitted messages itself;
  * they reach the workspace through `commitMessages` once a turn settles.
  */
-export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () => true, defaultThreadTitle = 'New conversation' }: UseChatThreadsOptions = {}) {
+export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () => true, defaultThreadTitle = 'New conversation', titleFromFirstMessage = true }: UseChatThreadsOptions = {}) {
   const [workspace, setWorkspace] = useState<ChatWorkspace>(() => loadChatWorkspace());
   const activeThread = workspace.threads.find((thread) => thread.id === workspace.activeThreadId) ?? workspace.threads[0];
   const [threadQuery, setThreadQuery] = useState("");
@@ -76,8 +86,8 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
   const switched = () => setSwitchRevision((revision) => revision + 1);
   const hydratedRef = useRef(false);
   const initialWorkspaceRef = useRef(workspace);
-  const currentRef = useRef({ workspace, liveThreads });
-  currentRef.current = { workspace, liveThreads };
+  const currentRef = useRef({ workspace, liveThreads, titleFromFirstMessage });
+  currentRef.current = { workspace, liveThreads, titleFromFirstMessage };
   const isLive = (id: string) => liveThreads().get(id)?.keepAlive === true;
 
   useEffect(() => {
@@ -95,7 +105,7 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
         for (const [id, live] of snapshot.liveThreads()) {
           const owner = live.keepAlive ? current.threads.find((thread) => thread.id === id) : undefined;
           if (!owner) continue;
-          const buffered = withMessages(owner, live.messages ?? owner.messages);
+          const buffered = withMessages(owner, live.messages ?? owner.messages, snapshot.titleFromFirstMessage);
           merged = {
             activeThreadId: current.activeThreadId === owner.id ? owner.id : merged.activeThreadId,
             threads: merged.threads.some((thread) => thread.id === owner.id)
@@ -151,7 +161,7 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
     setWorkspace((current) => {
       const thread = current.threads.find((item) => item.id === threadId);
       if (!thread || thread.messages === messages) return current;
-      return { ...current, threads: current.threads.map((item) => item.id === threadId ? withMessages(item, messages) : item) };
+      return { ...current, threads: current.threads.map((item) => item.id === threadId ? withMessages(item, messages, currentRef.current.titleFromFirstMessage) : item) };
     });
   }, []);
 
@@ -251,6 +261,7 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
       const next = { ...target, ...patch, ...(touch ? { updatedAt: Date.now() } : {}) };
       if (patch.pinned === false) delete next.pinned;
       if ("autoSkills" in patch && patch.autoSkills === undefined) delete next.autoSkills;
+      if ("titleSource" in patch && patch.titleSource === undefined) delete next.titleSource;
       return { ...current, threads: current.threads.map((thread) => thread.id === id ? next : thread) };
     });
   }, []);

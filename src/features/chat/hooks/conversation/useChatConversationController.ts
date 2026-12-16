@@ -29,6 +29,7 @@ import { canPrepareAttachment } from '../../lib/composer/mediaPreprocessing';
 import { chatTemplateCopy } from '../../copy/chatTemplateCopy';
 import { chatTaskCopy } from '../../copy/chatTaskCopy';
 import { displayChatTitle, isGeneratedChatTitle } from '../../lib/history/chatThreadTitle';
+import { shouldAutoTitleThread, type ChatTitleTarget } from '../../lib/history/chatTitleGeneration';
 import { useChatSession, type ChatSessionList } from './useChatSession';
 import { useChatSessionLoad } from './useChatSessionLoad';
 import { useChatScroll } from './useChatScroll';
@@ -74,6 +75,12 @@ export interface ChatConversationShared {
   onLive: (threadId: string, live: ChatThreadLive | null) => void;
   /** Lets the panel ask this conversation to explain why it cannot change now. */
   registerRequireIdle: (threadId: string, requireIdle: ((elsewhere: (message: string) => void) => boolean) | null) => void;
+  /** Panel-managed background title generation and cancellation. */
+  autoTitle: {
+    namingIds: ReadonlySet<string>;
+    generateAuto: (threadId: string, messages: readonly Msg[], target: ChatTitleTarget) => void;
+    cancel: (threadId: string) => void;
+  };
 }
 
 /**
@@ -85,8 +92,9 @@ export interface ChatConversationShared {
 export function useChatConversationController({ thread, visible, shared }: { thread: ChatThread; visible: boolean; shared: ChatConversationShared }) {
   const {
     store, preferences, onOpenModels, active, preferredSessionId, mcp, webSearch, clearingWorkspace, commitMessages, updateThread,
-    composerTextareaRef, composerNotice, showNotice: showComposerNotice, onLive, registerRequireIdle,
+    composerTextareaRef, composerNotice, showNotice: showComposerNotice, onLive, registerRequireIdle, autoTitle,
   } = shared;
+  const { namingIds: autoTitleNamingIds, generateAuto: generateAutoTitle, cancel: cancelAutoTitle } = autoTitle;
   const shown = active && visible;
   const { t, locale } = useI18n();
   const modelSettings = useModelSettings();
@@ -105,6 +113,9 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   const queuePaused = queuePauseReason !== null;
   const setQueuePaused = (paused: boolean) => setQueuePauseReason(paused ? 'turn' : null);
   const hasQueued = queue.length > 0 || steering !== null;
+  const hasQueuedRef = useRef(hasQueued);
+  hasQueuedRef.current = hasQueued;
+  const pendingAutoTitleRef = useRef<ChatTitleTarget | null>(null);
   const queueCopy = chatQueueCopy[locale];
   const [copiedMessage, showCopied] = useFlashMessage(1800);
   const copied = copiedMessage === null ? null : Number(copiedMessage);
@@ -161,10 +172,19 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     });
   }, []);
   useEffect(() => {
+    if (phase !== 'idle') cancelAutoTitle(thread.id);
+  }, [phase, cancelAutoTitle, thread.id]);
+  useEffect(() => {
     if (phase !== 'idle' || clearingWorkspace || buffer === null) return;
-    commitMessages(thread.id, buffer);
+    const committed = buffer;
+    const titleTarget = pendingAutoTitleRef.current;
+    pendingAutoTitleRef.current = null;
+    commitMessages(thread.id, committed);
     setBuffer(null);
-  }, [buffer, phase, clearingWorkspace, commitMessages, thread.id]);
+    if (titleTarget && preferences?.chat.autoTitle !== false && !hasQueuedRef.current && shouldAutoTitleThread(threadRef.current, committed)) {
+      generateAutoTitle(thread.id, committed, titleTarget);
+    }
+  }, [buffer, phase, clearingWorkspace, commitMessages, thread.id, preferences?.chat.autoTitle, generateAutoTitle]);
   // A finished turn's messages are still on their way into the workspace.
   // A turn started now would rebuild its history from the older copy.
   const writeBackPending = buffer !== null && phase === 'idle';
@@ -185,6 +205,9 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     mcpEntryByFunctionName, mcpDefinitions, atBottomRef, phase, setPhase,
     selectedSkillIds: skills.selectedSkillIds, onSkillsAccepted: skills.clearSelectedSkills, locale,
     onQueuedNotSent: (message) => restoreUnsentRef.current(message),
+    onTurnCompleted: (target) => {
+      if (preferences?.chat.autoTitle !== false) pendingAutoTitleRef.current = target;
+    },
   });
   const {
     setError, error, aborting, pendingToolCall, toolCheckpoint, toolCallInProgress, retryToolsMissing, sendQueued, regenerate, continueResponse, compact, stop, rejectPendingTool, dismissToolCheckpoint, resetChatState,
@@ -193,6 +216,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   // Erasing every conversation ends this one's turn, queue and draft too.
   const resetComposerRef = useRef(() => undefined as void);
   resetComposerRef.current = () => {
+    pendingAutoTitleRef.current = null;
     setUiError(null);
     setInput('');
     clearComposerAttachments();
@@ -324,6 +348,15 @@ export function useChatConversationController({ thread, visible, shared }: { thr
 
   const updateActiveThread = (patch: Partial<Pick<ChatThread, 'title' | 'systemPrompt' | 'useDefaultSystemPrompt' | 'mediaBeforeText'>>) => {
     if (!requireIdle()) return;
+    if ('title' in patch) {
+      pendingAutoTitleRef.current = null;
+      autoTitle.cancel(thread.id);
+      updateThread(thread.id, {
+        ...patch,
+        titleSource: patch.title?.trim() ? 'user' : undefined,
+      }, true);
+      return;
+    }
     updateThread(thread.id, patch, true);
   };
 
@@ -382,8 +415,12 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   // messages may start while the reader is elsewhere; the title is still this
   // conversation's.
   const retitleThread = (text: string) => {
-    if (!text.trim() || !isGeneratedChatTitle(threadRef.current.title)) return;
-    updateThread(thread.id, { title: titleFromMessage(text) }, true);
+    if (preferences?.chat.autoTitle !== false || !text.trim() || !isGeneratedChatTitle(threadRef.current.title)) return;
+    const nextTitle = titleFromMessage(text);
+    updateThread(thread.id, {
+      title: nextTitle,
+      ...(nextTitle !== 'New conversation' ? { titleSource: 'fallback' as const } : {}),
+    }, true);
   };
 
   // The draft leaves the composer as soon as it is sent, so the composer is
@@ -392,6 +429,8 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     if (!canSend) return;
     scroll.followLatest();
     setUiError(null);
+    pendingAutoTitleRef.current = null;
+    autoTitle.cancel(thread.id);
     retitleThread(input);
     rememberThreadSession(selectedSessionId);
     void sendQueued(takeComposer());
@@ -504,6 +543,8 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     if (steering) setSteering(null);
     else setQueue((current) => current.filter((candidate) => candidate.id !== next.id));
     setUiError(null);
+    pendingAutoTitleRef.current = null;
+    autoTitle.cancel(thread.id);
     retitleThread(next.text);
     rememberThreadSession(selectedSessionId);
     void sendQueued(next);
@@ -580,6 +621,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     copyMessage, editUserMessage, regenerateLast, continueLast, sendMessage, selectChatSession, updateActiveThread,
     settingsOpenRevision, openConversationSettings, composerNotice, copyConversation, compactConversation,
     canRegenerateLast, canContinueLast, canCompact, undo,
+    namingTitle: autoTitleNamingIds.has(thread.id),
     enterToSend, onKeyDown, lastMessage, responseState, recoverable,
     context: { ...contextLimit, measured: measuredContextValue },
     queueState: {

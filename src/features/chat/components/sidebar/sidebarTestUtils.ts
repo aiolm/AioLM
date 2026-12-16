@@ -3,7 +3,7 @@ import type { Locale } from "@/shared/i18n/i18nCatalog";
 import { chatSidebarCopy, fillSidebarCopy } from "../../copy/chatSidebarCopy";
 import { chatTitlePreview } from "../../lib/history/chatThreadTitle";
 
-type MenuItem = "delete" | "rename" | "pin" | "unpin" | "copyMarkdown" | "exportMarkdown";
+type MenuItem = "delete" | "rename" | "regenerateTitle" | "pin" | "unpin" | "copyMarkdown" | "exportMarkdown";
 
 /** Open a sidebar conversation's `⋯` menu and choose one of its items. */
 export function chooseThreadMenuItem(title: string, item: MenuItem, locale: Locale = "en"): void {

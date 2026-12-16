@@ -78,6 +78,15 @@ describe("typography preferences", () => {
     expect(update).toHaveBeenLastCalledWith({ chat: { ...defaultPreferences().chat, expandReasoning: true } });
   });
 
+  it("patches automatic chat title generation (enabled by default)", () => {
+    const update = mount();
+    fireEvent.click(screen.getByRole("tab", { name: "Chat" }));
+    const toggle = screen.getByRole("switch", { name: "Generate chat titles automatically" });
+    expect(toggle).toBeChecked();
+    fireEvent.click(toggle);
+    expect(update).toHaveBeenLastCalledWith({ chat: { ...defaultPreferences().chat, autoTitle: false } });
+  });
+
   it("patches what sending does while a reply is running", () => {
     const update = mount();
     fireEvent.click(screen.getByRole("tab", { name: "Chat" }));

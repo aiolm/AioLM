@@ -9,6 +9,7 @@ import RowMenu, { type RowMenuHandle } from "./RowMenu";
 export interface ThreadRowActions {
   onSelect: (thread: ChatThread) => void;
   onRename: (thread: ChatThread, title: string) => void;
+  onRegenerateTitle?: (thread: ChatThread) => void;
   onTogglePin: (thread: ChatThread) => void;
   onCopyMarkdown: (thread: ChatThread) => void;
   onExportMarkdown: (thread: ChatThread) => void;
@@ -20,7 +21,11 @@ export interface ThreadRowLive {
   states: ReadonlyMap<string, "generating" | "approval" | "paused">;
   /** Conversations whose messages are ahead of their saved copy while a turn runs. */
   buffered: ReadonlySet<string>;
-  liveLabels: { generating: string; approval: string; paused?: string };
+  /** Conversations currently waiting for an automatic or manual title generation result. */
+  naming?: ReadonlySet<string>;
+  /** Whether a running chat-capable session can currently regenerate a title. */
+  canRegenerateTitle?: boolean;
+  liveLabels: { generating: string; approval: string; paused?: string; naming?: string };
 }
 
 /** Rename in place: Enter keeps the name, Escape or an empty name keeps the old one. */
@@ -60,6 +65,7 @@ export default function ThreadRow({ thread, locale, fallbackTitle, selected, act
   const menuRef = useRef<RowMenuHandle>(null);
   const title = displayChatTitle(thread.title, fallbackTitle);
   const liveState = live.states.get(thread.id) ?? null;
+  const isNaming = live.naming?.has(thread.id) === true;
   const empty = thread.messages.length === 0 && !live.buffered.has(thread.id);
 
   return (
@@ -80,13 +86,16 @@ export default function ThreadRow({ thread, locale, fallbackTitle, selected, act
           title={title} aria-label={title} onClick={() => actions.onSelect(thread)}>
           <span className="chat-side-main-top">
             {thread.pinned && <svg className="chat-side-pin" width="11" height="11" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M12.5 2.5 17.5 7.5l-2.6.9-3.3 3.3.5 3.8-1.6 1.6-3.2-3.2-3.9 3.9-.9-.9 3.9-3.9-3.2-3.2L4.8 8.2l3.8.5 3.3-3.3z" /></svg>}
-            <span className="chat-side-title">{chatTitlePreview(title)}</span>
+            {isNaming && <span className="chat-thread-live-dot is-naming-dot is-pulsing" aria-hidden="true" />}
+            <span className={`chat-side-title${isNaming ? " is-naming" : ""}`}>{chatTitlePreview(title)}</span>
             {!projectName && (liveState
               ? <span className={`chat-side-live${liveState === "approval" || liveState === "paused" ? " is-approval" : ""}`}>
                   <span className="chat-thread-live-dot" aria-hidden="true" />
                   <span>{liveState === "approval" ? live.liveLabels.approval : liveState === "paused" ? (live.liveLabels.paused ?? live.liveLabels.approval) : live.liveLabels.generating}</span>
                 </span>
-              : <time className="chat-side-time" dateTime={new Date(thread.updatedAt).toISOString()}>{relativeTime(thread.updatedAt, locale)}</time>)}
+              : isNaming
+                ? <span className="chat-side-live is-naming">{live.liveLabels.naming ?? copy.namingTitle}</span>
+                : <time className="chat-side-time" dateTime={new Date(thread.updatedAt).toISOString()}>{relativeTime(thread.updatedAt, locale)}</time>)}
           </span>
           {projectName && (
             <span className={`chat-side-meta${thread.pinned ? " is-indented" : ""}`}>
@@ -96,7 +105,9 @@ export default function ThreadRow({ thread, locale, fallbackTitle, selected, act
                     <span className="chat-thread-live-dot" aria-hidden="true" />
                     <span>{liveState === "approval" ? live.liveLabels.approval : liveState === "paused" ? (live.liveLabels.paused ?? live.liveLabels.approval) : live.liveLabels.generating}</span>
                   </span>
-                : <time className="chat-side-time" dateTime={new Date(thread.updatedAt).toISOString()}>{relativeTime(thread.updatedAt, locale)}</time>}
+                : isNaming
+                  ? <span className="chat-side-live is-naming">{live.liveLabels.naming ?? copy.namingTitle}</span>
+                  : <time className="chat-side-time" dateTime={new Date(thread.updatedAt).toISOString()}>{relativeTime(thread.updatedAt, locale)}</time>}
             </span>
           )}
         </button>
@@ -104,6 +115,12 @@ export default function ThreadRow({ thread, locale, fallbackTitle, selected, act
       {!renaming && <div className="chat-side-actions">
         <RowMenu ref={menuRef} label={fillSidebarCopy(copy.threadMenu, { title: chatTitlePreview(title) })} items={[
           { id: "rename", label: copy.rename, onSelect: () => setRenaming(true) },
+          ...(actions.onRegenerateTitle ? [{
+            id: "regenerate-title",
+            label: copy.regenerateTitle,
+            onSelect: () => actions.onRegenerateTitle?.(thread),
+            disabled: empty || liveState !== null || isNaming || live.canRegenerateTitle === false,
+          }] : []),
           { id: "pin", label: thread.pinned ? copy.unpin : copy.pin, onSelect: () => actions.onTogglePin(thread) },
           { kind: "separator", id: "s1" },
           { id: "copy", label: copy.copyMarkdown, onSelect: () => actions.onCopyMarkdown(thread), disabled: empty },

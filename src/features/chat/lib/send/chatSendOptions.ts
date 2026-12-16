@@ -12,6 +12,7 @@ import type { MediaPreprocessingOptions } from "../composer/mediaPreprocessing";
 import type { TurnPersonalization } from "../context/chatPersonalization";
 import type { ContextLimit } from "../context/contextLimit";
 import type { Locale } from "@/shared/i18n/i18nCatalog";
+import type { ChatTitleTarget } from "../history/chatTitleGeneration";
 import type { ToolLoopState } from "./toolLoopGuard";
 
 /** Default number of tool rounds before pausing a reply. */
@@ -55,6 +56,8 @@ interface UseChatSendOptions {
   onSkillsAccepted?: () => void;
   /** A message taken from the composer or queue whose request was never issued. */
   onQueuedNotSent?: (message: QueuedChatMessage) => void;
+  /** Called when a turn finishes its final answer without cancellation or failure. */
+  onTurnCompleted?: (target: ChatTitleTarget) => void;
   locale?: Locale;
 }
 export type { UseChatSendOptions };

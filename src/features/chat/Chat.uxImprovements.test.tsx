@@ -143,7 +143,9 @@ describe('Chat UX improvements', () => {
     thread.messages = [{ role: 'user', content: 'Hello' }, { role: 'assistant', content: 'World' }];
     await saveChatWorkspaceAsync({ activeThreadId: thread.id, threads: [thread] });
 
-    render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} /></I18nProvider>);
+    const prefs = defaultPreferences();
+    prefs.chat.autoTitle = false;
+    render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} preferences={prefs} /></I18nProvider>);
     const log = await screen.findByRole('log', { name: 'Conversation' });
     Object.defineProperties(log, {
       scrollHeight: { configurable: true, value: 1500 },
@@ -175,7 +177,9 @@ describe('Chat UX improvements', () => {
       });
     });
 
-    render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} /></I18nProvider>);
+    const prefs = defaultPreferences();
+    prefs.chat.autoTitle = false;
+    render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} preferences={prefs} /></I18nProvider>);
     const composer = await screen.findByRole('textbox', { name: 'Chat message' });
     fireEvent.change(composer, { target: { value: 'Stream question' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
@@ -217,7 +221,9 @@ describe('Chat UX improvements', () => {
       return 'Answer';
     });
 
-    render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} /></I18nProvider>);
+    const prefs = defaultPreferences();
+    prefs.chat.autoTitle = false;
+    render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} preferences={prefs} /></I18nProvider>);
     const sidebar = await screen.findByRole('complementary', { name: 'Conversations' });
     const search = within(sidebar).getByRole('textbox', { name: 'Search conversations' });
     fireEvent.change(search, { target: { value: 'Other' } });
@@ -239,7 +245,9 @@ describe('Chat UX improvements', () => {
 
   it('allows dismissing MCP and stream errors and clears stale stream errors after recovery', async () => {
     vi.mocked(api.mcpListTools).mockRejectedValueOnce(new Error('MCP discovery boom'));
-    render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} /></I18nProvider>);
+    const prefs = defaultPreferences();
+    prefs.chat.autoTitle = false;
+    render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} preferences={prefs} /></I18nProvider>);
     openInteractiveCommand('/mcp');
 
     const mcpAlert = await screen.findByText(/MCP discovery boom/);
@@ -287,7 +295,9 @@ describe('Chat UX improvements', () => {
         { name: 'search', description: 'Search docs', input_schema: { type: 'object', properties: {} } },
       ]);
 
-    render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} /></I18nProvider>);
+    const prefs = defaultPreferences();
+    prefs.chat.autoTitle = false;
+    render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} preferences={prefs} /></I18nProvider>);
     const composer = screen.getByRole('textbox', { name: 'Chat message' });
     const skillPalette = openInteractiveCommand('/skills');
     await within(skillPalette).findByRole('option', { name: 'review' });
@@ -385,6 +395,7 @@ describe('Chat UX improvements', () => {
 
     const prefs = defaultPreferences();
     prefs.chat.enterToSend = false;
+    prefs.chat.autoTitle = false;
     render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} preferences={prefs} /></I18nProvider>);
     const composer = await screen.findByRole('textbox', { name: 'Chat message' });
 
@@ -423,7 +434,9 @@ describe('Chat UX improvements', () => {
         return 'Regenerated answer';
       });
 
-    render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} /></I18nProvider>);
+    const prefs = defaultPreferences();
+    prefs.chat.autoTitle = false;
+    render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} preferences={prefs} /></I18nProvider>);
     expect(await screen.findByText('Sources (1)')).toBeInTheDocument();
     expect(screen.getByText(/guide\.md/)).toBeInTheDocument();
     expect(screen.getByText(/#25 · 92%/)).toBeInTheDocument();

@@ -20,6 +20,8 @@ import { useChatSkillCatalog } from './hooks/conversation/useChatSkills';
 import { useChatWebSettings } from './hooks/tools/useChatWebSettings';
 import { useChatProjects } from './hooks/sidebar/useChatProjects';
 import { useChatSessionList } from './hooks/conversation/useChatSession';
+import { useChatAutoTitle } from './hooks/conversation/useChatAutoTitle';
+import { useModelSettings } from '@/shared/state/modelSettingsContext';
 import type { ChatConversationShared, ChatPanelProps } from './hooks/conversation/useChatConversationController';
 import { chatToolCopy } from './copy/chatToolCopy';
 import ChatConversationPane from './components/conversation/ChatConversationPane';
@@ -58,7 +60,12 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
   // One that is busy off screen explains itself in the conversation on screen.
   const requireThreadIdle = useCallback((threadId: string) => idleChecks.current.get(threadId)?.(setPanelError) ?? true, []);
 
-  const threads = useChatThreads({ liveThreads: () => liveRef.current, requireIdle: requireThreadIdle, defaultThreadTitle: fallbackTitle });
+  const threads = useChatThreads({
+    liveThreads: () => liveRef.current,
+    requireIdle: requireThreadIdle,
+    defaultThreadTitle: fallbackTitle,
+    titleFromFirstMessage: preferences?.chat.autoTitle === false,
+  });
   const {
     workspace, activeThread, clearingWorkspace, commitMessages, switchRevision, updateThread, saveFailed, retrySave,
     threadQuery, setThreadQuery, threadPanelOpen, setThreadPanelOpen, pendingDelete, setPendingDelete,
@@ -67,7 +74,22 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
 
   // Shared by every conversation: the sessions to answer with, the tools and
   // skills on offer, web search settings and project folders.
+  const modelSettings = useModelSettings();
   const sessionList = useChatSessionList(active);
+  const autoTitle = useChatAutoTitle({
+    store,
+    sessionList,
+    modelSettings,
+    preferredSessionId,
+    threads: workspace.threads,
+    updateThread,
+    onManualError: () => setPanelError(sideCopy.regenerateTitleFailed),
+  });
+  const sharedAutoTitle = useMemo(() => ({
+    namingIds: autoTitle.namingIds,
+    generateAuto: autoTitle.generateAuto,
+    cancel: autoTitle.cancel,
+  }), [autoTitle.namingIds, autoTitle.generateAuto, autoTitle.cancel]);
   const mcp = useChatMcpTools();
   const skillCatalog = useChatSkillCatalog();
   // Read once the chat opens; the browser build has no web tools.
@@ -135,6 +157,11 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
   const sidebar = useChatSidebarActions({
     locale, fallbackTitle, threads: workspace.threads, liveMessages, projects,
     onSelect: selectThread, onDelete: deleteThread, onUpdateThread: updateThread,
+    onCancelAutoTitle: autoTitle.cancel,
+    onRegenerateTitle: (thread) => {
+      setPanelError(null);
+      autoTitle.generateManual(thread, liveMessages(thread.id) ?? thread.messages);
+    },
     canReleaseProject, onReleaseProject: releaseProject,
     onNewChat: startChat, notify: showNotice, fail: setPanelError,
   });
@@ -148,13 +175,16 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
     return {
       states,
       buffered,
+      naming: autoTitle.namingIds,
+      canRegenerateTitle: autoTitle.canRegenerateTitle,
       liveLabels: {
         generating: ct('generating'),
         approval: ct('mcpApprovalRequired'),
         paused: chatToolCopy[locale].checkpointStatus,
+        naming: sideCopy.namingTitle,
       },
     };
-  }, [liveThreads, ct, locale]);
+  }, [liveThreads, autoTitle.namingIds, autoTitle.canRegenerateTitle, ct, locale, sideCopy.namingTitle]);
 
   // The sidebar docks beside the chat from the same width the styles use;
   // below it, it opens over the chat instead.
@@ -175,6 +205,12 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
   const closeThreadPanel = useCallback(() => setThreadPanelOpen(false), [setThreadPanelOpen]);
   const activeMessages = activeThread ? liveMessages(activeThread.id) ?? activeThread.messages : [];
   const activeMenu = activeThread && <RowMenu label={fillSidebarCopy(sideCopy.threadMenu, { title: displayChatTitle(activeThread.title, fallbackTitle) })} items={[
+    {
+      id: 'regenerate-title',
+      label: sideCopy.regenerateTitle,
+      disabled: activeMessages.length === 0 || (liveThreads.get(activeThread.id)?.state ?? null) !== null || autoTitle.namingIds.has(activeThread.id) || !autoTitle.canRegenerateTitle,
+      onSelect: () => sidebar.threadActions.onRegenerateTitle?.(activeThread),
+    },
     { id: 'pin', label: activeThread.pinned ? sideCopy.unpin : sideCopy.pin, onSelect: () => sidebar.threadActions.onTogglePin(activeThread) },
     { id: 'copy', label: sideCopy.copyMarkdown, disabled: activeMessages.length === 0, onSelect: () => sidebar.threadActions.onCopyMarkdown(activeThread) },
     ...(nativeTools ? [{ id: 'export', label: sideCopy.exportMarkdown, disabled: activeMessages.length === 0, onSelect: () => sidebar.threadActions.onExportMarkdown(activeThread) }] : []),
@@ -185,6 +221,7 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
   const shared: ChatConversationShared = {
     store, preferences, onOpenModels, active, preferredSessionId, sessionList, mcp, skillCatalog, webSearch, clearingWorkspace,
     commitMessages, updateThread, composerTextareaRef, composerNotice, showNotice, onLive, registerRequireIdle,
+    autoTitle: sharedAutoTitle,
   };
   // Banners about the panel itself, shown in the conversation on screen.
   const feedback = [
@@ -243,7 +280,7 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
             project={thread.projectId ? projects.projects?.find((project) => project.id === thread.projectId) : undefined}
             frame={{
               onPreferencesChange, onDiscoverModels, sidebarShown, setThreadPanelOpen, onToggleSidebar: toggleSidebar,
-              onRename: (title) => updateThread(thread.id, { title }),
+              onRename: (title) => { autoTitle.cancel(thread.id); updateThread(thread.id, { title, titleSource: 'user' }); },
               menu: visible ? activeMenu : undefined, onNewThread: startNewThread, feedback,
             }} />;
         })}
@@ -264,7 +301,15 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
           </>}
         </>}
         confirmLabel={sideCopy.removeConfirm}
-        onConfirm={() => void sidebar.confirmRemoval()}
+        onConfirm={() => {
+          const removal = sidebar.removal;
+          if (removal?.deleteThreads) {
+            for (const item of workspace.threads) {
+              if (item.projectId === removal.project.id) autoTitle.cancel(item.id);
+            }
+          }
+          void sidebar.confirmRemoval();
+        }}
         onCancel={() => sidebar.setRemoval(null)}
       />
       <ConfirmDialog
@@ -272,7 +317,11 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
         title={t("chat.deleteTitle")}
         description={t("chat.deleteBody", { title: displayChatTitle(pendingDelete?.title, ct('newConversation')) })}
         confirmLabel={t("chat.deleteConfirm")}
-        onConfirm={() => { if (pendingDelete) performDeleteThread(pendingDelete); }}
+        onConfirm={() => {
+          if (!pendingDelete) return;
+          autoTitle.cancel(pendingDelete.id);
+          performDeleteThread(pendingDelete);
+        }}
         onCancel={() => setPendingDelete(null)}
       />
     </div>

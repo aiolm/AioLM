@@ -1,6 +1,6 @@
 import type { ChatCitation, DocumentAttachment, ImageAttachment } from "@/shared/api/types/media.ts";
 import type { ChatContentPart, ChatMessage as ChatRequestMessage } from "@/shared/api/types.ts";
-import type { ChatFileChanges, ChatHistoryMessage, ChatRetryTool, ChatRetrySnapshot, ChatThread, ChatToolActivity, ChatToolActivityStatus, ChatToolLink, ChatWorkspace } from "@/shared/api/types/conversations.ts";
+import type { ChatFileChanges, ChatHistoryMessage, ChatRetryTool, ChatRetrySnapshot, ChatThread, ChatThreadTitleSource, ChatToolActivity, ChatToolActivityStatus, ChatToolLink, ChatWorkspace } from "@/shared/api/types/conversations.ts";
 import { sanitizeResponseMetrics } from "@/shared/lib/metrics.ts";
 import { copyMediaPreparation, validMediaPreparation } from '../composer/mediaPreparationHistory.ts';
 import { validMessageTime } from '../message/messageTime.ts';
@@ -187,6 +187,12 @@ function validMessage(value: unknown): value is ChatHistoryMessage {
     && (message.citations === undefined || (Array.isArray(message.citations) && message.citations.every(validCitation)));
 }
 
+const TITLE_SOURCES = new Set<string>(["default", "fallback", "auto", "user"]);
+
+function validTitleSource(value: unknown): value is ChatThreadTitleSource {
+  return typeof value === "string" && TITLE_SOURCES.has(value);
+}
+
 /** Project ids are native ids: short, plain characters only. */
 function validProjectId(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value);
@@ -201,6 +207,7 @@ export function normalizeThread(value: unknown): ChatThread | null {
   return {
     id: thread.id,
     title: thread.title.trim() || "New conversation",
+    ...(validTitleSource(thread.titleSource) ? { titleSource: thread.titleSource } : {}),
     systemPrompt: typeof thread.systemPrompt === "string" ? thread.systemPrompt : "You are a helpful assistant.",
     ...(thread.useDefaultSystemPrompt === false ? { useDefaultSystemPrompt: false } : {}),
     ...(thread.mediaBeforeText === true ? { mediaBeforeText: true } : {}),
@@ -252,11 +259,12 @@ export function parseWorkspace(raw: string | null): ChatWorkspace | null {
 }
 
 export function safeThread(thread: ChatThread, nativeRuntime: boolean): ChatThread {
-  const { sessionId: rawSessionId, autoSkills: rawAutoSkills, ...rest } = thread;
+  const { sessionId: rawSessionId, autoSkills: rawAutoSkills, titleSource: rawTitleSource, ...rest } = thread;
   const sessionId = sanitizeSessionId(rawSessionId);
   const limits = persistLimits(nativeRuntime);
   return {
     ...rest,
+    ...(validTitleSource(rawTitleSource) ? { titleSource: rawTitleSource } : {}),
     ...(typeof rawAutoSkills === "boolean" ? { autoSkills: rawAutoSkills } : {}),
     ...(sessionId ? { sessionId } : {}),
     systemPrompt: thread.systemPrompt.slice(0, limits.text),

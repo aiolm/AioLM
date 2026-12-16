@@ -27,6 +27,9 @@ interface ChatConversationHeaderProps {
   /** Rename by clicking the title. */
   onRename?: (title: string) => void;
   renameLabel?: string;
+  /** True while background title generation is running for this conversation. */
+  namingTitle?: boolean;
+  namingTitleLabel?: string;
   /** The conversation's `⋯` menu, shown before its settings. */
   menu?: ReactNode;
 }
@@ -34,7 +37,7 @@ interface ChatConversationHeaderProps {
 export default function ChatConversationHeader({
   threadPanelOpen, setThreadPanelOpen, activeThread, phase, onUpdateThread,
   openSettingsRevision = 0, ct, embedding, mediaControls, targetBusy = false, threadFieldsLocked,
-  project, onToggleSidebar, toggleLabel, onRename, renameLabel, menu,
+  project, onToggleSidebar, toggleLabel, onRename, renameLabel, namingTitle = false, namingTitleLabel, menu,
 }: ChatConversationHeaderProps) {
   const [renaming, setRenaming] = useState(false);
   const threadLocked = threadFieldsLocked ?? (phase !== "idle" || targetBusy);
@@ -138,9 +141,15 @@ export default function ChatConversationHeader({
         <div className="chat-conversation-title">
           {renaming && onRename
             ? <InlineRename value={title} label={renameLabel ?? title} onDone={(next) => { setRenaming(false); if (next) onRename(next); }} />
-            : onRename && !threadLocked
-              ? <h1 title={title} aria-label={title} className="chat-page-title"><button type="button" className="chat-page-title-button" title={renameLabel ? `${renameLabel}: ${title}` : title} aria-label={renameLabel ? `${renameLabel}: ${title}` : title} onClick={() => setRenaming(true)}>{chatTitlePreview(title)}</button></h1>
-              : <h1 title={title} aria-label={title} className="chat-page-title">{chatTitlePreview(title)}</h1>}
+            : <>
+                {onRename && !threadLocked
+                  ? <h1 title={title} aria-label={title} className={`chat-page-title${namingTitle ? " is-naming" : ""}`}><button type="button" className="chat-page-title-button" title={renameLabel ? `${renameLabel}: ${title}` : title} aria-label={renameLabel ? `${renameLabel}: ${title}` : title} onClick={() => setRenaming(true)}>{chatTitlePreview(title)}</button></h1>
+                  : <h1 title={title} aria-label={title} className={`chat-page-title${namingTitle ? " is-naming" : ""}`}>{chatTitlePreview(title)}</h1>}
+                {namingTitle && <span className="chat-title-naming" role="status">
+                  <span className="chat-thread-live-dot is-pulsing" aria-hidden="true" />
+                  {namingTitleLabel && <span>{namingTitleLabel}</span>}
+                </span>}
+              </>}
         </div>
       </div>
       <div className="chat-heading-controls">

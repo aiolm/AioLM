@@ -56,7 +56,12 @@ const runningStore = {
   refreshStatus: async () => undefined,
 } as unknown as AppStore;
 
-function panel(store: AppStore, preferences?: AppPreferences) {
+const queuePreferences: AppPreferences = {
+  ...defaultPreferences(),
+  chat: { ...defaultPreferences().chat, autoTitle: false },
+};
+
+function panel(store: AppStore, preferences: AppPreferences = queuePreferences) {
   return createElement(I18nProvider, { initialLocale: "en", children: createElement(ChatPanel, { store, preferences }) });
 }
 
@@ -159,7 +164,7 @@ describe("composer queue and steering", () => {
   });
 
   it("uses the preferred busy action for Enter and the other one for Alt+Enter", async () => {
-    const preferences = { ...defaultPreferences(), chat: { ...defaultPreferences().chat, busySubmit: "steer" as const } };
+    const preferences = { ...queuePreferences, chat: { ...queuePreferences.chat, busySubmit: "steer" as const } };
     heldReply("Running answer");
     const finish = heldReply("Steered answer");
     reply("Queued answer");

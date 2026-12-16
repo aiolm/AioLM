@@ -79,8 +79,10 @@ export function useChatSend({
   store, effectiveConfig, modelProfile, engine, engineInstance, embeddingTarget, mediaPreprocessing, sessionId = "default", preferences, webTools: webToolsOn = false, fileTools: fileToolsOn = false, baseUrl, apiKey, model, activeThread, msgs, setMsgs,
   input, setInput, attachments, documents, setAttachments, setDocuments,
   mcpEntryByFunctionName, mcpDefinitions, atBottomRef, phase, setPhase,
-  selectedSkillIds = [], onSkillsAccepted, onQueuedNotSent, locale = "en",
+  selectedSkillIds = [], onSkillsAccepted, onQueuedNotSent, onTurnCompleted, locale = "en",
 }: UseChatSendOptions) {
+  const onTurnCompletedRef = useRef(onTurnCompleted);
+  onTurnCompletedRef.current = onTurnCompleted;
   const [error, setError] = useState<string | null>(null);
   const [contextWarning, setContextWarning] = useState<string | null>(null);
   const [personalizationWarnings, setPersonalizationWarnings] = useState<string[]>([]);
@@ -721,6 +723,16 @@ export function useChatSend({
       // Only the turn's final answer is announced - after any MCP follow-up,
       // never for a tool request, a token limit, an error, a stop or an unmount.
       if (!controller.signal.aborted && streamRef.current.finishReason !== 'length') void notifyCompletion("chat");
+      if (!controller.signal.aborted) {
+        onTurnCompletedRef.current?.({
+          sessionId: turn.sessionId,
+          baseUrl: turn.baseUrl,
+          apiKey: turn.apiKey,
+          model: turn.model,
+          config: turn.config,
+          engine: turn.engine,
+        });
+      }
     } catch (caught) {
       if (!isCurrent()) return;
       setContextWarning((current) => current === contextCopy.summarizing ? null : current);

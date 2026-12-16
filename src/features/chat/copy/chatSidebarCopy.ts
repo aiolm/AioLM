@@ -21,6 +21,9 @@ interface ChatSidebarCopy {
   openFolder: string;
   copyPath: string;
   rename: string;
+  regenerateTitle: string;
+  namingTitle: string;
+  regenerateTitleFailed: string;
   defaultMode: string;
   defaultModeHint: string;
   moveUp: string;
@@ -70,6 +73,9 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     openFolder: 'Open folder',
     copyPath: 'Copy path',
     rename: 'Rename',
+    regenerateTitle: 'Regenerate title',
+    namingTitle: 'Naming…',
+    regenerateTitleFailed: 'Could not generate a title for this conversation.',
     defaultMode: 'Approvals for new chats',
     defaultModeHint: 'Whether the model asks before it edits files or runs commands, in chats you start in this folder from now on. Chats you already have keep theirs; each chat can change it in the bar under the message box.',
     moveUp: 'Move up',
@@ -116,6 +122,9 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     openFolder: '폴더 열기',
     copyPath: '경로 복사',
     rename: '이름 바꾸기',
+    regenerateTitle: '제목 다시 생성',
+    namingTitle: '제목 생성 중…',
+    regenerateTitleFailed: '이 대화의 제목을 생성하지 못했습니다.',
     defaultMode: '새 채팅의 파일 작업 승인',
     defaultModeHint: '이 폴더에서 앞으로 시작하는 채팅에서 모델이 파일을 고치거나 명령을 실행하기 전에 물어볼지 정합니다. 이미 있는 채팅은 바뀌지 않으며, 채팅마다 입력창 아래에서 따로 바꿀 수 있습니다.',
     moveUp: '위로 이동',
@@ -162,6 +171,9 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     openFolder: 'フォルダーを開く',
     copyPath: 'パスをコピー',
     rename: '名前を変更',
+    regenerateTitle: 'タイトルを再生成',
+    namingTitle: 'タイトル生成中…',
+    regenerateTitleFailed: 'この会話のタイトルを生成できませんでした。',
     defaultMode: '新しいチャットのファイル操作の承認',
     defaultModeHint: 'このフォルダーでこれから始めるチャットで、モデルがファイルを変更したりコマンドを実行したりする前に確認するかを決めます。既存のチャットは変わらず、チャットごとに入力欄の下で変更できます。',
     moveUp: '上へ移動',
@@ -208,6 +220,9 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     openFolder: '打开文件夹',
     copyPath: '复制路径',
     rename: '重命名',
+    regenerateTitle: '重新生成标题',
+    namingTitle: '正在生成标题…',
+    regenerateTitleFailed: '无法为此对话生成标题。',
     defaultMode: '新聊天的文件操作审批',
     defaultModeHint: '决定在此文件夹中今后新开始的聊天里，模型修改文件或运行命令前是否先询问。已有聊天不受影响，每个聊天都可以在输入框下方单独更改。',
     moveUp: '上移',

@@ -173,3 +173,21 @@ it('never renders answer context, runtime label, or session selector inside the 
   expect(container.querySelector('.chat-answer-runtime')).not.toBeInTheDocument();
   expect(container.querySelector('#chat-session-target')).not.toBeInTheDocument();
 });
+
+it('shows the naming indicator without altering the heading accessible name', () => {
+  render(
+    <ChatConversationHeader
+      threadPanelOpen={false}
+      setThreadPanelOpen={vi.fn()}
+      activeThread={createChatThread(1, 'synthetic-thread', 'Fallback title')}
+      phase="idle"
+      onUpdateThread={vi.fn()}
+      namingTitle
+      namingTitleLabel="Naming…"
+      ct={key => chatText.en[key]}
+    />,
+  );
+  const heading = screen.getByRole('heading', { name: 'Fallback title' });
+  expect(heading).toHaveClass('is-naming');
+  expect(screen.getByRole('status')).toHaveTextContent('Naming…');
+});

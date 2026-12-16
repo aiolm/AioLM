@@ -11,6 +11,7 @@ export interface PreferenceCopy {
   busySubmit: string; busySubmitDesc: string; busySubmitQueue: string; busySubmitSteer: string;
   expandReasoning: string; expandReasoningDesc: string;
   autoCompact: string; autoCompactDesc: string;
+  autoTitle: string; autoTitleDesc: string;
   toolRoundLimit: string; toolRoundLimitDesc: string;
   toolRoundLimit25: string; toolRoundLimit50: string; toolRoundLimit100: string; toolRoundLimitUnlimited: string;
   notifications: string;
@@ -37,6 +38,7 @@ export const preferenceText: Record<Locale, PreferenceCopy> = {
     busySubmitQueue: "Queue the message", busySubmitSteer: "Stop the reply and send now",
     expandReasoning: "Expand thinking automatically", expandReasoningDesc: "Show the model's thinking open in every reply, including while it is being generated. You can still collapse each one.",
     autoCompact: "Summarize long conversations", autoCompactDesc: "When a conversation no longer fits the model's context window, the model first summarizes earlier messages and later requests send that summary in their place. Every message stays on screen. Off: the oldest messages are left out instead.",
+    autoTitle: "Generate chat titles automatically", autoTitleDesc: "After the first reply finishes, ask the model for a short title for the conversation. Off: the first message is used as the title.",
     toolRoundLimit: "Tool rounds before pausing", toolRoundLimitDesc: "How many tool rounds one reply runs before pausing so you can continue with full context or have the model summarize and finish. Detected loops still pause earlier.",
     toolRoundLimit25: "25 rounds", toolRoundLimit50: "50 rounds", toolRoundLimit100: "100 rounds", toolRoundLimitUnlimited: "Unlimited",
     notifications: "Notifications",
@@ -66,6 +68,7 @@ export const preferenceText: Record<Locale, PreferenceCopy> = {
     busySubmitQueue: "대기열에 추가", busySubmitSteer: "응답을 중지하고 즉시 전송",
     expandReasoning: "생각 과정 자동 펼치기", expandReasoningDesc: "생성 중인 응답을 포함해 모든 응답의 생각 과정을 펼친 상태로 보여 줍니다. 각 항목은 직접 접을 수 있습니다.",
     autoCompact: "긴 대화 요약", autoCompactDesc: "대화가 모델의 컨텍스트 창에 더 들어가지 않으면 모델이 먼저 앞부분을 요약하고, 이후 요청에는 그 요약을 대신 보냅니다. 메시지는 모두 화면에 남습니다. 끄면 가장 오래된 메시지를 빼고 보냅니다.",
+    autoTitle: "채팅 제목 자동 생성", autoTitleDesc: "첫 응답이 끝나면 모델이 대화 내용을 바탕으로 짧은 제목을 자동으로 짓습니다. 끄면 첫 메시지가 제목으로 사용됩니다.",
     toolRoundLimit: "도구 호출 일시 정지 기준", toolRoundLimitDesc: "한 응답에서 도구를 몇 라운드 실행한 뒤 일시 정지하고 계속할지 정리할지 물을지 정합니다. 반복 루프가 감지되면 그보다 먼저 멈춥니다.",
     toolRoundLimit25: "25라운드", toolRoundLimit50: "50라운드", toolRoundLimit100: "100라운드", toolRoundLimitUnlimited: "무제한",
     notifications: "알림",
@@ -95,6 +98,7 @@ export const preferenceText: Record<Locale, PreferenceCopy> = {
     busySubmitQueue: "キューに追加", busySubmitSteer: "応答を停止して今すぐ送信",
     expandReasoning: "思考過程を自動で展開", expandReasoningDesc: "生成中の応答を含め、すべての応答の思考過程を開いた状態で表示します。個別に折りたたむこともできます。",
     autoCompact: "長い会話を要約", autoCompactDesc: "会話がモデルのコンテキストウィンドウに収まらなくなると、モデルがまず前半を要約し、以降のリクエストではその要約を代わりに送ります。メッセージはすべて画面に残ります。オフにすると最も古いメッセージを除いて送ります。",
+    autoTitle: "チャットタイトルを自動生成", autoTitleDesc: "最初の応答が終わると、モデルが会話内容から短いタイトルを自動で付けます。オフにすると最初のメッセージがタイトルになります。",
     toolRoundLimit: "ツール呼び出しの一時停止基準", toolRoundLimitDesc: "1 つの応答でツールを何ラウンド実行したら一時停止し、続行するかまとめるかを確認するかを決めます。ループを検出した場合はそれより前に一時停止します。",
     toolRoundLimit25: "25 ラウンド", toolRoundLimit50: "50 ラウンド", toolRoundLimit100: "100 ラウンド", toolRoundLimitUnlimited: "無制限",
     notifications: "通知",
@@ -124,6 +128,7 @@ export const preferenceText: Record<Locale, PreferenceCopy> = {
     busySubmitQueue: "加入队列", busySubmitSteer: "停止回复并立即发送",
     expandReasoning: "自动展开思考过程", expandReasoningDesc: "以展开状态显示所有回复（包括正在生成的回复）的思考过程。仍可单独折叠每一项。",
     autoCompact: "总结较长的对话", autoCompactDesc: "当对话超出模型的上下文窗口时，模型会先总结前面的消息，之后的请求改为发送该总结。所有消息仍显示在屏幕上。关闭后则省略最早的消息。",
+    autoTitle: "自动生成聊天标题", autoTitleDesc: "首条回复完成后，让模型根据对话内容自动生成简短标题。关闭后将使用首条消息作为标题。",
     toolRoundLimit: "工具调用暂停间隔", toolRoundLimitDesc: "一次回复中运行多少轮工具调用后暂停，由你决定保留上下文继续还是让模型总结收尾。检测到循环时仍会提前暂停。",
     toolRoundLimit25: "25 轮", toolRoundLimit50: "50 轮", toolRoundLimit100: "100 轮", toolRoundLimitUnlimited: "不限制",
     notifications: "通知",
