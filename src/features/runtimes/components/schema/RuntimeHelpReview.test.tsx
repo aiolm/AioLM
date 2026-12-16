@@ -52,7 +52,9 @@ it('recovers a failed target lookup without running or accepting help during the
   expect(discover).toBeDisabled();
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   await waitFor(() => expect(discover).toBeEnabled());
-  expect(discover).toHaveFocus();
+  // The focus effect waits for the target lookup to stop loading, a microtask
+  // after the button re-enables.
+  await waitFor(() => expect(discover).toHaveFocus());
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(api.runtimeHelpDiscoverSelected).not.toHaveBeenCalled();
   fireEvent.click(discover);
