@@ -113,7 +113,7 @@ try {
   assert.equal(JSON.parse(readFileSync(join(/** @type {string} */ (env.AIOLM_HOME), "config.json"), "utf8")).onboarding_completed, true);
   const settings = '.aiolm-sidebar button[data-view-target="settings"]';
   await click(settings);
-  await click("#settings-tab-server");
+  await click("#settings-tab-startup");
   const trayState = () => script("return document.querySelector('#settings-close-to-tray')?.getAttribute('aria-checked');");
   await waitFor(async () => ["true", "false"].includes(await trayState()), "tray preference control");
   if (await trayState() !== "true") await click("#settings-close-to-tray");

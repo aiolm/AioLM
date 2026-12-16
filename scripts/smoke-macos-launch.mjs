@@ -241,7 +241,7 @@ createInterface({ input: process.stdin }).on("line", line => {
   await click(".setup-form button[type=submit]");
   await waitFor(() => script("return !!document.querySelector('.aiolm-sidebar nav');"), "workspace after onboarding");
   await click(".aiolm-sidebar .aiolm-nav-group:last-child button:last-child");
-  await click("#settings-tab-server");
+  await click("#settings-tab-startup");
   const trayState = () => script("return document.querySelector('#settings-close-to-tray')?.getAttribute('aria-checked');");
   await waitFor(async () => ["true", "false"].includes(await trayState()), "tray preference control");
   if (await trayState() !== "true") await click("#settings-close-to-tray");
