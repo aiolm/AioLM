@@ -451,7 +451,6 @@ fn release_selection_uses_the_platform_architecture_and_published_backend_layout
         ("rocm", "linux", "x86_64", 6),
         ("cuda", "linux", "x86_64", 7),
         ("metal", "macos", "aarch64", 8),
-        ("cpu", "macos", "x86_64", 9),
     ] {
         assert_eq!(
             backend_asset_for(&release, backend, os, arch).unwrap().name,
@@ -459,6 +458,7 @@ fn release_selection_uses_the_platform_architecture_and_published_backend_layout
         );
     }
     for (backend, os, arch) in [
+        ("cpu", "macos", "x86_64"),
         ("metal", "macos", "x86_64"),
         ("rocm", "macos", "aarch64"),
         ("rocm", "linux", "aarch64"),
@@ -466,6 +466,9 @@ fn release_selection_uses_the_platform_architecture_and_published_backend_layout
     ] {
         assert!(backend_asset_for(&release, backend, os, arch).is_none());
     }
+    assert!(!catalog_supports("cpu", "macos", "x86_64"));
+    assert!(catalog_supports("cpu", "macos", "aarch64"));
+    assert!(catalog_supports("metal", "macos", "aarch64"));
     assert_eq!(
         companion_asset_name("b123", names[7]).as_deref(),
         Some("cudart-llama-b123-bin-ubuntu-cuda-13.4-x64.tar.gz")

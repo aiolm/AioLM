@@ -86,7 +86,7 @@ AioLM은 창이나 트레이 메뉴에서 정상적으로 종료하세요. 정�
 
 ## macOS
 
-AioLM은 Apple Silicon과 Intel Mac의 macOS Ventura 13.3 이상을 지원합니다. Metal GPU 가속은 Apple Silicon에서 사용하며 Intel Mac은 CPU 런타임을 사용합니다. macOS 패키지는 **v0.3.0**부터 포함됩니다.
+AioLM은 Apple Silicon과 Intel Mac의 macOS Ventura 13.3 이상을 지원합니다. Metal GPU 가속과 사전 빌드된 `llama.cpp` 릴리스 다운로드는 Apple Silicon에서 사용할 수 있습니다. 업스트림 `llama.cpp`가 더 이상 Intel Mac(`x86_64`) 사전 빌드 아카이브를 배포하지 않으므로 Intel Mac에서는 사전 빌드 카탈로그 다운로드(및 Metal 런타임과 Metal PR 빌드)가 제공되지 않으며, 대신 CPU PR 소스 빌드, 포터블 런타임 번들 가져오기, 외부 런타임 및 엔진 등록을 사용할 수 있습니다. macOS 패키지는 **v0.3.0**부터 포함됩니다.
 
 ### DMG로 직접 설치
 

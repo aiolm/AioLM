@@ -86,7 +86,7 @@ pub fn recommend(profile: &DeviceProfile) -> Vec<BackendSuitability> {
 
     let mut recommendations = vec![
         // Intel Macs are not a Metal target, even when their GPU (including a
-        // virtual Apple GPU) is detected: upstream's x64 build disables Metal.
+        // virtual Apple GPU) is detected.
         if profile.os == "macos"
             && profile.arch == "aarch64"
             && profile.has_vendor(GpuVendor::Apple)
@@ -176,7 +176,8 @@ pub fn recommend(profile: &DeviceProfile) -> Vec<BackendSuitability> {
             item.device = None;
         }
     }
-    // Intel Macs have a CPU-only release, even when an AMD/Intel GPU is detected.
+    // Fall back to CPU when a GPU was detected but no GPU backend is available
+    // in the release catalog for this platform (for example Windows ARM64 without NVIDIA).
     if !recommendations
         .iter()
         .any(|item| item.fit == BackendFit::Recommended)
@@ -361,7 +362,7 @@ mod tests {
     }
 
     #[test]
-    fn apple_silicon_recommends_metal_and_intel_macos_uses_cpu() {
+    fn apple_silicon_recommends_metal_and_intel_macos_has_no_catalog_runtime() {
         let mut apple = profile(
             "aarch64",
             vec![gpu(GpuVendor::Apple, "Apple Test Chip", true)],
@@ -381,8 +382,20 @@ mod tests {
             ],
         );
         intel.os = "macos".into();
-        assert_eq!(shown_by_default(&recommend(&intel)), vec!["cpu"]);
-        assert_eq!(fit_of(&recommend(&intel), "metal"), BackendFit::Unsupported);
+        let intel_list = recommend(&intel);
+        assert!(shown_by_default(&intel_list).is_empty());
+        assert!(intel_list.iter().all(
+            |item| item.fit == BackendFit::Unsupported && item.reason == "platformNotSupported"
+        ));
+    }
+
+    #[test]
+    fn windows_arm64_without_nvidia_falls_back_to_cpu_release() {
+        let device = profile("aarch64", vec![gpu(GpuVendor::Intel, "Test GPU", true)]);
+        let list = recommend(&device);
+        assert_eq!(shown_by_default(&list), vec!["cpu"]);
+        let cpu = list.iter().find(|item| item.backend == "cpu").unwrap();
+        assert_eq!(cpu.reason, "cpuFallback");
     }
 
     #[test]

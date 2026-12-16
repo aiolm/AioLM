@@ -82,7 +82,7 @@ AioLM はウィンドウまたはトレイメニューから通常どおり終�
 
 ## macOS
 
-AioLM は Apple Silicon と Intel Mac の macOS Ventura 13.3 以降に対応します。Metal による GPU 高速化は Apple Silicon で利用でき、Intel Mac は CPU ランタイムを使用します。macOS パッケージは **v0.3.0** から含まれます。
+AioLM は Apple Silicon と Intel Mac の macOS Ventura 13.3 以降に対応します。Metal による GPU 高速化とビルド済み `llama.cpp` リリースのダウンロードは Apple Silicon で利用できます。アップストリームの `llama.cpp` が Intel Mac（`x86_64`）向けビルド済みアーカイブの配布を終了したため、Intel Mac ではビルド済みカタログのダウンロード（および Metal ランタイムと Metal PR ビルド）は提供されず、代わりに CPU PR ソースビルド、ポータブルランタイムバンドルのインポート、外部ランタイム・エンジンの登録を使用します。macOS パッケージは **v0.3.0** から含まれます。
 
 ### DMG から手動でインストール
 

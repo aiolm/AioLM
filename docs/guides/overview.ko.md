@@ -70,7 +70,7 @@ API 서버를 중지해도 로드된 모델과 내부 채팅은 유지됩니다.
 
 ## 플랫폼 지원
 
-Windows x64, macOS 13.3 이상(Apple Silicon·Intel), Linux x86_64(Ubuntu 24.04 이상) 빌드를 사용할 수 있습니다. Windows는 NSIS/MSI, macOS는 DMG, Linux는 DEB/AppImage 형식입니다. **v0.2.1부터 Linux 패키지도 배포합니다.** [Linux 설치 가이드](install.ko.md#linux)에서 설치 방법을 확인하세요. macOS 13.3 이상용 Apple Silicon(Metal)·Intel(CPU) DMG는 **v0.3.0**부터 배포하며, ad-hoc 서명만 있고 공증되지 않았습니다. [macOS 설치](install.ko.md#macos)를 참고하세요. Linux ARM64와 NVIDIA DGX 환경은 아직 확인되지 않았습니다. 릴리스 파일은 미서명이며 SHA-256 체크섬을 제공합니다. 체크섬은 다운로드한 파일이 릴리스 목록과 같은지 확인할 뿐 게시자를 보증하지는 않습니다.
+Windows x64, macOS 13.3 이상(Apple Silicon·Intel), Linux x86_64(Ubuntu 24.04 이상) 빌드를 사용할 수 있습니다. Windows는 NSIS/MSI, macOS는 DMG, Linux는 DEB/AppImage 형식입니다. **v0.2.1부터 Linux 패키지도 배포합니다.** [Linux 설치 가이드](install.ko.md#linux)에서 설치 방법을 확인하세요. macOS 13.3 이상용 Apple Silicon·Intel DMG는 **v0.3.0**부터 배포하며, ad-hoc 서명만 있고 공증되지 않았습니다. [macOS 설치](install.ko.md#macos)를 참고하세요. Linux ARM64와 NVIDIA DGX 환경은 아직 확인되지 않았습니다. 릴리스 파일은 미서명이며 SHA-256 체크섬을 제공합니다. 체크섬은 다운로드한 파일이 릴리스 목록과 같은지 확인할 뿐 게시자를 보증하지는 않습니다.
 
 ## 다운로드
 

@@ -82,7 +82,7 @@ DEB 更新会在系统安装界面打开已验证文件，由用户完成安装�
 
 ## macOS
 
-AioLM 支持 Apple Silicon 和 Intel Mac 上的 macOS Ventura 13.3 及以上版本。Apple Silicon 可使用 Metal GPU 加速，Intel Mac 使用 CPU 运行时。macOS 安装包从 **v0.3.0** 开始提供。
+AioLM 支持 Apple Silicon 和 Intel Mac 上的 macOS Ventura 13.3 及以上版本。Apple Silicon 可使用 Metal GPU 加速和预构建 `llama.cpp` 发布版本下载。由于上游 `llama.cpp` 已停止发布 Intel Mac（`x86_64`）预构建归档，Intel Mac 不再提供预构建目录下载（也不提供 Metal 运行时和 Metal PR 构建），可改为使用 CPU PR 源码构建、便携运行时包导入或外部运行时与引擎注册。macOS 安装包从 **v0.3.0** 开始提供。
 
 ### 手动安装 DMG
 

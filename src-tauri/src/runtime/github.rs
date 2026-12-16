@@ -670,7 +670,8 @@ pub(super) fn is_build_tag(tag: &str) -> bool {
 }
 
 /// Upstream uses Ubuntu tarballs on Linux and one combined CPU/Metal archive
-/// on Apple Silicon. Intel macOS archives explicitly disable Metal.
+/// on Apple Silicon. Upstream llama.cpp no longer publishes Intel macOS
+/// (`x86_64`) release archives (`ggml-org/llama.cpp#34402`).
 pub fn catalog_supports(backend: &str, os: &str, arch: &str) -> bool {
     match (os, arch) {
         ("windows", "x86_64") | ("linux", "x86_64") => {
@@ -679,7 +680,6 @@ pub fn catalog_supports(backend: &str, os: &str, arch: &str) -> bool {
         ("windows", "aarch64") => matches!(backend, "cpu" | "cuda"),
         ("linux", "aarch64") => matches!(backend, "cpu" | "vulkan" | "cuda"),
         ("macos", "aarch64") => matches!(backend, "cpu" | "metal"),
-        ("macos", "x86_64") => backend == "cpu",
         _ => false,
     }
 }

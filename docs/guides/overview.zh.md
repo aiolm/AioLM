@@ -59,7 +59,7 @@ API 服务器，停止 API 服务器也不会卸载模型或中断应用内聊�
 
 ## 平台支持
 
-可使用 Windows x64、macOS 13.3 或更新版本（Apple Silicon 和 Intel）以及 Linux x86_64（Ubuntu 24.04 或更新版本）构建。Windows 使用 NSIS/MSI，macOS 使用 DMG，Linux 使用 DEB/AppImage。**从 v0.2.1 开始也提供 Linux 安装包。** 请参阅[安装指南](install.zh.md#linux)。面向 macOS 13.3 及以上版本的 Apple Silicon（Metal）和 Intel（CPU）DMG 从 **v0.3.0** 开始提供，仅有临时（ad-hoc）签名且未经公证，参见 [macOS 安装](install.zh.md#macos)。Linux ARM64 和 NVIDIA DGX 环境尚未经过确认。发布文件未签名，并附有 SHA-256 校验和。校验和只能确认下载的文件与发布清单一致，不能证明发布者身份。
+可使用 Windows x64、macOS 13.3 或更新版本（Apple Silicon 和 Intel）以及 Linux x86_64（Ubuntu 24.04 或更新版本）构建。Windows 使用 NSIS/MSI，macOS 使用 DMG，Linux 使用 DEB/AppImage。**从 v0.2.1 开始也提供 Linux 安装包。** 请参阅[安装指南](install.zh.md#linux)。面向 macOS 13.3 及以上版本的 Apple Silicon 和 Intel DMG 从 **v0.3.0** 开始提供，仅有临时（ad-hoc）签名且未经公证，参见 [macOS 安装](install.zh.md#macos)。Linux ARM64 和 NVIDIA DGX 环境尚未经过确认。发布文件未签名，并附有 SHA-256 校验和。校验和只能确认下载的文件与发布清单一致，不能证明发布者身份。
 
 ## 下载
 

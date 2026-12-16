@@ -60,7 +60,7 @@ API サーバーは維持され、API を停止してもモデルとアプリ内
 
 ## プラットフォーム対応
 
-Windows x64、macOS 13.3 以降（Apple Silicon・Intel）、Linux x86_64（Ubuntu 24.04 以降）のビルドを利用できます。Windows は NSIS/MSI、macOS は DMG、Linux は DEB/AppImage 形式です。**v0.2.1 から Linux パッケージも配布します。** [インストールガイド](install.ja.md#linux)を参照してください。macOS 13.3 以降向けの Apple Silicon（Metal）・Intel（CPU）DMG は **v0.3.0** から配布し、アドホック署名のみで公証されていません。[macOS のインストール](install.ja.md#macos)を参照してください。Linux ARM64 と NVIDIA DGX の環境はまだ確認されていません。リリースファイルは未署名で SHA-256 チェックサムが付属します。チェックサムはダウンロードしたファイルがリリースの一覧と一致するかを確認するだけで、公開者を保証するものではありません。
+Windows x64、macOS 13.3 以降（Apple Silicon・Intel）、Linux x86_64（Ubuntu 24.04 以降）のビルドを利用できます。Windows は NSIS/MSI、macOS は DMG、Linux は DEB/AppImage 形式です。**v0.2.1 から Linux パッケージも配布します。** [インストールガイド](install.ja.md#linux)を参照してください。macOS 13.3 以降向けの Apple Silicon・Intel DMG は **v0.3.0** から配布し、アドホック署名のみで公証されていません。[macOS のインストール](install.ja.md#macos)を参照してください。Linux ARM64 と NVIDIA DGX の環境はまだ確認されていません。リリースファイルは未署名で SHA-256 チェックサムが付属します。チェックサムはダウンロードしたファイルがリリースの一覧と一致するかを確認するだけで、公開者を保証するものではありません。
 
 ## ダウンロード
 

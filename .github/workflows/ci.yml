@@ -475,15 +475,17 @@ jobs:
           home="$(mktemp -d)"
           HOME="$home" AIOLM_HOME="$home/aiolm" .codex-target/debug/aiolm-cli runtime device > "$RUNNER_TEMP/aiolm-device.json"
           cat "$RUNNER_TEMP/aiolm-device.json"
-          # Metal is recommended on Apple silicon and never on Intel Macs.
-          node -e 'const device = require(process.argv[1]); if (device.profile.gpus.length === 0) throw new Error("no GPU was detected"); const metal = device.backends.find(item => item.backend === "metal"); const expected = process.arch === "arm64" ? "recommended" : "unsupported"; if (metal?.fit !== expected) throw new Error("Metal should be " + expected + ": " + JSON.stringify(metal));' "$RUNNER_TEMP/aiolm-device.json"
+          # Metal is recommended on Apple silicon; Intel Macs have no Metal or prebuilt catalog runtime.
+          node -e 'const device = require(process.argv[1]); if (device.profile.gpus.length === 0) throw new Error("no GPU was detected"); const metal = device.backends.find(item => item.backend === "metal"); const expected = process.arch === "arm64" ? "recommended" : "unsupported"; if (metal?.fit !== expected) throw new Error("Metal should be " + expected + ": " + JSON.stringify(metal)); if (process.arch !== "arm64" && device.backends.some(item => item.fit !== "unsupported")) throw new Error("Intel macOS should not advertise prebuilt catalog runtimes: " + JSON.stringify(device.backends));' "$RUNNER_TEMP/aiolm-device.json"
+      # Upstream llama.cpp removed Intel macOS release binaries (ggml-org/llama.cpp#34402),
+      # so prebuilt CPU lifecycle verification runs on Apple Silicon only.
       - name: Fetch public runtime metadata without the shared anonymous API limit
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api 'repos/ggml-org/llama.cpp/releases?per_page=10' > "$RUNNER_TEMP/aiolm-release-catalog.json"
       - name: Restore hash-pinned native test model
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
         id: native-model
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
@@ -492,21 +494,21 @@ jobs:
           # Model pins live in native_cpu.rs; helper-only edits reuse verified data.
           key: native-model-v2-${{ hashFiles('src-tauri/tests/native_cpu.rs') }}
       - name: Observe generated inputs before the CPU compilation
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
         run: node scripts/native-build-inputs.mjs --source "${{ github.sha }}" --phase before --output tmp/native-build-inputs/before-cpu.json
       - name: Real macOS CPU model lifecycle
         id: macos_cpu
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
         timeout-minutes: 15
         env:
           AIOLM_NATIVE_CPU: "1"
           AIOLM_NATIVE_RELEASES: ${{ runner.temp }}/aiolm-release-catalog.json
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml --timings --test native_cpu real_cpu_cli_lifecycle -- --ignored --exact --nocapture --test-threads=1
       - name: Observe generated inputs after the CPU compilation
-        if: (success() || failure()) && runner.os == 'macOS' && steps.macos_cpu.outcome != 'skipped'
+        if: (success() || failure()) && runner.os == 'macOS' && runner.arch == 'ARM64' && steps.macos_cpu.outcome != 'skipped'
         run: node scripts/native-build-inputs.mjs --source "${{ github.sha }}" --phase after --output tmp/native-build-inputs/after-cpu.json
       - name: Save successfully exercised native test model
-        if: runner.os == 'macOS' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.macos_cpu.outcome == 'success' && steps.native-model.outputs.cache-hit != 'true'
+        if: runner.os == 'macOS' && runner.arch == 'ARM64' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && steps.macos_cpu.outcome == 'success' && steps.native-model.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: tmp/native-model-cache
@@ -558,7 +560,7 @@ jobs:
           retention-days: 14
           path: .codex-target/cargo-timings
       - name: Retain bounded generated-input observations
-        if: always() && runner.os == 'macOS'
+        if: always() && runner.os == 'macOS' && runner.arch == 'ARM64'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: native-build-inputs-${{ matrix.os }}

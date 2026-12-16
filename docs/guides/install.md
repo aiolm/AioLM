@@ -104,7 +104,7 @@ Quit AioLM normally from its window or tray menu. A normal quit stops the model 
 
 ## macOS
 
-AioLM supports macOS Ventura 13.3 or later on Apple silicon and Intel Macs. Metal GPU acceleration is available on Apple silicon; Intel Macs use the CPU runtime, and Metal runtimes and Metal PR builds are not offered there. macOS packages are included starting with **v0.3.0**.
+AioLM supports macOS Ventura 13.3 or later on Apple silicon and Intel Macs. Metal GPU acceleration and prebuilt `llama.cpp` release downloads are available on Apple silicon. Upstream `llama.cpp` no longer publishes Intel Mac (`x86_64`) prebuilt archives, so Intel Macs do not offer prebuilt catalog downloads (nor Metal runtimes or Metal PR builds); instead, Intel Macs can use CPU pull-request source builds, portable runtime bundle import, or externally registered runtimes and engines. macOS packages are included starting with **v0.3.0**.
 
 ### Install the DMG manually
 
