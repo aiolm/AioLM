@@ -8,6 +8,7 @@ import { createChatThread } from "./chatWorkspace";
 import {
   buildTitleMessages,
   buildTitleRequest,
+  ChatTitleTimeoutError,
   generateChatTitle,
   MAX_TITLE_LENGTH,
   sanitizeGeneratedTitle,
@@ -353,19 +354,30 @@ describe("generateChatTitle", () => {
     expect(title).toBe("Debounce Helper in TypeScript");
   });
 
-  it("aborts cleanly on timeout or external cancellation", async () => {
+  it("reports a timeout as a dedicated error whether the stream rejects or settles late", async () => {
     vi.useFakeTimers();
-    const timeoutStream = vi.fn((_u, _k, _m, _msgs, _s, _onDelta, signal?: AbortSignal) => new Promise<string>((_resolve, reject) => {
+    const rejectingStream = vi.fn((_u, _k, _m, _msgs, _s, _onDelta, signal?: AbortSignal) => new Promise<string>((_resolve, reject) => {
       signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
     }));
+    const settlingStream = vi.fn((_u, _k, _m, _msgs, _s, _onDelta, signal?: AbortSignal) => new Promise<string>((resolve) => {
+      signal?.addEventListener("abort", () => resolve("Late title"), { once: true });
+    }));
 
-    const pending = generateChatTitle({ target, msgs, stream: timeoutStream, timeoutMs: 500 });
-    const handled = pending.catch((error: unknown) => error);
+    const rejected = generateChatTitle({ target, msgs, stream: rejectingStream, timeoutMs: 500 }).catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(500);
-    await expect(handled).resolves.toMatchObject({ name: "AbortError" });
+    await expect(rejected).resolves.toBeInstanceOf(ChatTitleTimeoutError);
 
+    const settled = generateChatTitle({ target, msgs, stream: settlingStream, timeoutMs: 500 }).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(500);
+    await expect(settled).resolves.toBeInstanceOf(ChatTitleTimeoutError);
+  });
+
+  it("keeps an external cancellation an AbortError", async () => {
+    const hangingStream = vi.fn((_u, _k, _m, _msgs, _s, _onDelta, signal?: AbortSignal) => new Promise<string>((_resolve, reject) => {
+      signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+    }));
     const external = new AbortController();
-    const aborted = generateChatTitle({ target, msgs, signal: external.signal, stream: timeoutStream });
+    const aborted = generateChatTitle({ target, msgs, signal: external.signal, stream: hangingStream });
     external.abort();
     await expect(aborted).rejects.toMatchObject({ name: "AbortError" });
   });

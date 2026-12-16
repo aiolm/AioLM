@@ -324,6 +324,14 @@ export function shouldAutoTitleThread(thread: ChatThread, messages: readonly Cha
   return completedReplies === 1;
 }
 
+/** Title generation reached its time limit. Kept apart from a user cancellation, which stays an `AbortError`. */
+export class ChatTitleTimeoutError extends Error {
+  constructor() {
+    super("chat title generation timed out");
+    this.name = "ChatTitleTimeoutError";
+  }
+}
+
 export async function generateChatTitle({
   target,
   msgs,
@@ -378,8 +386,11 @@ export async function generateChatTitle({
       onDelta,
       controller.signal,
     );
+    if (timedOut && !signal?.aborted) throw new ChatTitleTimeoutError();
     return sanitizeGeneratedTitle(full || accumulated);
   } catch (caught) {
+    // A deadline hit is a failure of its own, never reported as a cancellation.
+    if (timedOut && !signal?.aborted) throw new ChatTitleTimeoutError();
     if (earlyStopped && !signal?.aborted && !timedOut) {
       return sanitizeGeneratedTitle(accumulated);
     }

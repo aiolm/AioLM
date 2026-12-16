@@ -10,7 +10,7 @@ import { registerSessionActivityCancel } from "@/shared/state/sessionActivity";
 import type { AppStore } from "@/shared/state/store";
 import { CHAT_WORKSPACE_CLEAR_EVENT } from "../../lib/history/chatHistory";
 import { isGeneratedChatTitle } from "../../lib/history/chatThreadTitle";
-import { generateChatTitle, type ChatTitleTarget } from "../../lib/history/chatTitleGeneration";
+import { ChatTitleTimeoutError, generateChatTitle, type ChatTitleTarget } from "../../lib/history/chatTitleGeneration";
 import type { ChatSessionList } from "./useChatSession";
 import type { ChatThreadPatch } from "./useChatThreads";
 
@@ -189,9 +189,10 @@ export function useChatAutoTitle({
       }
     } catch (caught) {
       if (mode !== "manual") return;
-      const isAbort = controller.signal.aborted
+      // Only a user cancellation is silent; a timeout error is a failure of its own.
+      const isAbort = !(caught instanceof ChatTitleTimeoutError) && (controller.signal.aborted
         || isIpcErrorKind(caught, "cancelled")
-        || (caught instanceof DOMException && caught.name === "AbortError");
+        || (caught instanceof DOMException && caught.name === "AbortError"));
       if (!isAbort && !unmountedRef.current && controllersRef.current.get(threadId)?.runId === runId) {
         onManualErrorRef.current();
       }
