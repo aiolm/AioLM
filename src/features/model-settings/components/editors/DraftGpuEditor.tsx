@@ -71,7 +71,11 @@ export default function DraftGpuEditor({ placement, device, disabled, onChange, 
       <p id={`${id}-devices-hint`} className="app-section-hint" hidden={hasQuery || undefined}>{help.gpuDevices}</p>
       <div className="model-settings-gpus">{devices.map((item, index) => <label key={item.stable_id} className={`model-settings-gpu app-list-row${gpu.gpu_ids.includes(item.stable_id) ? ' is-selected' : ''}`}>
         <input type="checkbox" aria-describedby={`${id}-devices-hint`} checked={gpu.gpu_ids.includes(item.stable_id)} disabled={disabled} onChange={() => { setWeights(null); setWeightsInvalid(false); onInvalid('gpu_tensor_split', false); onChange(resolvedGpuPlacement(toggleGpuSelection(gpu, item.stable_id, devices))); }} />
-        <span>{normalizeDisplayText(gpuDeviceLabel(item, index))}{item.vram_mb ? <small>{formatMebibytes(item.vram_mb)}</small> : null}</span>
+        <span>
+          <span className="model-settings-gpu__name">{normalizeDisplayText(`GPU ${index} · ${item.name}`)}</span>
+          {item.stable_id && <small className="model-settings-gpu__id font-mono">{normalizeDisplayText(item.stable_id)}</small>}
+          {item.vram_mb ? <small>{formatMebibytes(item.vram_mb)}</small> : null}
+        </span>
       </label>)}</div>
     </div>
     <div className="model-settings-option-list">

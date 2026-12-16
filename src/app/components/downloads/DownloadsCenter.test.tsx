@@ -488,7 +488,7 @@ describe('DownloadsCenter', () => {
     expect(within(row).getByText('Downloading')).toBeVisible();
     const transfer = row.querySelector('.aiolm-center-item__transfer');
     expect(transfer).toBeVisible();
-    expect(transfer).toHaveTextContent('50.0 MiB / 200.0 MiB · 25.0 MiB/s · 6s left');
+    expect(transfer).toHaveTextContent('50.0 MiB / 200.0 MiB 25.0 MiB/s · 6s left');
     expect(within(row).queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument();
 
     // 0 B/s pause keeps the speed readout visible rather than dropping to bytes only.
@@ -506,7 +506,7 @@ describe('DownloadsCenter', () => {
         cancel: cancelRuntime,
       });
     });
-    expect(row.querySelector('.aiolm-center-item__transfer')).toHaveTextContent('50.0 MiB / 200.0 MiB · 0 B/s');
+    expect(row.querySelector('.aiolm-center-item__transfer')).toHaveTextContent('50.0 MiB / 200.0 MiB 0 B/s');
 
     fireEvent.click(within(row).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(cancelRuntime).toHaveBeenCalledOnce());
@@ -568,7 +568,7 @@ describe('DownloadsCenter', () => {
     expect(within(row).getByText('Downloading')).toBeVisible();
     const transfer = row.querySelector('.aiolm-center-item__transfer');
     expect(transfer).toBeVisible();
-    expect(transfer).toHaveTextContent('10.0 MiB / 40.0 MiB · 5.0 MiB/s · 6s left');
+    expect(transfer).toHaveTextContent('10.0 MiB / 40.0 MiB 5.0 MiB/s · 6s left');
     expect(within(row).queryByRole('button')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('activity-center-trigger'));
@@ -772,7 +772,8 @@ describe('DownloadsCenter', () => {
     const row = within(popover).getByTestId('download-center-paused-row');
     expect(row).toHaveAttribute('data-runtime-pending-id', 'rt-cuda');
     expect(row).toHaveTextContent('llama.cpp · CUDA (NVIDIA) · b10638');
-    expect(row).toHaveTextContent('llama-b10638-bin-win-cuda-x64.zip · 400 B / 1000 B');
+    expect(within(row).getByText('llama-b10638-bin-win-cuda-x64.zip')).toBeVisible();
+    expect(within(row).getByText('400 B / 1000 B')).toBeVisible();
 
     fireEvent.click(within(row).getByRole('button', { name: /^Resume: llama\.cpp/ }));
     await waitFor(() => expect(api.rtInstall).toHaveBeenCalledWith('cuda', 'b10638'));
@@ -912,7 +913,7 @@ describe('DownloadsCenter', () => {
 
       const activeRow = within(popover).getByTestId('download-center-active-row');
       expect(within(activeRow).getByRole('progressbar')).toHaveAttribute('value', '20');
-      expect(activeRow).toHaveTextContent('2.0 MiB / 10.0 MiB · 2.0 MiB/s');
+      expect(activeRow).toHaveTextContent('2.0 MiB / 10.0 MiB 2.0 MiB/s');
       expect(trigger).toHaveAccessibleName('Downloads: 1 active (20%)');
 
       await act(async () => {

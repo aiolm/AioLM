@@ -117,7 +117,7 @@ describe("Dashboard log preview", () => {
     };
     renderPreview({ events: [completion] });
     const message = eventLog().querySelector(".logs-event-message");
-    expect(message).toHaveTextContent("Completed · pp 800.0 tok/s · tg 64.0 tok/s");
+    expect(message).toHaveTextContent("Completed pp 800.0 tok/s · tg 64.0 tok/s");
     expect(screen.queryByText(completion.message)).toBeNull();
   });
 

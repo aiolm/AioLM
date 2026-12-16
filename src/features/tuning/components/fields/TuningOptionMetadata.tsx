@@ -23,7 +23,7 @@ function DefaultValue({ defaults, verified }: { defaults: OptionDefault; verifie
     {defaults.value !== null && (defaults.source === 'app' ? <span className="option-default-source">{copy.defaultApp}</span> : verified && defaults.source === 'help'
       ? <span className="option-default-source">{copy.defaultRuntime}</span>
       : <a className="option-default-source" href={defaults.reference ?? SERVER_OPTIONS_SOURCE} target="_blank" rel="noreferrer">{copy.defaultReference}</a>)}
-    {automatic && <span>{copy.defaultAutomatic}</span>}
+    {automatic && <span className="option-default-automatic">{copy.defaultAutomatic}</span>}
   </span>;
 }
 

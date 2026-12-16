@@ -179,7 +179,9 @@ export function usePerformanceBench({ store, active = true }: { store: AppStore;
   const visibleResult = selectedHistory && selectedRecord ? selectedRecord.result : result;
   const provenance = selectedRecord?.result.provenance;
   const selectedGpus = provenance?.environment?.execution?.selected_gpus;
-  const selectedGpuLabel = Array.isArray(selectedGpus) ? selectedGpus.map(gpu => typeof gpu?.name === 'string' ? gpu.name : '').filter(Boolean).join(' · ') : '';
+  const selectedGpuNames = Array.isArray(selectedGpus)
+    ? selectedGpus.map(gpu => typeof gpu?.name === 'string' ? gpu.name : '').filter(Boolean)
+    : [];
   const modelHash = provenance?.model?.sha256;
   const servingRecord = selectedRecord;
   const servingPoints = useMemo(() => summarizeServingPoints(servingRecord ? servingRecord.result.rows : rows), [servingRecord, rows]);
@@ -457,7 +459,7 @@ export function usePerformanceBench({ store, active = true }: { store: AppStore;
     busy, otherBenchmark, valid, serverRunning,
     displayedTarget, displayedModel, blockingSessions, setupGaps, admission,
     canRun, total, selectedRecord, localImportUnavailable, previousRecords,
-    exportAllDiffers, visibleResult, provenance, selectedGpuLabel, modelHash,
+    exportAllDiffers, visibleResult, provenance, selectedGpuNames, modelHash,
     servingRecord, servingPoints,
     servingProvenance, modelSource, refreshSessions, loadHistory, editModel, selectProfile, stopSessions,
     cancel, run, toggle, statusLabel, progressMessage,

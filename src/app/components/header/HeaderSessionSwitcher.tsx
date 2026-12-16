@@ -162,28 +162,33 @@ export default function HeaderSessionSwitcher({ controller, triggerModel, trigge
       : isRedundantSessionName(session.name, session.model, nameOf(session))
         ? ""
         : normalizeDisplayText(session.name).trim();
-    const parts: Array<{ key: string; node: ReactNode }> = [];
-    if (sessionTag) parts.push({ key: "tag", node: <span>{sessionTag}</span> });
-    if (live || Boolean(session.model.trim())) {
-      parts.push({
-        key: "runtime",
-        node: <span className="aiolm-session-row__runtime"><RuntimeSelectionLabel config={session.runtimeConfig} separator=" · " /></span>,
-      });
-    }
+    const primaryParts: Array<{ key: string; node: ReactNode }> = [];
+    if (sessionTag) primaryParts.push({ key: "tag", node: <span>{sessionTag}</span> });
     if (session.port > 0 && live) {
-      parts.push({ key: "port", node: <span>{formatHeaderSessionText(copy.port, { port: session.port })}</span> });
+      primaryParts.push({ key: "port", node: <span>{formatHeaderSessionText(copy.port, { port: session.port })}</span> });
     }
     if (session.activeRequests > 0) {
-      parts.push({ key: "requests", node: <span>{formatHeaderSessionText(copy.requests, { count: session.activeRequests })}</span> });
+      primaryParts.push({ key: "requests", node: <span>{formatHeaderSessionText(copy.requests, { count: session.activeRequests })}</span> });
     }
+    const showRuntime = live || Boolean(session.model.trim());
     return (
       <span className="aiolm-session-row__meta">
-        {parts.map((part, index) => (
-          <Fragment key={part.key}>
-            {index > 0 && <span aria-hidden="true">·</span>}
-            {part.node}
-          </Fragment>
-        ))}
+        {primaryParts.length > 0 && (
+          <span className="aiolm-session-row__primary">
+            {primaryParts.map((part, index) => (
+              <Fragment key={part.key}>
+                {index > 0 && <span aria-hidden="true">·</span>}
+                {part.node}
+              </Fragment>
+            ))}
+          </span>
+        )}
+        {showRuntime && (
+          <>
+            {" "}
+            <span className="aiolm-session-row__runtime"><RuntimeSelectionLabel config={session.runtimeConfig} separator=" · " /></span>
+          </>
+        )}
       </span>
     );
   };

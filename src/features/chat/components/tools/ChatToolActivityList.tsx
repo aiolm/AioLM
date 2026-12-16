@@ -46,7 +46,7 @@ function ToolRow({ row, locale, expandReasoning = false }: { row: ChatToolActivi
     <>
       <span className={`chat-tool-row-status is-${row.status}`} aria-hidden="true" />
       <span className="chat-tool-row-name">{toolLabel(row, locale)}</span>
-      {row.summary && <code className="chat-tool-row-summary">{normalizeDisplayText(row.summary)}</code>}
+      {row.summary && <code className="chat-tool-row-summary" title={normalizeDisplayText(row.summary)}>{normalizeDisplayText(row.summary)}</code>}
       <span className="chat-tool-row-meta">
         {row.status !== "done" && <span className={`chat-tool-row-state is-${row.status}`}>{copy.status[row.status]}</span>}
         {meta}

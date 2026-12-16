@@ -24,7 +24,7 @@ export default function RuntimeArgumentList({ label, tokens, disabled, onChange,
     mountedRef.current = true;
     return () => { mountedRef.current = false; pickerGeneration.current += 1; };
   }, []);
-  return <fieldset aria-describedby={descriptionId}>
+  return <fieldset className="runtime-schema-fieldset" aria-describedby={descriptionId}>
     <legend>{label}</legend>
     {tokens.map((token, index) => <span key={index} className="entrypoint-token">
       <input id={`${id}-${index}`} name={`${label}-${index}`} className="app-input" value={token} disabled={disabled}

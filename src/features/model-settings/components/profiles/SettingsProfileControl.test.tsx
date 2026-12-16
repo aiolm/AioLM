@@ -88,7 +88,9 @@ describe('settings profile workspace', () => {
     const { onApply } = mount({ full: false, modelPath: '' });
     const picker = screen.getByRole('combobox', { name: 'Settings profiles' });
     fireEvent.click(picker);
-    fireEvent.click(screen.getByRole('option', { name: 'Global · Creative' }));
+    const creativeOption = screen.getByRole('option', { name: 'Creative' });
+    expect(creativeOption).toHaveAccessibleDescription('Global');
+    fireEvent.click(creativeOption);
     await waitFor(() => expect(onApply).toHaveBeenCalledWith('creative'));
   });
   it('previews only the selected engine settings while keeping stored native settings intact', () => {

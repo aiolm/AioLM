@@ -76,9 +76,12 @@ export function RuntimeOptionSchemaFormView({ controller }: { controller: Contro
       {inactiveToggle}
       {issues.map((issue, index) => <div key={`${issue.key}:${index}`} id={`${formId}-issue-${index}`}><FeedbackBanner tone="error">{issue.message}</FeedbackBanner></div>)}
       {unknownKeys.map(key => (
-        <FeedbackBanner key={key} tone="error">
+        <FeedbackBanner
+          key={key}
+          tone="error"
+          action={{ label: copy.remove, disabled, onClick: () => update(key, undefined) }}
+        >
           {key} {copy.unknownKey}
-          <button type="button" disabled={disabled} className="app-button app-button--secondary" onClick={() => update(key, undefined)}>{copy.remove}</button>
         </FeedbackBanner>
       ))}
       {error && <FeedbackBanner tone="error">{error}</FeedbackBanner>}
@@ -87,7 +90,7 @@ export function RuntimeOptionSchemaFormView({ controller }: { controller: Contro
       {more}
       {showNoMatch && visible.length === 0 && (showInactive || inactiveCount === 0) && <p className="app-section-hint">{copy.noMatch}</p>}
       <CommandImport controller={controller} />
-      <div aria-live="polite">
+      <div aria-live="polite" className="runtime-schema-preview">
         <h4>{copy.preview}</h4>
         {masked === null ? <p className="app-section-hint">{copy.previewPending}</p>
           : <><pre className="overflow-auto whitespace-pre-wrap">{formatCommandLine(masked, hostCommandLineSyntax())}</pre>
@@ -117,7 +120,7 @@ function CommandImport({ controller }: { controller: Controller }) {
         </div>
         {importError && <FeedbackBanner tone="error">{importError}</FeedbackBanner>}
         {imported && reviewedImport && (
-          <div>
+          <div className="runtime-schema-import-review">
             <p className="app-section-hint">{copy.planOrder}: {imported.plan.map(item => item.key).join(', ') || '—'}</p>
             <p className="app-section-hint">{copy.groupedNote}</p>
             {reviewedImport.managed.length > 0 && <FeedbackBanner tone="warning">{copy.importManaged}: {reviewedImport.managed.join(' ')}</FeedbackBanner>}

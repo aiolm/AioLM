@@ -98,12 +98,14 @@ export function InlinePausedTransfer({
     <div className="discover-row-transfer">
       <ProgressBar label={label} value={percent} />
       <div className="discover-row-transfer__meta">
-        <span>
-          {t("ui.bytesOfTotal", {
-            received: formatBytes(entry.received),
-            total: formatBytes(entry.total),
-          })}
-          {percent !== undefined ? ` · ${percent}%` : ''}
+        <span className="discover-row-transfer__paused-stats">
+          <span>
+            {t("ui.bytesOfTotal", {
+              received: formatBytes(entry.received),
+              total: formatBytes(entry.total),
+            })}
+          </span>
+          {percent !== undefined && <>{' '}<span>{`${percent}%`}</span></>}
         </span>
         <span className="discover-row-transfer__actions">
           <button

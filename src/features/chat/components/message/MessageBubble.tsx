@@ -91,7 +91,7 @@ export function MessageBubble({
               {message.citations.map((citation, at) => (
                 <li key={`${citation.path}-${citation.offset}-${at}`} className="chat-citations-item" title={normalizeDisplayPath(citation.path)}>
                   <span className="font-medium ui-color-ink">{normalizeDisplayText(citation.name)}</span>
-                  <span className="ui-color-faint"> · #{citation.offset + 1}{typeof citation.score === "number" ? ` · ${Math.round(citation.score * 100)}%` : ""}</span>
+                  <span className="chat-citations-meta ui-color-faint">#{citation.offset + 1}{typeof citation.score === "number" ? ` · ${Math.round(citation.score * 100)}%` : ""}</span>
                 </li>
               ))}
             </ul>
@@ -102,7 +102,7 @@ export function MessageBubble({
         {!isUser && message.toolRound && <div className="mt-2 text-xs ui-color-warning" role="status">{message.toolRound === 'failed' ? replyState.toolFailed : replyState.toolCancelled}</div>}
         {!isUser && message.finishReason === 'length' && !message.interrupted && !message.failed && <div className="mt-2 text-xs ui-color-warning" role="status">{text("outputLimitReached")}</div>}
         </div>
-        {!isUser && <div className="chat-message-model flex min-w-0 items-center gap-1.5 text-xs ui-color-muted">
+        {!isUser && <div className="chat-message-model flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs ui-color-muted">
           {message.model && <ModelIcon model={message.model} />}
           <span className="min-w-0 [overflow-wrap:anywhere]">
             <span className="sr-only">{translate(locale, "ui.responseModel")}: </span>

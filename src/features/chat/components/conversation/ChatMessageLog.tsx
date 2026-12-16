@@ -59,7 +59,13 @@ export interface ChatMessageLogRecovery {
   /** Shown instead of Retry when the unfinished reply cannot be resent exactly. */
   retryNotice: string | null;
   /** Shown instead of Retry while the MCP tools the reply depends on are not offered. */
-  retryToolsAction?: { notice: string; label: string; onClick: () => void; disabled: boolean } | null;
+  retryToolsAction?: {
+    notice: string;
+    tools?: Array<{ serverName: string; toolName: string }>;
+    label: string;
+    onClick: () => void;
+    disabled: boolean;
+  } | null;
   onRetry: () => void;
 }
 
@@ -244,6 +250,16 @@ function ChatMessageLog({
           {recoverable && retryToolsAction && (
             <div role="status" className="app-card app-card--muted app-card--tight mt-3 text-xs ui-color-muted">
               <p>{retryToolsAction.notice}</p>
+              {retryToolsAction.tools && retryToolsAction.tools.length > 0 && (
+                <ul className="chat-retry-tools">
+                  {retryToolsAction.tools.map((tool, index) => (
+                    <li key={`${tool.serverName}:${tool.toolName}:${index}`} className="chat-retry-tools-item">
+                      <span>{normalizeDisplayText(tool.serverName)}</span>
+                      <code>{normalizeDisplayText(tool.toolName)}</code>
+                    </li>
+                  ))}
+                </ul>
+              )}
               <button type="button" data-icon="refresh" onClick={retryToolsAction.onClick} disabled={retryToolsAction.disabled} className="app-button app-button--secondary app-button--sm mt-1.5">{retryToolsAction.label}</button>
             </div>
           )}

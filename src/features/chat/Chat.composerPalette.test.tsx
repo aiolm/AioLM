@@ -274,13 +274,13 @@ describe("ChatPanel simplified CLI composer triggers and pickers", () => {
     fireEvent.keyDown(composer, { key: "Tab" });
     expect(composer).toHaveValue("");
     const mcpGroup = () => within(screen.getByRole("group", { name: "MCP tools" }));
-    expect(mcpGroup().queryByText("Tools · search")).not.toBeInTheDocument();
-    expect(mcpGroup().getByText("Tools · echo")).toBeInTheDocument();
+    expect(mcpGroup().queryByText("search")).not.toBeInTheDocument();
+    expect(within(mcpGroup().getByText("echo").closest(".app-badge") as HTMLElement).getByText("Tools")).toBeInTheDocument();
 
     fireEvent.change(composer, { target: { value: "/mcp search" } });
     fireEvent.keyDown(composer, { key: "Enter" });
     expect(composer).toHaveValue("");
-    expect(mcpGroup().getByText("Tools · search")).toBeInTheDocument();
+    expect(within(mcpGroup().getByText("search").closest(".app-badge") as HTMLElement).getByText("Tools")).toBeInTheDocument();
 
     // `/skills rev` opens inline skills picker, selects `review`, and clears input; `/skills nope` blocks Enter/Send.
     fireEvent.change(composer, { target: { value: "/skills rev" } });

@@ -20,16 +20,22 @@ describe('owned media preview independently of inference encoding', () => {
     vi.mocked(resolveMedia).mockResolvedValue({ type: 'input_audio', input_audio: { data: 'AA==', format: 'wav' } });
     const { container } = render(<MediaPreview locale="ko" provider="mlx-vlm" attachment={{ name: 'speech.wav', kind: 'audio', ref: `${'b'.repeat(64)}.wav`, dataUrl: '',
       preparation: { kind: 'transcription', text: 'saved speech', model: 'whisper', sessionId: 'speech-session' } }} />);
-    expect(screen.getByText('전사문 · whisper · speech-session')).toBeInTheDocument();
+    expect(screen.getByText('전사문')).toBeInTheDocument();
+    expect(screen.getByText('whisper')).toBeInTheDocument();
+    expect(screen.getByText('speech-session')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button'));
     await waitFor(() => expect(container.querySelector('audio')?.getAttribute('src')).toBe('data:audio/wav;base64,AA=='));
-    expect(screen.getByText('전사문 · whisper · speech-session')).toBeInTheDocument();
+    expect(screen.getByText('전사문')).toBeInTheDocument();
+    expect(screen.getByText('whisper')).toBeInTheDocument();
+    expect(screen.getByText('speech-session')).toBeInTheDocument();
   });
 
   it('shows the transcription model by name, not its local path or part suffix', () => {
     render(<MediaPreview locale="en" attachment={{ name: 'speech.wav', kind: 'audio', ref: `${'e'.repeat(64)}.wav`, dataUrl: '',
       preparation: { kind: 'transcription', text: 'saved speech', model: 'C:\\synthetic\\whisper-0001-of-0004.gguf', sessionId: 'speech-session' } }} />);
-    expect(screen.getByText('Transcript · whisper.gguf · speech-session')).toBeInTheDocument();
+    expect(screen.getByText('Transcript')).toBeInTheDocument();
+    expect(screen.getByText('whisper.gguf')).toBeInTheDocument();
+    expect(screen.getByText('speech-session')).toBeInTheDocument();
   });
 
   it('recovers an image preview on retry and clears prior errors', async () => {

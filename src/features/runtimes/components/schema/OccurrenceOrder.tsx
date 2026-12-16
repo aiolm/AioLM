@@ -14,10 +14,16 @@ export function OccurrenceOrder({ values, disabled = false, onChange }: {
   const state = readOrder(values);
   if (state.ok) return null;
   return (
-    <FeedbackBanner tone="error">
-      {copy.orderInvalid} ({state.error})
-      <button type="button" className="app-button app-button--secondary" disabled={disabled}
-        onClick={() => { const next = { ...values }; delete next[ORDER_KEY]; onChange(next); }}>{copy.discardOrder}</button>
+    <FeedbackBanner
+      tone="error"
+      title={copy.orderInvalid}
+      action={{
+        label: copy.discardOrder,
+        disabled,
+        onClick: () => { const next = { ...values }; delete next[ORDER_KEY]; onChange(next); },
+      }}
+    >
+      <code className="runtime-occurrence-error">{state.error}</code>
     </FeedbackBanner>
   );
 }

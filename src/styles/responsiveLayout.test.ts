@@ -166,16 +166,13 @@ describe("download transfer layout stability", () => {
     });
     expect(rule(shell, null, ".aiolm-center-item__transfer")).toMatchObject({
       display: "grid",
-      "min-height": "1.5em",
-      "grid-template-columns": "minmax(0, 1fr) 1.5ch minmax(11.5ch, auto) 1.5ch minmax(12.5ch, auto)",
-    });
-    expect(rule(shell, null, ".aiolm-center-item__bytes")["grid-column"]).toBe("1");
-    expect(rule(shell, null, ".aiolm-center-item__speed")["grid-column"]).toBe("3");
-    expect(rule(shell, null, ".aiolm-center-item__eta")["grid-column"]).toBe("5");
-    expect(rule(shell, "@container download-foot (max-width: 359px)", ".aiolm-center-item__transfer")).toMatchObject({
       "min-height": "3em",
       "grid-template-columns": "minmax(11.5ch, auto) 1.5ch minmax(12.5ch, auto)",
     });
+    expect(rule(shell, null, ".aiolm-center-item__bytes")["grid-column"]).toBe("1 / -1");
+    expect(rule(shell, null, ".aiolm-center-item__speed")["grid-column"]).toBe("1");
+    expect(rule(shell, null, ".aiolm-center-item__eta")["grid-column"]).toBe("3");
+    expect(shell).not.toContain("@container download-foot (max-width: 359px)");
   });
 
   it("uses fixed metric tracks and a dedicated action column in Discover inline transfers", () => {
@@ -186,11 +183,9 @@ describe("download transfer layout stability", () => {
     });
     expect(rule(discover, null, ".discover-row-transfer__stats")).toMatchObject({
       display: "grid",
-      "grid-template-columns": "minmax(0, 22ch) 4.5ch 11ch 12ch",
-    });
-    expect(rule(discover, "@container discover-transfer (max-width: 519px)", ".discover-row-transfer__stats")).toMatchObject({
       "grid-template-columns": "minmax(0, 1fr) minmax(12ch, auto)",
     });
+    expect(discover).not.toContain("@container discover-transfer (max-width: 519px)");
   });
 });
 

@@ -88,8 +88,19 @@ export default function MediaPreview({ attachment, small = false, provider = 'vl
       </dialog>,
       document.body,
     )}
-    {preparation?.kind === 'transcription' && <small className="text-xs ui-color-muted">{copy.transcript} · {formatModelLabel(preparation.model)} · {preparation.sessionId}</small>}
-    {preparation?.kind === 'video-frames' && <small className="text-xs ui-color-muted">{preparation.frames.length} {copy.frames} · {copy.noAudio}</small>}
+    {preparation?.kind === 'transcription' && (
+      <span className="chat-media-meta text-xs ui-color-muted">
+        <span>{copy.transcript}</span>
+        <span>{formatModelLabel(preparation.model)}</span>
+        <span>{preparation.sessionId}</span>
+      </span>
+    )}
+    {preparation?.kind === 'video-frames' && (
+      <span className="chat-media-meta text-xs ui-color-muted">
+        <span>{preparation.frames.length} {copy.frames}</span>
+        <span>{copy.noAudio}</span>
+      </span>
+    )}
     {error && <small className="text-xs ui-color-danger" role="alert">{error}</small>}
   </span>;
 }

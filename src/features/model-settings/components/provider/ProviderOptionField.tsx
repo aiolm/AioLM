@@ -134,10 +134,10 @@ export function OptionField({
     >
       <div className="schema-option__info">
         {selection ? <span>{label}</span> : <label htmlFor={controlId}>{label}</label>}
-        <p className="schema-option__facts">
-          {option.target === 'request' ? `${copy.request} · ` : ''}
-          {copy.inherit}: {option.runtime_default ?? copy.modelDefault}
-        </p>
+        <ul className="schema-option__facts-list">
+          {option.target === 'request' && <li className="schema-option__fact">{copy.request}</li>}
+          <li className="schema-option__fact">{copy.inherit}: {option.runtime_default ?? copy.modelDefault}</li>
+        </ul>
         {option.help && <p className="app-section-hint">{option.help}</p>}
         {hint && <small className="tuning-option-inactive-note">{hint}</small>}
         {automaticTelemetry && <small>{providerTelemetryCopy[locale].hint}</small>}

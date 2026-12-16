@@ -71,7 +71,7 @@ const AdvancedOptionRow = memo(function AdvancedOptionRow({
               placeholder={placeholder} onChange={event => edit(event.target.value)} />}</label>}
   </details><p className="app-section-hint whitespace-pre-line break-words"><span id={descriptionId}>{description}</span>
     <span id={formatId} className="model-settings-option-format">{option.arity === 0 ? help.toggle : option.arity === 1 ? help.single : help.multiple}
-      {choices.length > 0 && <> {help.choices}: {choices.join(', ')}.</>}</span>
+      {choices.length > 0 && <span className="model-settings-option-choices">{help.choices}: {choices.join(', ')}.</span>}</span>
     <span id={defaultId} className="model-settings-option-default"><DefaultValue info={defaultInfo} /></span>
   </p></div>;
 });

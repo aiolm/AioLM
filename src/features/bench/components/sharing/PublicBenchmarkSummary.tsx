@@ -53,18 +53,47 @@ export function ServingResultTable({ points, copy, label = copy.servingResults }
 
 export function RecordedSettings({ settings, copy }: { settings: readonly RecordedSetting[]; copy: Copy }) {
   return settings.length ? <dl className="performance-run-config">{settings.map(setting => <div key={JSON.stringify([setting.target, setting.scope, setting.name])}>
-    <dt>{setting.target === 'launch' ? copy.launchTarget : copy.requestTarget} · {[...setting.scope, setting.name].join(' / ')}</dt>
-    <dd>{setting.value === null ? copy.unavailable : Array.isArray(setting.value) ? setting.value.join(', ') : String(setting.value)}
-      {setting.unit && ` ${setting.unit}`}{setting.role && <small>{setting.role}</small>}</dd>
+    <dt className="performance-setting-term">
+      <span className="performance-setting-target">{setting.target === 'launch' ? copy.launchTarget : copy.requestTarget}</span>{' '}
+      <span className="performance-setting-name">{[...setting.scope, setting.name].join(' / ')}</span>
+    </dt>
+    <dd>
+      <span>
+        {setting.value === null ? copy.unavailable : Array.isArray(setting.value) ? setting.value.join(', ') : String(setting.value)}
+        {setting.unit && ` ${setting.unit}`}
+      </span>
+      {setting.role && <>{' '}<small className="performance-setting-role">{setting.role}</small></>}
+    </dd>
   </div>)}</dl> : <p>{copy.noRecordedSettings}</p>;
+}
+
+function gpuSpecList(gpus: readonly { name?: string | null; vram_mb?: number | null }[], unknown: string) {
+  if (!gpus.length) return unknown;
+  return (
+    <ul className="performance-gpu-list">
+      {gpus.map((gpu, index) => (
+        <li key={index} className="performance-gpu-item">
+          <span>{gpu.name ?? unknown}</span>
+          {gpu.vram_mb != null && <>{' '}<span className="performance-gpu-vram">{`${formatMebibytes(gpu.vram_mb)} VRAM`}</span></>}
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 export function PublicBenchmarkSummary({ snapshot, copy }: { snapshot: PublicBenchmarkSubmission; copy: Copy }) {
   const unknown = copy.shareUnidentified;
   const hardware = snapshot.environment;
+  const ggufParts = [
+    snapshot.model.metadata?.name,
+    snapshot.model.metadata?.architecture,
+    snapshot.model.metadata?.size_label,
+    snapshot.model.metadata?.quantization,
+  ].filter((part): part is string => Boolean(part));
+  const osParts = hardware ? [hardware.os, hardware.arch].filter((part): part is string => Boolean(part)) : [];
   return <div className="performance-share-summary" aria-label={copy.publicPreview}>
     <section aria-label={copy.shareModel}><h4>{copy.shareModel}</h4><dl>
-      <div><dt>{copy.shareModelName}</dt><dd>{[snapshot.model.metadata?.name, snapshot.model.metadata?.architecture, snapshot.model.metadata?.size_label, snapshot.model.metadata?.quantization].filter(Boolean).join(' · ') || unknown}</dd></div>
+      <div><dt>{copy.shareModelName}</dt><dd className="performance-dd-stack">{ggufParts.length ? ggufParts.map((part, index) => <span key={index}>{part}</span>) : unknown}</dd></div>
       <div><dt>{copy.modelFormat}</dt><dd>{snapshot.model.format}</dd></div>
       <div><dt>{copy.modelStatus}</dt><dd>{snapshot.model.status}</dd></div>
       <div><dt>{copy.modelHash}</dt><dd>{snapshot.model.sha256 ?? unknown}</dd></div>
@@ -84,17 +113,17 @@ export function PublicBenchmarkSummary({ snapshot, copy }: { snapshot: PublicBen
       <div><dt>{copy.memoryScope}</dt><dd>{snapshot.execution.memory_scope}</dd></div>
     </dl><p>{copy.servingMemoryHint}</p></section>
     <section aria-label={copy.shareHardware}><h4>{copy.shareHardware}</h4><p>{copy.hostScope}</p>{hardware ? <dl>
-      <div><dt>{copy.shareOs}</dt><dd>{[hardware.os, hardware.arch].filter(Boolean).join(' · ') || unknown}</dd></div>
-      <div><dt>{copy.processor}</dt><dd>{hardware.cpu.name ?? unknown} · {formatCpuCores(hardware.cpu)}</dd></div>
+      <div><dt>{copy.shareOs}</dt><dd className="performance-dd-stack">{osParts.length ? osParts.map((part, index) => <span key={index}>{part}</span>) : unknown}</dd></div>
+      <div><dt>{copy.processor}</dt><dd className="performance-dd-stack"><span>{hardware.cpu.name ?? unknown}</span><span>{formatCpuCores(hardware.cpu)}</span></dd></div>
       <div><dt>{copy.systemMemory}</dt><dd>{hardware.system_memory_bytes == null ? unknown : formatBytes(hardware.system_memory_bytes)}</dd></div>
-      <div><dt>{copy.executionDevice}</dt><dd>{hardware.execution.mode === 'cpu' ? 'CPU' : hardware.execution.selected_gpus.map(gpu => `${gpu.name ?? unknown}${gpu.vram_mb == null ? '' : ` · ${formatMebibytes(gpu.vram_mb)} VRAM`}`).join(' / ') || unknown}</dd></div>
-      <div><dt>{copy.shareInstalledGpus}</dt><dd>{hardware.installed_gpus.map(gpu => `${gpu.name ?? unknown}${gpu.vram_mb == null ? '' : ` · ${formatMebibytes(gpu.vram_mb)} VRAM`}`).join(' / ') || unknown}</dd></div>
+      <div><dt>{copy.executionDevice}</dt><dd>{hardware.execution.mode === 'cpu' ? 'CPU' : gpuSpecList(hardware.execution.selected_gpus, unknown)}</dd></div>
+      <div><dt>{copy.shareInstalledGpus}</dt><dd>{gpuSpecList(hardware.installed_gpus, unknown)}</dd></div>
     </dl> : <p>{unknown}</p>}</section>
     <section className="performance-share-settings" aria-label={copy.shareSettings}><h4>{copy.shareSettings}</h4><dl>
       <div><dt>{copy.method}</dt><dd>{snapshot.method.id}@{snapshot.method.version}</dd></div>
       <div><dt>{copy.corpus}</dt><dd>{copy[snapshot.workload.corpus]}</dd></div>
       <div><dt>{copy.inputBytes}</dt><dd>{snapshot.workload.inputs.map(input => formatInputSize(input.bytes)).join(' / ')}</dd></div>
-      {snapshot.workload.inputs.map(input => <div key={input.bytes}><dt>{copy.inputHash} · {input.bytes}</dt><dd>{input.sha256}</dd></div>)}
+      {snapshot.workload.inputs.map(input => <div key={input.bytes}><dt className="performance-setting-term"><span>{copy.inputHash}</span><span>{input.bytes}</span></dt><dd>{input.sha256}</dd></div>)}
       <div><dt>{copy.outputCap}</dt><dd>{snapshot.workload.max_output_tokens}</dd></div>
       <div><dt>{copy.concurrency}</dt><dd>{snapshot.workload.concurrencies.map(value => `${value}×`).join(' / ')}</dd></div>
       <div><dt>{copy.repetitions}</dt><dd>{snapshot.workload.repetitions}</dd></div>

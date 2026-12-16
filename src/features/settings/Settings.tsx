@@ -176,13 +176,27 @@ function AutoStartRow({ store, enabled, onChange, onSaved }: { store: AppStore; 
       <div className="settings-copy">
         <label id="settings-auto-start-label" htmlFor="settings-auto-start">{t("settings.autoStart")}</label>
         <p id="settings-auto-start-description">{t("settings.autoStartDesc")}</p>
-        <p id="settings-auto-start-target">
-          {hasSetup ? <>
-            <span>{copy.modelLabel}: {hasModel ? normalizeDisplayText(modelName) : copy.notSet}</span>
-            {" · "}
-            <span>{copy.runtimeLabel}: {hasRuntime ? <RuntimeSelectionLabel config={cfg} separator=" · " /> : copy.notSet}</span>
-            {profileLabel ? <>{" · "}<span>{copy.profileLabel}: {normalizeDisplayText(profileLabel)}</span></> : null}
-          </> : copy.empty}
+        <p id="settings-auto-start-target" className="settings-auto-start-target">
+          {hasSetup ? (
+            <>
+              <span className="settings-auto-start-line">
+                {copy.modelLabel}: {hasModel ? normalizeDisplayText(modelName) : copy.notSet}
+              </span>{" "}
+              <span className="settings-auto-start-line">
+                {copy.runtimeLabel}: {hasRuntime ? <RuntimeSelectionLabel config={cfg} separator=" · " /> : copy.notSet}
+              </span>
+              {profileLabel ? (
+                <>
+                  {" "}
+                  <span className="settings-auto-start-line">
+                    {copy.profileLabel}: {normalizeDisplayText(profileLabel)}
+                  </span>
+                </>
+              ) : null}
+            </>
+          ) : (
+            copy.empty
+          )}
         </p>
         {(modelSettings || hasSetup) && <div className="settings-actions" role="group" aria-labelledby="settings-auto-start-label" aria-describedby="settings-auto-start-target">
           {modelSettings && (

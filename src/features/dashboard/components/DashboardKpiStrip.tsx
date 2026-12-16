@@ -187,7 +187,7 @@ export default function DashboardKpiStrip({
     additionalDedicatedSystemNote,
     sharedLimitNote,
     recommendedText,
-  ].filter(Boolean).join(" · ");
+  ].filter(Boolean).join("\n");
   const memoryHelp = memoryDetails
     ? <Tooltip id={gpuMemoryHelpId} label={copy.memoryDetails} content={memoryDetails} />
     : null;
@@ -202,7 +202,12 @@ export default function DashboardKpiStrip({
           .replace("{threads}", String(logicalCores))
       : copy.threadsCount.replace("{count}", String(logicalCores));
   const cpuFreqLabel = formatCpuFrequency(system?.cpuFrequencyMhz);
-  const cpuAmount = [cpuCoresLabel, cpuFreqLabel].filter(Boolean).join(" · ") || copy.unavailable;
+  const cpuAmount = cpuCoresLabel || cpuFreqLabel ? (
+    <span className="dashboard-hw-amount-stack">
+      {cpuCoresLabel && <span>{cpuCoresLabel}</span>}
+      {cpuFreqLabel && <span className="dashboard-hw-amount-sub">{cpuFreqLabel}</span>}
+    </span>
+  ) : copy.unavailable;
   const ramSpecLabel = formatRamSpec(system);
 
   return (

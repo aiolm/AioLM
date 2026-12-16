@@ -54,7 +54,7 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
     otherBenchmark, valid, serverRunning,
     displayedTarget, displayedModel, blockingSessions, setupGaps, admission, canRun,
     total, selectedRecord, localImportUnavailable, previousRecords, exportAllDiffers,
-    visibleResult, provenance, selectedGpuLabel, modelHash,
+    visibleResult, provenance, selectedGpuNames, modelHash,
     servingRecord, servingPoints, servingProvenance,
     modelSource, refreshSessions, loadHistory, editModel, selectProfile, stopSessions, cancel,
     run, toggle, statusLabel, progressMessage, copyResults,
@@ -82,7 +82,7 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
           <div className="performance-run-status">
             {busy
               ? <section className="performance-progress" aria-label={copy.running}><div role="status" aria-live="polite"><strong>{progressMessage}</strong><span>{progress?.completed ?? 0} / {progress?.total ?? total}</span></div><ProgressBar label={copy.totalTests} value={(progress?.completed ?? 0) / Math.max(1, progress?.total ?? total) * 100} /></section>
-              : <p className="performance-run-summary">{copy.totalTests}: <strong>{total}</strong>{!!displayedTarget && !setupGaps.length && !admission && <span role="status" className="performance-run-pending"> · {copy.admissionPending}</span>}</p>}
+              : <p className="performance-run-summary"><span>{copy.totalTests}: <strong>{total}</strong></span>{!!displayedTarget && !setupGaps.length && !admission && <span role="status" className="performance-run-pending">{copy.admissionPending}</span>}</p>}
             <p id="performance-validation" className={valid ? "sr-only" : "performance-validation"}>{copy.servingValidation}</p>
           </div>
           {busy ? <LocalTaskCancelButton taskId={TASK_ID} pending={phase === "cancelling"} className="app-button app-button--danger" disabled={phase === "cancelling"} onClick={() => void cancel()}><StableLabel value={phase === "cancelling" ? copy.cancelling : copy.cancel} labels={[copy.cancelling, copy.cancel]} /></LocalTaskCancelButton> : <button type="submit" form={setupFormId} className="app-button app-button--primary" disabled={!canRun} title={!displayedTarget ? copy.noModel : setupGaps.length > 0 ? setupGaps.map(gap => runSetupGapMessage(gap, locale)).join(' ') : undefined}>{copy.run}</button>}
@@ -129,7 +129,14 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
               {admission.detail && <details><summary>{copy.details}</summary>{normalizeDisplayText(admission.detail)}</details>}
             </FeedbackBanner>}
             {serverRunning && !busy && <FeedbackBanner tone="warning" className="performance-notice" action={{ label: copy.stopServer, disabled: store.busy, onClick: () => void store.stop().catch((caught: unknown) => setError(lifecycleErrorMessage("stop", caught, locale))) }}>{copy.stopHint}</FeedbackBanner>}
-            {blockingSessions.length > 0 && !busy && <FeedbackBanner tone="warning" className="performance-notice" action={{ label: modelCopy.stopSessions, disabled: stoppingSessions, onClick: () => void stopSessions() }}>{`${modelCopy.sessionsHint} ${blockingSessions.map(session => normalizeDisplayText(session.name || session.id)).join(', ')}`}</FeedbackBanner>}
+            {blockingSessions.length > 0 && !busy && (
+              <FeedbackBanner tone="warning" className="performance-notice" action={{ label: modelCopy.stopSessions, disabled: stoppingSessions, onClick: () => void stopSessions() }}>
+                <p>{modelCopy.sessionsHint}</p>
+                <ul className="performance-session-list list-disc pl-5">
+                  {blockingSessions.map(session => <li key={session.id}>{normalizeDisplayText(session.name || session.id)}</li>)}
+                </ul>
+              </FeedbackBanner>
+            )}
             {sessionsError && <FeedbackBanner tone="error" className="performance-notice" action={{ label: modelCopy.retry, onClick: () => void refreshSessions().catch(() => undefined) }}>{modelCopy.sessionsError}</FeedbackBanner>}
             {otherBenchmark && <FeedbackBanner tone="warning" className="performance-notice">{copy.activeElsewhere}</FeedbackBanner>}
           </div>
@@ -140,9 +147,12 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
             {(history.length > 0 || rows.length > 0 || record || historyOffset !== null) && <div className="performance-history-controls">
               {previousRecords.length > 0 ? <label className="performance-history-select"><span>{copy.history}</span><CustomSelect ariaLabel={copy.history} value={selectedHistory} disabled={busy || exporting || deleting}
                 onChange={value => { setSelectedHistory(value); resetCopied(); setError(null); setExportNotice(null); setHistoryNotice(null); }}
-                options={[{ value: '', label: copy.current }, ...previousRecords.map((item) => ({ value: item.id,
-                  label: `${new Date(item.createdAt).toLocaleString()} · ${benchmarkHistoryModelLabel(item) || copy.unavailable} · ${({ complete: copy.complete, partial: copy.partial, cancelled: copy.cancelled, failed: copy.failed })[item.result.status]}`,
-                  icon: <ModelIcon model={item.model} /> }))]} /></label> : <span className="performance-history-current">{copy.current}</span>}
+                options={[{ value: '', label: copy.current }, ...previousRecords.map((item) => ({
+                  value: item.id,
+                  label: benchmarkHistoryModelLabel(item) || copy.unavailable,
+                  description: `${new Date(item.createdAt).toLocaleString()}\n${({ complete: copy.complete, partial: copy.partial, cancelled: copy.cancelled, failed: copy.failed })[item.result.status]}`,
+                  icon: <ModelIcon model={item.model} />,
+                }))]} /></label> : <span className="performance-history-current">{copy.current}</span>}
               {historyOffset !== null && <button type="button" className="app-button app-button--ghost app-button--sm" disabled={busy || historyLoading || deleting} data-icon="refresh" onClick={() => void loadHistory(true)}>{copy.loadMore}</button>}
               {selectedRecord && <button type="button" className="app-button app-button--secondary app-button--sm" disabled={deleting || copying} aria-busy={copying} data-icon="copy" onClick={() => void copyResults()}><StableLabel value={copied ? copy.copied : copy.copy} labels={[copy.copy, copy.copied]} /></button>}
               {(selectedRecord || exportAllDiffers || historyOffset !== null) && <details className="performance-result-actions">
@@ -170,7 +180,8 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
             <strong className="performance-result-model"><ModelIcon model={selectedRecord.model} />{benchmarkHistoryModelLabel(selectedRecord) || copy.unavailable}</strong>
             <div className="performance-result-facts">
               <Badge tone={STATUS_TONES[selectedRecord.result.status]}>{statusLabel}</Badge>
-              <span>{copy.method}: {selectedRecord.request.method.id}@{selectedRecord.request.method.version} · {copy[selectedRecord.request.context_profile]}</span>
+              <span>{`${copy.method}: ${selectedRecord.request.method.id}@${selectedRecord.request.method.version}`}</span>
+              <span>{copy[selectedRecord.request.context_profile]}</span>
               <span>{selectedRecord.localState === 'cached' ? copy.localCached : copy.localRecovery}</span>
             </div>
             {visibleResult?.message && <p>{normalizeDisplayText(visibleResult.message)}</p>}
@@ -211,20 +222,69 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
                 <div><dt>{copy.topology}</dt><dd>{servingProvenance.execution.topology}</dd></div>
                 <div><dt>{copy.memoryScope}</dt><dd>{servingProvenance.execution.memory_scope}</dd></div>
                 <div><dt>{copy.modelFormat}</dt><dd>{servingProvenance.model.format}</dd></div>
-                {servingProvenance.model.format === 'gguf' && servingProvenance.model.metadata && <div><dt>{copy.shareModelName}</dt><dd>{[servingProvenance.model.metadata.name, servingProvenance.model.metadata.architecture, servingProvenance.model.metadata.size_label, servingProvenance.model.metadata.quantization].filter(Boolean).join(' · ') || copy.unavailable}</dd></div>}
+                {servingProvenance.model.format === 'gguf' && servingProvenance.model.metadata && (() => {
+                  const ggufParts = [
+                    servingProvenance.model.metadata.name,
+                    servingProvenance.model.metadata.architecture,
+                    servingProvenance.model.metadata.size_label,
+                    servingProvenance.model.metadata.quantization,
+                  ].filter((part): part is string => Boolean(part));
+                  return (
+                    <div>
+                      <dt>{copy.shareModelName}</dt>
+                      <dd className="performance-dd-stack">
+                        {ggufParts.length ? ggufParts.map((part, index) => <span key={index}>{part}</span>) : copy.unavailable}
+                      </dd>
+                    </div>
+                  );
+                })()}
                 <div><dt>{copy.modelStatus}</dt><dd>{servingProvenance.model.status}</dd></div>
                 <div><dt>{copy.shareModelSize}</dt><dd>{servingProvenance.model.size_bytes == null ? copy.unavailable : formatBytes(servingProvenance.model.size_bytes)}</dd></div>
                 <div><dt>{copy.modelSource}</dt><dd>{modelSource?.repository ?? copy.unavailable}</dd></div>
                 <div><dt>{copy.modelRevision}</dt><dd>{modelSource?.revision ?? copy.unavailable}</dd></div>
-                {servingProvenance.workload.inputs.map(input => <div key={input.bytes}><dt>{copy.inputHash} · {input.bytes}</dt><dd>{input.sha256}</dd></div>)}
+                {servingProvenance.workload.inputs.map(input => <div key={input.bytes}><dt className="performance-setting-term"><span>{copy.inputHash}</span><span>{input.bytes}</span></dt><dd>{input.sha256}</dd></div>)}
               </>}
-              <div><dt>{copy.executionDevice}</dt><dd>{provenance?.environment?.execution?.mode === 'cpu' ? 'CPU' : selectedGpuLabel || copy.unavailable}</dd></div>
-              <div><dt>{copy.shareOs}</dt><dd>{provenance?.environment ? `${provenance.environment.os} · ${provenance.environment.arch}` : copy.unavailable}</dd></div>
-              <div><dt>{copy.processor}</dt><dd>{provenance?.environment?.cpu ? `${normalizeDisplayText(provenance.environment.cpu.name ?? copy.unavailable)} · ${formatCpuCores(provenance.environment.cpu)}` : copy.unavailable}</dd></div>
+              <div>
+                <dt>{copy.executionDevice}</dt>
+                <dd>
+                  {provenance?.environment?.execution?.mode === 'cpu'
+                    ? 'CPU'
+                    : selectedGpuNames.length > 0
+                      ? <ul className="performance-gpu-list">{selectedGpuNames.map((gpuName, index) => <li key={index}>{gpuName}</li>)}</ul>
+                      : copy.unavailable}
+                </dd>
+              </div>
+              <div>
+                <dt>{copy.shareOs}</dt>
+                <dd className="performance-dd-stack">
+                  {provenance?.environment
+                    ? <><span>{provenance.environment.os}</span><span>{provenance.environment.arch}</span></>
+                    : copy.unavailable}
+                </dd>
+              </div>
+              <div>
+                <dt>{copy.processor}</dt>
+                <dd className="performance-dd-stack">
+                  {provenance?.environment?.cpu
+                    ? <><span>{normalizeDisplayText(provenance.environment.cpu.name ?? copy.unavailable)}</span><span>{formatCpuCores(provenance.environment.cpu)}</span></>
+                    : copy.unavailable}
+                </dd>
+              </div>
               <div><dt>{copy.systemMemory}</dt><dd>{typeof provenance?.environment?.system_memory_bytes === 'number' ? formatBytes(provenance.environment.system_memory_bytes) : copy.unavailable}</dd></div>
               <div><dt>{copy.modelHash}</dt><dd>{typeof modelHash === 'string' ? modelHash : copy.unavailable}</dd></div>
             </dl>{servingProvenance && <><p>{copy.hostScope}</p><p>{copy.sourceHint}</p><h3 className="performance-details-heading">{copy.recordedSettings}</h3><RecordedSettings settings={servingProvenance.execution.settings} copy={copy} /></>}
-              {servingRecord && <dl className="performance-run-config">{servingRecord.result.rows.map(row => <div key={row.id}><dt>{formatInputSize(row.input_bytes)} / {row.concurrency}× / {row.max_output_tokens} · {row.repetition}</dt><dd>{copy.usageStatus}: {({ complete: copy.usageComplete, partial: copy.usagePartial, missing: copy.usageMissing, invalid: copy.usageInvalid })[row.usage_status]} · {copy.finishReasons}: {row.finish_reasons.join(' / ')}</dd></div>)}</dl>}
+              {servingRecord && <dl className="performance-run-config">{servingRecord.result.rows.map(row => (
+                <div key={row.id}>
+                  <dt className="performance-trial-term">
+                    <span>{`${formatInputSize(row.input_bytes)} / ${row.concurrency}× / ${row.max_output_tokens}`}</span>
+                    <span className="performance-trial-rep">{`#${row.repetition}`}</span>
+                  </dt>
+                  <dd className="performance-dd-stack">
+                    <span>{`${copy.usageStatus}: ${({ complete: copy.usageComplete, partial: copy.usagePartial, missing: copy.usageMissing, invalid: copy.usageInvalid })[row.usage_status]}`}</span>
+                    <span>{`${copy.finishReasons}: ${row.finish_reasons.join(' / ')}`}</span>
+                  </dd>
+                </div>
+              ))}</dl>}
             </div></details>}
             {visibleResult && visibleResult.args.length > 0 && <details className="performance-details"><summary>{copy.effectiveArgs}</summary><div className="performance-details-body"><CommandLineViewer argv={visibleResult.args} engineArgv={visibleResult.engine_args} context="recorded" framed={false} labels={commandToolsCopy[locale]} />{!visibleResult.engine_args?.length && (visibleResult.engine_args_error
               ? <p className="app-section-hint">{copy.engineCommandCaptureFailed} {normalizeDisplayText(visibleResult.engine_args_error)}</p>
@@ -256,7 +316,7 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
     </div>
     <ConfirmDialog open={!!pendingDelete} title={copy.deleteTitle} confirmLabel={copy.deleteHistory} busy={deleting}
       confirmDisabled={busy || otherBenchmark || exporting || sharingBusy || historyLoading}
-      description={<>{pendingDelete && <p><strong>{benchmarkHistoryModelLabel(pendingDelete) || copy.unavailable}</strong> · {new Date(pendingDelete.createdAt).toLocaleString()}</p>}<p>{copy.deleteHint}</p>{deleteError && <FeedbackBanner tone="error">{copy.deleteError}</FeedbackBanner>}</>}
+      description={<>{pendingDelete && <p className="performance-delete-target"><strong>{benchmarkHistoryModelLabel(pendingDelete) || copy.unavailable}</strong><span>{new Date(pendingDelete.createdAt).toLocaleString()}</span></p>}<p>{copy.deleteHint}</p>{deleteError && <FeedbackBanner tone="error">{copy.deleteError}</FeedbackBanner>}</>}
       onConfirm={() => void deleteSelectedHistory()} onCancel={() => { if (!deleting) setPendingDelete(null); }} />
   </div>;
 }

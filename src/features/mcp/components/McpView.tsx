@@ -55,7 +55,10 @@ export default function McpView({ controller }: { controller: McpController }) {
           <div className="mcp-servers__header">
             <div className="min-w-0">
               <h2 id="mcp-servers-title" className="app-section-title">{t("panel.configuredServers")}</h2>
-              <p className="app-section-hint">{t("ui.mcpConfigured", { count: servers.length })} · {t("ui.mcpEnabledCount", { count: enabledCount })}</p>
+              <p className="app-section-hint mcp-servers__counts">
+                <span>{t("ui.mcpConfigured", { count: servers.length })}</span>{' '}
+                <span>{t("ui.mcpEnabledCount", { count: enabledCount })}</span>
+              </p>
             </div>
             <button type="button" data-icon="add" onClick={() => requestNavigation(null)} className="app-button app-button--secondary app-button--sm">{t("panel.newItem")}</button>
           </div>
@@ -119,7 +122,11 @@ export default function McpView({ controller }: { controller: McpController }) {
           </section>}
 
           {runningCall && <section ref={approvalSectionRef} tabIndex={-1} className="app-card mcp-running mcp-focus-target" role="status">
-            <span className="mcp-running__label">{t("ui.approveRunning")}: {normalizeDisplayText(runningCall.label)}</span>
+            <div className="mcp-running__info">
+              <span className="mcp-running__state">{t("ui.approveRunning")}</span>{' '}
+              <span className="mcp-running__server">{normalizeDisplayText(runningCall.serverName)}</span>{' '}
+              <code className="mcp-running__tool">{normalizeDisplayText(runningCall.toolName)}</code>
+            </div>
             <LocalTaskCancelButton taskId={runningCall.taskId} onClick={() => void cancelActiveCall()}>{t("panel.cancel")}</LocalTaskCancelButton>
           </section>}
 

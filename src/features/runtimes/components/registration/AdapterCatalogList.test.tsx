@@ -46,7 +46,12 @@ it('filters an engine unknown to the app, expands its details with the keyboard 
   details.focus();
   fireEvent.click(details);
   expect(details).toHaveAttribute('aria-expanded', 'true');
-  expect(document.getElementById(details.getAttribute('aria-controls')!)).toHaveTextContent('build-1 · external · registered · Runtime needs attention · probe program missing');
+  const panel = document.getElementById(details.getAttribute('aria-controls')!);
+  expect(panel).toHaveTextContent('build-1');
+  expect(panel).toHaveTextContent('external');
+  expect(panel).toHaveTextContent('registered');
+  expect(panel).toHaveTextContent('Runtime needs attention');
+  expect(panel).toHaveTextContent('probe program missing');
   fireEvent.click(screen.getByRole('button', { name: 'Synthetic' }));
   expect(onOpen).toHaveBeenCalledWith('custom.synthetic');
   fireEvent.change(screen.getByRole('searchbox', { name: "Search engines" }), { target: { value: 'no such engine' } });

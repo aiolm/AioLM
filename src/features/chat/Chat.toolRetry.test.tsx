@@ -84,7 +84,9 @@ beforeEach(() => {
 
 it('after a restart, offers to reload the tools a saved tool turn used instead of retrying without them, then retries with only those after a fresh approval', async () => {
   const { thread, log } = await renderSaved();
-  expect(await log.findByText(/Retry needs the MCP tools offered with this reply \(Synthetic tools · slow_lookup\), and they are not loaded/)).toBeInTheDocument();
+  expect(await log.findByText(/Retry needs the MCP tools offered with this reply, and they are not loaded/)).toBeInTheDocument();
+  expect(log.getByText('Synthetic tools')).toBeInTheDocument();
+  expect(log.getByText('slow_lookup')).toBeInTheDocument();
   expect(log.queryByRole('button', { name: 'Retry last message' })).not.toBeInTheDocument();
   expect(streamMock).not.toHaveBeenCalled();
   expect(defined(loadChatWorkspace().threads[0]).messages).toEqual(thread.messages);
@@ -200,7 +202,9 @@ it.each([
   arrange();
   const { thread, log } = await renderSaved();
   fireEvent.click(await log.findByRole('button', { name: 'Reload MCP tools for Retry' }));
-  expect(await log.findByText(/MCP tools offered with this reply \(Synthetic tools · slow_lookup\) are no longer offered/)).toBeInTheDocument();
+  expect(await log.findByText(/the MCP tools offered with this reply are no longer offered/)).toBeInTheDocument();
+  expect(log.getByText('Synthetic tools')).toBeInTheDocument();
+  expect(log.getByText('slow_lookup')).toBeInTheDocument();
   expect(log.queryByRole('button', { name: 'Retry last message' })).not.toBeInTheDocument();
   expect(streamMock).not.toHaveBeenCalled();
   expect(defined(loadChatWorkspace().threads[0]).messages).toEqual(thread.messages);
@@ -210,7 +214,9 @@ it('does not restore a tool whose definition changed since the reply, and explai
   vi.mocked(api.mcpListTools).mockResolvedValue([{ ...slowLookup, description: 'Synthetic slow archive lookup, reworded' }, otherLookup]);
   const { thread, log } = await renderSaved();
   fireEvent.click(await log.findByRole('button', { name: 'Reload MCP tools for Retry' }));
-  expect(await log.findByText(/MCP tools offered with this reply \(Synthetic tools · slow_lookup\) changed since then/)).toBeInTheDocument();
+  expect(await log.findByText(/the MCP tools offered with this reply changed since then/)).toBeInTheDocument();
+  expect(log.getByText('Synthetic tools')).toBeInTheDocument();
+  expect(log.getByText('slow_lookup')).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText('Chat message'), { target: { value: '/mcp' } });
   fireEvent.keyDown(screen.getByLabelText('Chat message'), { key: 'Enter' });
   expect(screen.getByRole('option', { name: 'Synthetic tools · slow_lookup' })).toHaveAttribute('aria-selected', 'false');

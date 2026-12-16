@@ -48,7 +48,7 @@ async function clickDownload(name: string) {
   fireEvent.click(button);
 }
 function row(path: string) {
-  return within(screen.getByText(`variants · ${path}`, { selector: 'div[title]' }).closest<HTMLElement>('[role="listitem"]')!);
+  return within(screen.getByTitle(`variants · ${path}`).closest<HTMLElement>('[role="listitem"]')!);
 }
 
 let settings: ModelSettingsContext;

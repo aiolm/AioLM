@@ -34,6 +34,8 @@
 .performance-environment-overview { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); align-items: baseline; gap: 6px 12px; }
 .performance-environment-overview > div { display: contents; }
 .performance-environment-overview dd { font-weight: 500; }
+.performance-env-runtime { display: grid; gap: 2px; min-width: 0; }
+.performance-env-runtime small { color: var(--ui-muted); font-size: var(--ui-text-caption); font-weight: 400; overflow-wrap: anywhere; }
 .performance-environment-profile { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .performance-environment-profile-select { flex: 1 1 10rem; min-width: 0; max-width: 100%; }
 /* Key settings and hardware stay one click away; each disclosure owns the
@@ -42,14 +44,18 @@
 .performance-environment-disclosure > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: var(--ui-control); color: var(--ui-ink); font-size: var(--ui-text); font-weight: 500; line-height: 1.5; cursor: pointer; }
 .performance-environment-disclosure > summary::after { flex: none; float: none; margin: 0; }
 .performance-environment-disclosure-body { display: grid; gap: 8px; min-width: 0; padding-bottom: 12px; }
-.performance-environment-settings { display: grid; gap: 4px; }
+.performance-environment-settings { display: grid; gap: 6px; }
 .performance-environment-settings > div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
 .performance-environment-settings dd { font-variant-numeric: tabular-nums; margin-inline-start: auto; text-align: end; }
-.performance-environment-settings small { color: var(--ui-muted); font-size: var(--ui-text-support); }
+.performance-environment-pair { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 2px 6px; }
+.performance-pair-sep { color: var(--ui-muted); }
+.performance-environment-settings small { display: block; color: var(--ui-muted); font-size: var(--ui-text-caption); font-weight: 400; }
 .performance-environment-hardware { display: grid; gap: 8px; }
 .performance-environment-hardware > div { display: grid; gap: 4px; }
-.performance-environment-hardware dd > small { display: block; color: var(--ui-muted); font-size: var(--ui-text-support); }
-.performance-environment-devices { display: grid; gap: 2px; }
+.performance-env-system { display: grid; gap: 2px; min-width: 0; }
+.performance-environment-hardware dd small { display: block; color: var(--ui-muted); font-size: var(--ui-text-support); }
+.performance-environment-devices { display: grid; gap: 6px; }
+.performance-env-device { display: grid; gap: 1px; min-width: 0; }
 .performance-environment-devices small { color: var(--ui-muted); font-size: var(--ui-text-support); }
 .performance-fields { display: grid; align-content: start; gap: 16px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .performance-field { display: grid; gap: 6px; min-width: 0; font-size: var(--ui-text-support); font-weight: 500; color: var(--ui-muted); }
@@ -82,7 +88,9 @@
 .performance-run-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; min-width: 0; margin-bottom: 0; padding: 12px 14px; }
 .performance-run-status { display: grid; flex: 1 1 10rem; gap: 4px; min-width: 0; }
 .performance-run-bar > button { flex: 0 0 auto; margin-inline-start: auto; }
-.performance-run-summary { color: var(--ui-muted); font-size: var(--ui-text-support); font-variant-numeric: tabular-nums; }
+.performance-run-summary { display: grid; gap: 2px; color: var(--ui-muted); font-size: var(--ui-text-support); font-variant-numeric: tabular-nums; }
+.performance-run-pending { color: var(--ui-muted); font-size: var(--ui-text-caption); }
+.performance-session-list { margin: 4px 0 0; }
 .performance-run-summary strong { color: var(--ui-ink); font-weight: 600; }
 .performance-progress { display: grid; gap: 8px; min-width: 0; }
 .performance-progress > div { display: flex; justify-content: space-between; gap: 8px; font-size: var(--ui-text-support); }
@@ -109,8 +117,8 @@
 .performance-result-context { display: grid; gap: 8px; padding-block: 0 16px; border-bottom: 1px solid var(--ui-border); color: var(--ui-muted); font-size: var(--ui-text-support); overflow-wrap: anywhere; }
 .performance-result-model { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; color: var(--ui-ink); font-size: var(--ui-text-group); font-weight: 600; }
 .performance-result-model .model-family-icon { margin-inline-end: 0; }
-.performance-result-facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; min-width: 0; }
-.performance-result-facts > span { min-width: 0; }
+.performance-result-facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
+.performance-result-facts > span { min-width: 0; overflow-wrap: anywhere; }
 .performance-table-scroll { min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-inline: contain; }
 .performance-table-scroll:focus-visible { outline-offset: -2px; }
 .performance-table-navigation { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 8px 16px; border-top: 1px solid var(--ui-border); color: var(--ui-muted); font-size: var(--ui-text-support); }
@@ -144,6 +152,17 @@
 .performance-run-config { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 12px 24px; margin: 0; font-size: var(--ui-text-support); }
 .performance-run-config dt { margin-bottom: 4px; color: var(--ui-muted); }
 .performance-run-config dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.performance-dd-stack { display: grid; gap: 2px; min-width: 0; }
+.performance-gpu-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.performance-gpu-item { display: grid; gap: 1px; min-width: 0; }
+.performance-gpu-vram { color: var(--ui-muted); font-size: var(--ui-text-caption); }
+.performance-setting-term,
+.performance-trial-term { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.performance-setting-target { color: var(--ui-faint); font-size: var(--ui-text-caption); font-weight: 500; }
+.performance-trial-rep { color: var(--ui-faint); font-size: var(--ui-text-caption); font-variant-numeric: tabular-nums; }
+.performance-setting-role { display: block; margin-top: 2px; color: var(--ui-muted); font-size: var(--ui-text-caption); }
+.performance-delete-target { display: grid; gap: 2px; }
+.performance-delete-target > span { color: var(--ui-muted); font-size: var(--ui-text-support); }
 .performance-sharing { padding-top: 16px; border-top: 1px solid var(--ui-border); }
 .performance-sharing:empty { display: none; }
 .performance-share-note { display: grid; gap: 8px; }
@@ -174,6 +193,9 @@
 .performance-owned-list li:first-child { padding-top: 0; }
 .performance-owned-list li:last-child { padding-bottom: 0; border-bottom: 0; }
 .performance-owned-list li > span:first-child { min-width: 0; }
+.performance-owned-meta { display: grid; gap: 2px; min-width: 0; }
+.performance-owned-summary-title { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.performance-owned-host { color: var(--ui-muted); font-size: var(--ui-text-caption); overflow-wrap: anywhere; }
 .performance-owned-actions { display: inline-flex; flex-wrap: wrap; gap: 8px; }
 .performance-backup { padding-top: 12px; border-top: 1px solid var(--ui-border); }
 .performance-backup > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: var(--ui-control); color: var(--ui-ink); font-size: var(--ui-text-group); font-weight: 500; cursor: pointer; }

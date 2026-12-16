@@ -40,7 +40,7 @@ interface PaletteDescriptor {
   mode: ComposerPaletteMode;
   label: string;
   heading?: string | null;
-  headingMeta?: string | null;
+  headingMeta?: string | string[] | null;
   notice?: ComposerPaletteNotice | null;
   items: ComposerPaletteItem[];
   emptyMessage: string | null;
@@ -353,13 +353,17 @@ export default function ChatComposer({
   const selectedTools = selectedMcpTools.map(key => {
     const entry = mcpCatalog.find(candidate => `${candidate.serverId}:${candidate.tool.name}` === key);
     const separator = key.indexOf(':');
-    const toolName = separator >= 0 ? key.slice(separator + 1) : '';
+    const rawToolName = separator >= 0 ? key.slice(separator + 1) : '';
+    const serverName = entry ? normalizeDisplayText(entry.serverName) : '';
+    const toolName = entry ? normalizeDisplayText(entry.tool.name) : normalizeDisplayText(rawToolName) || mcpCopy.tool;
     return {
       key,
       resolved: !!entry,
+      serverName,
+      toolName,
       label: entry
-        ? `${normalizeDisplayText(entry.serverName)} · ${normalizeDisplayText(entry.tool.name)}`
-        : normalizeDisplayText(toolName) || mcpCopy.tool,
+        ? `${serverName} · ${toolName}`
+        : toolName,
     };
   });
   const hasUnresolvedTools = selectedTools.some(tool => !tool.resolved);
@@ -393,7 +397,11 @@ export default function ChatComposer({
     const unloaded = !mcpCatalogLoaded && mcpCatalog.length === 0;
     const headingMeta = unloaded
       ? (loadingMcpTools ? ct("loadingMcpTools") : paletteCopy.mcpNotLoaded)
-      : `${ct("mcpToolsCount").replace("{count}", String(mcpDefinitions.length))} · ${ct("mcpApproval")}${loadingMcpTools ? ` · ${ct("loadingMcpTools")}` : ""}`;
+      : [
+          ct("mcpToolsCount").replace("{count}", String(mcpDefinitions.length)),
+          ct("mcpApproval"),
+          ...(loadingMcpTools ? [ct("loadingMcpTools")] : []),
+        ];
     const emptyMessage = loadingMcpTools || unloaded
       ? ct("loadingMcpTools")
       : mcpCatalog.length === 0
@@ -437,7 +445,7 @@ export default function ChatComposer({
       : skills.loadError
         ? { tone: "error", text: skills.pt("catalogFailed", { error: skills.loadError }) }
         : skills.warnings.length > 0
-          ? { tone: "warning", text: skills.pt("instructionWarnings", { warnings: skills.warnings.join(" ") }) }
+          ? { tone: "warning", text: skills.pt("instructionWarnings", { warnings: skills.warnings.join("\n") }) }
           : null;
     const emptyMessage = !skills.native
       ? null
@@ -937,12 +945,12 @@ export default function ChatComposer({
     : responseState === 'interrupted' ? (responseWithoutOutput ? chatReplyStateCopy[locale].stoppedEmpty : ct('interrupted'))
     : responseState === 'tool-request' ? ct('mcpResponseIncomplete')
     : responseState === 'complete' ? ct(responseFinishReason === 'length' ? 'responseLimited' : 'responseReady') : null;
-  const conversationStatus = toolCallInProgress ? ct('waitingMcpTool')
-    : pendingToolCall ? ct('mcpApprovalRequired')
-    : toolCheckpoint ? chatToolCopy[locale].checkpointStatus
-    : phase !== 'idle' ? ct(phase)
-    : responseStatus ? `${responseStatus} · ${msgsLength} ${ct('messages')}`
-    : msgsLength === 0 ? ct('emptyConversation') : `${msgsLength} ${ct('messages')}`;
+  const conversationStatusLines = toolCallInProgress ? { state: ct('waitingMcpTool'), count: null }
+    : pendingToolCall ? { state: ct('mcpApprovalRequired'), count: null }
+    : toolCheckpoint ? { state: chatToolCopy[locale].checkpointStatus, count: null }
+    : phase !== 'idle' ? { state: ct(phase), count: null }
+    : responseStatus ? { state: responseStatus, count: `${msgsLength} ${ct('messages')}` }
+    : msgsLength === 0 ? { state: ct('emptyConversation'), count: null } : { state: `${msgsLength} ${ct('messages')}`, count: null };
 
   const isSlashActive = pickerMode === null && activeMode === "slash" && activePalette !== null;
   const activeSlashItem = isSlashActive && effectiveHighlightIndex >= 0 ? paletteItems[effectiveHighlightIndex] : undefined;
@@ -1031,10 +1039,33 @@ export default function ChatComposer({
         )}
       </div>
       <PanelFeedback>
-          {contextWarning && <FeedbackBanner tone="warning" aria-label={ct("contextWarningLabel")}>{contextWarning}</FeedbackBanner>}
-          {personalizationWarning && <FeedbackBanner tone="warning" aria-label={ct("contextWarningLabel")} onDismiss={onDismissPersonalizationWarning}>{personalizationWarning}</FeedbackBanner>}
+          {contextWarning && (
+            <FeedbackBanner tone="warning" aria-label={ct("contextWarningLabel")}>
+              {contextWarning.split("\n").map((line, index) => (
+                <div key={index} className="chat-banner-line">{normalizeDisplayText(line)}</div>
+              ))}
+            </FeedbackBanner>
+          )}
+          {personalizationWarning && (
+            <FeedbackBanner tone="warning" aria-label={ct("contextWarningLabel")} onDismiss={onDismissPersonalizationWarning}>
+              {personalizationWarning.split("\n").map((line, index) => (
+                <div key={index} className="chat-banner-line">{normalizeDisplayText(line)}</div>
+              ))}
+            </FeedbackBanner>
+          )}
       </PanelFeedback>
-      {contextSources.length > 0 && <FeedbackBanner tone="info" className="mb-2"><span className="font-medium">{ct("contextSources")}</span><span className="mx-1.5 opacity-40">·</span>{normalizeDisplayText(contextSources.join(" · "))}</FeedbackBanner>}
+      {contextSources.length > 0 && (
+        <FeedbackBanner tone="info" className="mb-2">
+          <div className="chat-context-sources">
+            <div className="font-medium">{ct("contextSources")}</div>
+            <ul className="chat-context-sources-list">
+              {contextSources.map((source, index) => (
+                <li key={`${source}:${index}`}>{normalizeDisplayText(source)}</li>
+              ))}
+            </ul>
+          </div>
+        </FeedbackBanner>
+      )}
       <div className={`chat-composer-actions${isDragOver ? " is-drag-over" : ""}`} ref={dropTargetRef}>
       {activePalette && (
         <ChatComposerPalette
@@ -1061,10 +1092,20 @@ export default function ChatComposer({
       </div>}
         {selectedSkills.length > 0 && <div className="col-span-full flex flex-wrap gap-1.5" role="group" aria-label={selectedSkillsLabel}>{selectedSkills.map((skill) => <div key={skill.id} className="app-list-row flex items-center gap-1.5 px-2.5 py-1 text-xs ui-color-muted"><span className="max-w-48 app-text-wrap">{normalizeDisplayText(skill.name)}</span><button type="button" onClick={() => onRemoveSkill?.(skill.id)} disabled={skillsLocked} className="app-icon-button app-icon-button--sm app-icon-button--danger" aria-label={`${removeSkillLabel}: ${normalizeDisplayText(skill.name)}`}><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 3 9 9M9 3 3 9" /></svg></button></div>)}</div>}
         {selectedMcpTools.length > 0 && <div className="chat-selected-tools flex flex-wrap gap-1.5" role="group" aria-label={ct("mcpTools")}>
-          {selectedTools.map(({ key, resolved, label }) => (
+          {selectedTools.map(({ key, resolved, serverName, toolName, label }) => (
             <div key={key} className="flex min-w-0 max-w-full items-center gap-1">
-              <Badge tone={resolved ? 'neutral' : 'warning'} title={resolved ? undefined : normalizeDisplayText(key)}>
-                {label}{!resolved && ` · ${mcpCatalogLoaded ? mcpCopy.unavailable : mcpCopy.notLoaded}`}
+              <Badge tone={resolved ? 'neutral' : 'warning'} className="chat-selected-tool-badge" title={resolved ? undefined : normalizeDisplayText(key)}>
+                {resolved ? (
+                  <span className="chat-selected-tool-parts">
+                    <span className="chat-selected-tool-server">{serverName}</span>
+                    <span className="chat-selected-tool-name">{toolName}</span>
+                  </span>
+                ) : (
+                  <span className="chat-selected-tool-parts">
+                    <span className="chat-selected-tool-name">{toolName}</span>
+                    <span className="chat-selected-tool-status">{mcpCatalogLoaded ? mcpCopy.unavailable : mcpCopy.notLoaded}</span>
+                  </span>
+                )}
               </Badge>
               <button type="button" onClick={() => toggleMcpTool(key)} disabled={controlsLocked}
                 className="app-icon-button app-icon-button--sm app-icon-button--danger"
@@ -1149,7 +1190,14 @@ export default function ChatComposer({
               />
             </div>}
           </div>
-          <span className="chat-composer-status text-xs tabular-nums ui-color-faint" role="status" aria-label={ct("conversation")} aria-live="polite">{composerNotice ?? conversationStatus}</span>
+          <span className="chat-composer-status text-xs tabular-nums ui-color-faint" role="status" aria-label={ct("conversation")} aria-live="polite">
+            {composerNotice ? composerNotice : (
+              <>
+                <span>{conversationStatusLines.state}</span>
+                {conversationStatusLines.count && <span className="chat-composer-status-count">{conversationStatusLines.count}</span>}
+              </>
+            )}
+          </span>
           <div className="chat-send-actions">
             {contextMeter}
             {queueActions === 'none' && phase === "idle" && <button type="button" onClick={handleSendAction} disabled={sendButtonDisabled} className="chat-send-button app-button app-button--sm app-button--primary shrink-0" data-icon="play" title={ct("send")} aria-label={ct("send")}><span className="chat-send-label">{ct("send")}</span></button>}

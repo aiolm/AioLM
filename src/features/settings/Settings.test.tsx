@@ -183,6 +183,11 @@ describe("desktop settings", () => {
     expect(row).toHaveTextContent("Model: qwen-3.gguf");
     expect(row).toHaveTextContent("Runtime: llama.cpp · vulkan · b456");
     expect(row).toHaveTextContent("Profile: Fast setup");
+    expect(Array.from(row.querySelectorAll(".settings-auto-start-line"), (el) => el.textContent?.trim())).toEqual([
+      "Model: qwen-3.gguf",
+      "Runtime: llama.cpp · vulkan · b456",
+      "Profile: Fast setup",
+    ]);
 
     fireEvent.click(screen.getByRole("button", { name: "Change" }));
     expect(open).toHaveBeenCalledWith({ target: { kind: "default" }, section: "runtime", config: store.cfg });

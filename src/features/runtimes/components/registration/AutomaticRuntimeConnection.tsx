@@ -222,9 +222,14 @@ export default function AutomaticRuntimeConnection({ locked, onConnected, onBusy
             onChange={() => chooseCandidate(candidate)} />
           <span className="runtime-auto-candidate__text">
             <span className="runtime-auto-candidate__name">{normalizeDisplayText(candidate.display_name)}</span>
-            <small>{candidate.source === 'local_process' ? copy.running : copy.installation}{candidate.pid != null && ` · ${copy.process} ${candidate.pid}`}</small>
+            <small>{candidate.source === 'local_process' ? copy.running : copy.installation}</small>
+            {candidate.pid != null && <small>{copy.process} {candidate.pid}</small>}
             {candidate.entrypoint_path && <small className="runtime-auto-candidate__path">{normalizeDisplayText(candidate.entrypoint_path)}</small>}
-            {candidate.endpoints.length > 0 && <small>{candidate.endpoints.map(endpoint => `${endpoint.host.includes(':') ? `[${endpoint.host}]` : endpoint.host}:${endpoint.port}`).join(', ')}</small>}
+            {candidate.endpoints.map((endpoint, index) => (
+              <small key={index} className="runtime-auto-candidate__path">
+                {`${endpoint.host.includes(':') ? `[${endpoint.host}]` : endpoint.host}:${endpoint.port}`}
+              </small>
+            ))}
           </span>
         </label>)}
       </div>
@@ -278,8 +283,9 @@ export default function AutomaticRuntimeConnection({ locked, onConnected, onBusy
           {prepared.engines.map(item => <label key={item.engine_id} className="runtime-auto-candidate">
             <input type="radio" name={`${id}-engine`} value={item.engine_id} checked={engine === item.engine_id} onChange={() => setEngine(item.engine_id)} />
             <span className="runtime-auto-candidate__text">
-              <span className="runtime-auto-candidate__name">{normalizeDisplayText(item.display_name)}</span>
-              <small>{copy.asVersion}{item.suggested && ` · ${copy.suggested}`}</small>
+              <span className="runtime-auto-candidate__name">{normalizeDisplayText(item.display_name)}</span>{' '}
+              <small>{copy.asVersion}</small>
+              {item.suggested && <>{' '}<small className="runtime-auto-candidate__suggested">{copy.suggested}</small></>}
               {item.locations.map(location => <small key={location} className="runtime-auto-candidate__path">{normalizeDisplayText(location)}</small>)}
               {(item.replaces?.length ?? 0) > 0 && <small>{copy.reinstalled}</small>}
             </span>
@@ -293,23 +299,30 @@ export default function AutomaticRuntimeConnection({ locked, onConnected, onBusy
           </span>
         </label>}
       </fieldset>}
-      <p className="app-section-hint">{copy.modelCheck} {copy.limits}</p>
+      <div className="runtime-auto-hints">
+        <p className="app-section-hint">{copy.modelCheck}</p>
+        <p className="app-section-hint">{copy.limits}</p>
+      </div>
       <div className="app-page-actions">
         <button type="submit" className="app-button app-button--primary" disabled={disabled || !connectable || result !== null}>{copy.connect}</button>
       </div>
     </form>}
     {error && <FeedbackBanner tone="error" title={copy.failure}>
-      <p>{copy.retryHint}</p><DiagnosticDetails summary={summarizeDiagnostic(error.message)} detail={error.message} />
+      <div className="runtime-auto-banner">
+        <p>{copy.retryHint}</p><DiagnosticDetails summary={summarizeDiagnostic(error.message)} detail={error.message} />
+      </div>
     </FeedbackBanner>}
     {cancelled && <FeedbackBanner tone="info">{copy.cancelled}</FeedbackBanner>}
     {result && <FeedbackBanner tone="success" title={copy.ready}>
-      <p>{copy.saved}</p>
-      {joined && <p>{copy.savedVersion}</p>}
-      {(result.replaced?.length ?? 0) > 0 && <p>{copy.replacedDone}</p>}
-      {result.version && <p>{copy.engineVersion}: {normalizeDisplayText(result.version)}</p>}
-      <p>{result.mode === 'attached' ? copy.attached : copy.managed}</p>
-      <p>{copy.limits}</p>
-      {result.checks.length > 0 && <details><summary>{copy.details}</summary><ul className="mt-1 list-disc pl-5">{result.checks.map((check, index) => <li key={index}>{normalizeDisplayText(check)}</li>)}</ul></details>}
+      <div className="runtime-auto-banner">
+        <p>{copy.saved}</p>
+        {joined && <p>{copy.savedVersion}</p>}
+        {(result.replaced?.length ?? 0) > 0 && <p>{copy.replacedDone}</p>}
+        {result.version && <p>{`${copy.engineVersion}: ${normalizeDisplayText(result.version)}`}</p>}
+        <p>{result.mode === 'attached' ? copy.attached : copy.managed}</p>
+        <p>{copy.limits}</p>
+        {result.checks.length > 0 && <details><summary>{copy.details}</summary><ul className="mt-1 list-disc pl-5">{result.checks.map((check, index) => <li key={index}>{normalizeDisplayText(check)}</li>)}</ul></details>}
+      </div>
     </FeedbackBanner>}
   </section>;
 }

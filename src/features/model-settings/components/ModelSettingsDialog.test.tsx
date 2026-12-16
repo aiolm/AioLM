@@ -360,7 +360,8 @@ describe('context size bounds', () => {
     mount({ initialSection: 'tuning' });
     await waitFor(() => expect(numeric('ctx_size')).toBeInTheDocument());
     fireEvent.change(numeric('ctx_size'), { target: { value: '256' } });
-    await waitFor(() => expect(screen.getByText('Correct invalid fields before applying. (Context size)')).toBeVisible());
+    await waitFor(() => expect(screen.getByText('Correct invalid fields before applying.')).toBeVisible());
+    expect(within(screen.getByText('Correct invalid fields before applying.').closest('.app-feedback')!).getByText('Context size')).toBeVisible();
     expect(screen.queryByText(/ctx_size/)).not.toBeInTheDocument();
   });
 
@@ -390,12 +391,14 @@ describe('context size bounds', () => {
     });
     mount({ initialSection: 'model', initialConfig: { ...cfg, active_model: 'models/mystery.bin' } }, 'ko');
     expect((await screen.findAllByText(/형식 미확인/)).length).toBeGreaterThan(0);
-    expect(screen.getByText(/형식 미확인 · 텍스트, 이미지, depth, constructor · —/)).toBeVisible();
+    expect(screen.getByText('텍스트, 이미지, depth, constructor')).toBeVisible();
+    expect(screen.getByText('—')).toBeVisible();
     expect(screen.queryByText('unknown', { exact: true })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '실행 옵션 조정' }));
     await waitFor(() => expect(numeric('ctx_size')).toBeInTheDocument());
     fireEvent.change(numeric('ctx_size'), { target: { value: '256' } });
-    await waitFor(() => expect(screen.getByText('잘못 입력된 항목을 수정한 뒤 적용하세요. (컨텍스트 크기)')).toBeVisible());
+    await waitFor(() => expect(screen.getByText('잘못 입력된 항목을 수정한 뒤 적용하세요.')).toBeVisible());
+    expect(within(screen.getByText('잘못 입력된 항목을 수정한 뒤 적용하세요.').closest('.app-feedback')!).getByText('컨텍스트 크기')).toBeVisible();
   });
 
   it('accepts a context past what the model states it was trained for, as rope scaling extends it', async () => {

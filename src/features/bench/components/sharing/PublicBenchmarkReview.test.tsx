@@ -87,8 +87,10 @@ describe('public benchmark review', () => {
     expect(summary).toHaveTextContent('example/model');
     expect(summary).toHaveTextContent('a'.repeat(40));
     expect(summary).toHaveTextContent('A source revision is not a weight SHA-256');
-    expect(summary).toHaveTextContent('Launch · batch0 count');
-    expect(summary).toHaveTextContent('Launch · serve / cachefalse');
+    expect(summary).toHaveTextContent('Launch batch');
+    expect(summary).toHaveTextContent('0 count');
+    expect(summary).toHaveTextContent('Launch serve / cache');
+    expect(summary).toHaveTextContent('false');
   });
 
   it('keeps zero output throughput distinct from unavailable timing and token observations', () => {

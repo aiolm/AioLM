@@ -24,7 +24,7 @@ interface ChatComposerPaletteProps {
   listboxId: string;
   label: string;
   heading?: string | null;
-  headingMeta?: string | null;
+  headingMeta?: string | string[] | null;
   notice?: ComposerPaletteNotice | null;
   items: ComposerPaletteItem[];
   highlightedIndex: number;
@@ -70,13 +70,21 @@ export default function ChatComposerPalette({
       {(heading || headingMeta) && (
         <div className="chat-cli-heading">
           {heading && <span className="chat-cli-heading-title">{heading}</span>}
-          {headingMeta && <span className="chat-cli-heading-meta">{headingMeta}</span>}
+          {headingMeta && (
+            <div className="chat-cli-heading-meta">
+              {(Array.isArray(headingMeta) ? headingMeta : [headingMeta]).map((meta, index) => (
+                <span key={index} className="chat-cli-heading-meta-item">{meta}</span>
+              ))}
+            </div>
+          )}
         </div>
       )}
       {notice && (
-        <p className={`chat-cli-note chat-cli-note--${notice.tone}`} role={notice.tone === "error" ? "alert" : "status"}>
-          {normalizeDisplayText(notice.text)}
-        </p>
+        <div className={`chat-cli-note chat-cli-note--${notice.tone}`} role={notice.tone === "error" ? "alert" : "status"}>
+          {normalizeDisplayText(notice.text).split("\n").map((line, index) => (
+            <p key={index} className="chat-cli-note-line">{line}</p>
+          ))}
+        </div>
       )}
       <ul
         ref={listRef}
@@ -127,10 +135,10 @@ export default function ChatComposerPalette({
                     {item.stateMarker}
                   </span>
                 )}
-                <span id={`${optionId}-token`} className="chat-cli-token">{normalizeDisplayText(item.token)}</span>
+                <span id={`${optionId}-token`} className="chat-cli-token" title={normalizeDisplayText(item.token)}>{normalizeDisplayText(item.token)}</span>
               </span>
               {item.description && (
-                <span id={`${optionId}-desc`} className="chat-cli-desc">{normalizeDisplayText(item.description)}</span>
+                <span id={`${optionId}-desc`} className="chat-cli-desc" title={normalizeDisplayText(item.description)}>{normalizeDisplayText(item.description)}</span>
               )}
             </li>
           );

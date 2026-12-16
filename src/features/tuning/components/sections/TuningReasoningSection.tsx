@@ -1,5 +1,5 @@
 import type { AppConfig } from "@/shared/api/types";
-import { CustomSelect } from "@/shared/components/controls/CustomSelect";
+import { CustomSelect, type CustomSelectOption } from "@/shared/components/controls/CustomSelect";
 import type { UnifiedKey, TranslationVars } from "@/shared/i18n/i18nUnified";
 import NumericFieldGrid from "../fields/NumericFieldGrid";
 import TuningDefaultField, { TuningDefaultsContext } from "../fields/TuningDefaultField";
@@ -28,7 +28,7 @@ interface Props {
   onReasoningBudgetMessageCommit: (value: string) => void;
 }
 
-function optionsWithCurrentValue(current: string, options: { value: string; label: string }[]) {
+function optionsWithCurrentValue(current: string, options: CustomSelectOption[]): CustomSelectOption[] {
   return options.some((option) => option.value === current)
     ? options
     : [{ value: current, label: current }, ...options];
@@ -128,7 +128,7 @@ export default function TuningReasoningSection({
                 ariaDescribedBy={`${id}-reasoning-preserve-hint`}
                 value={cfg.reasoning_preserve}
                 options={optionsWithCurrentValue(cfg.reasoning_preserve, [
-                  { value: "auto", label: cfg.reasoning_preserve === 'auto' ? preserveDefault : `${t("ui.templateDefault")} · ${preserveDefault}` },
+                  { value: "auto", label: t("ui.templateDefault"), description: preserveDefault },
                   { value: "on", label: "on" },
                   { value: "off", label: "off" },
                 ])}
@@ -161,7 +161,7 @@ export default function TuningReasoningSection({
                   ariaDescribedBy={`${id}-reasoning-effort-hint`}
                   value={cfg.reasoning_effort}
                   options={optionsWithCurrentValue(cfg.reasoning_effort, [
-                    { value: "default", label: cfg.reasoning_effort === 'default' ? effortDefault : `default · ${effortDefault}` },
+                    { value: "default", label: "default", description: effortDefault },
                     { value: "none", label: "none" },
                     { value: "minimal", label: "minimal" },
                     { value: "low", label: "low" },

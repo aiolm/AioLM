@@ -10,6 +10,7 @@ import {
 import { isNativeRuntimeAvailable } from '@/shared/api/transport.ts';
 import { getTaskSnapshot } from '@/shared/state/taskRegistry.ts';
 import FeedbackBanner from '@/shared/components/feedback/FeedbackBanner.tsx';
+import Badge from '@/shared/components/display/Badge.tsx';
 import StableLabel from '@/shared/components/display/StableLabel.tsx';
 import { benchmarkManagementError, benchmarkRecoveryError } from '../../lib/sharing/benchmarkSharingActionError';
 
@@ -164,7 +165,12 @@ export function BenchmarkOwnedList({ busy, copy, revision = 0 }: { busy: boolean
   if (!started && !loading && !error) return null;
   return (
     <details className="app-card app-card--flush performance-card performance-details" open={expanded} onToggle={(event) => setExpanded(event.currentTarget.open)}>
-      <summary>{copy.ownedListTitle}{items.length > 0 ? ` · ${items.length}${cursor ? '+' : ''}` : ''}</summary>
+      <summary>
+        <span className="performance-owned-summary-title">
+          <span>{copy.ownedListTitle}</span>
+          {items.length > 0 && <Badge tone="neutral">{`${items.length}${cursor ? '+' : ''}`}</Badge>}
+        </span>
+      </summary>
       <div className="performance-details-body">
       <p>{copy.ownedListHint}</p>
       {/* The keep-private warning sits outside the restore disclosure so it stays
@@ -174,8 +180,9 @@ export function BenchmarkOwnedList({ busy, copy, revision = 0 }: { busy: boolean
         <ul className="performance-owned-list">
           {items.map((entry) => (
             <li key={entry.submission_id}>
-              <span>
-                {itemLabel(copy.ownedItemTitle, entry.created_at_ms)} · {displayHost(entry.destination)}
+              <span className="performance-owned-meta">
+                <span className="performance-owned-title">{itemLabel(copy.ownedItemTitle, entry.created_at_ms)}</span>
+                <span className="performance-owned-host">{displayHost(entry.destination)}</span>
               </span>
               <span className="performance-owned-actions">
                 <button type="button" className="app-button app-button--ghost app-button--sm" disabled={busy || working !== null || importing} data-icon="open" onClick={() => void manage(entry.submission_id)}><StableLabel value={opening === entry.submission_id ? copy.managementOpening : copy.openManagement} labels={[copy.managementOpening, copy.openManagement]} /></button>

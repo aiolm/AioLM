@@ -152,7 +152,7 @@ export function useProviderCommandTools({
           const review = maskImportReview(result, effective.schema, values, liveEntrySecrets(), effective.entry);
           setError('');
           setImportReview(
-            [[...review.managed, ...review.unrecognized].join(' '), keptSecretsNotice(kept)].filter(Boolean).join(' · '),
+            [[...review.managed, ...review.unrecognized].join(' '), keptSecretsNotice(kept)].filter(Boolean).join('\n'),
           );
           onChange({ provider_options: { ...cfg.provider_options, [provider]: next } });
         })

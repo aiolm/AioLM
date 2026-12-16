@@ -14,7 +14,7 @@
 .tuning-option-note { margin-top: 2px; color: var(--ui-muted); font-size: var(--ui-text-support); line-height: 1.6; }
 .tuning-option-inactive-note { margin: 2px 0 0; color: var(--ui-muted); font-size: var(--ui-text-support); line-height: 1.45; }
 .tuning-option-flag { flex: 0 1 auto; min-width: 0; max-width: 100%; }
-.tuning-option-summary .option-default-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; margin-inline-end: auto; }
+.tuning-option-summary .option-default-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-inline-end: auto; }
 .tuning-default-note { margin-inline-start: 4px; color: var(--ui-muted); }
 /* Inline reference links use the shared link language (accent + underline),
    so they never read as plain muted text. */
@@ -23,6 +23,7 @@ a.tuning-default-note:hover { text-decoration-thickness: 2px; }
 .tuning-default-active { margin-inline-start: 4px; color: var(--tone-success-ink); }
 .tuning-option-metadata code, .option-default-value code { font-size: inherit; white-space: normal; overflow-wrap: anywhere; }
 .option-default-value { display: block; font-size: var(--ui-text-support); line-height: 1.45; color: var(--ui-muted); }
+.option-default-automatic { display: block; flex-basis: 100%; margin-top: 2px; }
 .option-default-source { display: inline; margin-inline-start: 8px; font-size: var(--ui-text-support); }
 .option-default-value > code { color: var(--ui-ink); font-family: inherit; font-variant-numeric: tabular-nums; }
 .tuning-section { min-width: 0; container: fields / inline-size; }

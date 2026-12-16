@@ -191,6 +191,19 @@
 }
 
 /* The startup setup sits under the switch description it belongs to. */
+.settings-auto-start-target {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.settings-auto-start-line {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .settings-auto-start .settings-copy > .settings-actions,
 .settings-auto-start .settings-copy > .app-feedback {
   margin-top: 10px;

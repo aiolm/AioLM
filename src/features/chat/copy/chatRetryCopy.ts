@@ -62,35 +62,35 @@ export const chatRetryCopy: Record<Locale, Record<ChatRetryUnavailableReason, st
 
 /**
  * Why a reply whose request offered MCP tools cannot be retried yet, and the action
- * that rediscovers them. `{tools}` lists the server and tool names.
+ * that rediscovers them. Offered server and tool names render as a separate list.
  */
 export const chatRetryToolsCopy: Record<Locale, Record<RetryToolsState | 'reload', string>> = {
   en: {
-    load: 'Retry needs the MCP tools offered with this reply ({tools}), and they are not loaded. Reload them to restore that selection; every tool call still asks for approval.',
-    select: 'Retry needs the MCP tools offered with this reply ({tools}), and they are not selected. Reload them to restore that selection; every tool call still asks for approval.',
-    removed: 'Retry is unavailable: MCP tools offered with this reply ({tools}) are no longer offered; the server was removed or disabled, or no longer lists them. Enable them in MCP settings and reload, or send the message again to continue without them.',
-    changed: 'Retry is unavailable: MCP tools offered with this reply ({tools}) changed since then, so Retry would not send the same request. Send the message again to use the current tools.',
+    load: 'Retry needs the MCP tools offered with this reply, and they are not loaded. Reload them to restore that selection; every tool call still asks for approval.',
+    select: 'Retry needs the MCP tools offered with this reply, and they are not selected. Reload them to restore that selection; every tool call still asks for approval.',
+    removed: 'Retry is unavailable: the MCP tools offered with this reply are no longer offered; the server was removed or disabled, or no longer lists them. Enable them in MCP settings and reload, or send the message again to continue without them.',
+    changed: 'Retry is unavailable: the MCP tools offered with this reply changed since then, so Retry would not send the same request. Send the message again to use the current tools.',
     reload: 'Reload MCP tools for Retry',
   },
   ko: {
-    load: '재시도하려면 이 응답에 제공된 MCP 도구({tools})가 필요하지만 불러오지 않았습니다. 다시 불러와 그 선택을 복원하세요. 도구 호출은 매번 승인을 요청합니다.',
-    select: '재시도하려면 이 응답에 제공된 MCP 도구({tools})가 필요하지만 선택되어 있지 않습니다. 다시 불러와 그 선택을 복원하세요. 도구 호출은 매번 승인을 요청합니다.',
-    removed: '재시도할 수 없습니다: 이 응답에 제공된 MCP 도구({tools})를 더 이상 사용할 수 없습니다. 서버가 제거되거나 비활성화되었거나 더 이상 해당 도구를 제공하지 않습니다. MCP 설정에서 활성화한 뒤 다시 불러오거나, 도구 없이 계속하려면 메시지를 다시 보내세요.',
-    changed: '재시도할 수 없습니다: 이 응답에 제공된 MCP 도구({tools})가 그 뒤 변경되어 재시도해도 같은 요청을 보낼 수 없습니다. 현재 도구를 사용하려면 메시지를 다시 보내세요.',
+    load: '재시도하려면 이 응답에 제공된 MCP 도구가 필요하지만 불러오지 않았습니다. 다시 불러와 그 선택을 복원하세요. 도구 호출은 매번 승인을 요청합니다.',
+    select: '재시도하려면 이 응답에 제공된 MCP 도구가 필요하지만 선택되어 있지 않습니다. 다시 불러와 그 선택을 복원하세요. 도구 호출은 매번 승인을 요청합니다.',
+    removed: '재시도할 수 없습니다: 이 응답에 제공된 MCP 도구를 더 이상 사용할 수 없습니다. 서버가 제거되거나 비활성화되었거나 더 이상 해당 도구를 제공하지 않습니다. MCP 설정에서 활성화한 뒤 다시 불러오거나, 도구 없이 계속하려면 메시지를 다시 보내세요.',
+    changed: '재시도할 수 없습니다: 이 응답에 제공된 MCP 도구가 그 뒤 변경되어 재시도해도 같은 요청을 보낼 수 없습니다. 현재 도구를 사용하려면 메시지를 다시 보내세요.',
     reload: '재시도용 MCP 도구 다시 불러오기',
   },
   ja: {
-    load: '再試行にはこの応答に提供されたMCPツール（{tools}）が必要ですが、読み込まれていません。再読み込みしてその選択を復元してください。ツール呼び出しは毎回承認を求めます。',
-    select: '再試行にはこの応答に提供されたMCPツール（{tools}）が必要ですが、選択されていません。再読み込みしてその選択を復元してください。ツール呼び出しは毎回承認を求めます。',
-    removed: '再試行できません: この応答に提供されたMCPツール（{tools}）は利用できなくなりました。サーバーが削除または無効化されたか、ツールが提供されなくなりました。MCP設定で有効にして再読み込みするか、ツールなしで続けるにはメッセージを再送信してください。',
-    changed: '再試行できません: この応答に提供されたMCPツール（{tools}）がその後変更されたため、再試行しても同じリクエストを送信できません。現在のツールを使うにはメッセージを再送信してください。',
+    load: '再試行にはこの応答に提供されたMCPツールが必要ですが、読み込まれていません。再読み込みしてその選択を復元してください。ツール呼び出しは毎回承認を求めます。',
+    select: '再試行にはこの応答に提供されたMCPツールが必要ですが、選択されていません。再読み込みしてその選択を復元してください。ツール呼び出しは毎回承認を求めます。',
+    removed: '再試行できません: この応答に提供されたMCPツールは利用できなくなりました。サーバーが削除または無効化されたか、ツールが提供されなくなりました。MCP設定で有効にして再読み込みするか、ツールなしで続けるにはメッセージを再送信してください。',
+    changed: '再試行できません: この応答に提供されたMCPツールがその後変更されたため、再試行しても同じリクエストを送信できません。現在のツールを使うにはメッセージを再送信してください。',
     reload: '再試行用にMCPツールを再読み込み',
   },
   zh: {
-    load: '重试需要此回复所提供的 MCP 工具（{tools}），但尚未加载。请重新加载以恢复该选择；每次工具调用仍需批准。',
-    select: '重试需要此回复所提供的 MCP 工具（{tools}），但未被选中。请重新加载以恢复该选择；每次工具调用仍需批准。',
-    removed: '无法重试：此回复所提供的 MCP 工具（{tools}）已不可用；服务器已被移除或停用，或不再提供这些工具。请在 MCP 设置中启用后重新加载，或重新发送消息以在没有这些工具的情况下继续。',
-    changed: '无法重试：此回复所提供的 MCP 工具（{tools}）此后已更改，重试将无法发送相同的请求。请重新发送消息以使用当前工具。',
+    load: '重试需要此回复所提供的 MCP 工具，但尚未加载。请重新加载以恢复该选择；每次工具调用仍需批准。',
+    select: '重试需要此回复所提供的 MCP 工具，但未被选中。请重新加载以恢复该选择；每次工具调用仍需批准。',
+    removed: '无法重试：此回复所提供的 MCP 工具已不可用；服务器已被移除或停用，或不再提供这些工具。请在 MCP 设置中启用后重新加载，或重新发送消息以在没有这些工具的情况下继续。',
+    changed: '无法重试：此回复所提供的 MCP 工具此后已更改，重试将无法发送相同的请求。请重新发送消息以使用当前工具。',
     reload: '为重试重新加载 MCP 工具',
   },
 };

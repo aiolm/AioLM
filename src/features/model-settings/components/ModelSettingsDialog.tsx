@@ -69,7 +69,7 @@ export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
     <OverlayContainerContext.Provider value={overlay}>
       <div className="model-settings-shell">
       <div className="model-settings-main" ref={scroller} onFocus={onDialogFocus}>
-        <header className="model-settings-header"><div className="model-settings-heading"><span className="app-eyebrow">{targetLabel}{stateText ? ` · ${stateText}` : ''}</span><h2 id={`${id}-title`} ref={heading} tabIndex={-1}>{copy.title}</h2>{(step === 'model' || step === 'options') && <p className="model-settings-target" title={cfg.active_model ? normalizeDisplayPath(cfg.active_model) : undefined}><ModelIcon model={cfg.active_model} /><span><ModelName model={cfg.active_model} empty={copy.model} /></span></p>}{(step === 'model' || step === 'options') && <ModelBadges mode="detail" model={cfg.active_model} localPath={selected?.artifact && selected.artifact.format !== 'gguf' ? undefined : (cfg.active_model || undefined)} metadata={selectedMetadata} artifact={selected?.artifact} />}</div>
+        <header className="model-settings-header"><div className="model-settings-heading"><div className="app-eyebrow model-settings-eyebrow"><span>{targetLabel}</span>{stateText && <span className="model-settings-eyebrow-state">{stateText}</span>}</div><h2 id={`${id}-title`} ref={heading} tabIndex={-1}>{copy.title}</h2>{(step === 'model' || step === 'options') && <p className="model-settings-target" title={cfg.active_model ? normalizeDisplayPath(cfg.active_model) : undefined}><ModelIcon model={cfg.active_model} /><span><ModelName model={cfg.active_model} empty={copy.model} /></span></p>}{(step === 'model' || step === 'options') && <ModelBadges mode="detail" model={cfg.active_model} localPath={selected?.artifact && selected.artifact.format !== 'gguf' ? undefined : (cfg.active_model || undefined)} metadata={selectedMetadata} artifact={selected?.artifact} />}</div>
           <button type="button" className="app-icon-button" aria-label={copy.close} disabled={disabled && !closingStart} onClick={closeEditor}><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 3 9 9M9 3 3 9" /></svg></button>
         </header>
         <div inert={!!pending || !!confirmIntent || disabled}><SettingsFlowNav step={step} runtime={runtimeSelection ? <RuntimeSelectionLabel config={cfg} /> : flowCopy.choose} profile={profileDisplayName(profiles.selected, locale)} model={cfg.active_model ? modelDisplayName(cfg.active_model) : ''} canProfile={canProfile} canModel={canModel} canOptions={canOptions} disabled={disabled || profileDirty} onSelect={navigateStep} /></div>
@@ -121,16 +121,32 @@ export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
               <ProgressBar label={`${targetLabel} · ${modelDisplayName(cfg.active_model)}: ${launchStage}`} />
             </div>}
             {providerOptionsPending && <p className="app-section-hint" role="status">{copy.checkingOptions}</p>}
-            <div className="model-settings-notices">{profileInUse && <FeedbackBanner tone="info">{copy.profileInUse}</FeedbackBanner>}{profileDirty && <FeedbackBanner tone="warning">{copy.profilePending}</FeedbackBanner>}{pathPending && <FeedbackBanner tone="warning">{copy.pathPending}</FeedbackBanner>}{error && <LaunchFailureNotice text={error} locale={locale} />}{invalid.size > 0 && <FeedbackBanner tone="error">{copy.invalid} ({[...invalid].map(key => {
-              if (key === 'provider-options') return profileFieldLabel('provider_options', locale);
-              if (key === 'gpu_tensor_split') return profileFieldLabel('tensor_split', locale);
-              if (key.startsWith('provider:') || key.startsWith('schema:')) {
-                const rawKey = key.replace(/^(?:provider|schema):/, '');
-                return runtimeSchema.view?.schema.options.find(option => option.key === rawKey)?.spellings[0]?.flag ?? rawKey;
-              }
-              return key.startsWith('-') ? key : profileFieldLabel(key, locale);
-            }).join(', ')})</FeedbackBanner>}{incomplete && <FeedbackBanner tone="error">{selected?.shards ? t('ui.modelShardsMissing', { count: selected.shards.missing.length, total: selected.shards.total }) : providerCopy[locale].files}</FeedbackBanner>}
-              {compatibilityBlocked && <FeedbackBanner tone="error">{providerCopy[locale].compatibility}: {[...(compatibility?.reasons.map(reason => reason.detail) ?? []), ...(compatibility?.readiness ?? [])].join('; ') || (compatibility?.status === 'unknown' ? copy.unverifiedModel : copy.unavailable)}</FeedbackBanner>}
+            <div className="model-settings-notices">{profileInUse && <FeedbackBanner tone="info">{copy.profileInUse}</FeedbackBanner>}{profileDirty && <FeedbackBanner tone="warning">{copy.profilePending}</FeedbackBanner>}{pathPending && <FeedbackBanner tone="warning">{copy.pathPending}</FeedbackBanner>}{error && <LaunchFailureNotice text={error} locale={locale} />}{invalid.size > 0 && (
+              <FeedbackBanner tone="error" title={copy.invalid}>
+                <ul className="model-settings-notice-list">
+                  {[...invalid].map(key => {
+                    const label = key === 'provider-options' ? profileFieldLabel('provider_options', locale)
+                      : key === 'gpu_tensor_split' ? profileFieldLabel('tensor_split', locale)
+                        : (key.startsWith('provider:') || key.startsWith('schema:'))
+                          ? (runtimeSchema.view?.schema.options.find(option => option.key === key.replace(/^(?:provider|schema):/, ''))?.spellings[0]?.flag ?? key.replace(/^(?:provider|schema):/, ''))
+                          : (key.startsWith('-') ? key : profileFieldLabel(key, locale));
+                    return <li key={key}>{label}</li>;
+                  })}
+                </ul>
+              </FeedbackBanner>
+            )}{incomplete && <FeedbackBanner tone="error">{selected?.shards ? t('ui.modelShardsMissing', { count: selected.shards.missing.length, total: selected.shards.total }) : providerCopy[locale].files}</FeedbackBanner>}
+              {compatibilityBlocked && (() => {
+                const details = [...(compatibility?.reasons.map(reason => reason.detail) ?? []), ...(compatibility?.readiness ?? [])];
+                return (
+                  <FeedbackBanner tone="error" title={providerCopy[locale].compatibility}>
+                    {details.length > 0 ? (
+                      <ul className="model-settings-notice-list">
+                        {details.map((detail, index) => <li key={index}>{detail}</li>)}
+                      </ul>
+                    ) : (compatibility?.status === 'unknown' ? copy.unverifiedModel : copy.unavailable)}
+                  </FeedbackBanner>
+                );
+              })()}
               {(step === 'model' || step === 'options') && !benchmark && !live && setupGaps.length > 0 && <FeedbackBanner tone="warning" title={executionCopy.blockedTitle}><ul className="model-settings-blocked" aria-label={executionCopy.blockedTitle}>
                 {setupGaps.map(gap => <li key={gap}><span>{runSetupGapMessage(gap, locale)}</span>
                   {gap === 'runtimeMissing' && onManageRuntimes && <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="settings" onClick={manageRuntimes}>{executionCopy.manageRuntime}</button>}

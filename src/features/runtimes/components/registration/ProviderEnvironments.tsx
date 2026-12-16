@@ -1,5 +1,5 @@
 import { runtimeAdapterCopy } from '../../copy/runtimeAdapterCopy';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react';
 import * as api from '@/shared/api';
 import { useI18n } from '@/shared/i18n/i18n';
 import { providerCopy } from '@/shared/i18n/copy/providerCopy';
@@ -12,7 +12,7 @@ import { providerDisplayName, isExternalProvider } from '@/shared/api/providers'
 import { notifyRuntimeInventoryChanged, useRuntimeInventoryRevision } from '@/shared/runtime/runtimeInventoryEvents';
 import { buildPhaseLabelKey } from '@/shared/runtime/runtimeUtils';
 import { adapterCatalogCopy } from '../../copy/adapterCatalogCopy';
-import { runtimeInstanceLabel } from '@/shared/i18n/copy/runtimeInstanceCopy';
+import { runtimeInstanceParts } from '@/shared/i18n/copy/runtimeInstanceCopy';
 import ConfirmDialog from '@/shared/components/feedback/ConfirmDialog';
 import { providerRuntimeReferences } from '../../lib/runtimeReferences';
 import { RuntimeRemovalTargets } from '../RuntimeRemovalNotice';
@@ -111,12 +111,20 @@ export default function ProviderEnvironments({ active, provider: selectedProvide
   const runPortableExport = (providerId: api.ProviderId, runtimeId: string, label: string) =>
     void run(label, async () => {
       const info = await api.providerPortableExport(providerId, runtimeId);
-      setResult(`${t('ui.exportProviderRuntimeBundle')} · ${info.wheels}: ${info.path} · SHA-256 ${info.archive_sha256}`);
+      setResult([
+        t('ui.exportProviderRuntimeBundle'),
+        `${info.path} (${info.wheels})`,
+        `SHA-256: ${info.archive_sha256}`,
+      ].join('\n'));
     }, { cancellable: true });
   const runPortableImport = (label: string) =>
     void run(label, async () => {
       const imported = await api.providerPortableImport();
-      setResult(`${t('ui.importProviderRuntimeBundle')} · ${providerDisplayName(imported.provider)} · ${imported.id}`);
+      setResult([
+        t('ui.importProviderRuntimeBundle'),
+        providerDisplayName(imported.provider),
+        imported.id,
+      ].join('\n'));
     }, { cancellable: true, inventory: true });
   const removeRuntime = async (runtime: api.RuntimeInstance) => {
     if (removalLock.current || !removalAllowed) return;
@@ -151,9 +159,17 @@ export default function ProviderEnvironments({ active, provider: selectedProvide
       return <div key={provider.id} className="provider-env__provider">
       <div className="provider-env__provider-header">
         <div className="provider-env__identity">
-          <h4 className="provider-env__name">{name} · {provider.managed_variant ?? provider.server}</h4>
+          <h4 className="provider-env__name">
+            <span>{name}</span>{' '}
+            <span className="provider-env__variant">{provider.managed_variant ?? provider.server}</span>
+          </h4>
           {provider.availability.supported && provider.availability.detail && <p className="app-section-hint">{provider.availability.detail}</p>}
-          {!provider.availability.supported && <p className="provider-env__unsupported">{copy.unsupported} {provider.availability.detail}</p>}
+          {!provider.availability.supported && (
+            <p className="provider-env__unsupported">
+              <span>{copy.unsupported}</span>
+              {provider.availability.detail && <span className="provider-env__unsupported-detail">{provider.availability.detail}</span>}
+            </p>
+          )}
           {external && <p className="app-section-hint">{runtimeAdapterCopy[locale].capabilities}</p>}
         </div>
         {!external && <div className="app-page-actions">
@@ -173,17 +189,33 @@ export default function ProviderEnvironments({ active, provider: selectedProvide
         </details>
       </>}
       <div className="provider-runtime-list" role="group" aria-label={`${name} · ${copy.runtime}`}>
-      {providerRuntimes.map(runtime => <div key={runtime.id} className="app-list-row provider-runtime-row">
-        <span className="provider-runtime-row__identity">
-          <strong>{runtimeInstanceLabel(runtime, locale)}</strong>
-          <Badge tone={runtime.available ? 'info' : 'warning'}>{runtime.available ? (external ? adapterCatalogCopy[locale].runtimeFound : copy.ready) : copy.notReady}</Badge>
-          {runtime.problems.length > 0 && <small>{runtime.problems.join('; ')}</small>}
-        </span>
-        <div className="app-page-actions">
-          {!external && <button type="button" className="app-button app-button--secondary app-button--sm" disabled={busy || blocked} title={lockReason} onClick={() => runPortableExport(provider.id, runtime.id, `${provider.engine} · ${t('ui.exportProviderRuntimeBundle')}`)}>{t('ui.exportProviderRuntimeBundle')}</button>}
-          <button type="button" className="app-button app-button--ghost app-button--danger app-button--sm" disabled={!removalAllowed} title={removalLockReason} onClick={() => requestRemoval(runtime)}>{copy.remove}</button>
-        </div>
-      </div>)}
+      {providerRuntimes.map(runtime => {
+        const parts = runtimeInstanceParts(runtime, locale);
+        return (
+          <div key={runtime.id} className="app-list-row provider-runtime-row">
+            <span className="provider-runtime-row__identity">
+              <span className="provider-runtime-row__name">
+                <strong>{parts.lines[0]}</strong>
+                {parts.lines.slice(1).map((line, index) => (
+                  <Fragment key={index}>{' '}<small className="provider-runtime-row__sub">{line}</small></Fragment>
+                ))}
+              </span>
+              <Badge tone={runtime.available ? 'info' : 'warning'}>{runtime.available ? (external ? adapterCatalogCopy[locale].runtimeFound : copy.ready) : copy.notReady}</Badge>
+              {runtime.problems.length > 0 && (
+                <ul className="provider-runtime-row__problems">
+                  {runtime.problems.map((problem, index) => (
+                    <li key={index}>{problem}</li>
+                  ))}
+                </ul>
+              )}
+            </span>
+            <div className="app-page-actions">
+              {!external && <button type="button" className="app-button app-button--secondary app-button--sm" disabled={busy || blocked} title={lockReason} onClick={() => runPortableExport(provider.id, runtime.id, `${provider.engine} · ${t('ui.exportProviderRuntimeBundle')}`)}>{t('ui.exportProviderRuntimeBundle')}</button>}
+              <button type="button" className="app-button app-button--ghost app-button--danger app-button--sm" disabled={!removalAllowed} title={removalLockReason} onClick={() => requestRemoval(runtime)}>{copy.remove}</button>
+            </div>
+          </div>
+        );
+      })}
       {providerRuntimes.length === 0 && <p className="app-section-hint">{copy.noRuntimes}</p>}
       </div>
     </div>;
@@ -193,7 +225,13 @@ export default function ProviderEnvironments({ active, provider: selectedProvide
     </div>}
     {(cancellable || progress || result) && <div className="provider-env__status">
       {progress && <pre role="status" className="provider-env__progress">{progress}</pre>}
-      {result && <p role="status" data-testid="portable-result" className="provider-env__result">{result}</p>}
+      {result && (
+        <div role="status" data-testid="portable-result" className="provider-env__result">
+          {result.split('\n').map((line, index) => (
+            <p key={index} className="m-0">{line}</p>
+          ))}
+        </div>
+      )}
       {cancellable && <LocalTaskCancelButton taskId={TASK_ID} onClick={() => void cancelOperation()} className="app-button app-button--danger">{t('common.cancel')}</LocalTaskCancelButton>}
     </div>}
     {error && <FeedbackBanner tone="error">{error}</FeedbackBanner>}
@@ -201,7 +239,12 @@ export default function ProviderEnvironments({ active, provider: selectedProvide
       busy={removing !== null} confirmDisabled={!removalAllowed && removing === null} onConfirm={() => { if (pendingRemoval) void removeRuntime(pendingRemoval); }}
       onCancel={() => { if (removing === null) setPendingRemoval(null); }}
       description={pendingRemoval ? <div className="runtime-removal-notice">
-        <p>{normalizeDisplayText(`${providerDisplayName(pendingRemoval.provider)} · ${runtimeInstanceLabel(pendingRemoval, locale)}`)}</p>
+        <div className="runtime-removal-notice__target">
+          <p><strong>{normalizeDisplayText(providerDisplayName(pendingRemoval.provider))}</strong></p>
+          {runtimeInstanceParts(pendingRemoval, locale).lines.map((line, index) => (
+            <p key={index}>{normalizeDisplayText(line)}</p>
+          ))}
+        </div>
         <p>{pendingRemoval.installation === 'managed' ? removalCopy.removeManaged : removalCopy.removeExternal}</p>
         <p className="app-section-hint">{removalCopy.removeSavedSelections}</p>
         {removalReferences.length > 0 && <>

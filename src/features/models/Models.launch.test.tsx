@@ -216,8 +216,12 @@ describe('model library status explanations', () => {
       model_mb: 0, context_mb: 0, kv_mb: 0, projector_mb: 0, adapters_mb: 0, total_mb: 0, source: 'metadata',
     }, lifecycle: { parallel: 0, sleep_idle_seconds: -1, request_timeout_seconds: 60, auto_unload_due: false, active_requests: 0, idle_seconds: 0 } };
     render(<I18nProvider initialLocale="ko"><ModelsPanel store={store} /></I18nProvider>);
-    expect(screen.getByText(/예상 메모리: 0.*모델 정보 기준 추정/)).toBeVisible();
+    expect(screen.getByText('예상 메모리: 0 B')).toBeVisible();
+    expect(screen.getByText('모델 0 B')).toBeVisible();
+    expect(screen.getByText('KV 0 B')).toBeVisible();
+    expect(screen.getByText('모델 정보 기준 추정')).toBeVisible();
     expect(screen.queryByText('메모리 예상값을 확인할 수 없습니다.')).toBeNull();
-    expect(screen.getByText(/슬롯: 자동 · 유휴 절전: 사용 안 함/)).toBeVisible();
+    expect(screen.getByText('슬롯: 자동')).toBeVisible();
+    expect(screen.getByText('유휴 절전: 사용 안 함')).toBeVisible();
   });
 });

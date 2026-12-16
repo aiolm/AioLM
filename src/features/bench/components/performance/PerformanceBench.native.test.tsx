@@ -83,7 +83,7 @@ describe('native benchmark history UI', () => {
     expect(option).not.toHaveTextContent('a'.repeat(40));
     fireEvent.click(option);
     expect(screen.getByRole('combobox', { name: 'Result history' })).toHaveTextContent('Frozen snapshot model');
-    expect(await screen.findByText('Frozen snapshot model', { exact: true })).toBeVisible();
+    expect(await screen.findByText('Frozen snapshot model', { selector: '.performance-result-model' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Export result' }));
     await screen.findByText('File saved.');
     expect(exportBenchmarkResults).toHaveBeenCalledExactlyOnceWith([saved], 'selected', 'xlsx', 'en');

@@ -120,7 +120,7 @@ describe('pre-load resource estimates', () => {
       ram_offload_bytes: 20 * GiB, ssd_offload_bytes: 2 * GiB, disk_bytes: 30 * GiB, model_bytes: 29 * GiB, notes: ['approximate', 'disk_offload'] });
     render(panel());
     await waitFor(() => expect(screen.getByTestId('resource-disk')).toHaveTextContent('2.00 GiB'));
-    expect(screen.getByText('Estimate details')).toHaveTextContent('Exceeds VRAM and RAM capacity');
+    expect(screen.getByText('Exceeds VRAM and RAM capacity')).toBeVisible();
     fireEvent.click(screen.getByText('Estimate details'));
     expect(screen.getByTestId('resource-files')).toHaveTextContent('30.00 GiB');
     expect(within(details()).getByText('Stored model files')).toBeVisible();
@@ -145,7 +145,7 @@ describe('pre-load resource estimates', () => {
     vi.mocked(api.estimateModelResources).mockResolvedValue({ ...estimate, required_vram_bytes: 12 * GiB, vram_bytes: 8 * GiB,
       ram_offload_bytes: 6 * GiB, notes: ['approximate', 'placement_adjustment'] });
     render(panel());
-    await waitFor(() => expect(screen.getByText('Estimate details')).toHaveTextContent('Requested VRAM exceeds capacity'));
+    await waitFor(() => expect(screen.getByText('Requested VRAM exceeds capacity')).toBeVisible());
     fireEvent.click(screen.getByText('Estimate details'));
     expect(within(details()).getByText('Requested VRAM').nextSibling).toHaveTextContent('12.00 GiB');
     expect(screen.getByText(/the runtime does not move it automatically. Adjust GPU layers or offload settings/)).toBeVisible();

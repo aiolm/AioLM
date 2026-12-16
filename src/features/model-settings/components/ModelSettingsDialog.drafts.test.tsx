@@ -357,8 +357,8 @@ describe('model settings editor', { timeout: 45000 }, () => {
     await waitFor(() => expect(screen.getByRole('radio', { name: /^b123/ })).toBeChecked());
     await waitFor(() => expect(screen.getByRole('button', { name: 'Continue to profile' })).toBeEnabled());
     expect(screen.queryByRole('combobox', { name: 'Runtime' })).not.toBeInTheDocument();
-    const options = within(screen.getByRole('group', { name: 'Runtime' })).getAllByRole('radio').map(option => option.closest('label')?.textContent ?? '');
-    expect(options.some(option => option.startsWith('b123 (b123-cpu) · cpu · Installed by AioLM'))).toBe(true);
+    const options = within(screen.getByRole('group', { name: 'Runtime' })).getAllByRole('radio').map(option => option.closest('label')?.textContent?.trim() ?? '');
+    expect(options.some(option => /^b123 \(b123-cpu\)\s+cpu\s+Installed by AioLM/.test(option))).toBe(true);
     expect(options.some(option => /system/i.test(option))).toBe(false);
     expect(screen.queryByRole('button', { name: 'Save profile & start' })).not.toBeInTheDocument();
     expect(screen.queryByText('No runtime is selected.')).not.toBeInTheDocument();
@@ -430,7 +430,7 @@ describe('model settings editor', { timeout: 45000 }, () => {
     vi.spyOn(api, 'providerOptionIssues').mockResolvedValue([]);
     vi.spyOn(api, 'providerRuntimeOptions').mockResolvedValue([]);
     const { onApply, onProfileCommit } = mount({ initialSection: 'runtime', initialConfig: { ...cfg, active_provider: provider, active_runtime: '' } });
-    await waitFor(() => expect(screen.getByRole('radio', { name: /^synthetic · synthetic · Registered installation/ })).toBeChecked());
+    await waitFor(() => expect(screen.getByRole('radio', { name: /^synthetic\s+synthetic\s+Registered installation/ })).toBeChecked());
     expect(screen.queryByText('No runtime is selected.')).not.toBeInTheDocument();
     expect(screen.queryByText('The selected runtime is not ready to use. You can save these settings, but check it in runtime management and install it if needed before starting.')).not.toBeInTheDocument();
     expect(screen.queryByText('This runtime is not ready to use. Check it in runtime management, install it if needed, or select another runtime.')).not.toBeInTheDocument();

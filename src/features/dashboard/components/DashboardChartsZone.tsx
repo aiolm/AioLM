@@ -74,12 +74,16 @@ export default function DashboardChartsZone({
         </div>
         <div className="dashboard-zone-actions">
           <div className="dashboard-tp-totals app-mono">
-            <span>{copy.requestsCount.replace("{count}", String(overall.completedRequests))}</span>
-            <span className={totalActiveRequests > 0 ? "is-active" : undefined}>
-              {copy.activeRequests.replace("{count}", String(totalActiveRequests))}
-            </span>
-            <span>{copy.promptTokensTotal.replace("{value}", formatTokenCount(overall.totalPromptTokens))}</span>
-            <span>{copy.decodeTokensTotal.replace("{value}", formatTokenCount(overall.totalDecodeTokens))}</span>
+            <div className="dashboard-tp-totals-group">
+              <span>{copy.requestsCount.replace("{count}", String(overall.completedRequests))}</span>
+              <span className={totalActiveRequests > 0 ? "is-active" : undefined}>
+                {copy.activeRequests.replace("{count}", String(totalActiveRequests))}
+              </span>
+            </div>
+            <div className="dashboard-tp-totals-group">
+              <span>{copy.promptTokensTotal.replace("{value}", formatTokenCount(overall.totalPromptTokens))}</span>
+              <span>{copy.decodeTokensTotal.replace("{value}", formatTokenCount(overall.totalDecodeTokens))}</span>
+            </div>
           </div>
           {onReset ? (
             <button
@@ -117,7 +121,7 @@ export default function DashboardChartsZone({
             </span>
             {overallTtft !== null ? (
               <span>
-                · {copy.ttftLabel} {formatDurationMs(overallTtft)}
+                {copy.ttftLabel} {formatDurationMs(overallTtft)}
               </span>
             ) : null}
           </div>

@@ -42,6 +42,7 @@ export function EntrypointEntryStep({ controller }: StepProps) {
             <input className="app-input" name={`env-name-${index}`} aria-label={`${copy.variableName} ${index + 1}`} value={name} disabled={disabled}
               autoCorrect="off" autoCapitalize="off" spellCheck={false}
               onChange={event => setEnv(env.map((pair, i) => (i === index ? [event.target.value, pair[1]] : pair)))} />
+            <span aria-hidden="true" className="entrypoint-env-eq">=</span>
             <input className="app-input" name={`env-value-${index}`} aria-label={`${copy.variableValue} ${index + 1}`} value={value} disabled={disabled}
               autoCorrect="off" autoCapitalize="off" spellCheck={false}
               onChange={event => setEnv(env.map((pair, i) => (i === index ? [pair[0], event.target.value] : pair)))} />
@@ -99,10 +100,20 @@ export function EntrypointHelpStep({ controller }: StepProps) {
       {found && !current && <FeedbackBanner tone="warning">{copy.stale}</FeedbackBanner>}
       {skipHelp && <FeedbackBanner tone="warning">{copy.helpSkipped}</FeedbackBanner>}
       {current && summary && (
-        <div role="status">
+        <div role="status" className="runtime-help-summary">
           <p>{copy.discovered}: {summary.total} {copy.options}</p>
           <RuntimeSchemaChanges descriptor={current.result[1]} />
-          {summary.uncertain.length > 0 && <p>{copy.uncertain}: {summary.uncertain.length} ({summary.uncertain.slice(0, 20).join(', ')}{summary.uncertain.length > 20 ? ', …' : ''})</p>}
+          {summary.uncertain.length > 0 && (
+            <div className="runtime-help-uncertain">
+              <p className="runtime-help-uncertain__title">{copy.uncertain}: {summary.uncertain.length}</p>
+              <ul className="runtime-help-uncertain__list">
+                {summary.uncertain.slice(0, 20).map((flag, index) => (
+                  <li key={`${flag}:${index}`}><code>{flag}</code></li>
+                ))}
+                {summary.uncertain.length > 20 && <li>…</li>}
+              </ul>
+            </div>
+          )}
           {!current.result[1].help_complete && <FeedbackBanner tone="error">{copy.incomplete}</FeedbackBanner>}
           <details>
             <summary>{copy.rawHelp}</summary>

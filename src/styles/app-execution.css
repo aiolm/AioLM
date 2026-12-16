@@ -255,9 +255,9 @@
 .models-model-path {
   grid-area: path;
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 10px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
   min-width: 0;
   padding-inline: 22px 0;
   color: var(--ui-faint);
@@ -273,13 +273,19 @@
   overflow-wrap: anywhere;
 }
 
-/* Fixed share of the path row prevents update text from wrapping the row. */
 .models-model-update-text {
-  flex: 1 1 0;
-  min-width: 12ch;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.models-model-update-text--stacked {
+  display: grid;
+  gap: 2px;
+}
+
+.models-model-update-part {
+  display: block;
 }
 
 .models-file-actions {

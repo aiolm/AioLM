@@ -141,9 +141,20 @@ export function BenchmarkEnvironment({ config, application, temporary = false, d
     // the reported total belongs in a specification; never infer an OS adapter.
     const capacity = id.startsWith('runtime:') ? gpu?.name.match(/^(.*) \((\d+) MiB(?:,.*)?\)$/) : null;
     const memory = gpu?.vram_mb ?? (capacity ? Number(capacity[2]) : undefined);
-    const name = gpu ? normalizeDisplayText(capacity?.[1] ?? gpu.name) : `${id.startsWith(`runtime:${config.active_backend}:`) ? id.split(':').at(-1) : `GPU ${index + 1}`} · ${runtime.loading && !busy ? copy.loading : copy.missingGpu}`;
+    const runtimePrefix = capacity
+      ? null
+      : (gpu ? null : (id.startsWith(`runtime:${config.active_backend}:`) ? id.split(':').at(-1) : `GPU ${index + 1}`));
+    const name = gpu ? normalizeDisplayText(capacity?.[1] ?? gpu.name) : runtimePrefix;
+    const missingLabel = !gpu ? (runtime.loading && !busy ? copy.loading : copy.missingGpu) : undefined;
     const role = [ids.includes(id) && selectedIds.length > 1 && id === mainId ? copy.main : '', draftIds.includes(id) ? copy.draft : ''].filter(Boolean).join(' / ');
-    return <span key={id}>{name}{memory && Number.isFinite(memory) ? ` · ${formatMebibytes(memory)} VRAM` : ''}{role && <small> · {role}</small>}</span>;
+    return (
+      <span key={id} className="performance-env-device">
+        <span>{name}</span>
+        {missingLabel && <>{' '}<small>{missingLabel}</small></>}
+        {memory && Number.isFinite(memory) && <>{' '}<small>{`${formatMebibytes(memory)} VRAM`}</small></>}
+        {role && <>{' '}<small>{role}</small></>}
+      </span>
+    );
   });
   const cpu = device?.profile.cpu;
   const ram = device?.system_memory_bytes;
@@ -172,7 +183,7 @@ export function BenchmarkEnvironment({ config, application, temporary = false, d
         </dd>
       </div>
       <div><dt>{providerCopy[locale].engine}</dt><dd>{engineName}</dd></div>
-      <div><dt>{copy.runtime}</dt><dd>{llama ? config.active_backend ? `${config.active_backend} · ${runtimeVersionLabel(runtimes, config.active_backend, config.active_build)}` : copy.unknown : <RuntimeSelectionLabel config={config} />}</dd></div>
+      <div><dt>{copy.runtime}</dt><dd className="performance-env-runtime">{llama ? config.active_backend ? <><span>{config.active_backend}</span>{' '}<small>{runtimeVersionLabel(runtimes, config.active_backend, config.active_build)}</small></> : copy.unknown : <RuntimeSelectionLabel config={config} />}</dd></div>
     </dl>
     <details className="performance-environment-disclosure">
       <summary>{copy.settings}</summary>
@@ -183,8 +194,8 @@ export function BenchmarkEnvironment({ config, application, temporary = false, d
           <div><dt>{copy.parallel}</dt><dd>{value('parallel')}</dd></div>
           <div><dt>{copy.gpuLayers}</dt><dd>{value('ngl')}</dd></div>
           <div><dt>{copy.threads}</dt><dd>{value('threads')}</dd></div>
-          <div><dt>{copy.batch}</dt><dd>{value('batch_size')} / {value('ubatch_size')}</dd></div>
-          <div><dt>{copy.cache}</dt><dd>{value('cache_type_k')} / {value('cache_type_v')}</dd></div>
+          <div><dt>{copy.batch}</dt><dd className="performance-environment-pair"><span>{value('batch_size')}</span>{' '}<span className="performance-pair-sep" aria-hidden="true">/</span>{' '}<span>{value('ubatch_size')}</span></dd></div>
+          <div><dt>{copy.cache}</dt><dd className="performance-environment-pair"><span>{value('cache_type_k')}</span>{' '}<span className="performance-pair-sep" aria-hidden="true">/</span>{' '}<span>{value('cache_type_v')}</span></dd></div>
           <div><dt>{copy.flash}</dt><dd>{value('flash_attn')}</dd></div>
         </dl> : <RuntimeProfileValues settings={config} provider={provider} schema={schema} config={config} disabled={!active || busy} mode="current" showRuntime={false} benchmark onRuntimeVerified={onRuntimeVerified} />}
       </div>
@@ -194,8 +205,8 @@ export function BenchmarkEnvironment({ config, application, temporary = false, d
       <div className="performance-environment-disclosure-body">
         <p className="performance-hint">{copy.hostHint}</p>
         <dl className="performance-environment-hardware">
-          <div><dt>{copy.gpu}</dt><dd className="performance-environment-devices">{!llama ? copy.automaticGpu : cpuOnly ? copy.cpuOnly : <>{!ids.length && <span>{copy.automaticGpu}</span>}{devices}{draftCpu && <span>{copy.cpuOnly} · {copy.draft}</span>}</>}</dd></div>
-          <div><dt>{copy.system}</dt><dd>{cpu ? <>{normalizeDisplayText(cpu.name)}<small>{formatCpuCores(cpu)}{typeof ram === 'number' && ram > 0 ? ` · ${formatBytes(ram)} RAM` : ''}</small></> : copy.unknown}</dd></div>
+          <div><dt>{copy.gpu}</dt><dd className="performance-environment-devices">{!llama ? copy.automaticGpu : cpuOnly ? copy.cpuOnly : <>{!ids.length && <span>{copy.automaticGpu}</span>}{devices}{draftCpu && <span className="performance-env-device"><span>{copy.cpuOnly}</span>{' '}<small>{copy.draft}</small></span>}</>}</dd></div>
+          <div><dt>{copy.system}</dt><dd className="performance-env-system">{cpu ? <><span>{normalizeDisplayText(cpu.name)}</span>{' '}<small>{formatCpuCores(cpu)}</small>{typeof ram === 'number' && ram > 0 && <>{' '}<small>{`${formatBytes(ram)} RAM`}</small></>}</> : copy.unknown}</dd></div>
         </dl>
       </div>
     </details>

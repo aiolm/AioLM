@@ -57,7 +57,8 @@ export default function DownloadPausedGroup({
                   {name}
                 </span>
                 <span className="aiolm-center-item__meta">
-                  {entry.repo_id} · {formatBytes(entry.received)} / {formatBytes(entry.total)}
+                  <span>{entry.repo_id}</span>{" "}
+                  <span>{formatBytes(entry.received)} / {formatBytes(entry.total)}</span>
                 </span>
               </div>
               <div className="aiolm-center-item__actions">
@@ -107,7 +108,8 @@ export default function DownloadPausedGroup({
                   {name}
                 </span>
                 <span className="aiolm-center-item__meta">
-                  {normalizeDisplayText(entry.file_name)} · {bytes}
+                  <span>{normalizeDisplayText(entry.file_name)}</span>{" "}
+                  <span>{bytes}</span>
                 </span>
               </div>
               <div className="aiolm-center-item__actions">

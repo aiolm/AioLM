@@ -263,14 +263,14 @@ describe('model settings editor', { timeout: 45000 }, () => {
     openOptions();
     fireEvent.click(screen.getByRole('button', { name: /^Choose runtime/ }));
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Choose runtime' })).toHaveFocus());
-    await screen.findByRole('radio', { name: /^build-two · synthetic · Registered installation/ });
+    await screen.findByRole('radio', { name: /^build-two\s+synthetic\s+Registered installation/ });
     expect(screen.getByRole('radio', { name: /^build-two/ })).toBeEnabled();
     // Use the latest inventory after the asynchronous refresh.
-    fireEvent.click(screen.getByRole('radio', { name: /^build-two · synthetic · Registered installation/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /^build-two\s+synthetic\s+Registered installation/ }));
     await waitFor(() => expect(screen.getByRole('radio', { name: /^build-two/ })).toBeChecked());
     expect(screen.getByRole('button', { name: /^Choose profile/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: /^Adjust options/ })).toBeDisabled();
-    fireEvent.click(screen.getByRole('radio', { name: /^build-one · synthetic · Registered installation/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /^build-one\s+synthetic\s+Registered installation/ }));
     expect(screen.getByRole('button', { name: /^Adjust options/ })).toBeDisabled();
     openOptions();
     expect(screen.getByRole('heading', { name: 'Adjust options' })).toBeVisible();
@@ -532,7 +532,7 @@ describe('model settings editor', { timeout: 45000 }, () => {
       expect(screen.getByRole('button', { name: 'Save profile & start' })).toBeEnabled();
       fireEvent.click(screen.getByRole('button', { name: /^Choose runtime/ }));
       await act(async () => {
-        fireEvent.click(screen.getByRole('radio', { name: /^narrow · synthetic · Registered installation/ }));
+        fireEvent.click(screen.getByRole('radio', { name: /^narrow\s+synthetic\s+Registered installation/ }));
       });
       expect(screen.getByRole('button', { name: /^Adjust options/ })).toBeDisabled();
       openModel();
@@ -559,7 +559,7 @@ describe('model settings editor', { timeout: 45000 }, () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Default system prompt' }), { target: { value: 'Unsaved llama prompt' } });
     fireEvent.click(screen.getByRole('button', { name: /^Choose runtime/ }));
     fireEvent.click(screen.getByRole('radio', { name: /^vLLM/ }));
-    await waitFor(() => expect(screen.getByRole('radio', { name: /^synthetic · synthetic · Registered installation/ })).toBeChecked());
+    await waitFor(() => expect(screen.getByRole('radio', { name: /^synthetic\s+synthetic\s+Registered installation/ })).toBeChecked());
     await waitFor(() => expect(screen.getByRole('button', { name: 'Continue to profile' })).toBeEnabled());
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
     openOptions();

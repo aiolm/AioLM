@@ -169,8 +169,8 @@ export default function RuntimeHelpReview({ cfg, effective, disabled, onAccepted
     <p role="status">{status}</p>
     {state === 'stale' && effective.help_detail && <FeedbackBanner tone="warning">{effective.help_detail}</FeedbackBanner>}
     {target && (
-      <p className="app-section-hint">
-        {copy.command}: {commandTokens.map(token => JSON.stringify(token)).join(' ')}
+      <p className="app-section-hint runtime-help-command">
+        {copy.command}: <code className="runtime-help-command__argv">{commandTokens.map(token => JSON.stringify(token)).join(' ')}</code>
       </p>
     )}
     {target && !target.fixed && (
@@ -238,9 +238,19 @@ export default function RuntimeHelpReview({ cfg, effective, disabled, onAccepted
         },
       } : undefined}>{error}</FeedbackBanner>}
       {found && summary && (
-        <div className="mt-3">
+        <div className="runtime-help-summary mt-3">
           <p>{copy.discovered}: {summary.total} {copy.options}</p>
-          {summary.uncertain.length > 0 && <p>{copy.uncertain}: {summary.uncertain.length} ({summary.uncertain.slice(0, 20).join(', ')}{summary.uncertain.length > 20 ? ', …' : ''})</p>}
+          {summary.uncertain.length > 0 && (
+            <div className="runtime-help-uncertain">
+              <p className="runtime-help-uncertain__title">{copy.uncertain}: {summary.uncertain.length}</p>
+              <ul className="runtime-help-uncertain__list">
+                {summary.uncertain.slice(0, 20).map((flag, index) => (
+                  <li key={`${flag}:${index}`}><code>{flag}</code></li>
+                ))}
+                {summary.uncertain.length > 20 && <li>…</li>}
+              </ul>
+            </div>
+          )}
           <RuntimeSchemaChanges descriptor={found[1]} />
           <details>
             <summary>{copy.rawHelp}</summary>
@@ -249,7 +259,7 @@ export default function RuntimeHelpReview({ cfg, effective, disabled, onAccepted
           {found[1].help_complete ? (
             <>
               <p className="app-section-hint">{copy.acceptHint}</p>
-              <button type="button" className="app-button app-button--primary" disabled={disabled || busy || accepting} onClick={() => void accept()}>{copy.accept}</button>
+              <div><button type="button" className="app-button app-button--primary" disabled={disabled || busy || accepting} onClick={() => void accept()}>{copy.accept}</button></div>
             </>
           ) : <FeedbackBanner tone="error">{copy.incomplete}</FeedbackBanner>}
         </div>

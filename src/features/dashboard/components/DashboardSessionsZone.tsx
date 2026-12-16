@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { ApiListenerSnapshot, SessionTelemetry } from "@/shared/api/telemetry";
 import type { DashboardCopy } from "../copy/dashboardCopy";
 import { normalizeDisplayText } from "@/shared/lib/displayPaths";
@@ -217,7 +217,14 @@ export default function DashboardSessionsZone({
                         {modelName || copy.noModelSelected}
                       </strong>
                       {metaParts.length > 0 ? (
-                        <span className="dashboard-session-meta">{metaParts.join(" · ")}</span>
+                        <span className="dashboard-session-meta">
+                          {metaParts.map((part, partIndex) => (
+                            <Fragment key={partIndex}>
+                              {partIndex > 0 ? " " : null}
+                              <span className="dashboard-session-meta-item">{part}</span>
+                            </Fragment>
+                          ))}
+                        </span>
                       ) : null}
                     </div>
 
@@ -247,38 +254,44 @@ export default function DashboardSessionsZone({
       <div className="dashboard-ops-bar">
         <div className="dashboard-ops-meta">
           {apiListener ? (
-            <button
-              type="button"
-              className="dashboard-api-link"
-              onClick={() => onNavigate("api")}
-            >
-              <span
-                className={`dashboard-api-dot${apiListener.running ? " is-running" : ""}`}
-                aria-hidden="true"
-              />
-              <span className="app-mono">
-                {copy.apiListenerLabel.replace("{port}", String(apiListener.port))}
-              </span>
-              <span>{apiListener.running ? copy.apiRunning : copy.apiStopped}</span>
-            </button>
+            <div className="dashboard-ops-row">
+              <button
+                type="button"
+                className="dashboard-api-link"
+                onClick={() => onNavigate("api")}
+              >
+                <span
+                  className={`dashboard-api-dot${apiListener.running ? " is-running" : ""}`}
+                  aria-hidden="true"
+                />
+                <span className="app-mono">
+                  {copy.apiListenerLabel.replace("{port}", String(apiListener.port))}
+                </span>
+                <span>{apiListener.running ? copy.apiRunning : copy.apiStopped}</span>
+              </button>
+            </div>
           ) : null}
 
-          {activeEndpointUrl ? (
-            <span className="dashboard-ops-url app-mono">{activeEndpointUrl}</span>
-          ) : null}
+          {(activeEndpointUrl || selectedSession) ? (
+            <div className="dashboard-ops-row">
+              {activeEndpointUrl ? (
+                <span className="dashboard-ops-url app-mono">{activeEndpointUrl}</span>
+              ) : null}
 
-          {selectedSession?.pid ? (
-            <span className="dashboard-ops-kv app-mono">
-              {copy.pidLabel} {selectedSession.pid}
-            </span>
-          ) : null}
+              {selectedSession?.pid ? (
+                <span className="dashboard-ops-kv app-mono">
+                  {copy.pidLabel} {selectedSession.pid}
+                </span>
+              ) : null}
 
-          {selectedSession ? (
-            <span className="dashboard-ops-kv app-mono">
-              {selectedSession.uptimeSeconds !== null && selectedSession.uptimeSeconds !== undefined
-                ? `${copy.uptimeLabel} ${formatUptime(selectedSession.uptimeSeconds)}`
-                : `${copy.idleLabel} ${formatUptime(selectedSession.idleSeconds)}`}
-            </span>
+              {selectedSession ? (
+                <span className="dashboard-ops-kv app-mono">
+                  {selectedSession.uptimeSeconds !== null && selectedSession.uptimeSeconds !== undefined
+                    ? `${copy.uptimeLabel} ${formatUptime(selectedSession.uptimeSeconds)}`
+                    : `${copy.idleLabel} ${formatUptime(selectedSession.idleSeconds)}`}
+                </span>
+              ) : null}
+            </div>
           ) : null}
         </div>
 

@@ -427,7 +427,7 @@ it('adds a suggested installation as another version of the connected engine, sh
   const group = screen.getByRole('group', { name: 'Add as' });
   expect(within(group).getByText(/shares that engine’s profiles/)).toBeInTheDocument();
   expect(within(group).getByText('http://127.0.0.1:43120/v1')).toBeInTheDocument();
-  expect(within(group).getByRole('radio', { name: /Another version · shares profiles · Looks like the same engine/ })).toBeChecked();
+  expect(within(group).getByRole('radio', { name: /Another version · shares profiles\s+Looks like the same engine/ })).toBeChecked();
   fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
   await waitFor(() => expect(screen.getByText('Connected.')).toBeInTheDocument());
   expect(api.runtimeAutoConnect).toHaveBeenCalledExactlyOnceWith({ ...prepared, engines: [versionTarget] }, versionTarget.engine_id);

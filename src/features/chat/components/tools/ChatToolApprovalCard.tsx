@@ -24,13 +24,13 @@ function BuiltinDetails({ pending, locale }: { pending: PendingBuiltinToolCall; 
   const path = normalizeDisplayText(request.path);
   if (pending.toolName === "aiolm_run_command") {
     return <>
-      <p className="chat-tool-approval-field"><span className="ui-color-ink">{copy.approvalFolder}</span> <code className="font-mono">{path}</code></p>
+      <p className="chat-tool-approval-field"><span className="ui-color-ink">{copy.approvalFolder}</span><code className="font-mono">{path}</code></p>
       <pre role="region" aria-label={copy.approvalCommand} tabIndex={0} className="chat-tool-arguments font-mono">{normalizeDisplayText(text(args.command))}</pre>
     </>;
   }
   if (pending.toolName === "aiolm_write_file") {
     return <>
-      <p className="chat-tool-approval-field"><span className="ui-color-ink">{request.exists ? copy.approvalReplace : copy.approvalCreate}</span> <code className="font-mono">{path}</code></p>
+      <p className="chat-tool-approval-field"><span className="ui-color-ink">{request.exists ? copy.approvalReplace : copy.approvalCreate}</span><code className="font-mono">{path}</code></p>
       <pre role="region" aria-label={copy.approvalContent} tabIndex={0} className="chat-tool-arguments font-mono">{normalizeDisplayText(clip(text(args.content)))}</pre>
     </>;
   }
@@ -81,7 +81,10 @@ export default function ChatToolApprovalCard({ pending, locale, ct, onApprove, o
         <p className="chat-tool-approval-note">{copy.approvalNative}</p>
       </> : mcp && <>
         <div className="font-semibold">{ct("mcpApprovalRequired")}</div>
-        <p className="mt-1"><span className="ui-color-ink">{normalizeDisplayText(mcp.serverName)}</span> · <code className="font-mono">{normalizeDisplayText(mcp.toolName)}</code></p>
+        <div className="chat-tool-approval-mcp mt-1">
+          <span className="ui-color-ink">{normalizeDisplayText(mcp.serverName)}</span>
+          <code className="font-mono">{normalizeDisplayText(mcp.toolName)}</code>
+        </div>
         <pre role="region" aria-label={ct("mcpApprovalRequired")} tabIndex={0} className="chat-tool-arguments font-mono">{normalizeDisplayText(JSON.stringify(mcp.argumentsValue, null, 2))}</pre>
       </>}
       <div className="chat-tool-approval-actions">

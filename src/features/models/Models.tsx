@@ -28,9 +28,18 @@ import { useModelsController,type ModelsPanelProps } from "./hooks/useModelsCont
 /** `sessions` comes from a parent that already holds the detailed session
  * subscription; without it the panel subscribes itself. `children` render the
  * parent's loaded-model controls between the page heading and the library. */
-/** One truncated status line; the full text stays available on hover. */
-function UpdateLine({ text }: { text: string }) {
-  return <p className="models-model-update-text m-0 text-xs ui-color-muted" title={text}>{text}</p>;
+/** Status readout underneath a model path; full text stays available on hover. */
+function UpdateLine({ text, parts }: { text: string; parts?: string[] }) {
+  if (!parts || parts.length <= 1) {
+    return <p className="models-model-update-text m-0 text-xs ui-color-muted" title={text}>{text}</p>;
+  }
+  return (
+    <div className="models-model-update-text models-model-update-text--stacked m-0 text-xs ui-color-muted" title={text}>
+      {parts.map((part, index) => (
+        <span key={index} className="models-model-update-part">{part}</span>
+      ))}
+    </div>
+  );
 }
 
 export default function ModelsPanel(props: ModelsPanelProps) {
@@ -78,10 +87,21 @@ export default function ModelsPanel(props: ModelsPanelProps) {
             <summary>{t("section.diagnostics")}</summary>
             <div className="models-runtime-details-content">
             <div className="models-status-line" title={memoryLine}>
-              {memoryLine ?? "—"}
+              {memoryLine
+                ? memoryLine.split(" · ").map((part, index) => (
+                    <span key={index} className="models-status-item">{part}</span>
+                  ))
+                : "—"}
             </div>
             <div className="models-status-line mt-1" title={lifecycleLine}>
-              {lifecycle ? <>{lifecycleLine}{lifecycle.auto_unload_due ? ` · ${t("ui.autoUnloadDue")}` : ""}</> : "—"}
+              {lifecycle
+                ? [
+                    ...(lifecycleLine ? lifecycleLine.split(" · ") : []),
+                    ...(lifecycle.auto_unload_due ? [t("ui.autoUnloadDue")] : []),
+                  ].map((part, index) => (
+                    <span key={index} className="models-status-item">{part}</span>
+                  ))
+                : "—"}
             </div>
             </div>
             </details>
@@ -233,7 +253,20 @@ export default function ModelsPanel(props: ModelsPanelProps) {
                   </FeedbackBanner>
                 )}
                 {updateStatus?.supported && updateStatus.error ? <FeedbackBanner tone="error" className="relative z-[2]" title={updatesCopy.lookupFailed} action={{ label: t('panel.retry'), onClick: modelUpdates.refresh }}>{normalizeDisplayText(updateStatus.error)}</FeedbackBanner>
-                  : updateStatus?.supported ? <UpdateLine text={updateStatus.update_available ? `${updatesCopy.available} · ${updatesCopy.download}: ${formatBytes(updateStatus.download_bytes)} · ${updatesCopy.reuse}: ${formatBytes(updateStatus.reused_bytes)}` : updatesCopy.current} />
+                  : updateStatus?.supported ? (
+                    updateStatus.update_available ? (
+                      <UpdateLine
+                        text={`${updatesCopy.available} · ${updatesCopy.download}: ${formatBytes(updateStatus.download_bytes)} · ${updatesCopy.reuse}: ${formatBytes(updateStatus.reused_bytes)}`}
+                        parts={[
+                          updatesCopy.available,
+                          `${updatesCopy.download}: ${formatBytes(updateStatus.download_bytes)}`,
+                          `${updatesCopy.reuse}: ${formatBytes(updateStatus.reused_bytes)}`,
+                        ]}
+                      />
+                    ) : (
+                      <UpdateLine text={updatesCopy.current} />
+                    )
+                  )
                     : updateStatus ? <UpdateLine text={`${updatesCopy.unsupported}${updateStatus.error ? `: ${normalizeDisplayText(updateStatus.error)}` : ''}`} />
                       // Every checked path receives a status line; hold its place
                       // during the network lookup so rows do not grow afterwards.

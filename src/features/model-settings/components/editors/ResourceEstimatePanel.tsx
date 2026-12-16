@@ -56,8 +56,12 @@ export default function ResourceEstimatePanel({ cfg, options, verified, runtimeD
       {/* A finished estimate shows its details toggle on this line; the status is still announced. */}
       <span role="status" aria-live="polite" aria-atomic="true" className={estimate ? 'sr-only' : undefined}>{status}</span>
       {error && <button type="button" className="app-button app-button--ghost app-button--sm" onClick={retry}>{copy.retry}</button>}
+      {warning && <p className="resource-estimate-warning text-warning" role="status">{warning}</p>}
       {estimate && <details className="resource-estimate-details" open={detailsOpen}>
-        <summary onClick={event => { event.preventDefault(); setDetailsOpen(value => !value); }}>{copy.details}{accuracy ? <span data-testid="resource-accuracy"> · {accuracy}</span> : null}{warning ? <span className="text-warning"> · {warning}</span> : null}</summary>
+        <summary onClick={event => { event.preventDefault(); setDetailsOpen(value => !value); }}>
+          <span>{copy.details}</span>
+          {accuracy ? <span data-testid="resource-accuracy" className="resource-estimate-accuracy">{accuracy}</span> : null}
+        </summary>
         <dl>
           <div><dt>{copy.ramTotal}</dt><dd data-testid="resource-ram-total">{bytes(ramBytes)}</dd></div>
           {totalBytes !== null && <div><dt>{copy.totalMemory}</dt><dd data-testid="resource-total">{bytes(totalBytes)}</dd></div>}

@@ -76,17 +76,29 @@ export default function ThreadRow({ thread, locale, fallbackTitle, selected, act
           if (next) actions.onRename(thread, next);
         }} />
       ) : (
-        <button type="button" className="chat-side-main" aria-current={selected ? "true" : undefined}
+        <button type="button" className={`chat-side-main${projectName ? " has-meta" : ""}`} aria-current={selected ? "true" : undefined}
           title={title} aria-label={title} onClick={() => actions.onSelect(thread)}>
-          {thread.pinned && <svg className="chat-side-pin" width="11" height="11" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M12.5 2.5 17.5 7.5l-2.6.9-3.3 3.3.5 3.8-1.6 1.6-3.2-3.2-3.9 3.9-.9-.9 3.9-3.9-3.2-3.2L4.8 8.2l3.8.5 3.3-3.3z" /></svg>}
-          <span className="chat-side-title">{chatTitlePreview(title)}</span>
-          {projectName && <span className="chat-side-project">{projectName}</span>}
-          {liveState
-            ? <span className={`chat-side-live${liveState === "approval" || liveState === "paused" ? " is-approval" : ""}`}>
-                <span className="chat-thread-live-dot" aria-hidden="true" />
-                <span>{liveState === "approval" ? live.liveLabels.approval : liveState === "paused" ? (live.liveLabels.paused ?? live.liveLabels.approval) : live.liveLabels.generating}</span>
-              </span>
-            : <time className="chat-side-time" dateTime={new Date(thread.updatedAt).toISOString()}>{relativeTime(thread.updatedAt, locale)}</time>}
+          <span className="chat-side-main-top">
+            {thread.pinned && <svg className="chat-side-pin" width="11" height="11" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M12.5 2.5 17.5 7.5l-2.6.9-3.3 3.3.5 3.8-1.6 1.6-3.2-3.2-3.9 3.9-.9-.9 3.9-3.9-3.2-3.2L4.8 8.2l3.8.5 3.3-3.3z" /></svg>}
+            <span className="chat-side-title">{chatTitlePreview(title)}</span>
+            {!projectName && (liveState
+              ? <span className={`chat-side-live${liveState === "approval" || liveState === "paused" ? " is-approval" : ""}`}>
+                  <span className="chat-thread-live-dot" aria-hidden="true" />
+                  <span>{liveState === "approval" ? live.liveLabels.approval : liveState === "paused" ? (live.liveLabels.paused ?? live.liveLabels.approval) : live.liveLabels.generating}</span>
+                </span>
+              : <time className="chat-side-time" dateTime={new Date(thread.updatedAt).toISOString()}>{relativeTime(thread.updatedAt, locale)}</time>)}
+          </span>
+          {projectName && (
+            <span className={`chat-side-meta${thread.pinned ? " is-indented" : ""}`}>
+              <span className="chat-side-project">{projectName}</span>
+              {liveState
+                ? <span className={`chat-side-live${liveState === "approval" || liveState === "paused" ? " is-approval" : ""}`}>
+                    <span className="chat-thread-live-dot" aria-hidden="true" />
+                    <span>{liveState === "approval" ? live.liveLabels.approval : liveState === "paused" ? (live.liveLabels.paused ?? live.liveLabels.approval) : live.liveLabels.generating}</span>
+                  </span>
+                : <time className="chat-side-time" dateTime={new Date(thread.updatedAt).toISOString()}>{relativeTime(thread.updatedAt, locale)}</time>}
+            </span>
+          )}
         </button>
       )}
       {!renaming && <div className="chat-side-actions">

@@ -5,7 +5,7 @@ import { updateTask } from "@/shared/state/taskRegistry";
 import type { McpApprovalPolicy } from "./approvalPolicy";
 
 export type Approval = { tool: api.McpTool; args: Record<string, unknown> };
-export type ToolCall = { id: string; taskId: string; label: string; cancelRequested: boolean; settled: boolean; cancelPending?: Promise<void> };
+export type ToolCall = { id: string; taskId: string; label: string; serverName: string; toolName: string; cancelRequested: boolean; settled: boolean; cancelPending?: Promise<void> };
 export type DeleteConfirmation = { server: api.McpServer };
 export type ServerDraft = Pick<api.McpServer, "name" | "command" | "enabled"> & { argsText: string };
 export type DraftNavigation = { server: api.McpServer | null };

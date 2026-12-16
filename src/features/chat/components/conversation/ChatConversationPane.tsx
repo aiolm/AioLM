@@ -8,11 +8,11 @@ import ChatComposer from "../composer/ChatComposer";
 import ContextMeter from "../composer/ContextMeter";
 import { providerCopy } from '@/shared/i18n/copy/providerCopy';
 import { modelSettingsCopy } from "@/shared/i18n/copy/modelSettingsCopy";
-import { formatModelLabel, isModelFilePath, normalizeDisplayPath } from "@/shared/lib/displayPaths";
+import { formatModelLabel, isModelFilePath, normalizeDisplayPath, normalizeDisplayText } from "@/shared/lib/displayPaths";
 import { chatRetryCopy, chatRetryToolsCopy } from "../../copy/chatRetryCopy";
 import { dismissPersonalizationWarnings } from "../../lib/context/personalizationWarningDismissal";
 import { useVisiblePersonalizationWarnings } from "../../hooks/context/useVisiblePersonalizationWarnings";
-import { embeddingSessionLabel, embeddingSessionPath } from '../../lib/context/embeddingTarget';
+import { embeddingSessionPath } from '../../lib/context/embeddingTarget';
 import { embeddingTargetCopy } from '../../copy/embeddingTargetCopy';
 import { mediaPreparationCopy } from '../../copy/mediaPreparationCopy';
 import { fillSidebarCopy, chatSidebarCopy } from "../../copy/chatSidebarCopy";
@@ -104,10 +104,8 @@ export default function ChatConversationPane({ thread, visible, project, shared,
     () =>
       retryTools
         ? {
-            notice: chatRetryToolsCopy[locale][retryTools.state].replace(
-              '{tools}',
-              retryTools.tools.map((tool) => `${tool.serverName} · ${tool.toolName}`).join(', '),
-            ),
+            notice: chatRetryToolsCopy[locale][retryTools.state],
+            tools: retryTools.tools,
             label: chatRetryToolsCopy[locale].reload,
             onClick: handleRestoreRetryTools,
             disabled: loadingMcpTools,
@@ -209,9 +207,19 @@ export default function ChatConversationPane({ thread, visible, project, shared,
         embedding={(serverOn && selectedStatus.engine) || availableEmbeddingSessions.length ? {
           label: embeddingCopy.label, hint: embeddingCopy.hint, value: embeddingSelection,
           options: [{ value: 'auto', label: embeddingCopy.auto }, { value: 'lexical', label: embeddingCopy.lexical },
-            ...availableEmbeddingSessions.map(session => ({ value: session.id, label: embeddingSessionLabel(session), description: embeddingSessionPath(session) })),
+            ...availableEmbeddingSessions.map(session => {
+              const sessionName = normalizeDisplayText(session.name || session.id);
+              const modelName = formatModelLabel(session.engine?.embedding_model ?? session.model ?? '');
+              const parts = [modelName, session.name && session.name !== session.id ? session.id : null].filter(Boolean);
+              const pathHint = embeddingSessionPath(session);
+              return {
+                value: session.id,
+                label: sessionName,
+                description: [parts.join(' · '), pathHint].filter(Boolean).join('\n'),
+              };
+            }),
             ...(!['auto', 'lexical'].includes(embeddingSelection) && !availableEmbeddingSessions.some(session => session.id === embeddingSelection)
-              ? [{ value: embeddingSelection, label: `${embeddingCopy.unavailable} · ${embeddingSelection}` }] : [])],
+              ? [{ value: embeddingSelection, label: embeddingCopy.unavailable, description: embeddingSelection }] : [])],
           onChange: value => { if (requireIdle()) setEmbeddingSelection(value); },
         } : undefined}
         ct={ct}
@@ -230,13 +238,13 @@ export default function ChatConversationPane({ thread, visible, project, shared,
                     const modelLabel = formatModelLabel(rawModel) || rawModel;
                     return {
                       value: session.id,
-                      label: `${session.name || session.id} · ${modelLabel}`,
-                      description: shortened ? normalizeDisplayPath(rawModel) : undefined,
+                      label: normalizeDisplayText(session.name || session.id),
+                      description: shortened ? `${modelLabel}\n${normalizeDisplayPath(rawModel)}` : modelLabel,
                       title: shortened ? normalizeDisplayPath(rawModel) : undefined,
                     };
                   }),
                   ...(audioSessionId && !speechSessions.some(session => session.id === audioSessionId)
-                    ? [{ value: audioSessionId, label: `${audioSessionId} · ${t('ui.sessionStopped')}`, disabled: true }] : [])]} />
+                    ? [{ value: audioSessionId, label: normalizeDisplayText(audioSessionId), description: t('ui.sessionStopped'), disabled: true }] : [])]} />
             </label>
             <label className="chat-media-video flex items-center gap-2 text-xs ui-color-ink">
               <input type="checkbox" checked={videoFrames} disabled={!visionReady || phase !== 'idle' || pendingToolCall !== null || toolCheckpoint !== null}
@@ -290,8 +298,8 @@ export default function ChatConversationPane({ thread, visible, project, shared,
         textareaRef={composerTextareaRef}
         onPasteImages={(files) => void addPastedImages(files)}
         locale={locale}
-        contextWarning={[contextWarning, incompatibleMedia ? providerCopy[locale].blocked : null, chatUnavailable].filter(Boolean).join(' ') || null}
-        personalizationWarning={turnWarnings.length > 0 ? pt("instructionWarnings", { warnings: turnWarnings.join(" ") }) : null}
+        contextWarning={[contextWarning, incompatibleMedia ? providerCopy[locale].blocked : null, chatUnavailable].filter(Boolean).join('\n') || null}
+        personalizationWarning={turnWarnings.length > 0 ? pt("instructionWarnings", { warnings: turnWarnings.join("\n") }) : null}
         onDismissPersonalizationWarning={() => dismissPersonalizationWarnings(personalizationWarnings)}
         contextSources={contextSources}
         mcpCatalog={mcpCatalog}

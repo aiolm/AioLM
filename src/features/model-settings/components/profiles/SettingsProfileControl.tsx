@@ -129,7 +129,8 @@ function SettingsValues({ settings, provider, schema, prompt, runtime, runtimeCo
           const customized = mode !== 'reference' && (llama ? isCustomizedSetting(key, value, settings, source.options, source.verified) : settings.provider_options?.[provider]?.[key] !== undefined);
           const placement = key === 'gpu' && !inherited && value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length ? value as Record<string, unknown> : null;
           const args = key === 'server_args' && !inherited && Array.isArray(value) && value.length && value.every(token => typeof token === 'string') ? value : null;
-          return <div key={key} className={`settings-profile-value${placement || args ? ' settings-profile-value--stacked' : ''}${customized ? ' settings-profile-value--custom' : ''}`}>
+          const isStructured = !inherited && (!!placement || !!args || ['lora_adapters', 'mmproj', 'spec_draft_model', 'samplers', 'stop'].includes(key) || Array.isArray(value) || (typeof value === 'object' && value !== null));
+          return <div key={key} className={`settings-profile-value${isStructured ? ' settings-profile-value--stacked' : ''}${customized ? ' settings-profile-value--custom' : ''}`}>
             <dt>{profileFieldLabel(key, locale)}</dt>
             <dd>{inherited ? <DefaultValue info={settingDefaultInfo(key, source.options, source.verified, locale, { selected: mode === 'current' })} />
               : placement ? <GpuPlacementSummary placement={placement} devices={displayDevices} />
@@ -248,9 +249,20 @@ export default function SettingsProfileControl({ items, state, activeId, basedOn
       <span className="settings-profile-state-dot" aria-hidden="true" />
       <div className="settings-profile-banner-text"><div className="settings-profile-title-line" aria-live="polite"><h3 ref={bannerRef} id={labelId} tabIndex={-1}>{title}</h3>{isDefault(active) && <Badge tone="info" className="settings-profile-default-badge">{copy.defaultProfile}</Badge>}</div><p role="status" aria-atomic="true" className={resetFeedback ? 'settings-profile-feedback' : undefined}><span key={resetFeedback?.sequence ?? 0}>{resetFeedback ? resetFeedback.changed ? copy.resetDone : copy.resetUnchanged : subtitle}</span></p></div>
       <div className="settings-profile-buttons">
-        {lockSelection ? <span className="settings-profile-selected-name">{active.name}{state === 'working' ? ` · ${copy.editing}` : ''}</span> : <CustomSelect className="settings-profile-picker" ariaLabel={copy.profiles} size="sm" value={active.id}
-          disabled={mutationLocked || blocked} options={items.map(item => ({ value: item.id, label: `${copy[item.scope]} · ${item.name}${bannerTarget && state === 'working' && item.id === active.id ? ` · ${copy.editing}` : ''}` }))}
-          onChange={id => { if (id !== active.id) void run(() => onApply(id), () => setPreviewId(null)); }} />}
+        {lockSelection ? (
+          <span className="settings-profile-selected-name">
+            <span>{active.name}</span>
+            {state === 'working' && <Badge tone="warning">{copy.editing}</Badge>}
+          </span>
+        ) : (
+          <CustomSelect className="settings-profile-picker" ariaLabel={copy.profiles} size="sm" value={active.id}
+            disabled={mutationLocked || blocked} options={items.map(item => ({
+              value: item.id,
+              label: item.name,
+              description: bannerTarget && state === 'working' && item.id === active.id ? `${copy[item.scope]} · ${copy.editing}` : copy[item.scope],
+            }))}
+            onChange={id => { if (id !== active.id) void run(() => onApply(id), () => setPreviewId(null)); }} />
+        )}
         {draftActions}
         {state === 'working' && <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="back" disabled={mutationLocked} onClick={() => void run(onRevert, () => setPreviewId(null))}>{copy.revert}</button>}
       </div>

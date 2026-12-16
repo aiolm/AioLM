@@ -206,7 +206,8 @@ describe("HeaderSessionSwitcher", () => {
 
     const popover = await openSwitcher(/Choose model/);
     const defaultRow = popover.querySelector('[data-session-id="default"]') as HTMLElement;
-    expect(defaultRow.querySelector(".aiolm-session-row__meta")).toHaveTextContent(/^Default\s*·/);
+    expect(defaultRow.querySelector(".aiolm-session-row__primary")).toHaveTextContent("Default");
+    expect(defaultRow.querySelector(".aiolm-session-row__runtime")).toBeVisible();
 
     for (const [id, expectedLabel, hiddenMetaToken] of [
       ["bare-alias", "Inkling-2-Mini-UD-Q4_K_XL", "Inkling-2-Mini-UD-Q4_K_XL"],
@@ -221,7 +222,8 @@ describe("HeaderSessionSwitcher", () => {
     }
 
     const customRow = popover.querySelector('[data-session-id="custom"]') as HTMLElement;
-    expect(customRow.querySelector(".aiolm-session-row__meta")).toHaveTextContent(/^Saved coder\s*·/);
+    expect(customRow.querySelector(".aiolm-session-row__primary")).toHaveTextContent("Saved coder");
+    expect(customRow.querySelector(".aiolm-session-row__runtime")).toBeVisible();
     view.unmount();
   });
 });

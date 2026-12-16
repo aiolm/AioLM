@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useState } from 'react';
 import * as api from '@/shared/api';
 import { useI18n } from '@/shared/i18n/i18n';
 import { providerCopy } from '@/shared/i18n/copy/providerCopy';
@@ -7,7 +7,7 @@ import { useRuntimeInventoryRevision } from '@/shared/runtime/runtimeInventoryEv
 import { modelSettingsCopy } from '@/shared/i18n/copy/modelSettingsCopy';
 import { settingsFlowCopy } from '@/shared/i18n/copy/settingsFlowCopy';
 import { normalizeDisplayPath, normalizeDisplayText } from '@/shared/lib/displayPaths';
-import { runtimeInstanceLabel } from '@/shared/i18n/copy/runtimeInstanceCopy';
+import { runtimeInstanceParts } from '@/shared/i18n/copy/runtimeInstanceCopy';
 import { errorMessage } from '@/shared/api/errors';
 import ManagedRuntimeInstall from '@/features/runtimes/components/registration/ManagedRuntimeInstall';
 
@@ -133,28 +133,52 @@ export function ProviderRuntimeControl({
       </fieldset>
       <fieldset disabled={disabled || description?.availability.supported === false} className="runtime-choice-group">
         <legend>{copy.runtime}</legend>
-        {entries.map((item) => (
-          <label key={item.id} className={`runtime-choice${item.id === selected ? ' is-selected' : ''}`}>
-            <input
-              type="radio"
-              name={`${groupId}-runtime`}
-              checked={item.id === selected}
-              disabled={!item.available}
-              onChange={() => selectRuntime(item)}
-            />
-            <span>
-              <strong>{runtimeInstanceLabel(item, locale)}</strong>
-              <small>{item.server}</small>
-              {/* Versions of one external engine share its label; where each is installed tells them apart. */}
-              {item.installation === 'external' && item.location && (
-                <small className="runtime-choice__location">{normalizeDisplayPath(item.location)}</small>
-              )}
-              {item.problems.length > 0 && (
-                <small>{normalizeDisplayText(item.problems.join('; '))}</small>
-              )}
-            </span>
-          </label>
-        ))}
+        {entries.map((item) => {
+          const parts = runtimeInstanceParts(item, locale);
+          return (
+            <label key={item.id} className={`runtime-choice${item.id === selected ? ' is-selected' : ''}`}>
+              <input
+                type="radio"
+                name={`${groupId}-runtime`}
+                checked={item.id === selected}
+                disabled={!item.available}
+                onChange={() => selectRuntime(item)}
+              />
+              <span>
+                <strong>{parts.lines[0]}</strong>
+                {parts.lines.length > 1 && (
+                  <>
+                    {' '}
+                    <span className="runtime-choice__meta">
+                      {parts.lines.slice(1).map((line, index) => (
+                        <Fragment key={index}>
+                          {index > 0 && ' '}
+                          <small>{line}</small>
+                        </Fragment>
+                      ))}
+                    </span>
+                  </>
+                )}
+                {' '}
+                <small>{item.server}</small>
+                {/* Versions of one external engine share its label; where each is installed tells them apart. */}
+                {item.installation === 'external' && item.location && (
+                  <>
+                    {' '}
+                    <small className="runtime-choice__location">{normalizeDisplayPath(item.location)}</small>
+                  </>
+                )}
+                {item.problems.length > 0 && (
+                  <ul className="runtime-choice__problems">
+                    {item.problems.map((problem, index) => (
+                      <li key={index}>{normalizeDisplayText(problem)}</li>
+                    ))}
+                  </ul>
+                )}
+              </span>
+            </label>
+          );
+        })}
         {inventoryState === 'ready' && installable && !hasAvailableRuntime && (
           <ManagedRuntimeInstall provider={provider} name={api.providerDisplayName(provider, description)} version={description?.managed_version} disabled={disabled} hasInstallation={entries.length > 0} />
         )}
@@ -175,8 +199,8 @@ export function ProviderRuntimeControl({
         )}
       </fieldset>
       {description?.availability.supported === false && (
-        <FeedbackBanner tone="warning">
-          {copy.unsupported} {description.availability.detail}
+        <FeedbackBanner tone="warning" title={copy.unsupported}>
+          {description.availability.detail}
         </FeedbackBanner>
       )}
       {inventoryState === 'loading' && <p role="status">{copy.loading}</p>}

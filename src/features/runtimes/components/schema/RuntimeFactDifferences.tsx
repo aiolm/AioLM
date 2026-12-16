@@ -47,24 +47,33 @@ export default function RuntimeFactDifferences({ conflicts = [], metadata, schem
   const value = (conflict: FactConflict, literal: unknown) =>
     (secret(conflict, schema) && !VALUE_FREE.has(conflict.field) && literal !== null && literal !== undefined ? '•••' : shown(literal));
   return (
-    <section className="mt-3" aria-labelledby={`${id}-title`}>
+    <section className="runtime-fact-section mt-3" aria-labelledby={`${id}-title`}>
       <h4 id={`${id}-title`}>{copy.differencesTitle}</h4>
       {describe && (
-        <p>
-          {copy.metadataFrom}: {copy.sourceAdapter} {metadata.adapter} ({metadata.revision})
-          {metadata.builtin ? ` · ${copy.builtinMetadata}` : ''} · {metadata.applied.length} {copy.metadataApplied}
-        </p>
+        <div className="runtime-fact-header">
+          <span>{copy.metadataFrom}: {copy.sourceAdapter} {metadata.adapter} ({metadata.revision})</span>
+          {metadata.builtin && <span>{copy.builtinMetadata}</span>}
+          <span>{metadata.applied.length} {copy.metadataApplied}</span>
+        </div>
       )}
       {metadata?.error && <FeedbackBanner tone="warning">{metadata.error}</FeedbackBanner>}
       {all.length > 0 && <p className="app-section-hint">{copy.differencesHint}</p>}
       {all.length > 0 && (
-        <ul>
+        <ul className="runtime-fact-list">
           {all.map((conflict, index) => (
-            <li key={`${conflict.flag || conflict.positional}:${conflict.field}:${index}`}>
-              <code>{conflict.flag || conflict.positional || conflict.key}</code>
-              {` · ${fieldLabel(conflict.field, copy)} · ${copy.sourceHelp}: ${value(conflict, conflict.observed)} · ${conflict.declared_by}: ${value(conflict, conflict.declared)} · `}
-              {conflict.applies === 'observed' ? copy.appliesObserved : copy.appliesDeclared}
-              {conflict.blocking && ` · ${copy.blocksLaunch}`}
+            <li key={`${conflict.flag || conflict.positional}:${conflict.field}:${index}`} className="runtime-fact-item">
+              <div className="runtime-fact-item__head">
+                <code>{conflict.flag || conflict.positional || conflict.key}</code>
+                <span className="runtime-fact-item__field">{fieldLabel(conflict.field, copy)}</span>
+              </div>
+              <div className="runtime-fact-item__values">
+                <span>{copy.sourceHelp}: {value(conflict, conflict.observed)}</span>
+                <span>{conflict.declared_by}: {value(conflict, conflict.declared)}</span>
+              </div>
+              <div className="runtime-fact-item__meta">
+                <span>{conflict.applies === 'observed' ? copy.appliesObserved : copy.appliesDeclared}</span>
+                {conflict.blocking && <span className="runtime-fact-item__blocking">{copy.blocksLaunch}</span>}
+              </div>
             </li>
           ))}
         </ul>

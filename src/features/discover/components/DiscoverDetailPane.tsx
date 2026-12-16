@@ -147,13 +147,16 @@ export function DiscoverDetailPane({ controller }: { controller: DiscoverControl
               </a>
             )}
             {(fileFormats.length > 0 || checkingInstalled) && (
-              <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs ui-color-faint">
+              <div className="discover-detail-meta">
                 {fileFormats.length > 0 && (
-                  <span>
-                    {providerCopy[locale].formats} · {fileFormats.join(' · ')}
-                  </span>
+                  <div className="discover-detail-formats">
+                    <span className="discover-detail-formats__label">{providerCopy[locale].formats}</span>
+                    {fileFormats.map((format, index) => (
+                      <span key={index} className="discover-detail-format">{format}</span>
+                    ))}
+                  </div>
                 )}
-                {checkingInstalled && <span role="status">{t("ui.discoverInstalledChecking")}</span>}
+                {checkingInstalled && <div role="status" className="discover-detail-status">{t("ui.discoverInstalledChecking")}</div>}
               </div>
             )}
             {installedUnknown && (

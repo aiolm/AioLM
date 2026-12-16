@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { runtimeLabel, type RuntimeInstance } from '../../api/providers';
-import { runtimeInstanceLabel } from './runtimeInstanceCopy';
+import { runtimeInstanceLabel, runtimeInstanceParts } from './runtimeInstanceCopy';
 
 const runtime: RuntimeInstance = {
   provider: 'custom.synthetic', id: 'build-one', engine: 'Synthetic engine', server: 'synthetic-server',
@@ -66,5 +66,40 @@ describe('runtime inventory wording', () => {
     const future = { ...unprobed, accelerator: 'future-device · literal', installation: 'future-installation' };
     expect(runtimeInstanceLabel(future, locale)).toBe('build-one · future-device · literal · future-installation');
     expect(future).toEqual({ ...before, accelerator: 'future-device · literal', installation: 'future-installation' });
+  });
+
+  it('splits localized runtime metadata into separate display lines without breaking embedded dots', () => {
+    expect(runtimeInstanceParts(runtime, 'ko')).toEqual({
+      connection: null,
+      identity: '1.2 (build-one)',
+      accelerator: '가속 장치 미확인',
+      installation: '직접 등록한 설치본',
+      lines: ['1.2 (build-one)', '가속 장치 미확인', '직접 등록한 설치본'],
+    });
+
+    const literalAcc = { ...runtime, version: undefined, accelerator: 'future-device · literal', installation: 'future-installation' };
+    expect(runtimeInstanceParts(literalAcc, 'en')).toEqual({
+      connection: null,
+      identity: 'build-one',
+      accelerator: 'future-device · literal',
+      installation: 'future-installation',
+      lines: ['build-one', 'future-device · literal', 'future-installation'],
+    });
+
+    expect(runtimeInstanceParts({ ...runtime, connection_label: 'serve llm' }, 'en')).toEqual({
+      connection: 'serve llm',
+      identity: null,
+      accelerator: null,
+      installation: null,
+      lines: ['serve llm'],
+    });
+
+    expect(runtimeInstanceParts({ ...runtime, connection_label: ' ' }, 'ko')).toEqual({
+      connection: '자동 연결',
+      identity: null,
+      accelerator: null,
+      installation: null,
+      lines: ['자동 연결'],
+    });
   });
 });

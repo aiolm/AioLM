@@ -86,12 +86,18 @@ export default function RuntimeBackendRow({
             {prereqBadge && <span className="runtime-group__prereq">{prereqBadge}</span>}
             {row.installed.length > 0 || row.busy ? <StatusBadge className={`runtime-group__state is-${state.tone}`} label={state.label} tone={state.tone} /> : null}
           </div>
-          <p className="runtime-group__note">{t(`ui.${row.note}`)}{reason ? ` · ${normalizeDisplayText(reason)}` : ""}</p>
+          <p className="runtime-group__note">{t(`ui.${row.note}`)}</p>
+          {reason && <p className="runtime-group__reason">{normalizeDisplayText(reason)}</p>}
           {prereqNote && <p className="runtime-group__hint">{prereqNote}</p>}
         </div>
         <div className={`runtime-group__latest runtime-latest-slot ${info || latestPending ? "" : "is-error"}`}>
           {info
-            ? <span className="app-text-wrap">{t("ui.latestBuild")} <span className="runtime-number">{latestVersion}</span><span className="runtime-group__digest"> · {info.digest ? t("ui.digestPublished") : t("ui.digestUnavailable")}</span></span>
+            ? (
+              <span className="app-text-wrap runtime-group__latest-info">
+                <span>{t("ui.latestBuild")} <span className="runtime-number">{latestVersion}</span></span>
+                <span className="runtime-group__digest">{info.digest ? t("ui.digestPublished") : t("ui.digestUnavailable")}</span>
+              </span>
+            )
             : latestPending
               ? <span className="app-text-wrap" role="status">{t("ui.checking")}</span>
               : <span className="app-text-wrap">{t("ui.latestUnavailable")}{row.latestErr ? `: ${normalizeDisplayText(row.latestErr)}` : ` ${t("ui.latestUnavailableRetry")}`}</span>}
@@ -122,7 +128,8 @@ export default function RuntimeBackendRow({
           return <li key={item.build} className="runtime-version" title={normalizeDisplayPath(item.dir)}>
             <span className="runtime-version__name" title={normalizeDisplayText(item.source?.commit ? prSourceTitle(locale, item.source) : item.version?.commit ? `commit ${item.version.commit}` : item.build)}>
               {item.source && <span className="runtime-version__tag">{t("ui.runtimePrBuild", { pr: item.source.pull_request })}</span>}
-              <span className="runtime-version__label">{item.source ? `${item.source.commit.slice(0, 7)} · ` : ""}{version}</span>
+              {item.source && <code className="runtime-version__commit">{item.source.commit.slice(0, 7)}</code>}
+              <span className="runtime-version__label">{version}</span>
             </span>
             <span className="runtime-version__size">{formatMebibytes(item.size_mb)}</span>
             <span className="runtime-version__actions">

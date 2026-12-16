@@ -1,6 +1,6 @@
 import { memo, useDeferredValue, useId, useMemo, useState, type ReactNode } from 'react';
 import { type ProviderDescription, type ProviderId, type RuntimeInstance } from '@/shared/api/providers';
-import { runtimeInstanceLabel } from '@/shared/i18n/copy/runtimeInstanceCopy';
+import { runtimeInstanceParts } from '@/shared/i18n/copy/runtimeInstanceCopy';
 import { useI18n } from '@/shared/i18n/i18n';
 import { adapterCatalogCopy, fillAdapterCopy } from '../../copy/adapterCatalogCopy';
 import Badge from '@/shared/components/display/Badge';
@@ -43,13 +43,30 @@ function AdapterRow({ item, runtimes, selected, disabled, copy, onOpen }: {
         <p>{copy.server}: {item.server}</p>
         {!item.availability.supported && item.availability.detail && <p>{item.availability.detail}</p>}
         {runtimes.length === 0 ? <p>{copy.noRuntimes}</p> : (
-          <ul>
-            {runtimes.map(runtime => (
-              <li key={runtime.id}>
-                {runtimeInstanceLabel(runtime, locale)} · {runtime.available ? copy.runtimeFound : copy.attention}
-                {runtime.problems.length > 0 && <small> · {runtime.problems.join('; ')}</small>}
-              </li>
-            ))}
+          <ul className="adapter-row__runtime-list">
+            {runtimes.map(runtime => {
+              const parts = runtimeInstanceParts(runtime, locale);
+              return (
+                <li key={runtime.id} className="adapter-row__runtime-item">
+                  <div className="adapter-row__runtime-lines">
+                    <strong>{parts.lines[0]}</strong>
+                    {parts.lines.slice(1).map((line, index) => (
+                      <span key={index} className="adapter-row__runtime-sub">{line}</span>
+                    ))}
+                    <span className={`adapter-row__runtime-status${runtime.available ? '' : ' is-attention'}`}>
+                      {runtime.available ? copy.runtimeFound : copy.attention}
+                    </span>
+                  </div>
+                  {runtime.problems.length > 0 && (
+                    <ul className="adapter-row__runtime-problems">
+                      {runtime.problems.map((problem, index) => (
+                        <li key={index}>{problem}</li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>

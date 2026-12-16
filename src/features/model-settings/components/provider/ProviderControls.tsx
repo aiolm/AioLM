@@ -421,16 +421,12 @@ export function ProviderOptions({
         </div>
       ))}
       {unknown.map((key) => (
-        <FeedbackBanner key={key} tone="error">
-          {key}{' '}
-          <button
-            type="button"
-            disabled={disabled}
-            className="app-button app-button--secondary"
-            onClick={() => update(key, undefined)}
-          >
-            {copy.reset}
-          </button>
+        <FeedbackBanner
+          key={key}
+          tone="error"
+          action={{ label: copy.reset, onClick: () => update(key, undefined) }}
+        >
+          {key}
         </FeedbackBanner>
       ))}
       {formEffective && (editor === 'schema' || formEffective.schema.options.length > 0) && (
@@ -637,7 +633,16 @@ export function ProviderOptions({
         </FeedbackBanner>
       )}
       {error && <FeedbackBanner tone="error">{error}</FeedbackBanner>}
-      {importReview && <FeedbackBanner tone="warning">{importReview}</FeedbackBanner>}
+      {importReview && (() => {
+        const lines = importReview.split('\n');
+        return (
+          <FeedbackBanner tone="warning">
+            {lines.length === 1
+              ? lines[0]
+              : lines.map((line, index) => <p key={index} className="m-0">{line}</p>)}
+          </FeedbackBanner>
+        );
+      })()}
     </div>
   );
 }

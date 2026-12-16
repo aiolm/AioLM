@@ -71,17 +71,23 @@ export const SchemaOptionField = memo(function SchemaOptionField({ option, store
   const defaultValue = supported(option.runtime_default);
   const defaultDescription = inheritLabel ?? (defaultValue
     ? (supported(option.sensitive) === true ? '•••' : display(defaultValue.literal)) : undefined);
-  const facts = [
-    option.target === 'request' ? copy.request : undefined,
-    // A secret option's documented default is a secret too; it is never shown.
-    defaultDescription === undefined ? undefined : `${copy.inherit}: ${defaultDescription}`,
-    supported(option.unit),
-    supported(option.restart_required) === true ? copy.restartRequired : undefined,
-    supported(option.sensitive) === true ? copy.secretValue : undefined,
-    option.arity.certainty === 'unknown' && option.target === 'launch' ? copy.unconfirmedArity : undefined,
-  ].filter(Boolean).join(' · ');
+  const facts: Array<{ text: string; warn?: boolean }> = [];
+  if (option.target === 'request') facts.push({ text: copy.request });
+  // A secret option's documented default is a secret too; it is never shown.
+  if (defaultDescription !== undefined) facts.push({ text: `${copy.inherit}: ${defaultDescription}` });
+  const unitFact = supported(option.unit);
+  if (unitFact) facts.push({ text: unitFact });
+  if (supported(option.restart_required) === true) facts.push({ text: copy.restartRequired, warn: true });
+  if (supported(option.sensitive) === true) facts.push({ text: copy.secretValue, warn: true });
+  if (option.arity.certainty === 'unknown' && option.target === 'launch') facts.push({ text: copy.unconfirmedArity, warn: true });
   const header = <code id={`${id}-name`} className="schema-option__name">{name}</code>;
-  const metadata = facts ? <p className="schema-option__facts">{facts}</p> : null;
+  const metadata = facts.length > 0 ? (
+    <ul className="schema-option__facts-list">
+      {facts.map((fact, index) => (
+        <li key={index} className={`schema-option__fact${fact.warn ? ' schema-option__fact--warn' : ''}`}>{fact.text}</li>
+      ))}
+    </ul>
+  ) : null;
   const description = option.help && <p id={helpId} className="app-section-hint">{option.help}</p>;
   const syntaxUnknown = option.target === 'launch' && !option.managed
     && (option.arity.certainty === 'unknown' || option.repeatable.certainty === 'unknown');
@@ -273,23 +279,25 @@ function ConfirmSyntax({ option, name, disabled, copy, onConfirm }: {
   return (
     <details>
       <summary>{copy.confirmSyntax} ({name})</summary>
-      <p className="app-section-hint">{copy.confirmSyntaxHint}</p>
-      {arityUnknown && (
-        <span className="schema-option__value">
-          <label htmlFor={`${id}-min`}>{copy.minValues}</label>
-          <input id={`${id}-min`} name={`${option.key}-min-values`} className="app-input" inputMode="numeric" value={min} disabled={disabled}
-            aria-invalid={!arityValid || undefined} onChange={event => setMin(event.target.value)} />
-          <label htmlFor={`${id}-max`}>{copy.maxValues}</label>
-          <input id={`${id}-max`} name={`${option.key}-max-values`} className="app-input" inputMode="numeric" value={max} disabled={disabled}
-            placeholder={copy.noLimit} aria-invalid={!arityValid || undefined} onChange={event => setMax(event.target.value)} />
-        </span>
-      )}
-      {repeatUnknown && (
-        <CustomSelect ariaLabel={`${copy.repeatable} (${name})`} value={repeat} disabled={disabled}
-          options={[{ value: '', label: copy.repeatUnknown }, { value: 'yes', label: copy.repeatYes }, { value: 'no', label: copy.repeatNo }]}
-          onChange={setRepeat} />
-      )}
-      <button type="button" className="app-button app-button--secondary" disabled={disabled || !ready} onClick={() => onConfirm(syntax)}>{copy.confirm}</button>
+      <div className="runtime-confirm-syntax">
+        <p className="app-section-hint">{copy.confirmSyntaxHint}</p>
+        {arityUnknown && (
+          <span className="schema-option__value">
+            <label htmlFor={`${id}-min`}>{copy.minValues}</label>
+            <input id={`${id}-min`} name={`${option.key}-min-values`} className="app-input" inputMode="numeric" value={min} disabled={disabled}
+              aria-invalid={!arityValid || undefined} onChange={event => setMin(event.target.value)} />
+            <label htmlFor={`${id}-max`}>{copy.maxValues}</label>
+            <input id={`${id}-max`} name={`${option.key}-max-values`} className="app-input" inputMode="numeric" value={max} disabled={disabled}
+              placeholder={copy.noLimit} aria-invalid={!arityValid || undefined} onChange={event => setMax(event.target.value)} />
+          </span>
+        )}
+        {repeatUnknown && (
+          <CustomSelect ariaLabel={`${copy.repeatable} (${name})`} value={repeat} disabled={disabled}
+            options={[{ value: '', label: copy.repeatUnknown }, { value: 'yes', label: copy.repeatYes }, { value: 'no', label: copy.repeatNo }]}
+            onChange={setRepeat} />
+        )}
+        <button type="button" className="app-button app-button--secondary" disabled={disabled || !ready} onClick={() => onConfirm(syntax)}>{copy.confirm}</button>
+      </div>
     </details>
   );
 }

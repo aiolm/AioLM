@@ -47,6 +47,18 @@
   min-width: 0;
 }
 
+.model-settings-eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+.model-settings-eyebrow-state {
+  color: var(--ui-ink);
+  font-weight: 600;
+}
+
 .model-settings-header h2 {
   margin: 0;
   color: var(--ui-ink);
@@ -192,11 +204,11 @@
 }
 
 .model-settings-flow small {
-  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: normal;
   color: var(--ui-muted);
   font-size: var(--ui-text-caption);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.35;
 }
 
 .model-settings-flow button:disabled small {
@@ -278,7 +290,11 @@
 }
 
 .settings-profile-selected-name {
-  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  flex: 1 1 12rem;
   min-width: 0;
   color: var(--ui-ink);
   font-weight: 600;
@@ -417,6 +433,27 @@
 .runtime-choice strong,
 .runtime-choice small {
   display: block;
+  overflow-wrap: anywhere;
+}
+
+.runtime-choice__meta {
+  display: grid;
+  gap: 2px;
+  margin-top: 3px;
+}
+
+.runtime-choice__meta > small {
+  margin-top: 0;
+}
+
+.runtime-choice__problems {
+  display: grid;
+  gap: 3px;
+  margin: 4px 0 0;
+  padding-inline-start: 16px;
+  list-style: disc;
+  color: var(--tone-warning-ink);
+  font-size: var(--ui-text-support);
   overflow-wrap: anywhere;
 }
 
@@ -595,6 +632,23 @@
   font-size: var(--ui-text-caption);
 }
 
+.model-settings-model-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin-top: 4px;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-caption);
+}
+
+.model-settings-model-meta__item {
+  min-width: 0;
+}
+
+.model-settings-model-alert {
+  font-weight: 500;
+}
+
 @media (min-width: 721px) {
   .model-settings-models .model-information--compact:has(> .model-publishers) {
     display: grid;
@@ -621,9 +675,14 @@
 
 /* GPU placement */
 .model-settings-gpus {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
   gap: 6px;
+}
+
+.model-settings-gpu__name,
+.model-settings-gpu__id {
+  display: block;
+  overflow-wrap: anywhere;
 }
 
 .model-settings-gpus:empty {
@@ -662,9 +721,14 @@
   gap: 12px;
 }
 
+.model-settings-lora-info {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
 .model-settings-lora strong {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   font-size: var(--ui-text-support);
@@ -740,6 +804,20 @@
 .model-settings-option-default {
   display: block;
   margin-top: 4px;
+}
+
+.model-settings-option-choices {
+  display: block;
+  margin-top: 4px;
+}
+
+.model-settings-notice-list {
+  display: grid;
+  gap: 2px;
+  margin: 4px 0 0;
+  padding-inline-start: 16px;
+  list-style: disc;
+  overflow-wrap: anywhere;
 }
 
 .model-settings-option > details:not([open]) + p .model-settings-option-format {
@@ -1312,24 +1390,20 @@
   }
 
   .model-settings-flow button {
-    align-items: center;
+    align-items: flex-start;
   }
 
   .model-settings-flow button > span:last-child {
-    display: flex;
+    display: grid;
+    gap: 2px;
     flex: 1;
-    align-items: baseline;
-    gap: 8px;
-  }
-
-  .model-settings-flow strong {
-    flex: none;
+    min-width: 0;
   }
 
   .model-settings-flow small {
     display: block;
     min-width: 0;
-    white-space: nowrap;
+    white-space: normal;
   }
 }
 

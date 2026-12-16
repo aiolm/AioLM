@@ -43,8 +43,10 @@ function StageRows({ metrics, locale }: { metrics: Pick<ResponseMetricsData, "pp
             <dt title={label}><span aria-hidden="true">{stage === "pp" ? "Prefill" : "Decode"}</span><span className="sr-only">{label}</span></dt>
             <dd>
               <span><span className="sr-only">{text("metricsTokens")}: </span>{formatMetric(values.tokens, locale, 0)} tok</span>
-              <span><span aria-hidden="true">· </span><span className="sr-only">{text("metricsDuration")}: </span>{seconds(values.durationMs, locale)} s</span>
-              <span><span aria-hidden="true">· </span><span className="sr-only">{text("metricsThroughput")}: </span>{formatMetric(values.tokensPerSecond, locale, 1)} tok/s</span>
+              {" "}
+              <span><span className="sr-only">{text("metricsDuration")}: </span>{seconds(values.durationMs, locale)} s</span>
+              {" "}
+              <span><span className="sr-only">{text("metricsThroughput")}: </span>{formatMetric(values.tokensPerSecond, locale, 1)} tok/s</span>
             </dd>
           </div>
         );

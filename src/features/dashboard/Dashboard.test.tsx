@@ -99,7 +99,8 @@ describe("Dashboard panel", () => {
     expect(within(hwGrid).getByText("64%")).toBeVisible();
     expect(within(hwGrid).getByText("37.5%")).toBeVisible();
     expect(within(hwGrid).getByText("24%")).toBeVisible();
-    expect(within(hwGrid).getByText("8 cores · 16 threads · 4.65 GHz")).toBeVisible();
+    expect(within(hwGrid).getByText("8 cores · 16 threads")).toBeVisible();
+    expect(within(hwGrid).getByText("4.65 GHz")).toBeVisible();
     expect(within(hwGrid).getByText("DDR5 · 5600 MT/s")).toBeVisible();
     expect(within(hwGrid).getByText("62°C · 210 W")).toBeVisible();
     // Every chart spans the same fixed window, whatever the sample spacing.
@@ -300,7 +301,8 @@ describe("Dashboard panel", () => {
 
     renderDashboard();
     const hwGrid = await screen.findByTestId("dashboard-hardware-grid");
-    expect(within(hwGrid).getByText("8 cores · 16 threads · 3.50 GHz")).toBeVisible();
+    expect(within(hwGrid).getByText("8 cores · 16 threads")).toBeVisible();
+    expect(within(hwGrid).getByText("3.50 GHz")).toBeVisible();
     expect(within(hwGrid).getByRole("heading", { name: "Unified memory" })).toBeVisible();
     expect(within(hwGrid).getByText("LPDDR5")).toBeVisible();
 
@@ -710,7 +712,7 @@ describe("Dashboard panel", () => {
     const idleMeta = idleRow.querySelector(".dashboard-session-meta");
     expect(idleMeta).not.toHaveTextContent(digest);
     expect(idleMeta).not.toHaveTextContent("external");
-    expect(idleMeta).toHaveTextContent(/vLLM\s*·\s*:8082/);
+    expect(idleMeta).toHaveTextContent(/vLLM\s+:8082/);
   });
 
   it("pauses the stream while the window is minimized and refreshes as soon as it is restored", async () => {
@@ -958,10 +960,10 @@ describe("Dashboard panel", () => {
     expect(nonGgufRow.querySelector(".dashboard-session-meta")).not.toHaveTextContent("Qwen3-4B-MLX");
 
     const customRow = within(sessionsZone).getByRole("button", { name: /model\.safetensors/ });
-    expect(customRow.querySelector(".dashboard-session-meta")).toHaveTextContent(/^Vision workspace\s*·/);
+    expect(customRow.querySelector(".dashboard-session-meta")).toHaveTextContent(/^Vision workspace\b/);
 
     const defaultRow = within(sessionsZone).getByRole("button", { name: /Synthetic-Main\.gguf/ });
-    expect(defaultRow.querySelector(".dashboard-session-meta")).toHaveTextContent(/^Default\s*·/);
+    expect(defaultRow.querySelector(".dashboard-session-meta")).toHaveTextContent(/^Default\b/);
   });
 
   it("names an automatically connected engine instead of its connection ID", async () => {

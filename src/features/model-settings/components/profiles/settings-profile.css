@@ -63,7 +63,9 @@
 .settings-profile-arguments > li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: baseline; gap: 12px; }
 .settings-profile-arguments code { min-inline-size: 0; font: inherit; font-family: var(--font-mono, monospace); overflow-wrap: anywhere; white-space: pre-wrap; }
 .settings-profile-argument-key { color: var(--ui-muted); }
-.settings-profile-argument-values { display: flex; flex-wrap: wrap; gap: 0 1ch; min-inline-size: 0; font-weight: 600; }
+.settings-profile-argument-values { display: flex; flex-wrap: wrap; gap: 4px 1ch; min-inline-size: 0; font-weight: 600; }
+.settings-profile-status-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; }
+.settings-profile-occurrence-list { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; text-align: start; }
 .settings-profile-prompt { grid-column: 1 / -1; }
 .settings-profile-prompt p { max-height: 180px; margin: 0; overflow: auto; color: var(--ui-muted); font-size: var(--ui-text-support); white-space: pre-wrap; overflow-wrap: break-word; }
 .settings-profile-defaults { margin-top: 16px; }
@@ -88,7 +90,9 @@
 @container profile (max-width: 37.5rem) {
   .settings-profile-banner { gap: 8px; }
   .settings-profile-banner > .settings-profile-buttons { padding-left: 0; }
-  .settings-profile-value { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .settings-profile-value { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .settings-profile-value dd { text-align: start; }
+  .settings-profile-value dd .default-value { justify-content: flex-start; }
 }
 
 /* What a save would rewrite, listed before it is pressed. */
@@ -96,7 +100,7 @@
 .settings-profile-changes > div { display: grid; grid-template-columns: minmax(8rem, 40%) minmax(0, 1fr); gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--ui-border); }
 .settings-profile-changes > div:last-child { border-bottom: 0; }
 .settings-profile-changes dt { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
-.settings-profile-changes dd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.settings-profile-changes dd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .settings-profile-change-arrow { flex: none; color: var(--ui-muted); }
 .settings-profile-change-before { color: var(--ui-muted); text-decoration: line-through; }
 .settings-profile-change-after { color: var(--ui-ink); font-weight: 600; }

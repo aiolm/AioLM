@@ -56,6 +56,59 @@
   min-width: 0;
 }
 
+.discover-detail-meta {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+  min-width: 0;
+  color: var(--ui-faint);
+  font-size: var(--ui-text-caption);
+  line-height: 1.45;
+}
+
+.discover-detail-formats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+
+.discover-detail-formats__label {
+  color: var(--ui-muted);
+  font-weight: 500;
+}
+
+.discover-detail-status {
+  color: var(--ui-muted);
+}
+
+.discover-file-row__title {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.discover-file-row__repo {
+  color: var(--ui-muted);
+  font-size: var(--ui-text-caption);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.discover-file-row__specs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 4px;
+}
+
+.discover-file-row__checksum {
+  margin-top: 4px;
+  color: var(--ui-faint);
+  font-size: var(--ui-text-caption);
+}
+
 .discover-file-filter {
   border-bottom: 1px solid var(--ui-border);
   padding-bottom: 12px;
@@ -87,8 +140,9 @@
 
 .discover-row-transfer__stats {
   display: grid;
-  grid-template-columns: minmax(0, 22ch) 4.5ch 11ch 12ch;
+  grid-template-columns: minmax(0, 1fr) minmax(12ch, auto);
   align-items: baseline;
+  row-gap: 2px;
   column-gap: 10px;
   min-width: 0;
 }
@@ -105,9 +159,19 @@
 }
 
 .discover-row-transfer__percent,
-.discover-row-transfer__speed,
 .discover-row-transfer__eta {
   text-align: end;
+}
+
+.discover-row-transfer__speed {
+  text-align: start;
+}
+
+.discover-row-transfer__paused-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
 }
 
 .discover-row-transfer__actions {
@@ -116,18 +180,6 @@
   align-items: center;
   justify-content: flex-end;
   gap: 4px;
-}
-
-@container discover-transfer (max-width: 519px) {
-  .discover-row-transfer__stats {
-    grid-template-columns: minmax(0, 1fr) minmax(12ch, auto);
-    row-gap: 2px;
-    column-gap: 10px;
-  }
-
-  .discover-row-transfer__speed {
-    text-align: start;
-  }
 }
 
 @container discover-transfer (max-width: 359px) {

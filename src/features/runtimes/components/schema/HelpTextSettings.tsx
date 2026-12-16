@@ -22,7 +22,7 @@ export default function HelpTextSettings({ value, disabled, onChange }: {
     ...(nextLocale ? { locale: nextLocale } : {}),
   });
   return (
-    <fieldset className="mt-3">
+    <fieldset className="mt-3 runtime-schema-fieldset">
       <legend>{copy.helpTextTitle}</legend>
       <label id={`${id}-encoding-label`} htmlFor={`${id}-encoding`}>{copy.helpEncoding}</label>
       <CustomSelect id={`${id}-encoding`} name="help-encoding" value={encoding} disabled={disabled}

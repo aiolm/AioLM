@@ -11,7 +11,7 @@ import { useI18n } from "@/shared/i18n/i18n";
 import { normalizeDisplayPath, normalizeDisplayText } from "@/shared/lib/displayPaths";
 import { executionText } from "@/shared/i18n/copy/executionCopy";
 import { adapterCatalogCopy, fillAdapterCopy } from './copy/adapterCatalogCopy';
-import { runtimeInstanceLabel } from '@/shared/i18n/copy/runtimeInstanceCopy';
+import { runtimeInstanceParts } from '@/shared/i18n/copy/runtimeInstanceCopy';
 import Badge from '@/shared/components/display/Badge';
 import { useRuntimesController } from "./hooks/useRuntimesController";
 import { computeVisibleRows, deviceSummaryOf } from "./lib/runtimeRowPresentation";
@@ -203,18 +203,24 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, on
                 <h2 id={overviewHeadingId} className="app-section-title">{t("ui.runtimeInstalledHeading")}</h2>
                 {inventory.runtimes.length > 0 && (
                   <ul className="runtimes-overview__list">
-                    {inventory.runtimes.map((runtime) => (
-                      <li key={`${runtime.provider}:${runtime.id}`} className="runtimes-overview__item">
-                        <div className="runtimes-overview__item-head">
-                          <strong>{runtime.engine}</strong>
-                          <Badge tone={runtime.available ? 'info' : 'warning'}>{runtimeInstanceLabel(runtime, locale)}</Badge>
-                        </div>
-                        <div className="runtimes-overview__item-meta">
-                          <span>{copy.server}: {runtime.server}</span>
-                          {runtime.location && <code title={normalizeDisplayPath(runtime.location)}>{normalizeDisplayPath(runtime.location)}</code>}
-                        </div>
-                      </li>
-                    ))}
+                    {inventory.runtimes.map((runtime) => {
+                      const parts = runtimeInstanceParts(runtime, locale);
+                      return (
+                        <li key={`${runtime.provider}:${runtime.id}`} className="runtimes-overview__item">
+                          <div className="runtimes-overview__item-head">
+                            <strong>{runtime.engine}</strong>
+                            <Badge tone={runtime.available ? 'info' : 'warning'}>{parts.lines[0]}</Badge>
+                          </div>
+                          <div className="runtimes-overview__item-meta">
+                            {parts.lines.slice(1).map((line, index) => (
+                              <span key={index}>{line}</span>
+                            ))}
+                            <span>{copy.server}: {runtime.server}</span>
+                            {runtime.location && <code title={normalizeDisplayPath(runtime.location)}>{normalizeDisplayPath(runtime.location)}</code>}
+                          </div>
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </section>
@@ -225,19 +231,21 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, on
         <div className="runtimes-main runtimes-wizard" hidden={view.kind !== 'add'}>
           <div className="adapter-context">{backButton(adapterBusy)}</div>
           {(rt.serverRunning || rt.runtimeBusy || providerBusy || manifestBusy || wizardBusy) && <FeedbackBanner tone="info">
+            <div className="runtime-session-lock">
             {rt.serverRunning && <>
               <p>{autoCopy.sessionsLocked}</p>
-              {(isServerBusy(store.status.state) || rt.sessionsInUse.length > 0) && <ul className="mt-1 list-disc pl-5">
-                {isServerBusy(store.status.state) && <li>{autoCopy.defaultSession} · {executionText[locale][sessionStatusLabel(store.status.state)]}</li>}
-                {rt.sessionsInUse.filter(session => session.id !== 'default' || !isServerBusy(store.status.state)).map(session => <li key={session.id}>
+              {(isServerBusy(store.status.state) || rt.sessionsInUse.length > 0) && <ul className="runtime-session-lock__list list-disc pl-5">
+                {isServerBusy(store.status.state) && <li className="runtime-session-lock__item"><span>{autoCopy.defaultSession}</span><Badge tone="warning">{executionText[locale][sessionStatusLabel(store.status.state)]}</Badge></li>}
+                {rt.sessionsInUse.filter(session => session.id !== 'default' || !isServerBusy(store.status.state)).map(session => <li key={session.id} className="runtime-session-lock__item">
                   <span>{normalizeDisplayText(session.id === 'default' ? autoCopy.defaultSession : store.cfg?.sessions?.find(item => item.id === session.id)?.name || session.name || session.id)}</span>
-                  {' · '}{executionText[locale][sessionStatusLabel(session.state)]}
+                  <Badge tone="warning">{executionText[locale][sessionStatusLabel(session.state)]}</Badge>
                 </li>)}
               </ul>}
               <p>{autoCopy.sessionsLockedHint}</p>
-              {onOpenLibrary && <button type="button" className="app-button app-button--secondary app-button--sm" onClick={onOpenLibrary}>{autoCopy.openLibrary}</button>}
+              {onOpenLibrary && <div><button type="button" className="app-button app-button--secondary app-button--sm" onClick={onOpenLibrary}>{autoCopy.openLibrary}</button></div>}
             </>}
             {(rt.runtimeBusy || providerBusy || manifestBusy || wizardBusy) && <p>{autoCopy.operationLocked}</p>}
+            </div>
           </FeedbackBanner>}
           <AutomaticRuntimeConnection key={`auto-${wizardKey}`} titleRef={wizardHeading} locked={rt.serverRunning || rt.runtimeBusy || providerBusy || manifestBusy || wizardBusy}
             onConnected={result => {

@@ -263,17 +263,18 @@ it('lets a user resolve stored tool choices, remove one unavailable choice, and 
   const send = vi.fn();
   render(<I18nProvider initialLocale="en"><ProjectToolComposer onSend={send} /></I18nProvider>);
   const selected = within(screen.getByRole('group', { name: 'mcpTools' }));
-  expect(selected.getByText('lookup · Not loaded')).toBeInTheDocument();
-  expect(selected.getByText('remember · Not loaded')).toBeInTheDocument();
+  expect(within(selected.getByText('lookup').closest('.app-badge') as HTMLElement).getByText('Not loaded')).toBeInTheDocument();
+  expect(within(selected.getByText('remember').closest('.app-badge') as HTMLElement).getByText('Not loaded')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'send' }));
   expect(send).toHaveBeenLastCalledWith([]);
   fireEvent.click(screen.getByRole('button', { name: 'loadMcpTools' }));
-  await selected.findByText('Catalog · lookup');
-  expect(selected.getByText('remember · Unavailable')).toBeInTheDocument();
-  expect(selected.getByText('archive · Unavailable')).toBeInTheDocument();
+  await selected.findByText('lookup');
+  expect(within(selected.getByText('lookup').closest('.app-badge') as HTMLElement).getByText('Catalog')).toBeInTheDocument();
+  expect(within(selected.getByText('remember').closest('.app-badge') as HTMLElement).getByText('Unavailable')).toBeInTheDocument();
+  expect(within(selected.getByText('archive').closest('.app-badge') as HTMLElement).getByText('Unavailable')).toBeInTheDocument();
   fireEvent.click(selected.getByRole('button', { name: 'Remove MCP tool: archive' }));
-  expect(selected.queryByText('archive · Unavailable')).not.toBeInTheDocument();
-  expect(selected.getByText('remember · Unavailable')).toBeInTheDocument();
+  expect(selected.queryByText('archive')).not.toBeInTheDocument();
+  expect(within(selected.getByText('remember').closest('.app-badge') as HTMLElement).getByText('Unavailable')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'send' }));
   expect(send).toHaveBeenLastCalledWith([
     { type: 'function', function: { name: 'catalog__lookup', parameters: {} } },
@@ -288,8 +289,9 @@ it('lets a user resolve stored tool choices, remove one unavailable choice, and 
   ]);
   await waitFor(() => expect(screen.getByRole('button', { name: 'loadMcpTools' })).toBeEnabled());
   fireEvent.click(screen.getByRole('button', { name: 'loadMcpTools' }));
-  await selected.findByText('Memory · remember');
-  expect(selected.queryByText('Archive · archive')).not.toBeInTheDocument();
+  await selected.findByText('remember');
+  expect(within(selected.getByText('remember').closest('.app-badge') as HTMLElement).getByText('Memory')).toBeInTheDocument();
+  expect(selected.queryByText('Archive')).not.toBeInTheDocument();
   fireEvent.change(screen.getByRole('textbox', { name: 'chatMessage' }), { target: { value: '/mcp' } });
   fireEvent.keyDown(screen.getByRole('textbox', { name: 'chatMessage' }), { key: 'Enter' });
   expect(screen.getByRole('option', { name: 'Archive · archive' })).toHaveAttribute('aria-selected', 'false');
@@ -309,9 +311,9 @@ it.each([
 ] as const)('explains and removes unresolved selections in %s', (locale, notLoaded, unavailable, remove) => {
   const options = { ...props(), locale, mcpCatalog: [], selectedMcpTools: ['missing:lookup', 'other:remember'] };
   const view = render(<I18nProvider initialLocale={locale}><ChatComposer {...options} /></I18nProvider>);
-  expect(screen.getByText(`lookup · ${notLoaded}`)).toBeInTheDocument();
+  expect(within(screen.getByText('lookup').closest('.app-badge') as HTMLElement).getByText(notLoaded)).toBeInTheDocument();
   view.rerender(<I18nProvider initialLocale={locale}><ChatComposer {...options} mcpCatalogLoaded /></I18nProvider>);
-  expect(screen.getByText(`lookup · ${unavailable}`)).toBeInTheDocument();
+  expect(within(screen.getByText('lookup').closest('.app-badge') as HTMLElement).getByText(unavailable)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: `${remove}: lookup` }));
   expect(options.toggleMcpTool).toHaveBeenCalledWith('missing:lookup');
   fireEvent.click(screen.getByRole('button', { name: 'loadMcpTools' }));

@@ -28,12 +28,12 @@ export default function RuntimeCommandLayout({ prefix, value, disabled, onChange
   const id = useId();
   const { locale } = useI18n();
   const copy = runtimeCommandCopy[locale];
-  return <fieldset>
+  return <fieldset className="runtime-schema-fieldset">
     <legend>{copy.title}</legend>
-    <label htmlFor={`${id}-enable`}><input id={`${id}-enable`} type="checkbox" checked={!!value} disabled={disabled}
-      onChange={event => onChange(event.target.checked ? { version: 1, subcommands: [], options: [] } : undefined)} />{copy.enable}</label>
+    <label htmlFor={`${id}-enable`} className="runtime-command-enable"><input id={`${id}-enable`} type="checkbox" checked={!!value} disabled={disabled}
+      onChange={event => onChange(event.target.checked ? { version: 1, subcommands: [], options: [] } : undefined)} /><span>{copy.enable}</span></label>
     <p className="app-section-hint">{copy.hint}</p>
-    {value && <ol className="list-decimal pl-5">{prefix.map((token, index) => {
+    {value && <ol className="list-decimal pl-5 runtime-command-list">{prefix.map((token, index) => {
       const option = value.options.find(option => option.index === index);
       const owner = value.options.find(option => option.index < index && index <= option.index + option.values);
       const role = option ? 'option' : value.subcommands.includes(index) ? 'command' : 'literal';

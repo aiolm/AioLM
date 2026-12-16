@@ -111,19 +111,24 @@ export default function PositionalLayout({ effective, disabled, onSave, onDraftS
         <FeedbackBanner tone="error">{copy.positionalConflict}: {String(conflict.help)}</FeedbackBanner>
       )}
       {entry && (
-        <>
-          <ol>
+        <div className="runtime-positional">
+          <ol className="runtime-positional-list">
             {slots.map(slot => (
-              <li key={slot.key}>
+              <li key={slot.key} className="runtime-positional-row">
                 <CustomSelect ariaLabel={`${slot.key} ${copy.positionalTitle}`} value={draft[slot.key] ?? ''}
                   disabled={disabled || !confirmable} options={choices}
                   onChange={value => setDraft(current => ({ ...current, [slot.key]: value }))} />
-                <span> {slot.key}{slot.help ? ` — ${slot.help}` : ''}</span>
+                <div className="runtime-positional-meta">
+                  <code>{slot.key}</code>
+                  {slot.help && <p className="app-section-hint">{slot.help}</p>}
+                </div>
               </li>
             ))}
           </ol>
-          <button type="button" className="app-button app-button--secondary" disabled={disabled || !confirmable} onClick={save}>{copy.positionalSave}</button>
-        </>
+          <div>
+            <button type="button" className="app-button app-button--secondary" disabled={disabled || !confirmable} onClick={save}>{copy.positionalSave}</button>
+          </div>
+        </div>
       )}
     </section>
   );

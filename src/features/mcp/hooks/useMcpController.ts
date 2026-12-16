@@ -330,7 +330,8 @@ export function useMcpController(serverRequest: { id: string; revision: number }
     const key = approvalKey(serverId, pending.tool.name);
     const generation = selectionGeneration.current;
     const id = crypto.randomUUID();
-    const call: ToolCall = { id, taskId: `mcp-tool-call-${id}`, label: `${servers.find(server => server.id === serverId)?.name ?? serverId} · ${pending.tool.name}`, cancelRequested: false, settled: false };
+    const serverName = servers.find(server => server.id === serverId)?.name ?? serverId;
+    const call: ToolCall = { id, taskId: `mcp-tool-call-${id}`, label: `${serverName} · ${pending.tool.name}`, serverName, toolName: pending.tool.name, cancelRequested: false, settled: false };
     activeCallRef.current = call;
     registerTask({ id: call.taskId, kind: "other", label: call.label, phase: t("ui.approveRunning"), interruptible: true, cancel: () => cancelCall(call) });
     approvalBusyRef.current = true;

@@ -80,6 +80,8 @@ export function DiscoverSafetensorsList({
               )
             : undefined;
           const displayPath = normalizeDisplayPath(safetensorsGroupLabel(selectedId, group.displayPath));
+          const displayFilePath = normalizeDisplayPath(group.displayPath);
+          const repoShort = selectedId.split('/').at(-1) || selectedId;
           const action = readyPath
             ? t('ui.discoverInstalled')
             : activeItemTask
@@ -91,10 +93,13 @@ export function DiscoverSafetensorsList({
             <div key={path} role="listitem" className="app-list-row discover-file-row">
               <div className="discover-file-row__main">
                 <div className="min-w-0 flex-[1_1_12rem]">
-                  <div className="app-text-wrap text-sm font-medium ui-color-ink" title={displayPath}>
-                    {displayPath}
+                  <div className="discover-file-row__title text-sm font-medium ui-color-ink" title={displayPath}>
+                    <div className="app-text-wrap discover-file-row__path">{displayFilePath}</div>
+                    {repoShort !== displayFilePath && (
+                      <div className="discover-file-row__repo">{repoShort}</div>
+                    )}
                   </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-2 text-xs tabular-nums ui-color-faint">
+                  <div className="discover-file-row__specs text-xs tabular-nums ui-color-faint">
                     <span>{formatBytes(group.sizeBytes)}</span>
                     <span>Safetensors</span>
                     {group.shardCount > 1 && <Badge>{t('ui.modelShards', { count: group.shardCount })}</Badge>}
@@ -106,8 +111,10 @@ export function DiscoverSafetensorsList({
                         })}
                       </Badge>
                     )}
-                    {group.files.some((part) => part.oid) && <span>{t('ui.checksumMetadata')}</span>}
                   </div>
+                  {group.files.some((part) => part.oid) && (
+                    <div className="discover-file-row__checksum">{t('ui.checksumMetadata')}</div>
+                  )}
                 </div>
                 <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-2">
                   {!pausedEntry && (
@@ -272,13 +279,12 @@ export function DiscoverGgufList({
                 <div className="app-text-wrap text-sm font-medium ui-color-ink" title={displayFilePath}>
                   {displayFilePath}
                 </div>
-                <div className="mt-1 flex flex-wrap items-center gap-2 text-xs tabular-nums ui-color-faint">
+                <div className="discover-file-row__specs text-xs tabular-nums ui-color-faint">
                   <span>{formatBytes(group.sizeBytes)}</span>
                   <span>{file.is_mmproj ? t("ui.visionProjector") : quantLabel(file.path)}</span>
                   {shardTotal(file.path) && (
                     <Badge>{t('ui.modelShards', { count: shardTotal(file.path)! })}</Badge>
                   )}
-                  {group.files.some((part) => part.oid) && <span>{t("ui.checksumMetadata")}</span>}
                   {missing > 0 && group.files.some((part) => installed[part.path]) && (
                     <Badge tone="warning">
                       {t('ui.modelShardsMissing', {
@@ -288,6 +294,9 @@ export function DiscoverGgufList({
                     </Badge>
                   )}
                 </div>
+                {group.files.some((part) => part.oid) && (
+                  <div className="discover-file-row__checksum">{t("ui.checksumMetadata")}</div>
+                )}
               </div>
               <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-2">
                 {!pausedEntry && (

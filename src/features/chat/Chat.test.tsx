@@ -1377,7 +1377,9 @@ describe('saved names for running chat targets', () => {
     fireEvent.click(screen.getByText('Conversation settings'));
     const picker = await screen.findByLabelText('Document search embedding model');
     fireEvent.click(picker);
-    fireEvent.click(await screen.findByRole('option', { name: 'My document index · native-embedding-model · documents' }));
+    const docOption = await screen.findByRole('option', { name: 'My document index' });
+    expect(docOption).toHaveAccessibleDescription('native-embedding-model · documents');
+    fireEvent.click(docOption);
     await attachDocument('routing-notes.txt', SMALL_DOCUMENT);
     respondWithText('Document answer');
     await sendMessage('Search my notes');
@@ -1396,13 +1398,17 @@ describe('saved names for running chat targets', () => {
     fireEvent.click(screen.getByText('Conversation settings'));
     const picker = await screen.findByLabelText('Document search embedding model');
     fireEvent.click(picker);
-    fireEvent.click(await screen.findByRole('option', { name: 'My document index · encoder · documents-α' }));
+    const alphaOption = await screen.findByRole('option', { name: 'My document index' });
+    expect(alphaOption).toHaveAccessibleDescription('encoder · documents-α');
+    fireEvent.click(alphaOption);
 
     mocked.sessionList.mockResolvedValue([candidates[1]]);
     await act(async () => { window.dispatchEvent(new Event(SESSION_STATUS_CHANGED_EVENT)); });
-    await waitFor(() => expect(picker).toHaveTextContent('Unavailable session · documents-α'));
+    await waitFor(() => expect(picker).toHaveTextContent('Unavailable session'));
     fireEvent.click(picker);
-    expect(screen.getByRole('option', { name: 'Unavailable session · documents-α' })).toHaveAttribute('aria-selected', 'true');
+    const unavailableOption = screen.getByRole('option', { name: 'Unavailable session' });
+    expect(unavailableOption).toHaveAttribute('aria-selected', 'true');
+    expect(unavailableOption).toHaveAccessibleDescription('documents-α');
     expect(screen.getAllByRole('option', { name: 'Keyword search' })).toHaveLength(1);
     expect(mocked.embedText).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('option', { name: 'Keyword search' }));
@@ -1419,8 +1425,10 @@ describe('saved names for running chat targets', () => {
     fireEvent.click(screen.getByText("How to send audio and video"));
     const picker = await screen.findByLabelText("Session for converting audio to text");
     fireEvent.click(picker);
-    fireEvent.click(await screen.findByRole('option', { name: 'My local speech engine · native-speech-model' }));
-    expect(picker).toHaveTextContent('My local speech engine · native-speech-model');
+    const speechOption = await screen.findByRole('option', { name: 'My local speech engine' });
+    expect(speechOption).toHaveAccessibleDescription('native-speech-model');
+    fireEvent.click(speechOption);
+    expect(picker).toHaveTextContent('My local speech engine');
     expect(mocked.chatStream).not.toHaveBeenCalled();
     expect(mocked.sessionStart).not.toHaveBeenCalled();
   });
@@ -1478,16 +1486,18 @@ describe('saved names for running chat targets', () => {
     fireEvent.click(screen.getByText("How to send audio and video"));
     const picker = await screen.findByLabelText("Session for converting audio to text");
     fireEvent.click(picker);
-    const fileOption = await screen.findByRole('option', { name: 'My local speech engine · whisper-large-v3.gguf' });
+    const fileOption = await screen.findByRole('option', { name: 'My local speech engine' });
+    expect(fileOption).toHaveAccessibleDescription(/whisper-large-v3\.gguf/);
     expect(fileOption).toHaveAttribute('title', String.raw`C:\models\whisper-large-v3-00001-of-00004.gguf`);
-    const orgOption = await screen.findByRole('option', { name: `Cloud speech engine · ${modelLabel}` });
+    const orgOption = await screen.findByRole('option', { name: 'Cloud speech engine' });
     expect(orgOption).toBeInTheDocument();
+    expect(orgOption).toHaveTextContent(modelLabel);
     fireEvent.click(fileOption);
-    expect(picker).toHaveTextContent('My local speech engine · whisper-large-v3.gguf');
+    expect(picker).toHaveTextContent('My local speech engine');
     expect(picker).toHaveAttribute('title', String.raw`C:\models\whisper-large-v3-00001-of-00004.gguf`);
     fireEvent.click(picker);
-    fireEvent.click(await screen.findByRole('option', { name: `Cloud speech engine · ${modelLabel}` }));
-    expect(picker).toHaveTextContent(`Cloud speech engine · ${modelLabel}`);
+    fireEvent.click(await screen.findByRole('option', { name: 'Cloud speech engine' }));
+    expect(picker).toHaveTextContent('Cloud speech engine');
     expect(picker).not.toHaveAttribute('title');
     expect(mocked.sessionStart).not.toHaveBeenCalled();
     expect(mocked.chatStream).not.toHaveBeenCalled();
@@ -1502,7 +1512,7 @@ describe('saved names for running chat targets', () => {
     fireEvent.keyDown(composer, { key: 'Enter' });
     const option = await screen.findByRole('option', { name: 'Test Server · test_tool' });
     expect(option).toHaveAttribute('aria-selected', 'true');
-    expect(await screen.findByText(/도구 1개 ·/)).toBeInTheDocument();
+    expect(await screen.findByText("도구 1개")).toBeInTheDocument();
     expect(screen.queryByText(/1 tools/)).not.toBeInTheDocument();
   });
 

@@ -70,9 +70,9 @@ describe('benchmark execution environment', () => {
   });
   it('shows only selected hardware with physical capacities and profile settings', async () => {
     render(view());
-    expect(term('Selected GPU')).toHaveTextContent('Example GPU B · 16.00 GiB VRAM');
+    expect(term('Selected GPU')).toHaveTextContent('Example GPU B 16.00 GiB VRAM');
     expect(screen.queryByText(/Example GPU A/)).not.toBeInTheDocument();
-    expect(term('CPU / system RAM')).toHaveTextContent('8 Core / 16 Thread · 64.00 GiB RAM');
+    expect(term('CPU / system RAM')).toHaveTextContent('Example CPU 8 Core / 16 Thread 64.00 GiB RAM');
     expect(term('Profile')).toHaveTextContent('Example profile');
     expect(term('GPU layers')).toHaveTextContent('24');
     expect(term('CPU threads')).toHaveTextContent('Automatic');
@@ -90,7 +90,7 @@ describe('benchmark execution environment', () => {
     expect(within(hardware).getByText(/Example CPU/)).not.toBeVisible();
     for (const label of ['GPU layers', 'CPU threads', 'Batch / microbatch', 'KV cache (K / V)', 'Flash Attention']) expect(settings).toHaveTextContent(label);
     expect(settings).not.toHaveTextContent('Example GPU B');
-    expect(hardware).toHaveTextContent('Example GPU B · 16.00 GiB VRAM');
+    expect(hardware).toHaveTextContent('Example GPU B 16.00 GiB VRAM');
     expect(hardware).toHaveTextContent('Example CPU');
     expect(hardware).not.toHaveTextContent('GPU layers');
     fireEvent.click(within(settings).getByText('Key settings'));
@@ -103,7 +103,7 @@ describe('benchmark execution environment', () => {
   it('uses runtime device names and reported memory without equating runtime and OS indexes', async () => {
     vi.mocked(rtProbe).mockResolvedValue(capabilities('vulkan', ['Vulkan0: Example Runtime GPU (24576 MiB, 23000 MiB free)']));
     render(view({ ...cfg, gpu: { ...cfg.gpu!, gpu_ids: ['runtime:vulkan:Vulkan0'] } }));
-    await waitFor(() => expect(term('Selected GPU')).toHaveTextContent('Vulkan0 · Example Runtime GPU · 24.00 GiB VRAM'));
+    await waitFor(() => expect(term('Selected GPU')).toHaveTextContent('Vulkan0 · Example Runtime GPU 24.00 GiB VRAM'));
     expect(term('Selected GPU')).not.toHaveTextContent('free');
     expect(term('Selected GPU')).not.toHaveTextContent('Example GPU A');
     expect(term('Selected GPU')).not.toHaveTextContent('runtime:vulkan:');
@@ -121,7 +121,7 @@ describe('benchmark execution environment', () => {
     vi.mocked(rtProbe).mockResolvedValue(capabilities('vulkan', ['Vulkan2: Example Draft GPU (8192 MiB)']));
     render(view({ ...cfg, spec_type: 'draft', spec_draft_device: 'Vulkan2',
       gpu: { ...cfg.gpu!, gpu_ids: ['gpu-a', 'gpu-b'], main_gpu: 'gpu-b', split_mode: 'single', draft_gpu_id: 'gpu-a' } }));
-    await waitFor(() => expect(term('Selected GPU')).toHaveTextContent('Example Draft GPU · 8.00 GiB VRAM'));
+    await waitFor(() => expect(term('Selected GPU')).toHaveTextContent('Example Draft GPU 8.00 GiB VRAM'));
     expect(term('Selected GPU')).toHaveTextContent('Example GPU B');
     expect(term('Selected GPU')).not.toHaveTextContent('Example GPU A');
     expect(term('Selected GPU')).toHaveTextContent('Draft');
@@ -132,7 +132,7 @@ describe('benchmark execution environment', () => {
     expect(term('Selected GPU')).toHaveTextContent('CPU only');
     rendered.rerender(view({ ...cfg, ngl: 0, spec_type: 'ngram-simple', spec_draft_model: '', spec_draft_device: 'none' }));
     expect(term('Selected GPU')).toHaveTextContent('Example GPU B');
-    expect(term('Selected GPU')).toHaveTextContent('CPU only · Draft');
+    expect(term('Selected GPU')).toHaveTextContent('CPU only Draft');
     await waitFor(() => expect(rtProbe).toHaveBeenCalled());
   });
 

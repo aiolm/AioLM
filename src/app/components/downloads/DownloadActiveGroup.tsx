@@ -64,9 +64,7 @@ export default function DownloadActiveGroup({ active, title, t }: DownloadActive
                   <span className="aiolm-center-item__bytes">{parts.moved}</span>
                   {parts.speed !== null && (
                     <>
-                      <span className="aiolm-center-item__sep aiolm-center-item__sep--first" aria-hidden="true">
-                        {" · "}
-                      </span>
+                      {" "}
                       <span className="aiolm-center-item__speed">{parts.speed}</span>
                     </>
                   )}

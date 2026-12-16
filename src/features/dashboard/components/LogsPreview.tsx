@@ -93,7 +93,11 @@ export default function LogsPreview({
                     <span className="logs-event-message logs-preview-text">
                       {event.inferenceRates ? (
                         <>
-                          {session ? `${copy.inferenceCompleted} · ${session}` : copy.inferenceCompleted}{" · "}
+                          <span className="logs-preview-summary">
+                            <span>{copy.inferenceCompleted}</span>
+                            {session && <>{' '}<span className="logs-preview-session">{session}</span></>}
+                          </span>
+                          {' '}
                           <span className="logs-preview-rates">{event.inferenceRates}</span>
                         </>
                       ) : event.message}

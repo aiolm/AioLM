@@ -27,9 +27,12 @@ export default function ConfirmedSyntaxReview({ effective, disabled, onSave, onD
   const view = effective.supplement;
   if (effective.supplement_error) {
     return (
-      <FeedbackBanner tone="error">
-        {copy.supplementError}: {effective.supplement_error}
-        <button type="button" className="app-button app-button--secondary" disabled={disabled} onClick={onDiscard}>{copy.discardConfirmations}</button>
+      <FeedbackBanner
+        tone="error"
+        title={copy.supplementError}
+        action={{ label: copy.discardConfirmations, disabled, onClick: onDiscard }}
+      >
+        {effective.supplement_error}
       </FeedbackBanner>
     );
   }
@@ -48,33 +51,50 @@ export default function ConfirmedSyntaxReview({ effective, disabled, onSave, onD
     if (kept.arity || kept.repeatable !== undefined) eligible[key] = kept;
   }
   return (
-    <section className="app-card app-card--tight mt-3" aria-label={copy.supplementTitle}>
+    <section className="app-card app-card--tight mt-3 runtime-confirmed-syntax" aria-label={copy.supplementTitle}>
       <h4>{copy.supplementTitle}</h4>
-      <p role="status">{view.current ? copy.supplementCurrent : copy.supplementStale} ({view.fingerprint.slice(0, 12)})</p>
-      <ul>
+      <p role="status" className="runtime-confirmed-syntax__status">
+        <span>{view.current ? copy.supplementCurrent : copy.supplementStale}</span>{' '}
+        <code>{view.fingerprint.slice(0, 12)}</code>
+      </p>
+      <ul className="runtime-confirmed-list">
         {Object.entries(view.options).map(([key, syntax]) => {
           const conflicts = view.conflicts.filter(conflict => conflict.key === key);
           return (
-            <li key={key}>
-              <code>{key}</code> {describe(syntax)}
-              {conflicts.map(conflict => (
-                <span key={conflict.field}> · {conflict.field === 'option' ? copy.supplementHelpAbsent
-                  : `${copy.supplementConflict} (${conflict.field}: ${JSON.stringify(conflict.help)})`}</span>
-              ))}
-              {view.current && (
-                <button type="button" className="app-button app-button--secondary" disabled={disabled}
-                  aria-label={`${copy.removeConfirmation}: ${key}`}
-                  onClick={() => onSave(Object.fromEntries(Object.entries(view.options).filter(([other]) => other !== key)))}>{copy.removeConfirmation}</button>
+            <li key={key} className="runtime-confirmed-item">
+              <div className="runtime-confirmed-item__head">
+                <span className="runtime-confirmed-item__summary">
+                  <code>{key}</code> <span>{describe(syntax)}</span>
+                </span>
+                {view.current && (
+                  <button type="button" className="app-button app-button--secondary app-button--sm" disabled={disabled}
+                    aria-label={`${copy.removeConfirmation}: ${key}`}
+                    onClick={() => onSave(Object.fromEntries(Object.entries(view.options).filter(([other]) => other !== key)))}>{copy.removeConfirmation}</button>
+                )}
+              </div>
+              {conflicts.length > 0 && (
+                <ul className="runtime-confirmed-item__conflicts">
+                  {conflicts.map(conflict => (
+                    <li key={conflict.field}>
+                      {conflict.field === 'option' ? copy.supplementHelpAbsent
+                        : `${copy.supplementConflict} (${conflict.field}: ${JSON.stringify(conflict.help)})`}
+                    </li>
+                  ))}
+                </ul>
               )}
             </li>
           );
         })}
       </ul>
-      {!view.current && canPin && Object.keys(eligible).length > 0 && (
-        <button type="button" className="app-button app-button--secondary" disabled={disabled}
-          onClick={() => onSave(eligible)}>{copy.confirmAgain} ({Object.keys(eligible).join(', ')})</button>
-      )}
-      <button type="button" className="app-button app-button--secondary" disabled={disabled} onClick={onDiscard}>{copy.discardConfirmations}</button>
+      <div className="app-page-actions">
+        {!view.current && canPin && Object.keys(eligible).length > 0 && (
+          <button type="button" className="app-button app-button--secondary" disabled={disabled}
+            aria-label={`${copy.confirmAgain} (${Object.keys(eligible).join(', ')})`}
+            title={Object.keys(eligible).join(', ')}
+            onClick={() => onSave(eligible)}>{copy.confirmAgain} ({Object.keys(eligible).length})</button>
+        )}
+        <button type="button" className="app-button app-button--secondary" disabled={disabled} onClick={onDiscard}>{copy.discardConfirmations}</button>
+      </div>
     </section>
   );
 }

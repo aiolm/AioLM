@@ -51,7 +51,17 @@ export default function RuntimeProfileValues({ settings, provider, prompt, mode,
     if (mode === 'reference') return option.runtime_default.certainty !== 'unknown' && option.runtime_default.value
       ? mask(render(option.runtime_default.value.literal)) : copy.unknownDefault;
     const stored = readStored(values[option.key]);
-    const text = stored ? stored.rows.map(row => row.length ? row.map(value => value === '' ? optionsCopy.emptySet : render(value)).join(', ') : fields.on).join(' · ') : fields.empty;
+    if (!stored) return fields.empty;
+    if (stored.rows.length > 1) {
+      return (
+        <ul className="settings-profile-occurrence-list">
+          {stored.rows.map((row, index) => (
+            <li key={index}>{mask(row.length ? row.map(value => value === '' ? optionsCopy.emptySet : render(value)).join(', ') : fields.on)}</li>
+          ))}
+        </ul>
+      );
+    }
+    const text = stored.rows.map(row => row.length ? row.map(value => value === '' ? optionsCopy.emptySet : render(value)).join(', ') : fields.on).join(' · ');
     return mask(text);
   };
   const appKeys = (['request_timeout_seconds', 'sleep_idle_seconds'] as const).filter(key => settings[key] !== undefined);
@@ -59,7 +69,7 @@ export default function RuntimeProfileValues({ settings, provider, prompt, mode,
     {showRuntime && <p><RuntimeSelectionLabel config={{ ...settings, active_provider: provider,
       active_runtime: settings.active_runtime ?? (selected ? schema.runtime : '') }} /></p>}
     {selected && schema.pending ? <p role="status">{copy.checking}</p>
-      : !view ? <p role="status">{copy.unavailable} {selected && schema.runtime && <button type="button" disabled={disabled} className="app-button app-button--secondary app-button--sm" onClick={schema.retry}>{copy.retry}</button>}</p>
+      : !view ? <div className="settings-profile-status-row" role="status"><span>{copy.unavailable}</span>{selected && schema.runtime && <button type="button" disabled={disabled} className="app-button app-button--secondary app-button--sm" onClick={schema.retry}>{copy.retry}</button>}</div>
         : !current && (!config || mode === 'reference') ? <p role="status">{copy.stale}</p> : null}
     {mode !== 'reference' && config && selected && schema.runtime && recoveryView && (view && !current || reviewedBinding === binding) && <div className="settings-profile-recovery">
       <RuntimeHelpReview key={binding} cfg={config} effective={recoveryView} disabled={disabled || schema.pending}
@@ -71,7 +81,9 @@ export default function RuntimeProfileValues({ settings, provider, prompt, mode,
       <h4>{copy.options}</h4><p className="app-section-hint">{copy.declared}</p>
       <dl>{confirmed.map(key => {
         const option = known.get(key)!;
-        return <div key={key} className="settings-profile-value">
+        const stored = option.sensitive.value === true || mode === 'reference' ? null : readStored(values[option.key]);
+        const stacked = !!stored && stored.rows.length > 1;
+        return <div key={key} className={`settings-profile-value${stacked ? ' settings-profile-value--stacked' : ''}`}>
           <dt><code className="schema-option__name">{name(option)}</code>
             {option.target === 'request' && <span className="schema-option__facts">{optionsCopy.request}</span>}</dt>
           <dd>{shown(option)}</dd>
