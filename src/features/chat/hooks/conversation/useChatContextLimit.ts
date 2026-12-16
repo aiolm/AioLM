@@ -24,7 +24,7 @@ export function useChatContextLimit(target: ContextTarget | null, instance: stri
   const targetKey = target ? contextSizeTargetKey(target) : null;
   const configured = target ? configuredContextSize(target.config) : null;
   const liveBaseUrl = target?.baseUrl || null;
-  const key = target ? `${target.baseUrl}\n${target.model}\n${instance}\n${configured ?? ""}` : null;
+  const key = target ? `${target.baseUrl}\n${target.model}\n${target.engine?.upstream_model ?? ""}\n${instance}\n${configured ?? ""}` : null;
   const targetRef = useRef(target);
   targetRef.current = target;
   const lastBaseUrlRef = useRef<string | null>(null);

@@ -27,6 +27,7 @@ pub struct ProxyConfig {
     pub port: u16,
     pub api_key: String,
     pub upstream_api_key: Option<String>,
+    pub context_length: Option<u64>,
 }
 
 struct State {
@@ -35,6 +36,7 @@ struct State {
     model: String,
     api_key: String,
     upstream_api_key: Option<String>,
+    context_length: Option<u64>,
     budget: Duration,
 }
 
@@ -94,6 +96,9 @@ impl State {
             model: config.model,
             api_key: config.api_key,
             upstream_api_key: config.upstream_api_key,
+            context_length: config
+                .context_length
+                .and_then(super::probe::valid_context_length),
             budget: REQUEST_BUDGET,
         })
     }
@@ -328,7 +333,11 @@ async fn dispatch(
         let value = if health {
             json!({"status":"ok"})
         } else {
-            json!({"object":"list","data":[{"id":state.model,"object":"model","owned_by":"external"}]})
+            let mut model = json!({"id":state.model,"object":"model","owned_by":"external"});
+            if let Some(context_length) = state.context_length {
+                model["context_length"] = json!(context_length);
+            }
+            json!({"object":"list","data":[model]})
         };
         return json_response(socket, 200, &value, started, origin.as_deref()).await;
     }
@@ -775,6 +784,7 @@ mod tests {
             port,
             api_key: APP_KEY.into(),
             upstream_api_key: None,
+            context_length: None,
         }
     }
 
@@ -858,6 +868,45 @@ mod tests {
         let response = exchange(proxy.address, &get("/v1/models", Some(APP_KEY))).await;
         assert!(response.starts_with("HTTP/1.1 200 "));
         assert!(response.contains(MODEL));
+        assert!(!response.contains("context_length"));
+        assert!(upstream.recorded.lock().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn authenticated_model_listing_emits_valid_context_length_locally() {
+        let upstream = upstream(Answer::Json).await;
+        let upstream_address = upstream.address;
+        let start_proxy = |context_length: Option<u64>| async move {
+            let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+                .await
+                .unwrap();
+            let address = listener.local_addr().unwrap();
+            let mut cfg = config(upstream_address, address.port());
+            cfg.context_length = context_length;
+            let state = Arc::new(State::new(cfg).unwrap());
+            Proxy {
+                address,
+                task: tokio::spawn(serve(listener, state)),
+            }
+        };
+
+        let with_limit = start_proxy(Some(524_288)).await;
+        let response = exchange(with_limit.address, &get("/v1/models", Some(APP_KEY))).await;
+        assert!(response.starts_with("HTTP/1.1 200 "));
+        let (_, body) = response.split_once("\r\n\r\n").unwrap();
+        let listed: Value = serde_json::from_str(body).unwrap();
+        assert_eq!(listed["data"][0]["id"], MODEL);
+        assert_eq!(listed["data"][0]["context_length"], 524_288);
+        assert!(upstream.recorded.lock().await.is_empty());
+
+        for invalid in [None, Some(0), Some(255), Some(u64::MAX)] {
+            let proxy = start_proxy(invalid).await;
+            let response = exchange(proxy.address, &get("/v1/models", Some(APP_KEY))).await;
+            assert!(response.starts_with("HTTP/1.1 200 "));
+            let (_, body) = response.split_once("\r\n\r\n").unwrap();
+            let listed: Value = serde_json::from_str(body).unwrap();
+            assert!(listed["data"][0].get("context_length").is_none(), "{invalid:?}");
+        }
         assert!(upstream.recorded.lock().await.is_empty());
     }
 

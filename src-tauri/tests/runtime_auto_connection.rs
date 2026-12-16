@@ -166,6 +166,12 @@ async fn respond(
         )
     } else if path == "/health" {
         (200, "application/json", "{\"status\":\"ok\"}".into())
+    } else if path == "/props" {
+        (
+            200,
+            "application/json",
+            json!({"default_generation_settings":{"n_ctx":524_288}}).to_string(),
+        )
     } else if path == "/v1/chat/completions" {
         let value: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
         assert_ne!(
@@ -330,6 +336,18 @@ async fn automatic_cli_connection_verifies_and_registers_an_independent_service_
     let result = async {
         server::wait_ready(state.clone(), &url, APP_KEY, 15, &errors, readiness).await?;
         let client = reqwest::Client::builder().no_proxy().timeout(Duration::from_secs(15)).build().unwrap();
+        let models: Value = client
+            .get(format!("{url}/models"))
+            .bearer_auth(APP_KEY)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?
+            .json()
+            .await
+            .map_err(|e| e.to_string())?;
+        if models.pointer("/data/0/context_length").and_then(Value::as_u64) != Some(524_288) {
+            return Err(format!("The owned app proxy did not expose the upstream context_length: {models}"));
+        }
         let response = client.post(format!("{url}/chat/completions")).bearer_auth(APP_KEY)
             .json(&json!({"model":MODEL,"messages":[{"role":"user","content":"Synthetic connection check"}],"stream":true}))
             .send().await.map_err(|e| e.to_string())?.text().await.map_err(|e| e.to_string())?;
@@ -1078,6 +1096,7 @@ async fn managed_readable_served_alias_journey(home: &Path) {
         .await
         .unwrap();
     assert_eq!(listed["data"][0]["id"], "Synthetic-model");
+    assert!(listed["data"][0].get("context_length").is_none());
     let chat: Value = client
         .post(format!("http://127.0.0.1:{}/v1/chat/completions", cfg.port))
         .json(&json!({

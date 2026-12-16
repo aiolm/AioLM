@@ -29,7 +29,7 @@ describe("ContextMeter", () => {
       "chat-context-meter-ring",
       "chat-context-meter-percent",
     ]);
-    expect(meter.children[0]).toHaveTextContent("12.3k / ~32.8k");
+    expect(meter.children[0]).toHaveTextContent("12.3k / 32.8k");
     const ring = meter.children[1] as HTMLElement;
     expect(ring).toHaveAttribute("aria-hidden", "true");
     expect(ring.style.getPropertyValue("--context-fill")).toBe("37.5");
@@ -64,7 +64,7 @@ describe("ContextMeter", () => {
   it("lets the user set the size of an engine that does not report one, or go back to automatic", () => {
     const onSetSize = show({ used: 3_000, limit: { size: 4096, source: "assumed" } });
     const button = screen.getByRole("button", { name: /Context used/ });
-    expect(button.querySelector(".chat-context-meter-tokens")).toHaveTextContent("3.0k / ~4.1k?");
+    expect(button.querySelector(".chat-context-meter-tokens")).toHaveTextContent("3.0k / 4.1k?");
     expect(button.querySelector(".chat-context-meter-ring")).not.toBeNull();
     expect(button.querySelector(".chat-context-meter-percent")).toHaveTextContent("73%");
     fireEvent.click(button);
@@ -92,7 +92,7 @@ describe("ContextMeter", () => {
   it("shows estimated counts without claiming engine measurement", () => {
     show({ used: 2_400, estimated: true, limit: { size: 16_384, source: "model" } });
     const meter = screen.getByRole("button", { name: /Context used/ });
-    expect(meter.querySelector(".chat-context-meter-tokens")).toHaveTextContent("~2.4k / ~16.4k");
+    expect(meter.querySelector(".chat-context-meter-tokens")).toHaveTextContent("~2.4k / 16.4k");
     expect(meter.querySelector(".chat-context-meter-ring")).not.toBeNull();
     expect(meter.querySelector(".chat-context-meter-percent")).toHaveTextContent("15%");
     expect(meter).not.toHaveClass("is-prompt");
@@ -110,7 +110,7 @@ describe("ContextMeter", () => {
     );
     const button = screen.getByRole("button", { name: /Context used/ });
     expect(button).toHaveClass("is-prompt");
-    expect(button.querySelector(".chat-context-meter-tokens")).toHaveTextContent("~1.2k / ~4.1k?");
+    expect(button.querySelector(".chat-context-meter-tokens")).toHaveTextContent("~1.2k / 4.1k?");
     expect(button.querySelector(".chat-context-meter-ring")).not.toBeNull();
     expect(button.querySelector(".chat-context-meter-percent")).toHaveTextContent("29%");
     expect(button.querySelector(".chat-context-meter-action")).toHaveTextContent("· Set size");
@@ -119,7 +119,7 @@ describe("ContextMeter", () => {
     fireEvent.click(button);
     fireEvent.click(within(screen.getByRole("dialog", { name: "Context size" })).getByRole("button", { name: "Cancel" }));
     expect(button).not.toHaveClass("is-prompt");
-    expect(button.querySelector(".chat-context-meter-tokens")).toHaveTextContent("~1.2k / ~4.1k?");
+    expect(button.querySelector(".chat-context-meter-tokens")).toHaveTextContent("~1.2k / 4.1k?");
     expect(button.querySelector(".chat-context-meter-ring")).not.toBeNull();
     expect(button.querySelector(".chat-context-meter-percent")).toHaveTextContent("29%");
     expect(button.querySelector(".chat-context-meter-action")).toBeNull();
@@ -195,5 +195,8 @@ describe("ContextMeter", () => {
     expect(shortTokens(65_536)).toBe("~65.5k");
     expect(shortTokens(131_072)).toBe("~131.1k");
     expect(shortTokens(262_144)).toBe("~262.1k");
+    expect(shortTokens(4096, false, false)).toBe("4.1k");
+    expect(shortTokens(32_768, false, false)).toBe("32.8k");
+    expect(shortTokens(524_288, false, false)).toBe("524.3k");
   });
 });

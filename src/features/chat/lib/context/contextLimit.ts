@@ -188,7 +188,8 @@ export async function resolveContextLimit(target: ContextTarget, signal?: AbortS
   if (target.baseUrl) {
     let reported: number | null = null;
     try {
-      reported = validSize(await api.readEngineContextLimit(target.baseUrl, target.apiKey, target.model, signal));
+      const probeModel = target.engine?.upstream_model || target.model;
+      reported = validSize(await api.readEngineContextLimit(target.baseUrl, target.apiKey, probeModel, signal));
     } catch (caught) {
       if (signal?.aborted) throw caught;
     }

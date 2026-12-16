@@ -1433,6 +1433,7 @@ pub async fn run_internal(args: &[String]) -> Result<(), crate::error::AppError>
         );
         return Ok(());
     }
+    let context_length = probe::context_length(&url, &upstream_model, None).await;
     let port =
         assigned_port.ok_or_else(|| crate::error::AppError::validation("missing assigned port"))?;
     // The existing headless CLI uses a private loopback listener without a
@@ -1444,6 +1445,7 @@ pub async fn run_internal(args: &[String]) -> Result<(), crate::error::AppError>
         port,
         api_key: key,
         upstream_api_key: None,
+        context_length,
     });
     tokio::pin!(serving);
     loop {

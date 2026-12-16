@@ -9,11 +9,11 @@ import {
 /** Share of the context past which the meter warns that little room is left. */
 const DANGER_SHARE = 0.9;
 
-/** `0.1k`, `~4.1k`, `12.3k`, `~262.1k`: rounded to the nearest `0.1k` (100-token) unit with a `0.1k` minimum for positive counts, prefixed with `~` when rounded or estimated. */
-export function shortTokens(count: number, approximate = false): string {
+/** `0.1k`, `~4.1k`, `12.3k`, `~262.1k`: rounded to the nearest `0.1k` (100-token) unit with a `0.1k` minimum for positive counts, prefixed with `~` when estimated or when `markRounded` marks a rounded value. */
+export function shortTokens(count: number, approximate = false, markRounded = true): string {
   if (!(count > 0)) return `${approximate ? "~" : ""}0.0k`;
   const tenths = Math.max(1, Math.round(count / 100));
-  const rounded = tenths * 100 !== count;
+  const rounded = markRounded && tenths * 100 !== count;
   return `${approximate || rounded ? "~" : ""}${Math.floor(tenths / 10)}.${tenths % 10}k`;
 }
 
@@ -35,7 +35,7 @@ export interface ContextMeterProps {
 /**
  * How much of the model's context the conversation fills, by the engine's own
  * count for the newest reply, laid out inline as `[tokens] [ring] [percent]`
- * (e.g. `12.3k / ~32.8k` + fill ring + `38%`). Past the summary threshold it
+ * (e.g. `12.3k / 32.8k` + fill ring + `38%`). Past the summary threshold it
  * turns to a warning, and near the end to danger. Where the engine does not
  * report its size, it opens a dialog to set one.
  */
@@ -67,7 +67,7 @@ export default function ContextMeter({ locale, used, estimated = false, limit, s
     editable ? (promptForSize ? copy.setSizePrompt : copy.setHint) : null,
   ].filter((line): line is string => line !== null).join("\n");
   const count = shortTokens(used, estimated);
-  const tokensText = limit ? `${count} / ${shortTokens(limit.size)}${limit.source === "assumed" ? "?" : ""}` : count;
+  const tokensText = limit ? `${count} / ${shortTokens(limit.size, false, false)}${limit.source === "assumed" ? "?" : ""}` : count;
   const ringStyle = { "--context-fill": fill } as CSSProperties;
   const content = (
     <>

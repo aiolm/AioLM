@@ -55,6 +55,28 @@ describe("resolveContextLimit", () => {
     await expect(resolveContextLimit(target({ model: "/models/synthetic-b" }))).resolves.toEqual({ size: ASSUMED_CONTEXT_SIZE, source: "assumed" });
   });
 
+  it("probes the engine with engine.upstream_model while keeping local model identity for cache and user sizes", async () => {
+    vi.mocked(api.readEngineContextLimit).mockResolvedValueOnce(524_288);
+    const localModelPath = "/models/synthetic/Qwen4-35B-00001-of-00002.gguf";
+    const external = target({
+      model: localModelPath,
+      config: { ...testConfig, active_provider: "custom.auto-synthetic" as never },
+      engine: {
+        provider: "custom.auto-synthetic",
+        runtime_id: "connection-synthetic",
+        upstream_model: "Qwen4-35B",
+        modalities: { text: true, image: false, audio: false, video: false },
+        request_fields: {},
+      },
+    });
+    await expect(resolveContextLimit(external)).resolves.toEqual({ size: 524_288, source: "engine" });
+    expect(api.readEngineContextLimit).toHaveBeenCalledWith(external.baseUrl, "test-key", "Qwen4-35B", undefined);
+
+    setUserContextSize(external, 65_536);
+    expect(userContextSize({ ...external, engine: undefined })).toBe(65_536);
+    expect(userContextSize({ ...external, model: "/models/synthetic/other.gguf" })).toBeNull();
+  });
+
   it("does not take an external engine's size from the model file it may run with less of", async () => {
     vi.mocked(api.modelContextLength).mockResolvedValue(131072);
     const external = target({ model: "/models/synthetic-c", config: { ...testConfig, active_provider: "custom.synthetic" as never }, engine: undefined });

@@ -17,6 +17,15 @@ const RESPONSE_LIMIT: usize = 2 * 1024 * 1024;
 const MODEL_LIMIT: usize = 256;
 const OUTPUT_LIMIT: usize = 4096;
 const INSPECT_TIMEOUT: Duration = Duration::from_secs(2);
+pub(crate) const MIN_CONTEXT_LENGTH: u64 = 256;
+pub(crate) const MAX_CONTEXT_LENGTH: u64 = u32::MAX as u64;
+const MODEL_CONTEXT_FIELDS: &[&str] = &[
+    "max_model_len",
+    "context_length",
+    "max_context_length",
+    "loaded_context_length",
+    "context_window",
+];
 /// Both verification requests share this budget. Reasoning models think
 /// before answering, so it covers two full sample budgets on modest hardware.
 pub(crate) const VERIFY_SECS: u64 = 180;
@@ -175,6 +184,92 @@ async fn body(mut response: Response) -> Result<Vec<u8>, crate::error::AppError>
 
 fn valid_model_id(id: &str) -> bool {
     !id.trim().is_empty() && id.len() <= 2048 && !id.chars().any(char::is_control)
+}
+
+pub(crate) fn valid_context_length(size: u64) -> Option<u64> {
+    (MIN_CONTEXT_LENGTH..=MAX_CONTEXT_LENGTH)
+        .contains(&size)
+        .then_some(size)
+}
+
+fn json_context_length(value: Option<&Value>) -> Option<u64> {
+    value.and_then(Value::as_u64).and_then(valid_context_length)
+}
+
+fn pick_entry<'a>(
+    list: Option<&'a Value>,
+    model: &str,
+    keys: &[&str],
+) -> Option<&'a serde_json::Map<String, Value>> {
+    let entries: Vec<_> = list?
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_object)
+        .collect();
+    entries
+        .iter()
+        .copied()
+        .find(|entry| {
+            keys.iter()
+                .any(|key| entry.get(*key).and_then(Value::as_str) == Some(model))
+        })
+        .or_else(|| (entries.len() == 1).then(|| entries[0]))
+}
+
+fn props_context_length(value: &Value) -> Option<u64> {
+    json_context_length(value.pointer("/default_generation_settings/n_ctx"))
+        .or_else(|| json_context_length(value.get("n_ctx")))
+}
+
+fn models_context_length(value: &Value, model: &str) -> Option<u64> {
+    let listed = pick_entry(value.get("data"), model, &["id"])?;
+    // Ignore trained maximums (e.g. meta.n_ctx_train): the engine may run less.
+    MODEL_CONTEXT_FIELDS
+        .iter()
+        .find_map(|field| json_context_length(listed.get(*field)))
+}
+
+fn ps_context_length(value: &Value, model: &str) -> Option<u64> {
+    let loaded = pick_entry(value.get("models"), model, &["model", "name"])?;
+    json_context_length(loaded.get("context_length"))
+}
+
+async fn optional_json(client: &Client, url: &str, api_key: Option<&str>) -> Option<Value> {
+    let request = authenticated(client.get(url), api_key).ok()?;
+    let bytes = tokio::time::timeout(INSPECT_TIMEOUT, async {
+        let response = request
+            .send()
+            .await
+            .map_err(|_| crate::error::AppError::unavailable("context probe failed"))?;
+        body(response).await
+    })
+    .await
+    .ok()?
+    .ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// Probe the running upstream engine's configured context size, or `None`
+/// when it does not report one. Never fails startup on missing or invalid data.
+pub async fn context_length(base_url: &str, model: &str, api_key: Option<&str>) -> Option<u64> {
+    let base_url = normalize_base_url(base_url).ok()?;
+    if !valid_model_id(model) {
+        return None;
+    }
+    let client = client().ok()?;
+    let origin = base_url.strip_suffix("/v1").unwrap_or(&base_url);
+    if let Some(props) = optional_json(&client, &format!("{origin}/props"), api_key).await {
+        if let Some(size) = props_context_length(&props) {
+            return Some(size);
+        }
+    }
+    if let Some(listed) = optional_json(&client, &format!("{base_url}/models"), api_key).await {
+        if let Some(size) = models_context_length(&listed, model) {
+            return Some(size);
+        }
+    }
+    let loaded = optional_json(&client, &format!("{origin}/api/ps"), api_key).await?;
+    ps_context_length(&loaded, model)
 }
 
 fn parse_models(bytes: &[u8]) -> Result<Vec<Model>, crate::error::AppError> {
@@ -1150,5 +1245,139 @@ mod tests {
             .unwrap();
         assert_eq!(text, "5");
         fixture.abort();
+    }
+
+    #[tokio::test]
+    async fn context_length_prefers_props_and_stops_probing_early() {
+        let (url, task) = server(vec![response(
+            "200 OK",
+            "application/json",
+            &json!({"default_generation_settings":{"n_ctx":524_288},"n_ctx":16_384}).to_string(),
+        )])
+        .await;
+        assert_eq!(
+            context_length(&url, MODEL, Some("synthetic-key")).await,
+            Some(524_288)
+        );
+        let requests = task.await.unwrap();
+        assert_eq!(requests.len(), 1);
+        let head = String::from_utf8(requests[0].clone()).unwrap();
+        assert!(head.starts_with("GET /props HTTP/1.1\r\n"));
+        assert!(head.contains("authorization: Bearer synthetic-key\r\n"));
+
+        let (url, task) = server(vec![response(
+            "200 OK",
+            "application/json",
+            &json!({"n_ctx":32_768}).to_string(),
+        )])
+        .await;
+        assert_eq!(context_length(&url, MODEL, None).await, Some(32_768));
+        assert_eq!(task.await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn context_length_falls_back_to_matching_models_entry_and_ignores_trained_max() {
+        for (field, expected) in [
+            ("max_model_len", 8192_u64),
+            ("context_length", 16_384),
+            ("max_context_length", 32_768),
+            ("loaded_context_length", 65_536),
+            ("context_window", 131_072),
+        ] {
+            let mut match_entry = serde_json::Map::from_iter([("id".into(), json!(MODEL))]);
+            match_entry.insert(field.into(), json!(expected));
+            let models_body = json!({
+                "data": [
+                    {"id": "other-model", "max_model_len": 1024},
+                    Value::Object(match_entry),
+                ]
+            })
+            .to_string();
+            let (url, task) = server(vec![
+                response("404 Not Found", "text/plain", "not found"),
+                response("200 OK", "application/json", &models_body),
+            ])
+            .await;
+            assert_eq!(context_length(&url, MODEL, None).await, Some(expected));
+            let requests = task.await.unwrap();
+            assert_eq!(requests.len(), 2);
+            assert!(requests[1].starts_with(b"GET /v1/models HTTP/1.1\r\n"));
+        }
+
+        // Invalid /props values fall through, and meta.n_ctx_train is ignored.
+        let (url, task) = server(vec![
+            response(
+                "200 OK",
+                "application/json",
+                &json!({"default_generation_settings":{"n_ctx":128},"n_ctx":0}).to_string(),
+            ),
+            response(
+                "200 OK",
+                "application/json",
+                &json!({"data":[{"id":MODEL,"meta":{"n_ctx_train":131_072}}]}).to_string(),
+            ),
+            response("404 Not Found", "text/plain", "not found"),
+        ])
+        .await;
+        assert_eq!(context_length(&url, MODEL, None).await, None);
+        assert_eq!(task.await.unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn context_length_falls_back_to_api_ps_and_rejects_bad_inputs_or_responses() {
+        let (url, task) = server(vec![
+            response("404 Not Found", "text/plain", "not found"),
+            response(
+                "200 OK",
+                "application/json",
+                &json!({"data":[{"id":MODEL}]}).to_string(),
+            ),
+            response(
+                "200 OK",
+                "application/json",
+                &json!({
+                    "models": [
+                        {"name": "other-model", "model": "other-model", "context_length": 4096},
+                        {"name": MODEL, "model": "alias", "context_length": 24_576},
+                    ]
+                })
+                .to_string(),
+            ),
+        ])
+        .await;
+        assert_eq!(context_length(&url, MODEL, None).await, Some(24_576));
+        let requests = task.await.unwrap();
+        assert_eq!(requests.len(), 3);
+        assert!(requests[2].starts_with(b"GET /api/ps HTTP/1.1\r\n"));
+
+        // Redirects and out-of-range values yield None.
+        let (url, task) = server(vec![
+            b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1/props\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
+            response(
+                "200 OK",
+                "application/json",
+                &json!({"data":[{"id":MODEL,"context_length":u64::MAX}]}).to_string(),
+            ),
+            response(
+                "200 OK",
+                "application/json",
+                &json!({"models":[{"model":MODEL,"context_length":100}]}).to_string(),
+            ),
+        ])
+        .await;
+        assert_eq!(context_length(&url, MODEL, None).await, None);
+        assert_eq!(task.await.unwrap().len(), 3);
+
+        // Non-loopback URLs and unreachable ports return None without erroring.
+        assert_eq!(
+            context_length("https://example.invalid/v1", MODEL, None).await,
+            None
+        );
+        let closed_listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let closed_url = format!("http://{}/v1", closed_listener.local_addr().unwrap());
+        drop(closed_listener);
+        assert_eq!(context_length(&closed_url, MODEL, None).await, None);
     }
 }

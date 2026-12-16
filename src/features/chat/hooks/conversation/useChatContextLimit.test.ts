@@ -105,4 +105,39 @@ describe("useChatContextLimit", () => {
     rerender({ target: liveTarget, instance: "790" });
     await waitFor(() => expect(result.current.limit).toEqual({ size: ASSUMED_CONTEXT_SIZE, source: "assumed" }));
   });
+
+  it("probes again when engine.upstream_model changes", async () => {
+    vi.mocked(api.readEngineContextLimit).mockResolvedValueOnce(16_384);
+    const initial: ContextTarget = {
+      baseUrl: "http://127.0.0.1:19504/v1",
+      apiKey: "test-key",
+      model: "/models/synthetic-model.gguf",
+      config: { ...testConfig, active_provider: "custom.auto-synthetic" as never },
+      engine: {
+        provider: "custom.auto-synthetic",
+        runtime_id: "connection-synthetic",
+        upstream_model: "first-served-id",
+        modalities: { text: true, image: false, audio: false, video: false },
+        request_fields: {},
+      },
+    };
+    const { result, rerender } = renderHook(
+      ({ target }: { target: ContextTarget | null }) => useChatContextLimit(target, "100"),
+      { initialProps: { target: initial } },
+    );
+
+    await waitFor(() => expect(result.current.limit).toEqual({ size: 16_384, source: "engine" }));
+    expect(api.readEngineContextLimit).toHaveBeenCalledWith(initial.baseUrl, "test-key", "first-served-id", expect.any(AbortSignal));
+
+    vi.mocked(api.readEngineContextLimit).mockClear();
+    vi.mocked(api.readEngineContextLimit).mockResolvedValueOnce(524_288);
+    rerender({
+      target: {
+        ...initial,
+        engine: { ...initial.engine!, upstream_model: "second-served-id" },
+      },
+    });
+    await waitFor(() => expect(result.current.limit).toEqual({ size: 524_288, source: "engine" }));
+    expect(api.readEngineContextLimit).toHaveBeenCalledWith(initial.baseUrl, "test-key", "second-served-id", expect.any(AbortSignal));
+  });
 });
