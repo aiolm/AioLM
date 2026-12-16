@@ -3,7 +3,8 @@
 A conversation started in a project works in that project's folder. Its file
 and command tools run there, under the access mode shown below the composer.
 This page covers what else a project adds, how to undo a reply's file changes,
-and what happens when a conversation no longer fits the model's context window.
+what happens when a conversation no longer fits the model's context window,
+and how conversations get their titles.
 
 ## Folder instructions and skills
 
@@ -128,3 +129,24 @@ the model can call it again if it still needs them. The latest round's results
 are never shortened. A follow-up that would leave no room for an answer is
 refused with an error. If the engine rejects a follow-up as too long, all
 earlier rounds' results are shortened and it is sent once more.
+
+## Automatic chat titles
+
+After the first reply finishes, AioLM can ask the model for a short title for
+the conversation. The request runs on the same model with extra tokens and no
+tools, while the sidebar and header show the conversation as *Naming…*. It
+runs only once, for a conversation that has exactly one completed reply and a
+title you have not changed.
+
+This is on by default; turn it off in **Settings → Chat → Generate chat titles
+automatically**, and the first message is used as the title instead.
+**Regenerate title**, in a conversation's sidebar row menu and header menu,
+asks for a new title on demand and stays available while automatic titles are
+off. An automatic title request never replaces a title you set yourself.
+
+An automatic request is cancelled without a notice when the conversation moves
+on: you send a follow-up message or edit a message, rename or delete the
+conversation, delete it together with its project, use **Clear all**, or unload
+the model. A failed automatic request passes silently and keeps the current
+title; a failed **Regenerate title** reports that the title could not be
+generated.

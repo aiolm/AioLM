@@ -18,6 +18,7 @@ Cold Prompt benchmarks (`openai-chat-serving@5`) use the same capped streaming c
 - Several models loaded at once, each started, stopped and configured from the header's session switcher, the Dashboard, Chat and the library's saved sessions
 - A command palette (Ctrl+K, or ⌘K on macOS) to reach any screen, setting, conversation, model or engine
 - Streaming chat with local conversations, document search and MCP tools
+- Automatic chat titles: a short model-generated title after the first reply, on by default, switched off in **Settings → Chat**, and regenerable from a conversation's menus ([Chat titles](docs/reference/chat-projects.md#automatic-chat-titles))
 - Personal AGENTS.md instructions and local skills, edited in **Settings → Personalization**
 - Project folders for chat: a folder's own AGENTS.md and skills once trusted, undo for a reply's file changes, and automatic summaries of long conversations ([Chat projects](docs/reference/chat-projects.md))
 - A local API server for OpenAI- and Anthropic-compatible clients
