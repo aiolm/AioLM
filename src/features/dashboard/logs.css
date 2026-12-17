@@ -319,24 +319,13 @@
 .logs-preview-text {
   display: block;
   min-width: 0;
+  max-block-size: 2.9em;
+  overflow: hidden;
   overflow-wrap: anywhere;
 }
 
-.logs-preview-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 8px;
-}
-
-.logs-preview-session {
-  color: var(--ui-muted);
-}
-
 .logs-preview-rates {
-  display: block;
   color: var(--ui-ink);
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
