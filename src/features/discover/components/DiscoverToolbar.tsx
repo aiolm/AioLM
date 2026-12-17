@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import PanelFeedback from '@/shared/components/feedback/PanelFeedback';
 import StableLabel from '@/shared/components/display/StableLabel';
 import FeedbackBanner from '@/shared/components/feedback/FeedbackBanner';
+import { normalizeDisplayText } from '@/shared/lib/displayPaths';
 import { CustomSelect } from '@/shared/components/controls/CustomSelect';
 import { providerCopy } from '@/shared/i18n/copy/providerCopy';
 import FolderPath from '@/shared/components/display/FolderPath';
@@ -183,7 +184,9 @@ export function DiscoverToolbar({ controller }: { controller: DiscoverController
         )}
         {notice?.repo === selected?.id && notice?.destination === modelsDir && (
           <FeedbackBanner tone="success" title={t("panel.downloadComplete")} onDismiss={() => setNotice(null)}>
-            {notice.message}
+            {/* The file takes its own line so a long name is not split after the sentence. */}
+            <div>{notice.message}</div>
+            <div>{normalizeDisplayText(notice.file)}</div>
           </FeedbackBanner>
         )}
       </PanelFeedback>

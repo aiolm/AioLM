@@ -585,7 +585,7 @@ describe("Discover listing and installed files", () => {
         await Promise.resolve();
       });
       expect(store.updateConfig).not.toHaveBeenCalled();
-      expect(screen.queryByText("Downloaded and selected model: model.gguf")).not.toBeInTheDocument();
+      expect(screen.queryByText("Downloaded and selected model")).not.toBeInTheDocument();
       expect(screen.getByRole("textbox").closest("form")).toHaveAttribute("aria-busy", "false");
     } finally {
       vi.useRealTimers();

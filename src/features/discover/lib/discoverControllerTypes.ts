@@ -16,7 +16,7 @@ export type DownloadedChoice = {
   destination: string;
   filePath?: string;
 } & Pick<api.ModelArtifact, 'selected_file' | 'selected_weight_files'>;
-export type DownloadNotice = { message: string; repo: string; destination: string };
+export type DownloadNotice = { message: string; file: string; repo: string; destination: string };
 export interface DiscoverFeedback {
   setError: Dispatch<SetStateAction<string | null>>;
   setNotice: Dispatch<SetStateAction<DownloadNotice | null>>;

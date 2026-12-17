@@ -272,7 +272,8 @@ export function useDiscoverTransfers({
           });
           if (ownsCurrentRepository(origin)) {
             setNotice({
-              message: t('ui.downloadedModelReady', { file: displayPath }),
+              message: t('ui.downloadedModelReady'),
+              file: displayPath,
               repo: repoId,
               destination,
             });
@@ -300,9 +301,8 @@ export function useDiscoverTransfers({
             filePath: file.path,
           });
           setNotice({
-            message: t(projector ? 'ui.downloadedProjectorReady' : 'ui.downloadedModelReady', {
-              file: displayPath,
-            }),
+            message: t(projector ? 'ui.downloadedProjectorReady' : 'ui.downloadedModelReady'),
+            file: displayPath,
             repo: repoId,
             destination,
           });
@@ -323,13 +323,15 @@ export function useDiscoverTransfers({
         if (ownsCurrentDownload(origin)) {
           if (skippedWhileLoaded) {
             setNotice({
-              message: t('ui.downloadedProjectorReady', { file: displayPath }),
+              message: t('ui.downloadedProjectorReady'),
+              file: displayPath,
               repo: repoId,
               destination,
             });
           } else if (applied) {
             setNotice({
-              message: t('ui.downloadedProjector', { file: displayPath }),
+              message: t('ui.downloadedProjector'),
+              file: displayPath,
               repo: repoId,
               destination,
             });
@@ -359,13 +361,15 @@ export function useDiscoverTransfers({
         if (ownsCurrentDownload(origin)) {
           if (skippedWhileLoaded) {
             setNotice({
-              message: t('ui.downloadedModelReady', { file: displayPath }),
+              message: t('ui.downloadedModelReady'),
+              file: displayPath,
               repo: repoId,
               destination,
             });
           } else if (applied) {
             setNotice({
-              message: t('ui.downloadedModel', { file: displayPath }),
+              message: t('ui.downloadedModel'),
+              file: displayPath,
               repo: repoId,
               destination,
             });
@@ -510,7 +514,8 @@ export function useDiscoverTransfers({
             selected_weight_files: artifact.selected_weight_files,
           });
           setNotice({
-            message: t('ui.downloadedModelReady', { file: label }),
+            message: t('ui.downloadedModelReady'),
+            file: label,
             repo,
             destination,
           });
