@@ -16,7 +16,7 @@ export const BUILD_INPUT_FILES = [
 ];
 /**
  * @typedef {{formatVersion: number, sourceSha: string, runner: {os: string, arch: string}, benchmarkOriginSha256: string, rustcVersion: string, sourceInputs: {path: string, sha256: string}[]}} BuildInput
- * @typedef {{id: number, head_sha: string, head_branch: string, event: string, path: string, status: string, conclusion: string | null, html_url: string}} CIRun
+ * @typedef {{id: number, head_sha: string, head_branch: string, event: string, path: string, status: string, conclusion: string | null, run_attempt: number, html_url: string}} CIRun
  * @typedef {(command: string, args: string[], options: import("node:child_process").SpawnSyncOptionsWithStringEncoding) => {status: number | null, stdout: string, error?: Error}} IdentitySpawn
  * @typedef {Record<string, string>} ReleaseArguments
  */
@@ -164,18 +164,36 @@ export function prepareAssets(directory, version, sha, ciRun, { ciInputs, packag
     return { name, bytes: stat.size, sha256: createHash("sha256").update(readFileSync(file)).digest("hex") };
   });
   writeFileSync(join(directory, "checksums.txt"), records.map(asset => `${asset.sha256}  ${asset.name}\n`).join(""), "ascii");
-  return { version, sha, ci_run_id: ciRun.id, ci_url: ciRun.html_url, build_inputs: buildInputs, assets: records };
+  return { version, sha, ci_run_id: ciRun.id, ci_run_attempt: ciRun.run_attempt, ci_url: ciRun.html_url, build_inputs: buildInputs, assets: records };
 }
 
-/** @param {{sha: string, getRuns: () => Promise<CIRun[]>, delay?: (ms: number) => Promise<unknown>, timeoutMs?: number, now?: () => number}} options */
-export async function waitForMainCI({ sha, getRuns, delay = ms => new Promise(done => setTimeout(done, ms)), timeoutMs = 3_600_000, now = Date.now }) {
+/** @param {ReturnType<typeof prepareAssets>} result */
+export function releaseSummary(result) {
+  const rerunNote = result.ci_run_attempt > 1 ? ` Main CI passed on attempt ${result.ci_run_attempt} after the automatic rerun of the first failed attempt.` : "";
+  return `## Ready for release approval\n\nCommit: \`${result.sha}\`\n\n[All main CI checks passed](${result.ci_url}).${rerunNote} All four platform builds and native installer checks passed.\n\n| Asset | Bytes | SHA-256 |\n|---|---:|---|\n${result.assets.map(asset => `| ${asset.name} | ${asset.bytes} | \`${asset.sha256}\` |`).join("\n")}\n\nThe nine payloads and LF checksums.txt are ready. Publication uses the existing release-publish approval. Assets remain unsigned; macOS is ad-hoc signed and not notarized. Dedicated engine/device checks, SmolVLM F09, overall Linux acceptance and cross-version update/UI checks remain open.\n`;
+}
+
+/** @param {{sha: string, getRuns: () => Promise<CIRun[]>, delay?: (ms: number) => Promise<unknown>, timeoutMs?: number, now?: () => number, rerunGraceMs?: number}} options */
+export async function waitForMainCI({ sha, getRuns, delay = ms => new Promise(done => setTimeout(done, ms)), timeoutMs = 7_200_000, now = Date.now, rerunGraceMs = 600_000 }) {
   const deadline = now() + timeoutMs;
+  /** @type {number | undefined} */
+  let firstFailureSeen;
+  /** @type {CIRun | undefined} */
+  let lastSeen;
   while (now() < deadline) {
     const run = matchingMainCI(await getRuns(), sha);
-    if (run?.status === "completed") return assertMainCI(run, sha);
+    lastSeen = run ?? lastSeen;
+    if (run?.status === "completed") {
+      // .github/workflows/ci-rerun.yml reruns the failed jobs of a first failed attempt once.
+      const rerunPending = run.conclusion === "failure" && run.run_attempt === 1;
+      if (!rerunPending) return assertMainCI(run, sha);
+      firstFailureSeen ??= now();
+      if (now() - firstFailureSeen >= rerunGraceMs) return assertMainCI(run, sha);
+    }
     await delay(15_000);
   }
-  throw new Error("Timed out waiting for the same main commit's CI");
+  const state = lastSeen ? `last seen ${lastSeen.status}/${lastSeen.conclusion} on attempt ${lastSeen.run_attempt}` : "no run seen";
+  throw new Error(`Timed out waiting for the same main commit's CI (${state})`);
 }
 
 /** @param {string | undefined} command @param {string[]} args @returns {ReleaseArguments} */
@@ -245,7 +263,7 @@ async function main() {
     const result = prepareAssets(/** @type {string} */ (options.directory), /** @type {string} */ (options.version), sha, ciRun, {
       ciInputs: options["ci-inputs"], packageInputs: options["package-inputs"],
     });
-    const summary = `## Ready for release approval\n\nCommit: \`${sha}\`\n\n[All main CI checks passed](${result.ci_url}). All four platform builds and native installer checks passed.\n\n| Asset | Bytes | SHA-256 |\n|---|---:|---|\n${result.assets.map(asset => `| ${asset.name} | ${asset.bytes} | \`${asset.sha256}\` |`).join("\n")}\n\nThe nine payloads and LF checksums.txt are ready. Publication uses the existing release-publish approval. Assets remain unsigned; macOS is ad-hoc signed and not notarized. Dedicated engine/device checks, SmolVLM F09, overall Linux acceptance and cross-version update/UI checks remain open.\n`;
+    const summary = releaseSummary(result);
     if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
     process.stdout.write(`Prepared ${result.assets.length} payloads and checksums for ${sha}\n`);
   } else throw new Error("Expected wait, record-inputs or prepare-assets");

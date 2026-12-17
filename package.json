@@ -35,6 +35,7 @@
     "tauri:dev": "node scripts/tauri.mjs dev",
     "test:i18n": "vitest run tests/direct/i18n.test.ts",
     "test:ui": "npm run build:contracts && vitest run",
+    "test:changed": "npm run build:contracts && vitest run --passWithNoTests --changed",
     "test:runtime-adapters": "node --experimental-strip-types scripts/smoke-runtime-adapters.mjs",
     "test:checks": "npm run test:contracts && npm run test:provider-options && npm run test:scripts"
   },

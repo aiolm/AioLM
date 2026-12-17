@@ -5,11 +5,11 @@ import { platform, tmpdir } from "node:os";
 import { join } from "node:path";
 import { URL } from "node:url";
 import test from "node:test";
-import { BUILD_INPUT_FILES, assertMainCI, matchingMainCI, parseReleaseArguments, prepareAssets, recordBuildInputs, releaseAssets, validateBuildInput, verifyBuildInputs, verifyDefaultFeatureInputs, waitForMainCI } from "./release-ci.mjs";
+import { BUILD_INPUT_FILES, assertMainCI, matchingMainCI, parseReleaseArguments, prepareAssets, recordBuildInputs, releaseAssets, releaseSummary, validateBuildInput, verifyBuildInputs, verifyDefaultFeatureInputs, waitForMainCI } from "./release-ci.mjs";
 import { recheckCI, recheckReleaseState, resolveReleaseVersion } from "./release-policy.mjs";
 
 const sha = "a".repeat(40);
-const success = { id: 1, head_sha: sha, head_branch: "main", event: "push", path: ".github/workflows/ci.yml", status: "completed", conclusion: "success", html_url: "https://github.com/aiolm/AioLM/actions/runs/1" };
+const success = { id: 1, head_sha: sha, head_branch: "main", event: "push", path: ".github/workflows/ci.yml", status: "completed", conclusion: "success", run_attempt: 1, html_url: "https://github.com/aiolm/AioLM/actions/runs/1" };
 
 const releaseWorkflow = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
@@ -113,9 +113,25 @@ test("waiting observes completion without launching another CI run", async () =>
   const run = await waitForMainCI({ sha, getRuns: async () => (++reads === 1 ? [{ ...success, status: "in_progress", conclusion: null }] : [success]), delay: async () => {} });
   assert.equal(run, success);
   assert.equal(reads, 2);
-  await assert.rejects(waitForMainCI({ sha, getRuns: async () => [{ ...success, conclusion: "failure" }] }), /has not passed/);
+  await assert.rejects(waitForMainCI({ sha, getRuns: async () => [{ ...success, conclusion: "failure", run_attempt: 2 }] }), /has not passed/);
   let clock = 0;
-  await assert.rejects(waitForMainCI({ sha, getRuns: async () => [], now: () => clock, timeoutMs: 10, delay: async () => { clock = 20; } }), /Timed out/);
+  await assert.rejects(waitForMainCI({ sha, getRuns: async () => [], now: () => clock, timeoutMs: 10, delay: async () => { clock = 20; } }), /Timed out .*\(no run seen\)/);
+});
+
+test("waiting follows the automatic rerun of a first failed CI attempt", async () => {
+  const failed = { ...success, conclusion: "failure", run_attempt: 1 };
+  const rerunning = { ...success, status: "in_progress", conclusion: null, run_attempt: 2 };
+  const passed = { ...success, run_attempt: 2 };
+  const states = [failed, failed, rerunning, passed];
+  let reads = 0;
+  const run = await waitForMainCI({ sha, getRuns: async () => [/** @type {typeof success} */ (states[Math.min(reads++, states.length - 1)])], delay: async () => {} });
+  assert.equal(run, passed);
+  assert.equal(reads, 4);
+  let clock = 0;
+  await assert.rejects(waitForMainCI({ sha, getRuns: async () => [failed], now: () => clock, rerunGraceMs: 100, delay: async () => { clock += 60; } }), /has not passed/);
+  await assert.rejects(waitForMainCI({ sha, getRuns: async () => [{ ...success, conclusion: "cancelled", run_attempt: 1 }], delay: async () => assert.fail("a cancelled run is not rerun automatically") }), /has not passed/);
+  clock = 0;
+  await assert.rejects(waitForMainCI({ sha, getRuns: async () => [failed], now: () => clock, timeoutMs: 100, delay: async () => { clock += 60; } }), /Timed out .*\(last seen completed\/failure on attempt 1\)/);
 });
 
 test("approval artifacts cover all payloads exactly once with portable checksums", t => {
@@ -126,12 +142,19 @@ test("approval artifacts cover all payloads exactly once with portable checksums
   const inputs = inputArtifacts(t);
   const report = prepareAssets(directory, "0.3.3", sha, success, inputs);
   assert.equal(report.assets.length, 9);
+  assert.equal(report.ci_run_attempt, 1);
   assert.equal(report.build_inputs.length, 4);
   const checksum = readFileSync(join(directory, "checksums.txt"), "ascii");
   assert.equal(checksum.split("\n").filter(Boolean).length, 9);
   assert.ok(!checksum.includes("\r"));
   assert.ok(checksum.endsWith("\n"));
   assert.throws(() => prepareAssets(directory, "0.3.3", sha, success, inputs), /unexpected/);
+});
+
+test("the approval summary marks a release that needed the automatic rerun", () => {
+  const report = { version: "0.3.3", sha, ci_run_id: 1, ci_run_attempt: 1, ci_url: success.html_url, build_inputs: [], assets: [] };
+  assert.doesNotMatch(releaseSummary(report), /attempt/);
+  assert.match(releaseSummary({ ...report, ci_run_attempt: 2 }), /passed on attempt 2 after the automatic rerun of the first failed attempt/);
 });
 
 test("approval preparation rejects extra, empty and linked assets", t => {

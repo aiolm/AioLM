@@ -264,8 +264,15 @@ test("platform-independent frontend gates run once and native jobs consume their
   }
   assert.match(checks, /npm audit --omit=dev --audit-level=high/);
   assert.match(checks, /npm audit --audit-level=high/);
-  assert.match(checks, /cargo install cargo-audit --version \d+\.\d+\.\d+ --locked/);
-  assert.match(checks, /cargo audit --file src-tauri\/Cargo\.lock/);
+  assert.doesNotMatch(checks, /cargo-audit|cargo audit/);
+  const audit = sources.ci.split("  rust-audit:\n")[1]?.split("  rust:\n")[0];
+  assert.ok(audit);
+  assert.match(audit, /runs-on: ubuntu-24\.04/);
+  assert.doesNotMatch(audit, /^ {4}needs:/m);
+  assert.match(audit, /cargo install cargo-audit --version \d+\.\d+\.\d+ --locked/);
+  assert.match(audit, /cargo audit --file src-tauri\/Cargo\.lock/);
+  assert.match(sources.ci, /needs: \[frontend-checks, frontend-plan, frontend-shards, frontend-merge\]/);
+  assert.match(sources.ci, /needs: \[rust, rust-portability, macos-default, rust-audit\]/);
   assert.match(checks, /python3 -B -m unittest discover -s scripts\/runtime-adapters -p 'test_\*\.py'/);
   assert.match(checks, /python3 -B src-tauri\/src\/providers\/python\/portable_python_tests\.py/);
   const macSource = sources.ci.split("  macos-default:\n")[1];
@@ -302,4 +309,17 @@ test("workflows discard checkout credentials and scope publication and concurren
   assert.ok(installJob);
   assert.doesNotMatch(packageHeader, /actions: read/);
   assert.match(installJob, /permissions:\n {6}contents: read\n {6}actions: read/);
+});
+
+test("the automatic rerun workflow only retries first failed attempts of main push CI", () => {
+  // scripts/release-ci.mjs waits for this exact behavior: a first-attempt
+  // failure is rerun once, so loosening these conditions would make every
+  // release wait out the rerun grace period before failing.
+  const source = readFileSync(new URL("../.github/workflows/ci-rerun.yml", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+  assert.match(source, /^on:\n {2}workflow_run:\n {4}workflows: \[CI\]\n {4}types: \[completed\]$/m);
+  assert.match(source, /^permissions:\n {2}actions: write$/m);
+  assert.match(source, /^ {4}if: github\.event\.workflow_run\.conclusion == 'failure' && github\.event\.workflow_run\.run_attempt == 1 && github\.event\.workflow_run\.event == 'push' && github\.event\.workflow_run\.head_branch == 'main'$/m);
+  assert.match(source, /gh run rerun "\$RUN_ID" --failed --repo "\$GITHUB_REPOSITORY"/);
+  assert.match(source, /RUN_ID: \$\{\{ github\.event\.workflow_run\.id \}\}/);
+  assert.doesNotMatch(source, /actions\/checkout/);
 });

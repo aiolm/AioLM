@@ -7,15 +7,15 @@
 // and pinned AppImage runtime required by distribution builds.
 
 import { spawnSync } from "node:child_process";
-import { statSync } from "node:fs";
+import { existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { provisionAppImageRuntime, readVerifiedRuntime, verifyBundledAppImages } from "./appimage-runtime/runtime.mjs";
 import { releaseBuildEnv } from "./build-path-remap.mjs";
 
 /**
- * @typedef {{status: number | null, error?: Error}} PackagingResult
- * @typedef {{cwd: string, env: NodeJS.ProcessEnv, stdio: "inherit"}} PackagingSpawnOptions
+ * @typedef {{status: number | null, error?: Error, stdout?: string | Buffer, stderr?: string | Buffer}} PackagingResult
+ * @typedef {{cwd: string, env: NodeJS.ProcessEnv, stdio: "inherit" | ["inherit", "pipe", "pipe"], encoding?: "utf8", maxBuffer?: number}} PackagingSpawnOptions
  * @typedef {(command: string, args: string[], options: PackagingSpawnOptions) => PackagingResult} PackagingSpawn
  * @typedef {{root: string, platform: string, env: NodeJS.ProcessEnv, provisionRuntime?: typeof provisionAppImageRuntime}} PackagingEnvironmentOptions
  */
@@ -63,6 +63,20 @@ export function preparePackagingEnv({ root, platform, env, provisionRuntime = pr
   return packagingEnv(platform, env, (base) => provisionRuntime({ env: base, cacheRoot: join(targetDirectory, "appimage-runtime") }));
 }
 
+// Hosted macOS runners intermittently fail the DMG step with hdiutil "Resource
+// busy" (for example "couldn't eject disk2"). The executables are already
+// built, so only a bundle stage that reports this error is retried; any other
+// failure stops at once. The short bundle stage is captured to find the error
+// and echoed afterwards. Tauri recreates bundle/dmg on every run, but
+// create-dmg works in bundle/macos: a failed run leaves its rw.<pid>.<name>.dmg
+// there, and its final `hdiutil convert` refuses to overwrite an earlier image,
+// so those disk images are removed before a retry.
+const MACOS_BUNDLE_ATTEMPTS = 3;
+const MACOS_BUNDLE_RETRY_DELAY_MS = 15_000;
+const MACOS_BUSY = /hdiutil: [^\n]*Resource busy/;
+/** @param {number} ms */
+const sleepSync = ms => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
+
 /** @param {string} root @param {string} platform @param {NodeJS.ProcessEnv} env */
 function verifyExecutables(root, platform, env) {
   const directory = resolve(root, env.CARGO_TARGET_DIR ?? ".codex-target", "release");
@@ -74,7 +88,7 @@ function verifyExecutables(root, platform, env) {
   }
 }
 
-/** @param {{root: string, platform?: string, env?: NodeJS.ProcessEnv, spawn?: PackagingSpawn, provisionRuntime?: typeof provisionAppImageRuntime, readRuntime?: typeof readVerifiedRuntime, verifyImages?: typeof verifyBundledAppImages, cli?: string}} options */
+/** @param {{root: string, platform?: string, env?: NodeJS.ProcessEnv, spawn?: PackagingSpawn, provisionRuntime?: typeof provisionAppImageRuntime, readRuntime?: typeof readVerifiedRuntime, verifyImages?: typeof verifyBundledAppImages, cli?: string, sleep?: (ms: number) => void}} options */
 export function runPackaging({
   root,
   platform = process.platform,
@@ -84,6 +98,7 @@ export function runPackaging({
   readRuntime = readVerifiedRuntime,
   verifyImages = verifyBundledAppImages,
   cli = fileURLToPath(import.meta.resolve("@tauri-apps/cli/tauri.js")),
+  sleep = sleepSync,
 }) {
   const prepared = preparePackagingEnv({ root, platform, env, provisionRuntime });
   const targetDirectory = resolve(root, prepared.CARGO_TARGET_DIR ?? ".codex-target");
@@ -91,9 +106,29 @@ export function runPackaging({
   // Invoke the installed CLI through Node so paths with spaces work on every
   // host without shell interpolation or downloading another CLI through npx.
   for (const stage of ["build", "bundle"]) {
-    const result = spawn(process.execPath, [cli, ...packagingArgs(platform, stage)], { cwd: root, env: prepared, stdio: "inherit" });
-    if (result.error) throw result.error;
-    if (result.status !== 0) return result.status ?? 1;
+    const retried = stage === "bundle" && platform === "darwin";
+    const attempts = retried ? MACOS_BUNDLE_ATTEMPTS : 1;
+    /** @type {PackagingSpawnOptions} */
+    const options = retried
+      ? { cwd: root, env: prepared, stdio: ["inherit", "pipe", "pipe"], encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }
+      : { cwd: root, env: prepared, stdio: "inherit" };
+    for (let attempt = 1; ; attempt += 1) {
+      const result = spawn(process.execPath, [cli, ...packagingArgs(platform, stage)], options);
+      const output = `${result.stdout ?? ""}${result.stderr ?? ""}`;
+      if (retried) {
+        process.stdout.write(`${result.stdout ?? ""}`);
+        process.stderr.write(`${result.stderr ?? ""}`);
+      }
+      if (result.error) throw result.error;
+      if (result.status === 0) break;
+      if (attempt === attempts || !MACOS_BUSY.test(output)) return result.status ?? 1;
+      console.error(`macOS bundling hit hdiutil "Resource busy" (attempt ${attempt} of ${attempts}); retrying in ${MACOS_BUNDLE_RETRY_DELAY_MS / 1000}s`);
+      const macosBundle = join(targetDirectory, "release", "bundle", "macos");
+      for (const name of existsSync(macosBundle) ? readdirSync(macosBundle) : []) {
+        if (name.endsWith(".dmg")) rmSync(join(macosBundle, name), { force: true });
+      }
+      sleep(MACOS_BUNDLE_RETRY_DELAY_MS);
+    }
     if (stage === "build") verifyExecutables(root, platform, prepared);
   }
   if (platform === "linux" && prepared.LDAI_RUNTIME_FILE) {

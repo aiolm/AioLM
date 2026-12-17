@@ -131,6 +131,7 @@ test("bundle failures propagate without reporting verified AppImages", (t) => {
   const result = runPackaging({ ...fixture,
     provisionRuntime: () => "/synthetic/pinned-runtime",
     readRuntime: () => assert.fail("no successful bundle to verify"),
+    sleep: () => assert.fail("only macOS DMG bundling is retried"),
     spawn(_command, args) {
       calls.push(args[1]);
       fixture.writeExecutable("aiolm");
@@ -139,6 +140,62 @@ test("bundle failures propagate without reporting verified AppImages", (t) => {
     },
   });
   assert.equal(result, 23);
+  assert.deepEqual(calls, ["build", "bundle"]);
+});
+
+test("macOS retries a DMG bundle that hit Resource busy and clears its partial disk images", (t) => {
+  const fixture = packagingFixture(t, "darwin");
+  const macos = join(fixture.root, ".codex-target", "release", "bundle", "macos");
+  const images = ["rw.4242.AioLM_0.0.0_aarch64.dmg", "AioLM_0.0.0_aarch64.dmg"];
+  /** @type {(string | undefined)[]} */
+  const calls = [];
+  /** @type {number[]} */
+  const sleeps = [];
+  const result = runPackaging({ ...fixture, sleep: ms => { sleeps.push(ms); }, spawn(_command, args) {
+    calls.push(args[1]);
+    if (args[1] === "build") {
+      fixture.writeExecutable("aiolm");
+      fixture.writeExecutable("aiolm-cli");
+      return { status: 0 };
+    }
+    const bundles = calls.filter(stage => stage === "bundle").length;
+    if (bundles > 1) {
+      assert.deepEqual(readdirSync(macos), ["AioLM.app"], "a retry keeps the app bundle but no earlier disk image");
+    }
+    mkdirSync(join(macos, "AioLM.app"), { recursive: true });
+    for (const image of images) writeFileSync(join(macos, image), "partial");
+    return bundles < 3 ? { status: 1, stdout: "", stderr: "hdiutil: couldn't eject \"disk2\" - Resource busy\n" } : { status: 0 };
+  } });
+  assert.equal(result, 0);
+  assert.deepEqual(calls, ["build", "bundle", "bundle", "bundle"]);
+  assert.deepEqual(sleeps, [15_000, 15_000]);
+});
+
+test("a DMG bundle that stays busy reports its last status after three attempts", (t) => {
+  const fixture = packagingFixture(t, "darwin");
+  /** @type {(string | undefined)[]} */
+  const calls = [];
+  const result = runPackaging({ ...fixture, sleep: () => {}, spawn(_command, args) {
+    calls.push(args[1]);
+    fixture.writeExecutable("aiolm");
+    fixture.writeExecutable("aiolm-cli");
+    return args[1] === "build" ? { status: 0 } : { status: 9, stdout: "hdiutil: create failed - Resource busy\n", stderr: "" };
+  } });
+  assert.equal(result, 9);
+  assert.deepEqual(calls, ["build", "bundle", "bundle", "bundle"]);
+});
+
+test("a macOS bundle failure other than Resource busy stops without retrying", (t) => {
+  const fixture = packagingFixture(t, "darwin");
+  /** @type {(string | undefined)[]} */
+  const calls = [];
+  const result = runPackaging({ ...fixture, sleep: () => assert.fail("only Resource busy is retried"), spawn(_command, args) {
+    calls.push(args[1]);
+    fixture.writeExecutable("aiolm");
+    fixture.writeExecutable("aiolm-cli");
+    return args[1] === "build" ? { status: 0 } : { status: 4, stdout: "", stderr: "failed to bundle project: invalid icon\n" };
+  } });
+  assert.equal(result, 4);
   assert.deepEqual(calls, ["build", "bundle"]);
 });
 
