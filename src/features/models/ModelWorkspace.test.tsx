@@ -29,7 +29,7 @@ function mount(base = createTestStore({ active_model: 'a.gguf' })) {
   render(<I18nProvider initialLocale="en"><ModelWorkspace store={base} onSelectModel={vi.fn()} active section={{ id: 'setup', revision: 0 }} onNavigate={vi.fn()} /></I18nProvider>);
   return base;
 }
-const findModelButton = (name: string) => within(document.querySelector<HTMLElement>('.model-workspace-library')!).findByRole('button', { name: 'Configure & run: ' + name });
+const findModelButton = (name: string) => within(document.querySelector<HTMLElement>('.model-workspace-library')!).findByRole('button', { name: 'Model settings: ' + name });
 
 describe('model management and settings', () => {
   beforeEach(() => {
@@ -119,7 +119,8 @@ describe('model management and settings', () => {
     await waitFor(() => expect(finish).toBeDefined());
     await act(async () => finish({ models: [{ name: 'Example.gguf', path, size_mb: 3000, is_vision: false, shards: { files: [path, 'models/Example-00002-of-00003.gguf', 'models/Example-00003-of-00003.gguf'], total: 3, missing: [] } }], truncated: false }));
     const selected = await findModelButton('Example.gguf');
-    expect(selected).toHaveAttribute('title', path);
+    const nameLabel = selected.closest('[role="listitem"]')!.querySelector('.models-model-name');
+    expect(nameLabel).toHaveAttribute('title', path);
     fireEvent.click(selected);
     expect(settings.open).toHaveBeenCalledWith(match.objectContaining({ config: match.objectContaining({ active_model: path }) }));
     expect(base.cfg?.active_model).toBe(path);

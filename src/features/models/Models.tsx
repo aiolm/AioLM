@@ -208,6 +208,13 @@ export default function ModelsPanel(props: ModelsPanelProps) {
           const actionLabel = onSelectModel ? copy.setupAction : running ? t("ui.rowRunning") : serverRunning ? t("ui.rowRestartSwitch") : t("ui.rowStart");
           const updateStatus = modelUpdates.statuses[model.path];
           const canUpdate = !!updateStatus?.supported && !updateStatus.error && updateStatus.update_available && !!updateStatus.latest_revision;
+          const nameBody = (
+            <>
+              <span className="models-model-title app-text-wrap"><ModelIcon model={model.name} />{displayName}</span>
+              <ModelBadges mode="compact" rows={1} model={model.name} artifact={model.artifact} {...(model.artifact?.format === 'gguf' || !model.artifact ? { localPath: model.path } : {})} />
+              {model.shards && <span className={`block app-text-wrap text-xs ${incomplete ? "ui-color-danger" : "ui-color-muted"}`}>{incomplete ? t("ui.modelShardsMissing", { count: model.shards.missing.length, total: model.shards.total }) : t("ui.modelShards", { count: model.shards.total })}</span>}
+            </>
+          );
           return (
             <div
               key={model.path}
@@ -215,22 +222,28 @@ export default function ModelsPanel(props: ModelsPanelProps) {
               className={`models-model-row app-list-row min-w-0${running ? ' is-loaded' : ''}`}
 
             >
-              <button
-                type="button"
-                aria-label={onSelectModel ? `${copy.setupAction}: ${displayName}` : t("ui.selectModelNamed", { name: displayName })}
-                title={normalizeDisplayPath(model.path)}
-                // Opening a card only reads: it hands the model to the settings
-                // dialog, which is where starting and stopping are decided. Gating
-                // it on the server made every card dead for the length of a VRAM
-                // load, while the header opened the same dialog throughout.
-                disabled={incomplete || updating}
-                onClick={() => void selectModel(model)}
-                className="models-model-name app-list-row__action flex-col items-start"
-
-              >
-                <span className="models-model-title app-text-wrap" ><ModelIcon model={model.name} />{displayName}</span><ModelBadges mode="compact" rows={1} model={model.name} artifact={model.artifact} {...(model.artifact?.format === 'gguf' || !model.artifact ? { localPath: model.path } : {})} />
-                {model.shards && <span className={`block app-text-wrap text-xs ${incomplete ? "ui-color-danger" : "ui-color-muted"}`}>{incomplete ? t("ui.modelShardsMissing", { count: model.shards.missing.length, total: model.shards.total }) : t("ui.modelShards", { count: model.shards.total })}</span>}
-              </button>
+              {/* The workspace row names the model as a plain label: its
+                  "Model settings" button is the single entry to the settings
+                  dialog, so clicking the name never opens it. */}
+              {onSelectModel ? (
+                <div
+                  className="models-model-name app-list-row__action flex-col items-start"
+                  title={normalizeDisplayPath(model.path)}
+                >
+                  {nameBody}
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  aria-label={t("ui.selectModelNamed", { name: displayName })}
+                  title={normalizeDisplayPath(model.path)}
+                  disabled={incomplete || updating}
+                  onClick={() => void selectModel(model)}
+                  className="models-model-name app-list-row__action flex-col items-start"
+                >
+                  {nameBody}
+                </button>
+              )}
               <span className="models-model-size" >{model.artifact?.format === 'unknown' ? '—' : formatMebibytes(model.size_mb)}</span>
               <div className="models-model-actions">
                 {model.is_vision && <Badge>{t("ui.visionTag")}</Badge>}

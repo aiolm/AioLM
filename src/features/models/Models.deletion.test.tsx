@@ -136,7 +136,7 @@ async function beginAlphaDeletion() {
 }
 
 async function selectBeta() {
-  const select = screen.getByRole('button', { name: 'Configure & run: beta.gguf' });
+  const select = screen.getByRole('button', { name: 'Model settings: beta.gguf' });
   expect(select).toBeEnabled();
   fireEvent.click(select);
   await waitFor(() => expect(JSON.parse(screen.getByTestId('saved-model-config').textContent!)).toMatchObject({ active_model: beta }));
@@ -332,10 +332,10 @@ describe('model deletion and current saved selection', () => {
     // Deletion has already accepted an unbound file. A separate config save
     // can commit while its native work/response remains outstanding.
     const held = f.holdNextSaveResponse();
-    fireEvent.click(screen.getByRole('button', { name: 'Configure & run: alpha.gguf' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Model settings: alpha.gguf' }));
     await act(async () => { await held.started; });
     expect(f.saved()).toEqual(f.initial);
-    fireEvent.click(screen.getByRole('button', { name: 'Configure & run: beta.gguf' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Model settings: beta.gguf' }));
     expect(JSON.parse(screen.getByTestId('saved-model-config').textContent!)).toMatchObject({ active_model: alpha });
 
     await act(async () => { f.complete(); await defined(vi.mocked(api.deleteModel).mock.results[0]).value; });
@@ -354,7 +354,7 @@ describe('model deletion and current saved selection', () => {
     await act(async () => { f.release(); await f.guarded; });
     expect(f.guardReads).toEqual([{ ...f.initial, active_model: beta }]);
     const held = f.holdNextSaveResponse();
-    fireEvent.click(screen.getByRole('button', { name: 'Configure & run: alpha.gguf' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Model settings: alpha.gguf' }));
     await act(async () => { await held.started; });
     expect(f.saved()).toEqual(f.initial);
 
@@ -620,7 +620,7 @@ describe('model deletion request ownership', () => {
       await confirmPendingDeletion(alpha);
       expect(api.deleteModel).toHaveBeenCalledTimes(1);
       // The accepted deletion remains pending, but selection is still available.
-      const select = screen.getByRole('button', { name: 'Configure & run: beta.gguf' });
+      const select = screen.getByRole('button', { name: 'Model settings: beta.gguf' });
       expect(select).toBeEnabled();
       fireEvent.click(select);
       await waitFor(() => expect(f.writes).toHaveLength(3));
@@ -691,7 +691,7 @@ describe('model deletion request ownership', () => {
       await confirmPendingDeletion(alpha);
       await waitFor(() => expect(f.requests).toHaveLength(1));
       // Alpha is chosen again before its deletion enters, so the backend refuses.
-      fireEvent.click(screen.getByRole('button', { name: 'Configure & run: alpha.gguf' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Model settings: alpha.gguf' }));
       await waitFor(() => expect(f.writes).toHaveLength(2));
       const first = defined(f.requests[0]);
       await act(async () => { first.entry.resolve(); await first.native.catch(() => undefined); });
@@ -730,7 +730,7 @@ describe('model deletion request ownership', () => {
         expect(betaDelete).toHaveAttribute('title', 'Unload the model before deleting a model.');
 
         await confirmPendingDeletion(alpha);
-        const select = screen.getByRole('button', { name: 'Configure & run: beta.gguf' });
+        const select = screen.getByRole('button', { name: 'Model settings: beta.gguf' });
         fireEvent.click(select);
         await waitFor(() => expect(f.writes).toHaveLength(2));
 

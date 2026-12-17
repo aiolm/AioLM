@@ -130,7 +130,7 @@ describe('workspace provider fallback profile integration', () => {
     const { store, before, memory, storage, expected, expectedConfig } = state;
     const outside = mount(store);
     const library = within(document.querySelector<HTMLElement>('.model-workspace-library')!);
-    fireEvent.click(await library.findByRole('button', { name: 'Configure & run: provider-target' }));
+    fireEvent.click(await library.findByRole('button', { name: 'Model settings: provider-target' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Model & settings' }));
     expect(dialog.getByRole('radio', { name: /^vLLM/ })).toBeChecked();
     const continueToProfile = dialog.getByRole('button', { name: 'Continue to profile' });

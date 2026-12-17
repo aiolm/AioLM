@@ -151,7 +151,7 @@ describe("model library loaded path identity", () => {
     const base = createTestStore({ active_model: "", models_dir: "C:/models" });
     render(<I18nProvider initialLocale="en"><ModelsPanel store={base} compact onSelectModel={vi.fn()} /></I18nProvider>);
 
-    const button = await screen.findByRole("button", { name: "Configure & run: Example.gguf" });
+    const button = await screen.findByRole("button", { name: "Model settings: Example.gguf" });
     await waitFor(() => expect(api.sessionList).toHaveBeenCalled());
     await act(async () => { await defined(vi.mocked(api.sessionList).mock.results[0]).value; });
     const row = within(button.closest<HTMLElement>('[role="listitem"]')!);
@@ -172,8 +172,8 @@ describe("model library loaded path identity", () => {
     const base = createTestStore({ active_model: "", models_dir: "/models" });
     render(<I18nProvider initialLocale="en"><ModelsPanel store={base} compact onSelectModel={vi.fn()} /></I18nProvider>);
 
-    const upper = await screen.findByRole("button", { name: "Configure & run: Example.gguf" });
-    const lower = await screen.findByRole("button", { name: "Configure & run: example.gguf" });
+    const upper = await screen.findByRole("button", { name: "Model settings: Example.gguf" });
+    const lower = await screen.findByRole("button", { name: "Model settings: example.gguf" });
     const upperRow = within(upper.closest<HTMLElement>('[role="listitem"]')!);
     const lowerRow = within(lower.closest<HTMLElement>('[role="listitem"]')!);
     await waitFor(() => expect(lowerRow.getByText("Running")).toBeVisible());
@@ -191,10 +191,10 @@ describe("model library loaded path identity", () => {
     base.status = { state: "running", model: "served-alias", execution: { active_model: "c:\\models\\example.gguf" } };
     render(<I18nProvider initialLocale="en"><ModelsPanel store={base} compact onSelectModel={vi.fn()} /></I18nProvider>);
 
-    const button = await screen.findByRole("button", { name: "Configure & run: Example.gguf" });
+    const button = await screen.findByRole("button", { name: "Model settings: Example.gguf" });
     const row = within(button.closest<HTMLElement>('[role="listitem"]')!);
     expect(row.getByText("Running")).toBeVisible();
-    expect(button).toHaveAttribute("title", String.raw`C:\Models\Example.gguf`);
+    expect(button.closest<HTMLElement>('[role="listitem"]')!.querySelector('.models-model-name')).toHaveAttribute("title", String.raw`C:\Models\Example.gguf`);
     expect(base.cfg?.active_model).toBe("C:/Models/Other.gguf");
     expect(base.updateConfig).not.toHaveBeenCalled();
   });
@@ -209,7 +209,7 @@ describe("model library loaded path identity", () => {
     const select = vi.fn();
     render(<I18nProvider initialLocale="en"><ModelsPanel store={base} compact onSelectModel={select} /></I18nProvider>);
 
-    const button = await screen.findByRole("button", { name: "Configure & run: Shard.gguf" });
+    const button = await screen.findByRole("button", { name: "Model settings: Shard.gguf" });
     await waitFor(() => expect(api.sessionList).toHaveBeenCalled());
     await act(async () => { await defined(vi.mocked(api.sessionList).mock.results[0]).value; });
     const row = within(button.closest<HTMLElement>('[role="listitem"]')!);
@@ -220,7 +220,7 @@ describe("model library loaded path identity", () => {
     expect(api.deleteModel).not.toHaveBeenCalled();
     fireEvent.click(button);
     expect(select).toHaveBeenCalledWith(expect.objectContaining({ path: first, shards: { files, total: 2, missing: [] } }));
-    expect(button).toHaveAttribute("title", String.raw`C:\Models\Shard-00001-of-00002.gguf`);
+    expect(button.closest<HTMLElement>('[role="listitem"]')!.querySelector('.models-model-name')).toHaveAttribute("title", String.raw`C:\Models\Shard-00001-of-00002.gguf`);
     expect(model.shards.files).toEqual([first, "C:/Models/Shard-00002-of-00002.gguf"]);
   });
 });
@@ -293,8 +293,8 @@ describe('model library empty results and filter recovery', () => {
     const recover = await screen.findByRole('button', { name: 'Clear filters' });
     recover.focus();
     fireEvent.click(recover);
-    expect(await screen.findByRole('button', { name: 'Configure & run: Example.gguf' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Configure & run: mmproj-vision.gguf' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Model settings: Example.gguf' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Model settings: mmproj-vision.gguf' })).toBeVisible();
     expect(input).toHaveValue('');
     expect(input).toHaveFocus();
     expect(screen.getByRole('combobox', { name: providerCopy.en.engine })).toHaveTextContent(providerCopy.en.all);
@@ -312,8 +312,8 @@ describe('model library empty results and filter recovery', () => {
     const reveal = screen.getByRole('button', { name: 'Show supporting model files' });
     reveal.focus();
     fireEvent.click(reveal);
-    expect(await screen.findByRole('button', { name: 'Configure & run: mmproj-vision.gguf' })).toBeVisible();
-    expect(within(screen.getByRole('button', { name: 'Configure & run: mmproj-vision.gguf' }).closest<HTMLElement>('[role="listitem"]')!).getByText('Supporting model file')).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Model settings: mmproj-vision.gguf' })).toBeVisible();
+    expect(within(screen.getByRole('button', { name: 'Model settings: mmproj-vision.gguf' }).closest<HTMLElement>('[role="listitem"]')!).getByText('Supporting model file')).toBeVisible();
     expect(screen.getByRole('checkbox', { name: panelText.en.visionModels })).toBeChecked();
     expect(screen.getByRole('textbox', { name: panelText.en.searchModels })).toHaveFocus();
     expect(base.cfg).toEqual(before);
@@ -360,7 +360,7 @@ describe('model library empty results and filter recovery', () => {
     expect(screen.getByRole('checkbox', { name: panelText.en.visionModels })).not.toBeChecked();
     expect(input).toHaveValue('');
     fireEvent.click(await screen.findByRole('button', { name: 'Show supporting model files' }));
-    expect(await screen.findByRole('button', { name: 'Configure & run: mmproj-vision.gguf' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Model settings: mmproj-vision.gguf' })).toBeVisible();
     expect(input).toHaveValue('');
     expect(input).toHaveFocus();
     expect(screen.getByRole('combobox', { name: providerCopy.en.engine })).toHaveTextContent(providerCopy.en.all);
@@ -410,7 +410,7 @@ describe('model library empty results and filter recovery', () => {
     expect(screen.getByText(truncated)).toBeVisible();
     recover.focus();
     fireEvent.click(recover);
-    expect(await screen.findByRole('button', { name: 'Configure & run: Example.gguf' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Model settings: Example.gguf' })).toBeVisible();
     expect(input).toHaveFocus();
     expect(screen.getByText(truncated)).toBeVisible();
     expect(api.listModels).toHaveBeenCalledTimes(3);
@@ -446,7 +446,7 @@ describe('model folder persistence', () => {
 
   it('keeps the committed library through an optimistic save failure and switches only to the successful response on retry', async () => {
     render(<FolderHarness />);
-    await screen.findByRole('button', { name: 'Configure & run: A.gguf' });
+    await screen.findByRole('button', { name: 'Model settings: A.gguf' });
     expect(screen.getByLabelText('Configuration state')).toHaveTextContent('ready');
     let rejectSave!: (cause: Error) => void;
     vi.mocked(api.saveConfig).mockImplementationOnce(() => new Promise((_, reject) => { rejectSave = reject; }));
@@ -457,7 +457,7 @@ describe('model folder persistence', () => {
     await waitFor(() => expect(api.saveConfig).toHaveBeenCalledOnce());
     await act(async () => {});
     expect(screen.getByRole('group', { name: panelText.en.modelsDirectory })).toHaveTextContent(folderA);
-    expect(screen.getByRole('button', { name: 'Configure & run: A.gguf' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Model settings: A.gguf' })).toBeVisible();
     expect(screen.getByRole('button', { name: /Saving/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Rescan' })).toBeDisabled();
     expect(api.pickModelsDir).toHaveBeenCalledOnce();
@@ -467,14 +467,14 @@ describe('model folder persistence', () => {
     expect(error).toHaveTextContent('synthetic models directory save failure');
     expect(screen.getByLabelText('Saved folder')).toHaveTextContent(folderA);
     expect(screen.getByRole('group', { name: panelText.en.modelsDirectory })).toHaveTextContent(folderA);
-    expect(screen.getByRole('button', { name: 'Configure & run: A.gguf' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Model settings: A.gguf' })).toBeVisible();
     expect(screen.queryByText(panelText.en.modelsSaved)).not.toBeInTheDocument();
     fireEvent.click(within(error).getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
     vi.mocked(api.saveConfig).mockImplementationOnce(async value => ({ ...value, models_dir: savedB }));
     fireEvent.click(screen.getByRole('button', { name: panelText.en.browse }));
-    expect(await screen.findByRole('button', { name: 'Configure & run: B.gguf' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Model settings: B.gguf' })).toBeVisible();
     expect(screen.getByRole('group', { name: panelText.en.modelsDirectory })).toHaveTextContent(savedB);
     expect(screen.getByLabelText('Saved folder')).toHaveTextContent(savedB);
     expect(api.listModels).toHaveBeenCalledOnce();
@@ -483,7 +483,7 @@ describe('model folder persistence', () => {
 
   it.each([null, '   '])('keeps the current catalog without saving or scanning when the picker returns %j', async chosen => {
     render(<FolderHarness />);
-    await screen.findByRole('button', { name: 'Configure & run: A.gguf' });
+    await screen.findByRole('button', { name: 'Model settings: A.gguf' });
     vi.mocked(api.saveConfig).mockClear();
     vi.mocked(api.listModels).mockClear();
     let finishPicker!: (path: string | null) => void;
@@ -495,7 +495,7 @@ describe('model folder persistence', () => {
     expect(api.pickModelsDir).toHaveBeenCalledOnce();
     await act(async () => { finishPicker(chosen); });
     expect(screen.getByRole('group', { name: panelText.en.modelsDirectory })).toHaveTextContent(folderA);
-    expect(screen.getByRole('button', { name: 'Configure & run: A.gguf' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Model settings: A.gguf' })).toBeVisible();
     expect(api.saveConfig).not.toHaveBeenCalled();
     expect(api.listModels).not.toHaveBeenCalled();
     expect(browse).toBeEnabled();
@@ -515,7 +515,7 @@ describe('model folder persistence', () => {
     render(<I18nProvider initialLocale="en"><ModelsPanel store={base} compact onSelectModel={vi.fn()} /></I18nProvider>);
 
     const list = await screen.findByTestId("models-list");
-    const rowOrder = () => within(list).getAllByRole("listitem").map((item) => within(item).getByRole("button", { name: /^Configure & run:/ }).textContent);
+    const rowOrder = () => within(list).getAllByRole("listitem").map((item) => item.querySelector(".models-model-name")!.textContent);
 
     await waitFor(() => expect(rowOrder()).toEqual(["zeta.gguf", "alpha.gguf", "beta.gguf"]));
 
@@ -561,13 +561,13 @@ describe('model folder persistence', () => {
     const view = render(<I18nProvider initialLocale="en"><ModelsPanel store={base} compact active onSelectModel={vi.fn()} /></I18nProvider>);
 
     const list = await screen.findByTestId("models-list");
-    expect(within(list).getByRole("button", { name: /^Configure & run: alpha\.gguf/ })).toBeVisible();
+    expect(within(list).getByRole("button", { name: /^Model settings: alpha\.gguf/ })).toBeVisible();
     expect(api.listModels).toHaveBeenCalledTimes(1);
 
     // Deactivating and reactivating an idle completed scan preserves loaded rows without re-scanning.
     view.rerender(<I18nProvider initialLocale="en"><ModelsPanel store={base} compact active={false} onSelectModel={vi.fn()} /></I18nProvider>);
     view.rerender(<I18nProvider initialLocale="en"><ModelsPanel store={base} compact active onSelectModel={vi.fn()} /></I18nProvider>);
-    expect(within(list).getByRole("button", { name: /^Configure & run: alpha\.gguf/ })).toBeVisible();
+    expect(within(list).getByRole("button", { name: /^Model settings: alpha\.gguf/ })).toBeVisible();
     expect(api.listModels).toHaveBeenCalledTimes(1);
 
     // Rescanning a populated list keeps existing rows mounted instead of inserting a Scanning placeholder div.
@@ -575,7 +575,7 @@ describe('model folder persistence', () => {
     vi.mocked(api.listModels).mockImplementationOnce(() => new Promise((resolve) => { finishRescan = resolve; }));
     fireEvent.click(screen.getByRole("button", { name: "Rescan" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Cancel scan" })).toBeVisible());
-    expect(within(list).getByRole("button", { name: /^Configure & run: alpha\.gguf/ })).toBeVisible();
+    expect(within(list).getByRole("button", { name: /^Model settings: alpha\.gguf/ })).toBeVisible();
     expect(list.querySelector("div[role='status']")).toBeNull();
 
     await act(async () => finishRescan(initial));
