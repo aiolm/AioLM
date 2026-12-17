@@ -3,6 +3,7 @@ import ConfirmDialog from "@/shared/components/feedback/ConfirmDialog";
 import FeedbackBanner from "@/shared/components/feedback/FeedbackBanner";
 import StableLabel from "@/shared/components/display/StableLabel";
 import StatusBadge from "@/shared/components/display/StatusBadge";
+import Switch from "@/shared/components/controls/Switch";
 import { isNativeRuntimeAvailable } from "@/shared/api/index";
 import { PERSONALIZATION_CHANGED_EVENT, isAgentsFileConflict, readAgentsFile, saveAgentsFile, type AgentInstructionsFile, type PersonalSource } from "@/shared/api/personalization";
 import { useI18n } from "@/shared/i18n/i18n";
@@ -110,21 +111,19 @@ export default function PersonalizationSettings({ editor, query, instructionSour
   const skills = <fieldset id="settings-personalization-skills" className="settings-subsection" data-setting="" aria-describedby="settings-personalization-skills-description">
     <legend className="settings-subsection-title">{copy.autoSkills}</legend>
     <p id="settings-personalization-skills-description" className="settings-subsection-hint">{copy.autoSkillsDesc}</p>
-    <div className="settings-personalization-checks">
-      <label htmlFor="settings-personalization-auto-skills" className="settings-personalization-check">
-        <input id="settings-personalization-auto-skills" type="checkbox" checked={autoSkills} onChange={event => onAutoSkillsChange(event.target.checked)} />
-        <span><span>{copy.autoSkillsLabel}</span></span>
-      </label>
+    <div className="settings-personalization-switch">
+      <label htmlFor="settings-personalization-auto-skills">{copy.autoSkillsLabel}</label>
+      <Switch id="settings-personalization-auto-skills" aria-describedby="settings-personalization-skills-description" checked={autoSkills} onChange={onAutoSkillsChange} />
     </div>
   </fieldset>;
   if (!native) return <div className="settings-personalization">
     {intro}
     {application}
-    {skills}
     <div className="settings-subsection" data-setting="">
       <h3 className="settings-subsection-title">{copy.source}</h3>
       <div className="settings-note"><strong>{copy.unavailableTitle}</strong><p>{copy.unavailable}</p></div>
     </div>
+    {skills}
   </div>;
 
   const busy = entry.phase !== "idle";
@@ -139,7 +138,6 @@ export default function PersonalizationSettings({ editor, query, instructionSour
   return <div className="settings-personalization">
     {intro}
     {application}
-    {skills}
     <div className="settings-subsection" data-setting="">
       <fieldset className="settings-personalization-files" aria-describedby="settings-personalization-source-description">
         <legend className="settings-subsection-title">{copy.source}</legend>
@@ -185,6 +183,7 @@ export default function PersonalizationSettings({ editor, query, instructionSour
         </div>
       </form>
     </div>
+    {skills}
     <ConfirmDialog
       open={confirmReload}
       title={copy.reloadConfirmTitle}

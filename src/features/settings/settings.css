@@ -414,6 +414,20 @@
   height: 16px;
 }
 
+.settings-personalization-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.settings-personalization-switch label {
+  min-width: 0;
+  font-size: var(--ui-text);
+  cursor: pointer;
+}
+
 .settings-personalization-files {
   border: 0;
   padding: 0;
@@ -759,7 +773,8 @@
 
 @media (pointer: coarse) {
   .settings-personalization-check,
-  .settings-personalization-choice {
+  .settings-personalization-choice,
+  .settings-personalization-switch {
     min-height: 44px;
   }
 

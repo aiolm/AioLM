@@ -182,10 +182,10 @@ describe("personalization settings", () => {
     render(<I18nProvider initialLocale="en"><SettingsPanel preferences={defaultPreferences()} update={update} reset={vi.fn()} /></I18nProvider>);
     fireEvent.click(screen.getByRole("tab", { name: "Personalization" }));
     await waitFor(() => expect(read).toHaveBeenCalled());
-    const box = screen.getByRole("checkbox", { name: "Let the model look through your skills and read the ones it needs" });
-    expect(box).not.toBeChecked();
-    expect(box.closest("fieldset")).toHaveAccessibleDescription(/only skills you pick with \/skills apply/);
-    fireEvent.click(box);
+    const toggle = screen.getByRole("switch", { name: "Let the model look through your skills and read the ones it needs" });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(toggle.closest("fieldset")).toHaveAccessibleDescription(/only skills you pick with \/skills apply/);
+    fireEvent.click(toggle);
     expect(update).toHaveBeenCalledWith({ personalization: { instructionSources: { agents: true, aiolm: true }, autoSkills: true } });
   });
 
