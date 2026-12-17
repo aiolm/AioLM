@@ -294,7 +294,7 @@ describe('model library empty results and filter recovery', () => {
     recover.focus();
     fireEvent.click(recover);
     expect(await screen.findByRole('button', { name: 'Model settings: Example.gguf' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Model settings: mmproj-vision.gguf' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Use as projector: mmproj-vision.gguf' })).toBeVisible();
     expect(input).toHaveValue('');
     expect(input).toHaveFocus();
     expect(screen.getByRole('combobox', { name: providerCopy.en.engine })).toHaveTextContent(providerCopy.en.all);
@@ -312,8 +312,8 @@ describe('model library empty results and filter recovery', () => {
     const reveal = screen.getByRole('button', { name: 'Show supporting model files' });
     reveal.focus();
     fireEvent.click(reveal);
-    expect(await screen.findByRole('button', { name: 'Model settings: mmproj-vision.gguf' })).toBeVisible();
-    expect(within(screen.getByRole('button', { name: 'Model settings: mmproj-vision.gguf' }).closest<HTMLElement>('[role="listitem"]')!).getByText('Supporting model file')).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Use as projector: mmproj-vision.gguf' })).toBeVisible();
+    expect(within(screen.getByRole('button', { name: 'Use as projector: mmproj-vision.gguf' }).closest<HTMLElement>('[role="listitem"]')!).getByText('Supporting model file')).toBeVisible();
     expect(screen.getByRole('checkbox', { name: panelText.en.visionModels })).toBeChecked();
     expect(screen.getByRole('textbox', { name: panelText.en.searchModels })).toHaveFocus();
     expect(base.cfg).toEqual(before);
@@ -360,7 +360,7 @@ describe('model library empty results and filter recovery', () => {
     expect(screen.getByRole('checkbox', { name: panelText.en.visionModels })).not.toBeChecked();
     expect(input).toHaveValue('');
     fireEvent.click(await screen.findByRole('button', { name: 'Show supporting model files' }));
-    expect(await screen.findByRole('button', { name: 'Model settings: mmproj-vision.gguf' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Use as projector: mmproj-vision.gguf' })).toBeVisible();
     expect(input).toHaveValue('');
     expect(input).toHaveFocus();
     expect(screen.getByRole('combobox', { name: providerCopy.en.engine })).toHaveTextContent(providerCopy.en.all);

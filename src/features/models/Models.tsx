@@ -208,9 +208,14 @@ export default function ModelsPanel(props: ModelsPanelProps) {
           const actionLabel = onSelectModel ? copy.setupAction : running ? t("ui.rowRunning") : serverRunning ? t("ui.rowRestartSwitch") : t("ui.rowStart");
           const updateStatus = modelUpdates.statuses[model.path];
           const canUpdate = !!updateStatus?.supported && !updateStatus.error && updateStatus.update_available && !!updateStatus.latest_revision;
+          const projectorLabel = cfg?.mmproj === model.path ? t("ui.rowProjectorActive") : t("ui.rowUseProjector");
+          const projectorText = <StableLabel value={projectorLabel} labels={[t("ui.rowProjectorActive"), t("ui.rowUseProjector")]} />;
+          // The kind tag sits with the name: the action column is shared by
+          // every row, so anything a supporting file adds there would push the
+          // size column of the whole list aside.
           const nameBody = (
             <>
-              <span className="models-model-title app-text-wrap"><ModelIcon model={model.name} />{displayName}</span>
+              <span className="models-model-title app-text-wrap"><ModelIcon model={model.name} />{displayName}{model.is_vision && <Badge>{t("ui.visionTag")}</Badge>}</span>
               <ModelBadges mode="compact" rows={1} model={model.name} artifact={model.artifact} {...(model.artifact?.format === 'gguf' || !model.artifact ? { localPath: model.path } : {})} />
               {model.shards && <span className={`block app-text-wrap text-xs ${incomplete ? "ui-color-danger" : "ui-color-muted"}`}>{incomplete ? t("ui.modelShardsMissing", { count: model.shards.missing.length, total: model.shards.total }) : t("ui.modelShards", { count: model.shards.total })}</span>}
             </>
@@ -246,10 +251,14 @@ export default function ModelsPanel(props: ModelsPanelProps) {
               )}
               <span className="models-model-size" >{model.artifact?.format === 'unknown' ? '—' : formatMebibytes(model.size_mb)}</span>
               <div className="models-model-actions">
-                {model.is_vision && <Badge>{t("ui.visionTag")}</Badge>}
                 {running && <StatusBadge label={copy.running} tone="success" />}
-                {onSelectModel && <button type="button" data-icon="settings" onClick={() => void selectModel(model)} disabled={incomplete || updating} aria-label={`${modelActions(locale).settings}: ${displayName}`} className="app-button app-button--secondary app-button--sm">{modelActions(locale).settings}</button>}
-                {model.is_vision && <button type="button" onClick={() => { if (cfg?.mmproj !== model.path) void setProjector(model); }} disabled={updating || incomplete || cfg?.mmproj === model.path || store.busy || !projectorChangeAllowed(store.status.state)} title={!projectorChangeAllowed(store.status.state) ? t("ui.stopBeforeProjector") : undefined} aria-label={`${cfg?.mmproj === model.path ? t("ui.rowProjectorActive") : t("ui.rowUseProjector")}: ${displayName}`} className="app-button app-button--secondary app-button--sm shrink-0"><StableLabel value={cfg?.mmproj === model.path ? t("ui.rowProjectorActive") : t("ui.rowUseProjector")} labels={[t("ui.rowProjectorActive"), t("ui.rowUseProjector")]} /></button>}
+                {/* A supporting file is never a primary model, so its settings
+                    action is the projector choice. The editor restarts a loaded
+                    model on apply, so the button does not wait for an unload. */}
+                {onSelectModel && (model.is_vision
+                  ? <button type="button" onClick={() => void selectModel(model)} disabled={incomplete || updating} aria-label={`${projectorLabel}: ${displayName}`} className="app-button app-button--secondary app-button--sm">{projectorText}</button>
+                  : <button type="button" data-icon="settings" onClick={() => void selectModel(model)} disabled={incomplete || updating} aria-label={`${modelActions(locale).settings}: ${displayName}`} className="app-button app-button--secondary app-button--sm">{modelActions(locale).settings}</button>)}
+                {!onSelectModel && model.is_vision && <button type="button" onClick={() => { if (cfg?.mmproj !== model.path) void setProjector(model); }} disabled={updating || incomplete || cfg?.mmproj === model.path || store.busy || !projectorChangeAllowed(store.status.state)} title={!projectorChangeAllowed(store.status.state) ? t("ui.stopBeforeProjector") : undefined} aria-label={`${projectorLabel}: ${displayName}`} className="app-button app-button--secondary app-button--sm shrink-0">{projectorText}</button>}
                 {!onSelectModel && <button type="button" onClick={() => { if (!usage) void selectAndStart(model); }} disabled={updating || incomplete || !!usage || store.busy || (!modelSettings && runtimeGap)} title={!modelSettings && runtimeGap ? runSetupGapMessage('runtime', locale) : undefined} aria-label={`${actionLabel}: ${displayName}`} className="app-button app-button--primary app-button--sm shrink-0"><StableLabel value={actionLabel} labels={[t("ui.rowRunning"), t("ui.rowRestartSwitch"), t("ui.rowStart")]} /></button>}
               </div>
               <div className="models-model-path">

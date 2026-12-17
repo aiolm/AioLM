@@ -38,6 +38,15 @@ export function modelChoiceRequest(cfg: AppConfig, defaultState: ServerStatus['s
   return { target: { kind: 'session', sessionId: definition.id }, definition, ...step, ...fresh };
 }
 
+/**
+ * The editor request for attaching a projector to the default slot's model.
+ * The editor restarts a loaded model on apply, so the choice never has to wait
+ * for an unload.
+ */
+export function projectorChoiceRequest(cfg: AppConfig, path: string): ModelSettingsRequest {
+  return { target: { kind: 'default' }, config: { ...cfg, mmproj: path }, section: 'adapters' };
+}
+
 export interface ModelSettingsContext {
   open: (request: ModelSettingsRequest) => void;
   suspended: boolean;

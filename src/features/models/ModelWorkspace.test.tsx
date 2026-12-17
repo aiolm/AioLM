@@ -164,6 +164,21 @@ describe('model management and settings', () => {
     await act(async () => {});
     expect(api.sessionList).toHaveBeenCalledTimes(2);
   });
+  it('attaches a supporting projector file to a loaded default model through the editor instead of waiting for an unload', async () => {
+    const projector: api.GgufModel = { name: 'mmproj-vision.gguf', path: 'models/mmproj-vision.gguf', size_mb: 800, is_vision: true };
+    vi.mocked(api.listModels).mockResolvedValue({ models: [...models, projector], truncated: false });
+    const base = createTestStore({ active_model: 'a.gguf' }); base.status = { state: 'running', model: 'a.gguf' };
+    mount(base);
+    await findModelButton('a.gguf');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show supporting model files' }));
+    const row = within((await screen.findByText('mmproj-vision.gguf')).closest<HTMLElement>('[role="listitem"]')!);
+    expect(row.queryByRole('button', { name: 'Model settings: mmproj-vision.gguf' })).not.toBeInTheDocument();
+    const use = row.getByRole('button', { name: 'Use as projector: mmproj-vision.gguf' });
+    expect(use).toBeEnabled();
+    fireEvent.click(use);
+    expect(settings.open).toHaveBeenCalledWith({ target: { kind: 'default' }, config: match.objectContaining({ active_model: 'a.gguf', mmproj: 'models/mmproj-vision.gguf' }), section: 'adapters' });
+    expect(base.updateConfig).not.toHaveBeenCalled(); expect(base.stop).not.toHaveBeenCalled();
+  });
   it('allows choosing a library model when no model is configured', async () => {
     mount(createTestStore({ active_model: '' }));
     fireEvent.click(await findModelButton('b.gguf'));

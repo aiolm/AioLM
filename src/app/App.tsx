@@ -42,7 +42,7 @@ import { usePendingDeletionCleanup } from '@/features/models/hooks/usePendingDel
 import { executionText } from '@/shared/i18n/copy/executionCopy';
 import type { ExecutionSection } from '@/features/models/ModelWorkspace';
 import { ModelSettingsProvider } from '@/features/model-settings/ModelSettingsProvider';
-import { MANAGE_MODEL_RUNTIMES, modelChoiceRequest, useModelSettings } from '@/shared/state/modelSettingsContext';
+import { MANAGE_MODEL_RUNTIMES, modelChoiceRequest, projectorChoiceRequest, useModelSettings } from '@/shared/state/modelSettingsContext';
 import { lastModelLaunchRequest } from '@/shared/state/lastModelLaunch';
 import AppUpdateNotice from '@/features/updates/components/AppUpdateNotice';
 import RuntimeFailureDetails from '@/shared/components/feedback/RuntimeFailureDetails';
@@ -374,7 +374,7 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
     const cfg = store.getConfig();
     if (!cfg) return;
     // A projector attaches to the default slot's model; a new model may load beside it.
-    if (projector) modelSettings.open({ target: { kind: 'default' }, config: { ...cfg, mmproj: path }, section: 'adapters' });
+    if (projector) modelSettings.open(projectorChoiceRequest(cfg, path));
     else modelSettings.open(modelChoiceRequest(cfg, store.status.state, { ...cfg, ...previewExecution(cfg, path), active_model: path }, 'model'));
   };
   const startDefaultSession = async () => {

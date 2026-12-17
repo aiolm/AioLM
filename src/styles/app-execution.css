@@ -224,6 +224,11 @@
   margin-top: 0;
 }
 
+.models-model-title > .app-badge {
+  flex: none;
+  white-space: nowrap;
+}
+
 .models-panel .models-model-name:focus-visible {
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;

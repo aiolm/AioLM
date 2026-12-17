@@ -6,7 +6,7 @@ import { modelActions } from '@/shared/i18n/copy/modelActionsCopy';
 import { useDraftGuard } from '@/shared/components/feedback/draftGuard';
 import { refreshHfTokenStatus, useHfTokenStatus } from '@/shared/state/hfTokenStore';
 import { useModelSettings } from '@/shared/state/modelSettingsContext';
-import { modelChoiceRequest } from '@/shared/state/modelSettingsContext';
+import { modelChoiceRequest, projectorChoiceRequest } from '@/shared/state/modelSettingsContext';
 import { previewExecution } from '@/shared/state/modelExecutionState';
 import type { DiscoverProps, DownloadedChoice, DownloadNotice } from '../lib/discoverControllerTypes';
 import { discoverTokenCopy } from '../copy/discoverTokenCopy';
@@ -129,14 +129,11 @@ export function useDiscoverController({ store, active = true, onSelectModel, onO
     const cfg = latestStore.current.getConfig();
     if (!cfg) return;
     try {
-      const config = choice.projector
-        ? { ...cfg, mmproj: choice.path }
-        : { ...cfg, ...previewExecution(cfg, choice.path), active_model: choice.path };
       if (modelSettings) {
         // A projector attaches to the default slot's model; a new model may load beside it.
         modelSettings.open(choice.projector
-          ? { target: { kind: 'default' }, config, section: 'adapters' }
-          : modelChoiceRequest(cfg, latestStore.current.status.state, config, 'model'));
+          ? projectorChoiceRequest(cfg, choice.path)
+          : modelChoiceRequest(cfg, latestStore.current.status.state, { ...cfg, ...previewExecution(cfg, choice.path), active_model: choice.path }, 'model'));
       } else {
         void guard
           .run(async () => {

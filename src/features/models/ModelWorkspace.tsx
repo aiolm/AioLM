@@ -9,7 +9,7 @@ import { useSessionPolling } from '@/shared/hooks/useSessionPolling';
 import FeedbackBanner from '@/shared/components/feedback/FeedbackBanner';
 import PanelFeedback from '@/shared/components/feedback/PanelFeedback';
 import { useModelSettings } from '@/shared/state/modelSettingsContext';
-import { modelChoiceRequest } from '@/shared/state/modelSettingsContext';
+import { modelChoiceRequest, projectorChoiceRequest } from '@/shared/state/modelSettingsContext';
 import { previewExecution } from '@/shared/state/modelExecutionState';
 import ModelsPanel from './Models';
 import LoadedModels, { type SessionPoll } from './components/LoadedModels';
@@ -37,6 +37,9 @@ export default function ModelWorkspace({ store, onSelectModel, onNavigate, activ
     if (!store.cfg || model.shards?.missing.length) return;
     try {
       if (settings) {
+        // A supporting file never loads as the primary model; its row attaches
+        // it to the default slot's model instead.
+        if (model.is_vision) { settings.open(projectorChoiceRequest(store.cfg, model.path)); return; }
         const provider = providerOf(store.cfg);
         const selectable = modelSelectable(model, provider);
         const active_provider = selectable ? provider : registeredProviderIds().find(candidate => modelLoadable(model, candidate)) ?? provider;
