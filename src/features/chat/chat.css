@@ -417,7 +417,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px 12px;
+  gap: 2px 6px;
   min-inline-size: 0;
   text-align: start;
   overflow-wrap: break-word;
@@ -425,6 +425,12 @@
 
 .chat-composer-status-count {
   color: var(--ui-muted);
+}
+
+.chat-composer-status-count::before {
+  content: "·" / "";
+  margin-inline-end: 6px;
+  color: var(--ui-faint);
 }
 
 .chat-cli-palette {
@@ -960,9 +966,8 @@
 
 .chat-tool-row-head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 6px;
+  align-items: center;
+  gap: 6px;
   min-width: 0;
   padding: 4px 8px;
   border: 1px solid var(--ui-border);
@@ -987,6 +992,7 @@ summary.chat-tool-row-head:focus-visible {
 }
 
 .chat-tool-row-details[open] > .chat-tool-row-head {
+  align-items: baseline;
   border-end-start-radius: 0;
   border-end-end-radius: 0;
 }
@@ -1024,12 +1030,20 @@ summary.chat-tool-row-head:focus-visible {
   color: var(--ui-ink);
 }
 
+/* A step keeps one line in the log; opening it shows the whole command or path. */
 .chat-tool-row-summary {
-  flex: 1 1 12rem;
+  flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--font-chat-code);
+}
+
+.chat-tool-row-details[open] > .chat-tool-row-head .chat-tool-row-summary {
+  overflow: visible;
   white-space: normal;
   overflow-wrap: anywhere;
-  font-family: var(--font-chat-code);
 }
 
 .chat-tool-row-meta {
@@ -1151,9 +1165,11 @@ summary.chat-tool-row-head:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* Chunk and score follow the source name and wrap together when the name is long. */
 .chat-citations-meta {
-  display: block;
-  margin-top: 1px;
+  margin-inline-start: 0.25em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .chat-media-thumb {
@@ -1735,12 +1751,20 @@ summary.chat-tool-row-head:focus-visible {
 
 @container conversation (min-width: 840px) {
   .chat-composer-toolbar {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
   }
 
-  .chat-composer-toolbar > .chat-send-actions {
+  /* Wide composers have room for the status beside the send actions. */
+  .chat-composer-status {
     grid-column: 2;
+    grid-row: 1;
+    justify-content: flex-end;
+    text-align: end;
+  }
+
+  .chat-composer-toolbar > .chat-send-actions {
+    grid-column: 3;
     grid-row: 1;
   }
 
@@ -2207,21 +2231,23 @@ summary.chat-tool-row-head:focus-visible {
   overflow-wrap: anywhere;
 }
 
-.chat-selected-tool-badge {
-  align-items: flex-start;
-  padding-block: 4px;
+/* Server and tool read as one chip line; the tool name moves down only when it cannot fit. */
+.chat-selected-tool-parts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+  min-width: 0;
 }
 
-.chat-selected-tool-parts {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
+.chat-selected-tool-parts > * + *::before {
+  content: "·" / "";
+  margin-inline-end: 6px;
+  color: var(--ui-faint);
 }
 
 .chat-selected-tool-server,
 .chat-selected-tool-status {
-  font-size: 0.6875rem;
   color: var(--ui-muted);
 }
 
@@ -2230,13 +2256,18 @@ summary.chat-tool-row-head:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* Preparation facts flow as one line under the attachment and wrap like text. */
 .chat-media-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+  display: block;
   min-width: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
+}
+
+.chat-media-meta > span + span::before {
+  content: "·" / "";
+  margin-inline-end: 0.35em;
+  color: var(--ui-faint);
 }
 
 .chat-retry-tools {

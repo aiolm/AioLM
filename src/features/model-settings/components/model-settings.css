@@ -679,21 +679,19 @@
   gap: 6px;
 }
 
-.model-settings-gpu__name,
-.model-settings-gpu__id {
-  display: block;
-  overflow-wrap: anywhere;
-}
-
 .model-settings-gpus:empty {
   display: none;
 }
 
+/* One device per row: the checkbox sits on the name's first line, the card
+   identity goes muted under the name, and VRAM keeps to the right edge. */
 .model-settings-fields .model-settings-gpu {
+  display: flex;
   flex-direction: row;
   align-items: flex-start;
   gap: 8px;
   border-color: var(--ui-border);
+  line-height: 20px;
   cursor: pointer;
 }
 
@@ -703,14 +701,33 @@
 }
 
 .model-settings-gpu input {
-  margin-top: 3px;
+  flex: none;
+  margin: 3px 0 0;
   accent-color: var(--ui-accent);
 }
 
-.model-settings-gpu small {
-  display: block;
-  margin-top: 4px;
+.model-settings-gpu__text {
+  display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.model-settings-gpu__name {
+  overflow-wrap: anywhere;
+}
+
+.model-settings-gpu__id {
   color: var(--ui-muted);
+  font-size: var(--ui-text-caption);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.model-settings-gpu__vram {
+  flex: none;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-caption);
+  font-variant-numeric: tabular-nums;
 }
 
 /* Adapters */

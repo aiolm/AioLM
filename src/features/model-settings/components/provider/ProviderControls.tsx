@@ -424,7 +424,7 @@ export function ProviderOptions({
         <FeedbackBanner
           key={key}
           tone="error"
-          action={{ label: copy.reset, onClick: () => update(key, undefined) }}
+          action={{ label: copy.reset, disabled, onClick: () => update(key, undefined) }}
         >
           {key}
         </FeedbackBanner>

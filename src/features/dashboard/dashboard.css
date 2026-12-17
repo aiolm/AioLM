@@ -459,9 +459,13 @@
   flex-shrink: 0;
 }
 
+/* The API listener and the selected session's details share one line; each
+   group moves to its own line as a whole when the bar runs out of room. */
 .dashboard-ops-meta {
-  display: grid;
-  gap: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
   min-width: 0;
   flex: 1 1 12rem;
   font-size: var(--ui-text-caption);

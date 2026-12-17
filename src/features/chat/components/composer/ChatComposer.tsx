@@ -1094,15 +1094,15 @@ export default function ChatComposer({
         {selectedMcpTools.length > 0 && <div className="chat-selected-tools flex flex-wrap gap-1.5" role="group" aria-label={ct("mcpTools")}>
           {selectedTools.map(({ key, resolved, serverName, toolName, label }) => (
             <div key={key} className="flex min-w-0 max-w-full items-center gap-1">
-              <Badge tone={resolved ? 'neutral' : 'warning'} className="chat-selected-tool-badge" title={resolved ? undefined : normalizeDisplayText(key)}>
+              <Badge tone={resolved ? 'neutral' : 'warning'} title={resolved ? undefined : normalizeDisplayText(key)}>
                 {resolved ? (
                   <span className="chat-selected-tool-parts">
-                    <span className="chat-selected-tool-server">{serverName}</span>
+                    <span className="chat-selected-tool-server">{serverName}</span>{' '}
                     <span className="chat-selected-tool-name">{toolName}</span>
                   </span>
                 ) : (
                   <span className="chat-selected-tool-parts">
-                    <span className="chat-selected-tool-name">{toolName}</span>
+                    <span className="chat-selected-tool-name">{toolName}</span>{' '}
                     <span className="chat-selected-tool-status">{mcpCatalogLoaded ? mcpCopy.unavailable : mcpCopy.notLoaded}</span>
                   </span>
                 )}
@@ -1194,7 +1194,7 @@ export default function ChatComposer({
             {composerNotice ? composerNotice : (
               <>
                 <span>{conversationStatusLines.state}</span>
-                {conversationStatusLines.count && <span className="chat-composer-status-count">{conversationStatusLines.count}</span>}
+                {conversationStatusLines.count && <>{' '}<span className="chat-composer-status-count">{conversationStatusLines.count}</span></>}
               </>
             )}
           </span>

@@ -1,8 +1,10 @@
+import { Fragment } from 'react';
 import BenchmarkTableScroll from './BenchmarkTableScroll';
 import { SERVING_METRIC_KEYS, summarizeServingPoints, type RecordedSetting, type ServingBenchmarkPoint, type ServingMetricKey, type ServingMetricStat, type PublicBenchmarkSubmission } from '@aiolm/benchmark-contracts';
 import type { benchmarkCopy } from '../../copy/benchmarkCopy.ts';
 import { formatBytes, formatCpuCores, formatMebibytes } from '@/shared/lib/units.ts';
 import { formatInputSize } from '../../lib/performance/performanceBenchConfig.ts';
+import { ggufModelName } from '../../lib/performance/benchmarkModelLabels.ts';
 
 type Copy = ReturnType<typeof benchmarkCopy>;
 
@@ -67,14 +69,20 @@ export function RecordedSettings({ settings, copy }: { settings: readonly Record
   </div>)}</dl> : <p>{copy.noRecordedSettings}</p>;
 }
 
+/** A value with its qualifiers muted on the same line; they wrap after it only when the line runs out. */
+export function QualifiedValue({ value, qualifiers }: { value: string; qualifiers: readonly string[] }) {
+  return <>{value}{qualifiers.map((qualifier, index) => (
+    <Fragment key={index}>{' '}<span className="performance-qualifier">{qualifier}</span></Fragment>
+  ))}</>;
+}
+
 function gpuSpecList(gpus: readonly { name?: string | null; vram_mb?: number | null }[], unknown: string) {
   if (!gpus.length) return unknown;
   return (
     <ul className="performance-gpu-list">
       {gpus.map((gpu, index) => (
-        <li key={index} className="performance-gpu-item">
-          <span>{gpu.name ?? unknown}</span>
-          {gpu.vram_mb != null && <>{' '}<span className="performance-gpu-vram">{`${formatMebibytes(gpu.vram_mb)} VRAM`}</span></>}
+        <li key={index}>
+          <QualifiedValue value={gpu.name ?? unknown} qualifiers={gpu.vram_mb == null ? [] : [`${formatMebibytes(gpu.vram_mb)} VRAM`]} />
         </li>
       ))}
     </ul>
@@ -84,16 +92,11 @@ function gpuSpecList(gpus: readonly { name?: string | null; vram_mb?: number | n
 export function PublicBenchmarkSummary({ snapshot, copy }: { snapshot: PublicBenchmarkSubmission; copy: Copy }) {
   const unknown = copy.shareUnidentified;
   const hardware = snapshot.environment;
-  const ggufParts = [
-    snapshot.model.metadata?.name,
-    snapshot.model.metadata?.architecture,
-    snapshot.model.metadata?.size_label,
-    snapshot.model.metadata?.quantization,
-  ].filter((part): part is string => Boolean(part));
-  const osParts = hardware ? [hardware.os, hardware.arch].filter((part): part is string => Boolean(part)) : [];
+  const model = ggufModelName(snapshot.model.metadata);
+  const [os, ...osQualifiers] = hardware ? [hardware.os, hardware.arch].filter((part): part is string => Boolean(part)) : [];
   return <div className="performance-share-summary" aria-label={copy.publicPreview}>
     <section aria-label={copy.shareModel}><h4>{copy.shareModel}</h4><dl>
-      <div><dt>{copy.shareModelName}</dt><dd className="performance-dd-stack">{ggufParts.length ? ggufParts.map((part, index) => <span key={index}>{part}</span>) : unknown}</dd></div>
+      <div><dt>{copy.shareModelName}</dt><dd>{model ? <QualifiedValue value={model.name} qualifiers={model.qualifiers} /> : unknown}</dd></div>
       <div><dt>{copy.modelFormat}</dt><dd>{snapshot.model.format}</dd></div>
       <div><dt>{copy.modelStatus}</dt><dd>{snapshot.model.status}</dd></div>
       <div><dt>{copy.modelHash}</dt><dd>{snapshot.model.sha256 ?? unknown}</dd></div>
@@ -113,8 +116,8 @@ export function PublicBenchmarkSummary({ snapshot, copy }: { snapshot: PublicBen
       <div><dt>{copy.memoryScope}</dt><dd>{snapshot.execution.memory_scope}</dd></div>
     </dl><p>{copy.servingMemoryHint}</p></section>
     <section aria-label={copy.shareHardware}><h4>{copy.shareHardware}</h4><p>{copy.hostScope}</p>{hardware ? <dl>
-      <div><dt>{copy.shareOs}</dt><dd className="performance-dd-stack">{osParts.length ? osParts.map((part, index) => <span key={index}>{part}</span>) : unknown}</dd></div>
-      <div><dt>{copy.processor}</dt><dd className="performance-dd-stack"><span>{hardware.cpu.name ?? unknown}</span><span>{formatCpuCores(hardware.cpu)}</span></dd></div>
+      <div><dt>{copy.shareOs}</dt><dd>{os ? <QualifiedValue value={os} qualifiers={osQualifiers} /> : unknown}</dd></div>
+      <div><dt>{copy.processor}</dt><dd><QualifiedValue value={hardware.cpu.name ?? unknown} qualifiers={[formatCpuCores(hardware.cpu)]} /></dd></div>
       <div><dt>{copy.systemMemory}</dt><dd>{hardware.system_memory_bytes == null ? unknown : formatBytes(hardware.system_memory_bytes)}</dd></div>
       <div><dt>{copy.executionDevice}</dt><dd>{hardware.execution.mode === 'cpu' ? 'CPU' : gpuSpecList(hardware.execution.selected_gpus, unknown)}</dd></div>
       <div><dt>{copy.shareInstalledGpus}</dt><dd>{gpuSpecList(hardware.installed_gpus, unknown)}</dd></div>

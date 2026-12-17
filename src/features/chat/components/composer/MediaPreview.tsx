@@ -90,14 +90,14 @@ export default function MediaPreview({ attachment, small = false, provider = 'vl
     )}
     {preparation?.kind === 'transcription' && (
       <span className="chat-media-meta text-xs ui-color-muted">
-        <span>{copy.transcript}</span>
-        <span>{formatModelLabel(preparation.model)}</span>
+        <span>{copy.transcript}</span>{' '}
+        <span>{formatModelLabel(preparation.model)}</span>{' '}
         <span>{preparation.sessionId}</span>
       </span>
     )}
     {preparation?.kind === 'video-frames' && (
       <span className="chat-media-meta text-xs ui-color-muted">
-        <span>{preparation.frames.length} {copy.frames}</span>
+        <span>{preparation.frames.length} {copy.frames}</span>{' '}
         <span>{copy.noAudio}</span>
       </span>
     )}

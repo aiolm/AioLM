@@ -2,6 +2,7 @@ import type { ConfirmedSyntax, EffectiveSchema } from '@/shared/api/runtimeHelp'
 import { useI18n } from '@/shared/i18n/i18n';
 import { runtimeOptionsCopy } from '@/shared/i18n/copy/runtimeOptionsCopy';
 import FeedbackBanner from '@/shared/components/feedback/FeedbackBanner';
+import Badge from '@/shared/components/display/Badge';
 
 function describe(syntax: ConfirmedSyntax): string {
   const parts: string[] = [];
@@ -50,6 +51,7 @@ export default function ConfirmedSyntaxReview({ effective, disabled, onSave, onD
     };
     if (kept.arity || kept.repeatable !== undefined) eligible[key] = kept;
   }
+  const reconfirmable = !view.current && canPin;
   return (
     <section className="app-card app-card--tight mt-3 runtime-confirmed-syntax" aria-label={copy.supplementTitle}>
       <h4>{copy.supplementTitle}</h4>
@@ -71,6 +73,8 @@ export default function ConfirmedSyntaxReview({ effective, disabled, onSave, onD
                     aria-label={`${copy.removeConfirmation}: ${key}`}
                     onClick={() => onSave(Object.fromEntries(Object.entries(view.options).filter(([other]) => other !== key)))}>{copy.removeConfirmation}</button>
                 )}
+                {/* Names what "Confirm again" carries over, next to the option itself. */}
+                {reconfirmable && Object.prototype.hasOwnProperty.call(eligible, key) && <Badge tone="info">{copy.confirmAgainTarget}</Badge>}
               </div>
               {conflicts.length > 0 && (
                 <ul className="runtime-confirmed-item__conflicts">
@@ -87,11 +91,10 @@ export default function ConfirmedSyntaxReview({ effective, disabled, onSave, onD
         })}
       </ul>
       <div className="app-page-actions">
-        {!view.current && canPin && Object.keys(eligible).length > 0 && (
+        {reconfirmable && Object.keys(eligible).length > 0 && (
           <button type="button" className="app-button app-button--secondary" disabled={disabled}
             aria-label={`${copy.confirmAgain} (${Object.keys(eligible).join(', ')})`}
-            title={Object.keys(eligible).join(', ')}
-            onClick={() => onSave(eligible)}>{copy.confirmAgain} ({Object.keys(eligible).length})</button>
+            onClick={() => onSave(eligible)}>{copy.confirmAgain}</button>
         )}
         <button type="button" className="app-button app-button--secondary" disabled={disabled} onClick={onDiscard}>{copy.discardConfirmations}</button>
       </div>

@@ -90,7 +90,7 @@ export function MessageBubble({
             <ul className="chat-citations-list mt-1.5 space-y-1">
               {message.citations.map((citation, at) => (
                 <li key={`${citation.path}-${citation.offset}-${at}`} className="chat-citations-item" title={normalizeDisplayPath(citation.path)}>
-                  <span className="font-medium ui-color-ink">{normalizeDisplayText(citation.name)}</span>
+                  <span className="font-medium ui-color-ink">{normalizeDisplayText(citation.name)}</span>{" "}
                   <span className="chat-citations-meta ui-color-faint">#{citation.offset + 1}{typeof citation.score === "number" ? ` · ${Math.round(citation.score * 100)}%` : ""}</span>
                 </li>
               ))}

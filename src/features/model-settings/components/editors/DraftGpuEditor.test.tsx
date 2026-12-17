@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '@/shared/i18n/i18n';
 import type { DeviceReport, GpuPlacement } from '@/shared/api/types';
 import DraftGpuEditor from './DraftGpuEditor';
-import { emptyGpuPlacement } from '@/shared/runtime/sessionUtils';
+import { emptyGpuPlacement, runtimeGpuDevices } from '@/shared/runtime/sessionUtils';
 import { useState } from 'react';
 
 const device = { profile: { gpus: [
@@ -21,6 +21,22 @@ function mount(placement: GpuPlacement = twoGpus, devices = device) {
   render(<I18nProvider initialLocale="en"><DraftGpuEditor placement={placement} device={devices} disabled={false} onChange={onChange} onInvalid={onInvalid} /></I18nProvider>);
   return { onChange, onInvalid };
 }
+
+describe('DraftGpuEditor device list', () => {
+  it('names runtime-reported devices by their runtime index without an app GPU number or internal id', () => {
+    const runtimeDevices = { profile: { gpus: runtimeGpuDevices('cuda', ['CUDA0: Example GPU (24563 MiB, 23012 MiB free)']) }, backends: [] } as unknown as DeviceReport;
+    mount({ ...twoGpus, gpu_ids: [] }, runtimeDevices);
+    const row = screen.getByRole('checkbox', { name: /^CUDA0 · Example GPU/ }).closest('label');
+    expect(row).not.toHaveTextContent('GPU 0');
+    expect(row).not.toHaveTextContent('runtime:cuda');
+  });
+
+  it('keeps the identity that tells two cards of the same model apart', () => {
+    mount();
+    expect(screen.getByRole('checkbox', { name: /^GPU 0 · Radeon 9700 gpu-a\b/ })).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /^GPU 1 · Radeon 9700 gpu-b\b/ })).toBeInTheDocument();
+  });
+});
 
 describe('DraftGpuEditor linkage', () => {
   it('shows the saved manual placement without changing either field and switches explicitly to GPU selection', () => {

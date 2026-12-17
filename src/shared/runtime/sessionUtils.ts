@@ -73,10 +73,19 @@ export function missingGpuIds(placement: GpuPlacement | null | undefined, device
   return [...new Set([...(placement?.gpu_ids ?? []), placement?.main_gpu, placement?.draft_gpu_id].filter((id): id is string => Boolean(id)))].filter((id) => !ids.has(id));
 }
 
+/**
+ * A GPU's display name and, for a physical card, the identity that tells two
+ * cards of the same model apart. A runtime-reported device already names its
+ * runtime index ("CUDA0 · …"), and its `runtime:` id is internal, so it has none.
+ */
+export function gpuDeviceParts(device: GpuDevice, index: number): { name: string; identity: string | null } {
+  if (device.stable_id?.startsWith("runtime:")) return { name: device.name, identity: null };
+  return { name: `GPU ${index} · ${device.name}`, identity: device.stable_id || null };
+}
+
 export function gpuDeviceLabel(device: GpuDevice, index: number): string {
-  if (device.stable_id?.startsWith("runtime:")) return device.name;
-  const identity = device.stable_id ? ` · ${device.stable_id}` : "";
-  return `GPU ${index} · ${device.name}${identity}`;
+  const { name, identity } = gpuDeviceParts(device, index);
+  return identity ? `${name} · ${identity}` : name;
 }
 
 /** Runtime indices are explicit choices, not unverified physical-card identities. */

@@ -154,8 +154,8 @@
 .performance-run-config dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .performance-dd-stack { display: grid; gap: 2px; min-width: 0; }
 .performance-gpu-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.performance-gpu-item { display: grid; gap: 1px; min-width: 0; }
-.performance-gpu-vram { color: var(--ui-muted); font-size: var(--ui-text-caption); }
+/* Qualifiers (quantization, architecture, cores, VRAM) stay beside their value and wrap with it. */
+.performance-qualifier { margin-inline-start: 0.25em; color: var(--ui-muted); font-weight: 400; white-space: nowrap; }
 .performance-setting-term,
 .performance-trial-term { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
 .performance-setting-target { color: var(--ui-faint); font-size: var(--ui-text-caption); font-weight: 500; }

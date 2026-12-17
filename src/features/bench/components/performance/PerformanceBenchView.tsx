@@ -12,11 +12,11 @@ import { providerOf } from '@/shared/api/providers';
 import { runSetupGapMessage } from '@/shared/runtime/runReadiness';
 import { normalizeDisplayPath, normalizeDisplayText } from '@/shared/lib/displayPaths';
 import { lifecycleErrorMessage } from '@/shared/runtime/serverLifecycle';
-import { benchmarkHistoryModelLabel } from '../../lib/performance/benchmarkModelLabels';
+import { benchmarkHistoryModelLabel, ggufModelName } from '../../lib/performance/benchmarkModelLabels';
 import { PublicBenchmarkReview } from '../sharing/PublicBenchmarkReview';
 import { BenchmarkOwnedList } from '../sharing/BenchmarkOwnedList';
 import { BenchmarkEnvironment } from '../sharing/BenchmarkEnvironment';
-import { RecordedSettings, ServingResultTable } from '../sharing/PublicBenchmarkSummary';
+import { QualifiedValue, RecordedSettings, ServingResultTable } from '../sharing/PublicBenchmarkSummary';
 import { LocalTaskCancelButton } from '@/shared/components/tasks/TaskCancellation';
 import { formatBytes, formatCpuCores } from '@/shared/lib/units';
 import BenchmarkExplorerActions from '../sharing/BenchmarkExplorerActions';
@@ -64,6 +64,7 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
   const passedGrid = failedOrPartial && visibleResult ? largestPassedConditionGrid(visibleResult.rows, PROMPT_BYTES, CONCURRENCIES) : null;
   const canSelectPassed = !!passedGrid && !sameConditionGrid(promptBytes, concurrencies, passedGrid);
   const canEditLaunchSettings = failedOrPartial && !!modelSettings && visibleResult?.provenance?.execution.topology !== 'attached';
+  const [hostOs, ...hostOsQualifiers] = [provenance?.environment?.os, provenance?.environment?.arch].filter((part): part is string => Boolean(part));
   return <div className="app-page-scroll performance-page">
     <header className="app-page-header performance-heading">
       <div><h1 className="app-page-title">{copy.title}</h1><p className="app-page-description">{copy.description}</p></div>
@@ -223,18 +224,11 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
                 <div><dt>{copy.memoryScope}</dt><dd>{servingProvenance.execution.memory_scope}</dd></div>
                 <div><dt>{copy.modelFormat}</dt><dd>{servingProvenance.model.format}</dd></div>
                 {servingProvenance.model.format === 'gguf' && servingProvenance.model.metadata && (() => {
-                  const ggufParts = [
-                    servingProvenance.model.metadata.name,
-                    servingProvenance.model.metadata.architecture,
-                    servingProvenance.model.metadata.size_label,
-                    servingProvenance.model.metadata.quantization,
-                  ].filter((part): part is string => Boolean(part));
+                  const model = ggufModelName(servingProvenance.model.metadata);
                   return (
                     <div>
                       <dt>{copy.shareModelName}</dt>
-                      <dd className="performance-dd-stack">
-                        {ggufParts.length ? ggufParts.map((part, index) => <span key={index}>{part}</span>) : copy.unavailable}
-                      </dd>
+                      <dd>{model ? <QualifiedValue value={model.name} qualifiers={model.qualifiers} /> : copy.unavailable}</dd>
                     </div>
                   );
                 })()}
@@ -256,17 +250,15 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
               </div>
               <div>
                 <dt>{copy.shareOs}</dt>
-                <dd className="performance-dd-stack">
-                  {provenance?.environment
-                    ? <><span>{provenance.environment.os}</span><span>{provenance.environment.arch}</span></>
-                    : copy.unavailable}
+                <dd>
+                  {hostOs ? <QualifiedValue value={hostOs} qualifiers={hostOsQualifiers} /> : copy.unavailable}
                 </dd>
               </div>
               <div>
                 <dt>{copy.processor}</dt>
-                <dd className="performance-dd-stack">
+                <dd>
                   {provenance?.environment?.cpu
-                    ? <><span>{normalizeDisplayText(provenance.environment.cpu.name ?? copy.unavailable)}</span><span>{formatCpuCores(provenance.environment.cpu)}</span></>
+                    ? <QualifiedValue value={normalizeDisplayText(provenance.environment.cpu.name ?? copy.unavailable)} qualifiers={[formatCpuCores(provenance.environment.cpu)]} />
                     : copy.unavailable}
                 </dd>
               </div>

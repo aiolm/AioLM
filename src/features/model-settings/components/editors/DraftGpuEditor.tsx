@@ -1,7 +1,7 @@
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import type { DeviceReport, GpuPlacement, SplitMode } from '@/shared/api/types';
 import { useI18n } from '@/shared/i18n/i18n';
-import { cloneGpuPlacement, emptyGpuPlacement, gpuDeviceLabel, missingGpuIds, resolvedGpuPlacement, toggleGpuSelection } from '@/shared/runtime/sessionUtils';
+import { cloneGpuPlacement, emptyGpuPlacement, gpuDeviceLabel, gpuDeviceParts, missingGpuIds, resolvedGpuPlacement, toggleGpuSelection } from '@/shared/runtime/sessionUtils';
 import { CustomSelect } from '@/shared/components/controls/CustomSelect';
 import FeedbackBanner from '@/shared/components/feedback/FeedbackBanner';
 import { normalizeDisplayText } from '@/shared/lib/displayPaths';
@@ -69,14 +69,14 @@ export default function DraftGpuEditor({ placement, device, disabled, onChange, 
       {devices.length > 0 && missingGpuIds(gpu, devices).length > 0 && <FeedbackBanner tone="warning">{t('ui.gpuMissingWarning')}</FeedbackBanner>}
       {devices.length === 0 && <p className="app-section-hint">{t('ui.gpuNoDetected')}</p>}
       <p id={`${id}-devices-hint`} className="app-section-hint" hidden={hasQuery || undefined}>{help.gpuDevices}</p>
-      <div className="model-settings-gpus">{devices.map((item, index) => <label key={item.stable_id} className={`model-settings-gpu app-list-row${gpu.gpu_ids.includes(item.stable_id) ? ' is-selected' : ''}`}>
+      <div className="model-settings-gpus">{devices.map((item, index) => { const parts = gpuDeviceParts(item, index); return <label key={item.stable_id} className={`model-settings-gpu app-list-row${gpu.gpu_ids.includes(item.stable_id) ? ' is-selected' : ''}`}>
         <input type="checkbox" aria-describedby={`${id}-devices-hint`} checked={gpu.gpu_ids.includes(item.stable_id)} disabled={disabled} onChange={() => { setWeights(null); setWeightsInvalid(false); onInvalid('gpu_tensor_split', false); onChange(resolvedGpuPlacement(toggleGpuSelection(gpu, item.stable_id, devices))); }} />
-        <span>
-          <span className="model-settings-gpu__name">{normalizeDisplayText(`GPU ${index} · ${item.name}`)}</span>
-          {item.stable_id && <small className="model-settings-gpu__id font-mono">{normalizeDisplayText(item.stable_id)}</small>}
-          {item.vram_mb ? <small>{formatMebibytes(item.vram_mb)}</small> : null}
+        <span className="model-settings-gpu__text">
+          <span className="model-settings-gpu__name">{normalizeDisplayText(parts.name)}</span>
+          {parts.identity && <>{' '}<small className="model-settings-gpu__id font-mono">{normalizeDisplayText(parts.identity)}</small></>}
         </span>
-      </label>)}</div>
+        {item.vram_mb ? <>{' '}<small className="model-settings-gpu__vram">{formatMebibytes(item.vram_mb)}</small></> : null}
+      </label>; })}</div>
     </div>
     <div className="model-settings-option-list">
       <div className="tuning-option-row" hidden={!mainMatch || undefined}>
