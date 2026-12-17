@@ -238,7 +238,9 @@ mod tests {
             .unwrap();
         assert_eq!(error.kind, crate::error::ErrorKind::Busy);
         drop(first);
-        lock_at(&scratch.config(), Duration::ZERO).unwrap();
+        // Parallel tests that start processes can briefly keep a copy of a
+        // descriptor this test just closed; wait like a real writer would.
+        lock_at(&scratch.config(), Duration::from_secs(5)).unwrap();
         assert!(scratch.0.join(LOCK_FILE).exists(), "the lock file is kept");
     }
 

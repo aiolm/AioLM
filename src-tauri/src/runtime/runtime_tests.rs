@@ -151,7 +151,7 @@ fn vs_install(year: u32, edition: &str) -> VisualStudioInstall {
 struct MarkerGrandchild {
     root: PathBuf,
     marker: PathBuf,
-    pid_file: PathBuf,
+    pid: libc::pid_t,
     child: TransientChild,
 }
 
@@ -179,17 +179,27 @@ async fn spawn_marker_grandchild() -> MarkerGrandchild {
         .stderr(std::process::Stdio::piped());
     let child = TransientChild::spawn(&mut command).expect("spawn process-group test child");
 
-    for _ in 0..100 {
-        if marker.is_file() && pid_file.is_file() {
-            break;
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let pid = loop {
+        // The shell creates the PID file before writing it; accept only a
+        // complete line so cancellation never races an empty file.
+        let pid = fs::read_to_string(&pid_file)
+            .ok()
+            .filter(|text| text.ends_with('\n'))
+            .and_then(|text| text.trim().parse::<libc::pid_t>().ok());
+        if let (true, Some(pid)) = (marker.is_file(), pid) {
+            break pid;
         }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "grandchild did not start"
+        );
         sleep(Duration::from_millis(10)).await;
-    }
-    assert!(marker.is_file(), "grandchild did not start");
+    };
     MarkerGrandchild {
         root,
         marker,
-        pid_file,
+        pid,
         child,
     }
 }
@@ -197,22 +207,16 @@ async fn spawn_marker_grandchild() -> MarkerGrandchild {
 /// Asserts the marker file stopped growing (the grandchild is dead) and
 /// cleans up, killing the recorded PID directly as a last resort so a
 /// failed assertion never leaves a background process running. Takes the
-/// marker/pid_file/root by value rather than the whole `MarkerGrandchild`
+/// marker/pid/root by value rather than the whole `MarkerGrandchild`
 /// because callers have already moved `child` into `supervise_build_child`
 /// by this point.
 #[cfg(unix)]
 async fn assert_grandchild_stopped_and_cleanup(
     marker: PathBuf,
-    pid_file: PathBuf,
+    grandchild_pid: libc::pid_t,
     root: PathBuf,
     context: &str,
 ) {
-    let grandchild_pid = fs::read_to_string(&pid_file)
-        .expect("read grandchild pid")
-        .trim()
-        .parse::<libc::pid_t>()
-        .expect("parse grandchild pid");
-
     let size_after_stop = fs::metadata(&marker).map(|metadata| metadata.len());
     sleep(Duration::from_millis(120)).await;
     let size_after_wait = fs::metadata(&marker).map(|metadata| metadata.len());

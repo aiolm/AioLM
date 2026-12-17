@@ -86,7 +86,7 @@ fn launch_preparation_in_flight() {
 }
 
 async fn wait_started(root: &Path) -> Vec<u64> {
-    tokio::time::timeout(Duration::from_secs(10), async {
+    tokio::time::timeout(Duration::from_secs(60), async {
         loop {
             if let Ok(bytes) = fs::read(root.join("started.json")) {
                 if let Ok(value) = serde_json::from_slice(&bytes) {

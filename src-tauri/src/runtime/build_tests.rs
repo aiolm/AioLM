@@ -402,7 +402,7 @@ async fn cancelling_a_build_kills_a_grandchild_in_the_process_group() {
 
     assert_grandchild_stopped_and_cleanup(
         grandchild.marker,
-        grandchild.pid_file,
+        grandchild.pid,
         grandchild.root,
         "cancellation",
     )
@@ -435,7 +435,7 @@ async fn a_build_timeout_kills_a_grandchild_in_the_process_group() {
 
     assert_grandchild_stopped_and_cleanup(
         grandchild.marker,
-        grandchild.pid_file,
+        grandchild.pid,
         grandchild.root,
         "the deadline killed the tree",
     )

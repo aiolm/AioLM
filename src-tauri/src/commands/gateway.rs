@@ -239,6 +239,25 @@ mod tests {
         reqwest::Client::builder().no_proxy().build().unwrap()
     }
 
+    /// Starts the API on a port this test just released. Parallel tests that
+    /// start processes can briefly keep a copy of the closed listener, so only
+    /// "unavailable" refusals are retried, for a bounded time.
+    async fn start_api_on_released_port(state: &AppState, port: u16) -> ApiServerStatus {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            match start_api(state, port).await {
+                Ok(status) => return status,
+                Err(error)
+                    if error.kind == crate::error::ErrorKind::Unavailable
+                        && tokio::time::Instant::now() < deadline =>
+                {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+                Err(error) => panic!("port {port} was not released: {error}"),
+            }
+        }
+    }
+
     async fn models_status(client: &reqwest::Client, status: &ApiServerStatus) -> u16 {
         client
             .get(format!("{}/models", status.url.as_ref().unwrap()))
@@ -298,8 +317,50 @@ mod tests {
         );
     }
 
+    /// Set only for the isolated child run of the zero-model start test.
+    const ZERO_MODELS_CHILD: &str = "AIOLM_TEST_GATEWAY_ZERO_MODELS_CHILD";
+
+    /// `/models` also lists the models saved in the settings file, so the
+    /// zero-model contract runs in a child test with an empty `AIOLM_HOME`
+    /// instead of depending on the developer's own settings. The `_child_only`
+    /// suffix marks a test that returns immediately unless the child
+    /// environment variable above is set; it is not a normal test case.
+    #[test]
+    fn the_api_starts_with_zero_models_and_start_is_idempotent() {
+        let home = std::env::temp_dir().join(format!(
+            "aiolm-gateway-zero-models-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir(&home).unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "commands::gateway::tests::the_api_starts_with_zero_models_child_only",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(ZERO_MODELS_CHILD, "1")
+            .env("AIOLM_HOME", &home)
+            .output();
+        let _ = std::fs::remove_dir_all(&home);
+        let output = output.unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            stdout.contains("GATEWAY_ZERO_MODELS_CHILD_DONE"),
+            "the isolated child test did not run:\n{stdout}"
+        );
+    }
+
     #[tokio::test]
-    async fn the_api_starts_with_zero_models_and_start_is_idempotent() {
+    async fn the_api_starts_with_zero_models_child_only() {
+        if std::env::var_os(ZERO_MODELS_CHILD).is_none() {
+            return;
+        }
         let state = AppState::default();
         let started = start_api(&state, 0).await.unwrap();
         assert!(started.running);
@@ -322,6 +383,7 @@ mod tests {
         let body: serde_json::Value = models.json().await.unwrap();
         assert_eq!(body, serde_json::json!({"object":"list","data":[]}));
         stop_api(&state).await.unwrap();
+        println!("GATEWAY_ZERO_MODELS_CHILD_DONE");
     }
 
     #[tokio::test]
@@ -341,8 +403,8 @@ mod tests {
             assert_eq!(server.model, "m.gguf");
             assert_eq!(server.api_key, "worker-key");
         }
-        // The same port can be taken again right away.
-        let restarted = start_api(&state, started.port).await.unwrap();
+        // The same port can be taken again once the listener is released.
+        let restarted = start_api_on_released_port(&state, started.port).await;
         assert_eq!(restarted.port, started.port);
         stop_api(&state).await.unwrap();
     }
@@ -388,7 +450,7 @@ mod tests {
         );
         assert!(!status_of(&state, || port).unwrap().running);
         drop(occupied);
-        assert!(start_api(&state, port).await.unwrap().running);
+        assert!(start_api_on_released_port(&state, port).await.running);
         stop_api(&state).await.unwrap();
     }
 
