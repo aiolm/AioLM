@@ -741,6 +741,59 @@ describe("RuntimesPanel pull-request builds", () => {
     expect(mocked.rtUninstall).not.toHaveBeenCalled();
   });
 
+  it("installs and removes builds beside a loaded model, holding back only the build it runs from", async () => {
+    mocked.rtList.mockResolvedValue([
+      { backend: "cuda", build: "b10000", dir: "C:/runtimes/cuda-b10000", size_mb: 512 },
+      { backend: "cuda", build: "b9000", dir: "C:/runtimes/cuda-b9000", size_mb: 512 },
+    ]);
+    mocked.rtLatest.mockImplementation(async (backend: string) => ({
+      build: "b10638", file_name: `llama-b10638-bin-win-${backend}-x64.zip`, url: "https://example.invalid/runtime.zip",
+    }));
+    mocked.sessionSummaryList.mockResolvedValue([{ id: "default", name: "default", state: "running", runtime: { backend: "cuda", build: "b10000" } }]);
+    mocked.rtUninstall.mockResolvedValue(undefined);
+    mocked.rtInstall.mockImplementation(() => new Promise(() => undefined));
+    const loaded = { ...store, status: { state: "running" } } as unknown as AppStore;
+    render(createElement(I18nProvider, { initialLocale: "en", children: createElement(RuntimesPanel, { store: loaded, active: true, engineRequest: LLAMA_REQUEST }) }));
+
+    const serving = await screen.findByRole("button", { name: "Remove: CUDA (NVIDIA) b10000" });
+    await waitFor(() => expect(serving).toHaveAttribute("aria-disabled", "true"));
+    fireEvent.click(serving);
+    expect(screen.getByRole("alert")).toHaveTextContent("Unload the model using this runtime first.");
+
+    const older = screen.getByRole("button", { name: "Remove: CUDA (NVIDIA) b9000" });
+    expect(older).not.toHaveAttribute("aria-disabled");
+    fireEvent.click(older);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove runtime" }));
+    await waitFor(() => expect(mocked.rtUninstall).toHaveBeenCalledExactlyOnceWith("cuda", "b9000"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Install b10638: CUDA (NVIDIA)" }));
+    expect(mocked.rtInstall).toHaveBeenCalledExactlyOnceWith("cuda", "b10638");
+  });
+
+  it.each(["starting", "stopping"])("holds installs and removals while the default model is %s", async state => {
+    const transitioning = { ...store, status: { state } } as unknown as AppStore;
+    render(createElement(I18nProvider, { initialLocale: "en", children: createElement(RuntimesPanel, { store: transitioning, active: true, engineRequest: LLAMA_REQUEST }) }));
+    const remove = await screen.findByRole("button", { name: "Remove: CUDA (NVIDIA) b10638" });
+    expect(remove).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(remove);
+    expect(screen.getByRole("alert")).toHaveTextContent("A model is loading or unloading. Try again once it finishes.");
+    fireEvent.click(screen.getByRole("switch", { name: "Show all backends" }));
+    const install = await screen.findByRole("button", { name: "Install b10638: Vulkan" });
+    expect(install).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(install);
+    expect(mocked.rtInstall).not.toHaveBeenCalled();
+    expect(mocked.rtUninstall).not.toHaveBeenCalled();
+  });
+
+  it("explains a removal the backend refuses because a model it had not reported yet uses the build", async () => {
+    mocked.rtUninstall.mockRejectedValue(new IpcError("busy", "unload the model using this runtime before removing it", "runtime_in_use"));
+    renderPanel();
+    fireEvent.click(await screen.findByRole("button", { name: "Remove: CUDA (NVIDIA) b10638" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Remove runtime" }));
+    // The coded refusal reads in the UI language, not as the native diagnostic.
+    expect(await screen.findByText("Uninstall failed: Unload the model using this runtime first.")).toBeVisible();
+  });
+
   it("removes the build the default execution uses after naming what loses its runtime", async () => {
     // The runtime a model launches with lives in its profile, so a build is no
     // longer withheld for being the one in use. Removing it clears it from

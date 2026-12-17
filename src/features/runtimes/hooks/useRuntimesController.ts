@@ -5,6 +5,7 @@ import { defaultPrBackendForDevice, formatRuntimeVersion } from "@/shared/runtim
 import { publishInstalledRuntimes } from "@/shared/runtime/installedRuntimes";
 import { notifyRuntimeInventoryChanged } from "@/shared/runtime/runtimeInventoryEvents";
 import { useI18n } from "@/shared/i18n/i18n";
+import { formatRuntimeError } from "@/shared/runtime/runtimeErrorText";
 import { isServerBusy } from "@/shared/runtime/serverLifecycle";
 import { useSessionPolling } from "@/shared/hooks/useSessionPolling";
 import { useSessionTransitionInProgress } from "@/shared/state/sessionTransitions";
@@ -49,9 +50,19 @@ export function useRuntimesController(store: AppStore, active: boolean, native =
   const [sessionsInUse, setSessionsInUse] = useState<api.SessionSummary[]>([]);
   const transitionInProgress = useSessionTransitionInProgress();
   useSessionPolling({ active, onData: sessions => setSessionsInUse(sessions.filter(session => isServerBusy(session.state))) });
-  // Runtime mutations share the native lock across the default model and
-  // named sessions, including their starting/stopping transitions.
+  // Pull request builds, bundle transfers and engine environments still wait
+  // for every model, default and named, including starting/stopping ones.
   const serverRunning = isServerBusy(store.status.state) || sessionsInUse.length > 0 || transitionInProgress;
+  // Installing or removing a llama.cpp build touches only that build, so a
+  // loaded model holds back only the build it runs from. A load or unload in
+  // progress holds the native operation lock, which refuses every change.
+  const modelTransition = store.status.state === "starting" || store.status.state === "stopping"
+    || sessionsInUse.some(session => session.state !== "running") || transitionInProgress;
+  const modelHold = (backend: string, build: string): string | null => modelTransition
+    ? t("ui.waitModelTransitionForRuntime")
+    : sessionsInUse.some(session => session.runtime && sameRuntimeBuild(session.runtime, backend, build))
+      ? t("ui.runtimeInUse")
+      : null;
   const tasks = useTasks();
   const ownedRuntimeBusy = bundleBusy || prBusy || rows.some((row) => row.busy);
   const runtimeBusy = ownedRuntimeBusy
@@ -208,7 +219,7 @@ export function useRuntimesController(store: AppStore, active: boolean, native =
     }
   };
 
-  const commonDeps = { locale, flashT, setFailure, serverRunning };
+  const commonDeps = { locale, flashT, setFailure, serverRunning, modelHold };
   const installedVersion = (backend: string, build: string) =>
     rows.find((row) => row.backend === backend)?.installed.find((item) => item.build === build)?.version;
   const exportRuntime = (backend: string, build: string) => runExportRuntime(backend, build, runtimeBusy, setBundleBusy, setBundleProgress, commonDeps, installedVersion(backend, build));
@@ -235,9 +246,10 @@ export function useRuntimesController(store: AppStore, active: boolean, native =
 
   const performUninstall = async (backend: string, build: string) => {
     if (uninstallBusy || removalBlocked(backend, build)) return;
-    if (serverRunning) {
+    const hold = modelHold(backend, build);
+    if (hold) {
       setPendingUninstall(null);
-      flashT(t("ui.stopBeforeRemoveRuntime"));
+      flashT(hold);
       return;
     }
     setFailure(null);
@@ -251,7 +263,7 @@ export function useRuntimesController(store: AppStore, active: boolean, native =
       // no longer exists on disk.
       await Promise.all([refresh(), store.loadConfig()]);
     } catch (error) {
-      fail(t("ui.uninstallFailed"), error);
+      setFailure(`${t("ui.uninstallFailed")}: ${formatRuntimeError(locale, error)}`);
     } finally {
       setUninstallBusy(false);
       setPendingUninstall(null);
@@ -260,8 +272,9 @@ export function useRuntimesController(store: AppStore, active: boolean, native =
 
   const uninstall = async (backend: string, build: string) => {
     if (removalBlocked(backend, build)) return;
-    if (serverRunning) {
-      flashT(t("ui.stopBeforeRemoveRuntime"));
+    const hold = modelHold(backend, build);
+    if (hold) {
+      flashT(hold);
       return;
     }
     setPendingUninstall({ backend, build });
@@ -283,7 +296,7 @@ export function useRuntimesController(store: AppStore, active: boolean, native =
     prBackend, setPrBackend, prBackendTouched,
     prSource, setPrSource, prBusy, bundleBusy, bundleProgress, activePrBackend, prReviewBusy,
     prPreview, setPrPreview, pendingUninstall, setPendingUninstall, uninstallBusy, cancelBusy,
-    device, showAll, toggleShowAll, serverRunning, sessionsInUse, runtimeBusy, ownedRuntimeBusy, exclusiveRuntimeBusy, removalBlocked,
+    device, showAll, toggleShowAll, serverRunning, modelHold, sessionsInUse, runtimeBusy, ownedRuntimeBusy, exclusiveRuntimeBusy, removalBlocked,
     hasFailedRuntimeDownload, activeDownloadSpeedBps,
     refresh,
     cancelInstall, exportRuntime, importRuntime, install,

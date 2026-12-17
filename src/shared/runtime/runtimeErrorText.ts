@@ -8,6 +8,7 @@ const CODE_TO_UI_KEY: Record<string, UiTextKey> = {
   rocm_sdk_missing: "errRocmSdkMissing",
   rocm_sdk_mismatch: "errRocmSdkMismatch",
   rocm_sdk_data_missing: "errRocmSdkDataMissing",
+  runtime_in_use: "runtimeInUse",
 };
 
 /** Localize known native runtime error codes while keeping unknown diagnostics intact. */

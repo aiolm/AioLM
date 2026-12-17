@@ -171,6 +171,7 @@ impl PendingLaunchView for SessionSummary {
         self.mmproj = None;
         self.draft_model = None;
         self.pid = None;
+        self.runtime = None;
     }
 
     fn pending_only(id: &str, launch: &PendingLaunch) -> Self {
@@ -189,6 +190,7 @@ impl PendingLaunchView for SessionSummary {
             pid: None,
             active_requests: 0,
             idle_seconds: 0,
+            runtime: None,
         };
         summary.show_pending_launch(launch);
         summary
@@ -208,6 +210,7 @@ impl PendingLaunchView for SessionStatus {
         self.error = None;
         self.log_tail = None;
         self.execution = None;
+        self.runtime = None;
     }
 
     fn pending_only(id: &str, launch: &PendingLaunch) -> Self {
@@ -228,6 +231,7 @@ impl PendingLaunchView for SessionStatus {
             log_tail: None,
             error: None,
             execution: None,
+            runtime: None,
         }
     }
 }
@@ -505,6 +509,15 @@ pub struct SessionStatus {
     pub log_tail: Option<String>,
     pub error: Option<String>,
     pub execution: Option<crate::config::execution::ExecutionSettings>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<LlamaRuntime>,
+}
+
+/// A managed llama.cpp build, named the way it is installed and removed.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct LlamaRuntime {
+    pub backend: String,
+    pub build: String,
 }
 
 /// Lightweight local status for selectors and badges. Diagnostics and execution
@@ -521,6 +534,11 @@ pub struct SessionSummary {
     pub pid: Option<u32>,
     pub active_requests: u32,
     pub idle_seconds: u64,
+    /// The llama.cpp build the model process runs from, once its launch
+    /// settings are known; absent for other engines. Runtime management uses
+    /// it to tell which installed build a loaded model holds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub runtime: Option<LlamaRuntime>,
 }
 
 /// Return a snapshot and cleanup to drop after releasing the session state lock.
@@ -545,6 +563,10 @@ pub fn build_summary(
             pid: state.child.as_ref().map(|child| child.id()),
             active_requests: state.active_requests,
             idle_seconds: state.idle_seconds(),
+            runtime: state.llama_runtime().map(|(backend, build)| LlamaRuntime {
+                backend: backend.to_owned(),
+                build: build.to_owned(),
+            }),
         },
         teardown,
     )
@@ -587,6 +609,7 @@ pub fn build_status(
                 .execution
                 .as_ref()
                 .map(crate::config::execution::snapshot),
+            runtime: summary.runtime,
         },
         teardown,
     )
@@ -748,6 +771,10 @@ mod tests {
             pid: Some(4242),
             active_requests: 0,
             idle_seconds: 0,
+            runtime: Some(LlamaRuntime {
+                backend: "cuda".into(),
+                build: "b100".into(),
+            }),
         };
         summary.show_pending_launch(&launch);
         assert_eq!(summary.state, "starting");
@@ -757,6 +784,7 @@ mod tests {
                 && summary.mmproj.is_none()
                 && summary.draft_model.is_none()
                 && summary.pid.is_none()
+                && summary.runtime.is_none()
         );
 
         let listed = SessionSummary::pending_only("new-session", &launch);

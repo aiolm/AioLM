@@ -9,7 +9,7 @@ interface Props {
   locale: Locale;
   visibleRows: BackendRow[];
   device: api.DeviceReport | null;
-  serverRunning: boolean;
+  modelHold: (backend: string, build: string) => string | null;
   runtimeBusy: boolean;
   removalBlocked?: (backend: string, build: string) => boolean;
   prBusy: boolean;

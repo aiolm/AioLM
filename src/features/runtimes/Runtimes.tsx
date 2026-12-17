@@ -307,7 +307,7 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, on
             locale={locale}
             visibleRows={visibleRows}
             device={rt.device}
-            serverRunning={rt.serverRunning}
+            modelHold={rt.modelHold}
             runtimeBusy={rt.runtimeBusy}
             removalBlocked={rt.removalBlocked}
             prBusy={rt.prBusy}
@@ -376,7 +376,7 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, on
               references={runtimeReferences(store.cfg, rt.pendingUninstall.backend, rt.pendingUninstall.build)} />
           : ""}
         confirmLabel={t("ui.removeRuntime")}
-        confirmDisabled={rt.serverRunning || (rt.pendingUninstall !== null && rt.removalBlocked(rt.pendingUninstall.backend, rt.pendingUninstall.build))}
+        confirmDisabled={rt.pendingUninstall !== null && (rt.modelHold(rt.pendingUninstall.backend, rt.pendingUninstall.build) !== null || rt.removalBlocked(rt.pendingUninstall.backend, rt.pendingUninstall.build))}
         busy={rt.uninstallBusy}
         onConfirm={() => void rt.confirmUninstall()}
         onCancel={() => { if (!rt.uninstallBusy) rt.setPendingUninstall(null); }}

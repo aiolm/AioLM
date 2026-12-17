@@ -16,7 +16,8 @@ export interface RuntimeBackendRowProps {
   locale: Locale;
   row: BackendRow;
   device: api.DeviceReport | null;
-  serverRunning: boolean;
+  /** Why a loaded model keeps this build from being installed or removed now, if it does. */
+  modelHold: (backend: string, build: string) => string | null;
   runtimeBusy: boolean;
   /** Whether this build may not be removed now; defaults to any runtime work. */
   removalBlocked?: (backend: string, build: string) => boolean;
@@ -34,7 +35,7 @@ export interface RuntimeBackendRowProps {
  * its install action on the same line, then installed versions as indented rows
  * with an aligned size and inline Remove action. */
 export default function RuntimeBackendRow({
-  t, locale, row, device, serverRunning, runtimeBusy, removalBlocked = () => runtimeBusy, prBusy, bundleBusy, cancelBusy, downloadSpeedBps,
+  t, locale, row, device, modelHold, runtimeBusy, removalBlocked = () => runtimeBusy, prBusy, bundleBusy, cancelBusy, downloadSpeedBps,
   onBlockedAction, onCancelInstall, onInstall, onUninstall,
 }: RuntimeBackendRowProps) {
   const state = stateOf(locale, row);
@@ -51,13 +52,12 @@ export default function RuntimeBackendRow({
   const reason = suitability ? reasonText(locale, suitability) : "";
   const prereqBadge = prerequisiteBadgeOf(locale, suitability);
   const prereqNote = prerequisiteNoteOf(locale, suitability);
-  const installBlockedReason = serverRunning
-    ? t("ui.stopBeforeRuntime")
-    : prBusy
+  const installBlockedReason = (info && modelHold(row.backend, info.build))
+    || (prBusy
       ? t("ui.installingPr")
       : bundleBusy
         ? t("ui.runtimeBundleWorking")
-        : runtimeBusy && !row.busy ? t("ui.runtimeOperationInProgress") : !info ? t("ui.noLatestResolved") : null;
+        : runtimeBusy && !row.busy ? t("ui.runtimeOperationInProgress") : !info ? t("ui.noLatestResolved") : null);
   const isDownloadProgress = Boolean(row.progress && isRuntimeDownloadPhase(row.progress.phase));
   const showBytes = Boolean(
     row.progress && isDownloadProgress && (row.progress.total > 0 || row.progress.received > 0),
@@ -123,7 +123,7 @@ export default function RuntimeBackendRow({
           const removalHeld = removalBlocked(row.backend, item.build);
           // The row's own exclusive work (a PR build) disables Remove outright, as
           // before; a download of another build leaves it usable.
-          const uninstallBlockedReason = row.busy && removalHeld ? undefined : serverRunning ? t("ui.stopBeforeRemoveRuntime") : removalHeld ? t("ui.runtimeOperationInProgress") : null;
+          const uninstallBlockedReason = row.busy && removalHeld ? undefined : modelHold(row.backend, item.build) ?? (removalHeld ? t("ui.runtimeOperationInProgress") : null);
           const version = normalizeDisplayText(formatRuntimeVersion(item.build, item.version));
           return <li key={item.build} className="runtime-version" title={normalizeDisplayPath(item.dir)}>
             <span className="runtime-version__name" title={normalizeDisplayText(item.source?.commit ? prSourceTitle(locale, item.source) : item.version?.commit ? `commit ${item.version.commit}` : item.build)}>

@@ -50,6 +50,8 @@ interface CommonDeps {
   flashT: (message: string) => void;
   setFailure: (message: string | null) => void;
   serverRunning: boolean;
+  /** Why a loaded model keeps `build` from being installed over now, if it does. */
+  modelHold: (backend: string, build: string) => string | null;
 }
 
 /** Downloads and installs the latest resolved build for one backend. */
@@ -69,8 +71,9 @@ export async function runInstall(
     deps.flashT(translate(deps.locale, "ui.noLatestResolved"));
     return;
   }
-  if (deps.serverRunning) {
-    deps.flashT(translate(deps.locale, "ui.stopBeforeRuntime"));
+  const hold = deps.modelHold(backend, info.build);
+  if (hold) {
+    deps.flashT(hold);
     return;
   }
   const backendLabel = backendDisplayName(deps.locale, backend);

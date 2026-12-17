@@ -49,6 +49,9 @@ export interface SessionStatus {
   error?: string;
   gpu?: GpuPlacement;
   execution?: Partial<ExecutionSettings>;
+  /** The llama.cpp build the model process runs from, once its launch settings
+   * are known; absent for other engines. */
+  runtime?: { backend: string; build: string };
 }
 
 export interface SessionListResult {

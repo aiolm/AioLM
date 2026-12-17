@@ -595,6 +595,18 @@ impl ServerState {
         self.touch_activity();
     }
 
+    /// The managed llama.cpp build (`backend`, `build`) this process was
+    /// launched from, read from its launch settings. `None` while those are
+    /// not known yet, for another engine, or for settings naming no build.
+    pub fn llama_runtime(&self) -> Option<(&str, &str)> {
+        let cfg = self.execution.as_ref()?;
+        if crate::providers::provider_of(cfg) != crate::providers::ProviderId::Llama {
+            return None;
+        }
+        let (backend, build) = (cfg.active_backend.trim(), cfg.active_build.trim());
+        (!backend.is_empty() && !build.is_empty()).then_some((backend, build))
+    }
+
     /// Launched model path from `execution`, falling back to the runtime-reported `model`.
     pub fn loaded_model(&self) -> &str {
         self.execution

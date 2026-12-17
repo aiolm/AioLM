@@ -17,7 +17,7 @@ vi.mock("@/shared/api/index", () => ({
 }));
 vi.mock("@/shared/lib/notifications", () => ({ notifyCompletion: vi.fn(async () => undefined) }));
 
-const deps = { locale: "en" as const, flashT: vi.fn(), setFailure: vi.fn(), serverRunning: false };
+const deps = { locale: "en" as const, flashT: vi.fn(), setFailure: vi.fn(), serverRunning: false, modelHold: () => null };
 const refresh = vi.fn(async () => undefined);
 
 beforeAll(async () => {
