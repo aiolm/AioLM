@@ -169,7 +169,8 @@ describe("download transfer layout stability", () => {
       "min-height": "3em",
       "grid-template-columns": "minmax(11.5ch, auto) 1.5ch minmax(12.5ch, auto)",
     });
-    expect(rule(shell, null, ".aiolm-center-item__bytes")["grid-column"]).toBe("1 / -1");
+    expect(rule(shell, null, ".aiolm-center-item__bytes")["grid-column"]).toBe("1 / 3");
+    expect(rule(shell, null, ".aiolm-center-item__percent")["grid-column"]).toBe("3");
     expect(rule(shell, null, ".aiolm-center-item__speed")["grid-column"]).toBe("1");
     expect(rule(shell, null, ".aiolm-center-item__eta")["grid-column"]).toBe("3");
     expect(shell).not.toContain("@container download-foot (max-width: 359px)");

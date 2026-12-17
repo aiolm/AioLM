@@ -26,6 +26,9 @@ export default function DownloadActiveGroup({ active, title, t }: DownloadActive
         const displayLabel = taskName(task);
         const meta = task.repoId || (task.detail ? normalizeDisplayText(task.detail) : "");
         const stopLabel = task.pausable ? t("ui.downloadPause") : t("common.cancel");
+        // The section heading already says these rows are downloading; the phase line
+        // only speaks when it adds something or before any byte counts arrive.
+        const showPhase = task.state === "cancelling" || task.phase !== "downloading" || parts === null;
         return (
           <div
             key={task.id}
@@ -56,12 +59,20 @@ export default function DownloadActiveGroup({ active, title, t }: DownloadActive
             </div>
             <ProgressBar label={displayLabel} value={pct} />
             <div className="aiolm-center-item__foot">
-              <span className="aiolm-center-item__phase">
-                {task.state === "cancelling" ? t("ui.taskCancelling") : formatTaskPhase(task.phase, t)}
-              </span>
+              {showPhase && (
+                <span className="aiolm-center-item__phase">
+                  {task.state === "cancelling" ? t("ui.taskCancelling") : formatTaskPhase(task.phase, t)}
+                </span>
+              )}
               {parts ? (
                 <span className="aiolm-center-item__transfer app-mono" title={transfer ?? undefined}>
                   <span className="aiolm-center-item__bytes">{parts.moved}</span>
+                  {pct !== undefined && (
+                    <>
+                      {" "}
+                      <span className="aiolm-center-item__percent">{`${Math.round(pct)}%`}</span>
+                    </>
+                  )}
                   {parts.speed !== null && (
                     <>
                       {" "}

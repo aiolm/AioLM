@@ -1038,11 +1038,24 @@
 }
 
 .aiolm-center-item__bytes {
-  grid-column: 1 / -1;
+  grid-column: 1 / 3;
   grid-row: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Before bytes arrive the phase line shows above this slot; together they match
+   the two transfer lines that replace both, so the row keeps its height. */
+.aiolm-center-item__transfer--empty {
+  min-height: 1.5em;
+}
+
+.aiolm-center-item__percent {
+  grid-column: 3;
+  grid-row: 1;
+  text-align: end;
   white-space: nowrap;
 }
 

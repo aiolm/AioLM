@@ -485,10 +485,10 @@ describe('DownloadsCenter', () => {
     fireEvent.click(trigger);
     const row = await screen.findByTestId('download-center-active-row');
     expect(within(row).getByText('llama.cpp · ROCm (AMD) · b11029')).toBeVisible();
-    expect(within(row).getByText('Downloading')).toBeVisible();
+    expect(within(row).queryByText('Downloading')).toBeNull();
     const transfer = row.querySelector('.aiolm-center-item__transfer');
     expect(transfer).toBeVisible();
-    expect(transfer).toHaveTextContent('50.0 MiB / 200.0 MiB 25.0 MiB/s · 6s left');
+    expect(transfer).toHaveTextContent('50.0 MiB / 200.0 MiB 25% 25.0 MiB/s · 6s left');
     expect(within(row).queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument();
 
     // 0 B/s pause keeps the speed readout visible rather than dropping to bytes only.
@@ -506,7 +506,7 @@ describe('DownloadsCenter', () => {
         cancel: cancelRuntime,
       });
     });
-    expect(row.querySelector('.aiolm-center-item__transfer')).toHaveTextContent('50.0 MiB / 200.0 MiB 0 B/s');
+    expect(row.querySelector('.aiolm-center-item__transfer')).toHaveTextContent('50.0 MiB / 200.0 MiB 25% 0 B/s');
 
     fireEvent.click(within(row).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(cancelRuntime).toHaveBeenCalledOnce());
@@ -519,7 +519,7 @@ describe('DownloadsCenter', () => {
         kind: 'runtime',
         downloadKind: 'runtime',
         label: 'llama.cpp · ROCm (AMD) · b11029',
-        phase: 'downloading',
+        phase: 'downloading source',
         received: 50 * 1024 * 1024,
         total: 200 * 1024 * 1024,
         speedBps: 25 * 1024 * 1024,
@@ -534,7 +534,7 @@ describe('DownloadsCenter', () => {
     );
     fireEvent.click(await screen.findByTestId('downloads-center-trigger'));
     const koRow = await screen.findByTestId('download-center-active-row');
-    expect(within(koRow).getByText('다운로드 중')).toBeVisible();
+    expect(within(koRow).getByText('소스 다운로드 중')).toBeVisible();
     expect(within(koRow).getByRole('button', { name: '취소' })).toBeVisible();
   });
 
@@ -565,10 +565,10 @@ describe('DownloadsCenter', () => {
     fireEvent.click(await screen.findByTestId('downloads-center-trigger'));
     const row = await screen.findByTestId('download-center-active-row');
     expect(within(row).getByText('AioLM 1.2.0')).toBeVisible();
-    expect(within(row).getByText('Downloading')).toBeVisible();
+    expect(within(row).queryByText('Downloading')).toBeNull();
     const transfer = row.querySelector('.aiolm-center-item__transfer');
     expect(transfer).toBeVisible();
-    expect(transfer).toHaveTextContent('10.0 MiB / 40.0 MiB 5.0 MiB/s · 6s left');
+    expect(transfer).toHaveTextContent('10.0 MiB / 40.0 MiB 25% 5.0 MiB/s · 6s left');
     expect(within(row).queryByRole('button')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByTestId('activity-center-trigger'));
@@ -913,7 +913,7 @@ describe('DownloadsCenter', () => {
 
       const activeRow = within(popover).getByTestId('download-center-active-row');
       expect(within(activeRow).getByRole('progressbar')).toHaveAttribute('value', '20');
-      expect(activeRow).toHaveTextContent('2.0 MiB / 10.0 MiB 2.0 MiB/s');
+      expect(activeRow).toHaveTextContent('2.0 MiB / 10.0 MiB 20% 2.0 MiB/s');
       expect(trigger).toHaveAccessibleName('Downloads: 1 active (20%)');
 
       await act(async () => {
@@ -925,7 +925,7 @@ describe('DownloadsCenter', () => {
     }
   });
 
-  it('keeps dedicated phase and structured transfer slots mounted across changing download metrics', async () => {
+  it('replaces the downloading phase with bytes and percent while keeping transfer slots across changing metrics', async () => {
     registerTask({
       id: 'model-download:stable',
       kind: 'model-download',
@@ -961,8 +961,9 @@ describe('DownloadsCenter', () => {
         total: 4096,
       });
     });
-    expect(row.querySelector('.aiolm-center-item__phase')).toHaveTextContent('다운로드 중');
+    expect(row.querySelector('.aiolm-center-item__phase')).toBeNull();
     expect(row.querySelector('.aiolm-center-item__bytes')).toHaveTextContent('1.0 KiB / 4.0 KiB');
+    expect(row.querySelector('.aiolm-center-item__percent')).toHaveTextContent('25%');
     expect(row.querySelector('.aiolm-center-item__speed')).toBeNull();
     expect(row.querySelector('.aiolm-center-item__eta')).toBeNull();
 
