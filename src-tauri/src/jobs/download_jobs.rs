@@ -26,7 +26,9 @@ struct JobEntry {
 #[derive(Default)]
 struct DownloadJobsInner {
     jobs: HashMap<String, JobEntry>,
-    discard_claims: Vec<(u64, Vec<String>)>,
+    /// Cleanup claims: id, target keys, and whether a library deletion holds
+    /// it (model loads must not start on those files).
+    discard_claims: Vec<(u64, Vec<String>, bool)>,
     next_discard_id: u64,
     cancelled_before_start: VecDeque<String>,
 }
@@ -78,7 +80,7 @@ impl Drop for DiscardLease {
             .unwrap_or_else(|poison| poison.into_inner());
         inner
             .discard_claims
-            .retain(|(claim_id, _)| *claim_id != self.claim_id);
+            .retain(|(claim_id, _, _)| *claim_id != self.claim_id);
     }
 }
 
@@ -147,7 +149,7 @@ impl DownloadJobs {
         if inner
             .discard_claims
             .iter()
-            .any(|(_, claim)| transfer_overlaps_paths(claim, &targets))
+            .any(|(_, claim, _)| transfer_overlaps_paths(claim, &targets))
         {
             return Err(AppError::busy(if is_update {
                 "this model is being cleaned up before update"
@@ -259,10 +261,28 @@ impl DownloadJobs {
             .any(|entry| entry.is_update && transfer_overlaps_paths(&entry.targets, &keys))
     }
 
+    /// Whether a library deletion holds files among `paths` (including
+    /// split-GGUF sibling shards and snapshot subtrees).
+    pub(crate) fn deleting_paths_conflict(&self, paths: &[String]) -> bool {
+        let keys = expanded_local_target_keys(paths);
+        if keys.is_empty() {
+            return false;
+        }
+        let inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        inner
+            .discard_claims
+            .iter()
+            .any(|(_, claim, library)| *library && transfer_overlaps_paths(claim, &keys))
+    }
+
     /// Reserve exclusive cleanup access for local model `paths` against every
     /// active transfer and cleanup. Library deletions hold it for the whole
-    /// deletion; transfers no longer hold the `operation` gate, so this
-    /// per-path reservation replaces that serialization.
+    /// deletion; neither transfers nor model loads hold the `operation` gate,
+    /// so this per-path reservation replaces that serialization: loads check
+    /// it through [`Self::deleting_paths_conflict`].
     pub(crate) fn claim_paths_for_cleanup(
         self: &Arc<Self>,
         paths: &[String],
@@ -289,13 +309,13 @@ impl DownloadJobs {
         if inner
             .discard_claims
             .iter()
-            .any(|(_, claim)| transfer_overlaps_paths(claim, &keys))
+            .any(|(_, claim, _)| transfer_overlaps_paths(claim, &keys))
         {
             return Err(AppError::busy("this model is already being cleaned up"));
         }
         inner.next_discard_id = inner.next_discard_id.wrapping_add(1);
         let claim_id = inner.next_discard_id;
-        inner.discard_claims.push((claim_id, keys));
+        inner.discard_claims.push((claim_id, keys, true));
         Ok(DiscardLease {
             jobs: self.clone(),
             claim_id,
@@ -325,7 +345,7 @@ impl DownloadJobs {
         if inner
             .discard_claims
             .iter()
-            .any(|(_, claim)| target_lists_conflict(claim, &targets))
+            .any(|(_, claim, _)| target_lists_conflict(claim, &targets))
         {
             return Err(AppError::busy(
                 "this pending download is already being discarded",
@@ -333,7 +353,7 @@ impl DownloadJobs {
         }
         inner.next_discard_id = inner.next_discard_id.wrapping_add(1);
         let claim_id = inner.next_discard_id;
-        inner.discard_claims.push((claim_id, targets));
+        inner.discard_claims.push((claim_id, targets, false));
         Ok(DiscardLease {
             jobs: self.clone(),
             claim_id,

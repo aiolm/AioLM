@@ -67,7 +67,7 @@ async fn scoped_queued_cancel_preserves_current_models_and_other_pending_starts(
             model.model = "current.gguf".into();
         }
         let unrelated = state.sessions.begin_pending_start("named").unwrap();
-        let gate = state.operation.lock().await;
+        let gate = state.launches.lock().await;
         let start = start_for_target(&state, id, "queued");
         tokio::pin!(start);
         tokio::select! {

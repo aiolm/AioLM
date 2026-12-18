@@ -12,14 +12,15 @@ interface Props {
   bundleBusy: boolean;
   bundleProgress: api.DownloadProgress | null;
   runtimeBusy: boolean;
-  serverRunning: boolean;
+  /** Why models keep a bundle import from writing a llama.cpp build now, if they do. Exports only read and are never held. */
+  importHold: string | null;
   onImport: () => void;
   onExport: (backend: string, build: string) => void;
 }
 
 /** Presentational: the "Portable runtime" import/export card on the Runtimes panel. */
 export default function RuntimePortableBundle({
-  t, rows, bundleBusy, bundleProgress, runtimeBusy, serverRunning, onImport, onExport,
+  t, rows, bundleBusy, bundleProgress, runtimeBusy, importHold, onImport, onExport,
 }: Props) {
   return (
     <section className="app-card runtime-tool" aria-labelledby="portable-runtime-heading" aria-busy={bundleBusy}>
@@ -28,7 +29,7 @@ export default function RuntimePortableBundle({
           <h3 id="portable-runtime-heading" className="runtime-tool__title">{t("ui.portableRuntimeTitle")}</h3>
           <p className="app-section-hint">{t("ui.portableRuntimeHint")}</p>
         </div>
-        <button type="button" onClick={onImport} disabled={runtimeBusy || serverRunning} title={serverRunning ? t("ui.stopBeforeRuntime") : undefined} className="app-button app-button--secondary"><StableLabel value={bundleBusy ? t("ui.runtimeBundleWorking") : t("ui.importRuntimeBundle")} labels={[t("ui.runtimeBundleWorking"), t("ui.importRuntimeBundle")]} /></button>
+        <button type="button" onClick={onImport} disabled={runtimeBusy || !!importHold} title={importHold ?? undefined} className="app-button app-button--secondary"><StableLabel value={bundleBusy ? t("ui.runtimeBundleWorking") : t("ui.importRuntimeBundle")} labels={[t("ui.runtimeBundleWorking"), t("ui.importRuntimeBundle")]} /></button>
       </div>
       <div className="runtime-progress-slot">
         {bundleBusy && bundleProgress && (
@@ -44,7 +45,7 @@ export default function RuntimePortableBundle({
       {rows.some((row) => row.installed.length > 0) && (
         <div className="runtime-tool__actions" role="group" aria-label={t("ui.exportRuntime")}>
           {rows.flatMap((row) => row.installed.map((item) => (
-            <button key={row.backend + ":" + item.build} type="button" data-icon="download" onClick={() => onExport(row.backend, item.build)} disabled={runtimeBusy || serverRunning} title={serverRunning ? t("ui.stopBeforeRuntime") : undefined} className="app-button app-button--secondary app-button--sm">
+            <button key={row.backend + ":" + item.build} type="button" data-icon="download" onClick={() => onExport(row.backend, item.build)} disabled={runtimeBusy} className="app-button app-button--secondary app-button--sm">
               {t("ui.exportRuntime")}: {row.backend} {formatRuntimeVersion(item.build, item.version)}
             </button>
           )))}

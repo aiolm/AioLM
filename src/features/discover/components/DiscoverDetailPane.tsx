@@ -22,7 +22,6 @@ type DiscoverController = ReturnType<typeof useDiscoverController>;
 
 export function DiscoverDetailPane({ controller }: { controller: DiscoverController }) {
   const {
-    store,
     t,
     locale,
     tokenCopy,
@@ -186,7 +185,7 @@ export function DiscoverDetailPane({ controller }: { controller: DiscoverControl
                 <button
                   type="button"
                   className="app-button app-button--primary"
-                  disabled={!!activeWholeSnapshotTask || !!pausedWholeSnapshot || store.busy || checkingSnapshots}
+                  disabled={!!activeWholeSnapshotTask || !!pausedWholeSnapshot || checkingSnapshots}
                   onClick={() => void downloadSnapshot()}
                 >
                   <StableLabel
@@ -223,7 +222,6 @@ export function DiscoverDetailPane({ controller }: { controller: DiscoverControl
                   entry={pausedWholeSnapshot}
                   label={formatModelLabel(pausedWholeSnapshot.label || selected.id)}
                   busy={resumingIds.has(pausedWholeSnapshot.id) || discardingIds.has(pausedWholeSnapshot.id)}
-                  serverBlocked={store.busy}
                   onResume={(entry) => void resumePending(entry)}
                   onDiscard={requestDiscard}
                   t={t}

@@ -72,13 +72,9 @@ pub(crate) async fn provider_register(
     provider_id: String,
     python: String,
 ) -> Result<providers::python_env::PythonRuntimeManifest, AppError> {
+    // Registering describes an interpreter; it changes no files a model reads.
     let _busy = super::runtimes::RuntimeBusyGuard::acquire(&state)?;
-    let _operation = super::runtimes::runtime_change_gate(&state)?;
-    if super::runtimes::runtime_resources_in_use(&state)? {
-        return Err(AppError::busy(
-            "stop model sessions before changing runtimes",
-        ));
-    }
+    drop(super::runtimes::runtime_change_gate(&state)?);
     providers::python_env::register_external(provider(&provider_id)?, Path::new(&python)).await
 }
 
@@ -125,15 +121,9 @@ pub(crate) async fn provider_install(
     provider_id: String,
     python: Option<String>,
 ) -> Result<providers::python_env::PythonRuntimeManifest, AppError> {
+    // A managed install creates a runtime under a fresh id that no model uses.
     let _busy = super::runtimes::RuntimeBusyGuard::acquire_install(&state, None)?;
-    {
-        let _operation = super::runtimes::runtime_change_gate(&state)?;
-        if super::runtimes::runtime_resources_in_use(&state)? {
-            return Err(AppError::busy(
-                "stop model sessions before changing runtimes",
-            ));
-        }
-    }
+    drop(super::runtimes::runtime_change_gate(&state)?);
     state.runtime_cancel.store(false, Ordering::Release);
     let mut throttle = ProviderProgressThrottle::new(PROVIDER_PROGRESS_INTERVAL);
     providers::python_env::install_managed(
@@ -162,11 +152,14 @@ pub(crate) async fn provider_remove(
     )?;
     {
         let _operation = super::runtimes::runtime_change_gate(&state)?;
-        if super::runtimes::runtime_resources_in_use(&state)? {
-            return Err(AppError::busy(
-                "stop model sessions before removing runtimes",
-            ));
-        }
+        super::runtimes::ensure_runtime_unused(
+            &state,
+            &crate::state::RuntimeScope::Exact(super::runtimes::provider_runtime_key(
+                &provider_id,
+                &runtime_id,
+            )),
+            "unload the model using this runtime before removing it",
+        )?;
     }
     let selected = provider(&provider_id)?;
     let removed_id = runtime_id.clone();
@@ -217,15 +210,9 @@ pub(crate) async fn provider_portable_export(
         ));
     }
     providers::python_env::validate_id(&runtime_id)?;
+    // Exporting only reads the environment, which a model may keep serving from.
     let _busy = super::runtimes::RuntimeBusyGuard::acquire(&state)?;
-    {
-        let _operation = super::runtimes::runtime_change_gate(&state)?;
-        if super::runtimes::runtime_resources_in_use(&state)? {
-            return Err(AppError::busy(
-                "stop model sessions before exporting a runtime",
-            ));
-        }
-    }
+    drop(super::runtimes::runtime_change_gate(&state)?);
     // The full health, freeze and provenance checks run inside
     // `export_bundle` after the destination is picked, so one code path owns
     // validation, wheel gathering, sealing and staging cleanup.
@@ -279,15 +266,9 @@ pub(crate) async fn provider_portable_import(
     state: State<'_, AppState>,
     app: tauri::AppHandle,
 ) -> Result<providers::python_env::PythonRuntimeManifest, AppError> {
+    // An import creates a new `portable-*` runtime that no model uses.
     let _busy = super::runtimes::RuntimeBusyGuard::acquire(&state)?;
-    {
-        let _operation = super::runtimes::runtime_change_gate(&state)?;
-        if super::runtimes::runtime_resources_in_use(&state)? {
-            return Err(AppError::busy(
-                "stop model sessions before importing a runtime",
-            ));
-        }
-    }
+    drop(super::runtimes::runtime_change_gate(&state)?);
     let path = rfd::AsyncFileDialog::new()
         .set_title("Import portable Python runtime bundle")
         .add_filter("portable runtime bundle", &["zip"])
@@ -943,19 +924,16 @@ fn adapter_registration_request(
 }
 
 /// Register a user-selected process adapter without installing or deleting its
-/// executable/environment. The existing operation lock protects live sessions.
+/// executable/environment.
 #[tauri::command]
 pub(crate) async fn runtime_adapter_register(
     state: State<'_, AppState>,
     manifest_path: String,
 ) -> Result<providers::registry::RuntimeManifest, AppError> {
+    // Registration refuses to replace an existing runtime ID, so it never
+    // touches a runtime a model uses.
     let _busy = super::runtimes::RuntimeBusyGuard::acquire(&state)?;
-    let _operation = super::runtimes::runtime_change_gate(&state)?;
-    if super::runtimes::runtime_resources_in_use(&state)? {
-        return Err(AppError::busy(
-            "stop model sessions before registering a runtime",
-        ));
-    }
+    drop(super::runtimes::runtime_change_gate(&state)?);
     state.runtime_cancel.store(false, Ordering::Release);
     let (manifest, confirmation) = tokio::task::spawn_blocking(move || {
         adapter_registration_request(Path::new(&manifest_path), &RUNTIME_ADAPTER_GRANTS)
@@ -1055,13 +1033,10 @@ pub(crate) async fn runtime_entrypoint_register(
     report_help_pending: Option<bool>,
     resume_help: Option<bool>,
 ) -> Result<providers::registry::RuntimeManifest, EntrypointRegisterError> {
+    // Registration and help writes change the saved description of a runtime,
+    // never files a running model reads.
     let _busy = super::runtimes::RuntimeBusyGuard::acquire(&state)?;
-    let _operation = super::runtimes::runtime_change_gate(&state)?;
-    if super::runtimes::runtime_resources_in_use(&state)? {
-        return Err(EntrypointRegisterError::Message(AppError::busy(
-            "stop model sessions before registering a runtime",
-        )));
-    }
+    drop(super::runtimes::runtime_change_gate(&state)?);
     state.runtime_cancel.store(false, Ordering::Release);
     if resume_help.unwrap_or(false) {
         return tokio::task::spawn_blocking(move || {

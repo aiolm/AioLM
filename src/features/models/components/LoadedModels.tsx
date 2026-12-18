@@ -52,7 +52,7 @@ function statusCopy(state: api.SessionStatus["state"], t: ReturnType<typeof useI
  * pauses while the page is hidden; this component adds no polling of its own.
  */
 export default function LoadedModels(props: LoadedModelsProps) {
-  const { allDefinitions, t, locale, copy, cfg, definitions, selectedId, setSelectedId, detailsOpen, setDetailsOpen, editing, setEditing, busyId, loadingId, failure, pendingNavigation, setPendingNavigation, pendingDelete, setPendingDelete, definitionsById, performSelection, selectDefinition, saveDefinition, addDefinition, requestNewDefinition, load, stop, cancelLoad, remove, requestRemove, updateEditing, closeDetails, openSettings, rowFor, controlsDisabled, modelSettings } = useLoadedModelsController(props);
+  const { allDefinitions, t, locale, copy, cfg, definitions, selectedId, setSelectedId, detailsOpen, setDetailsOpen, editing, setEditing, busyIds, loadingIds, failure, pendingNavigation, setPendingNavigation, pendingDelete, setPendingDelete, definitionsById, performSelection, selectDefinition, saveDefinition, addDefinition, requestNewDefinition, load, stop, cancelLoad, remove, requestRemove, updateEditing, closeDetails, openSettings, rowFor, sessionBusy, modelSettings } = useLoadedModelsController(props);
   const missingModels = useMissingSessionModels(definitions);
   const missingCopy = modelDeletionCopy[locale];
   const settingsButton = (definition: api.SessionDefinition) =>
@@ -60,11 +60,11 @@ export default function LoadedModels(props: LoadedModelsProps) {
     // transition, and it says so, so a loading or stopping model stays inspectable.
     <button type="button" className="app-button app-button--secondary app-button--sm" disabled={!modelSettings} data-icon="settings" onClick={() => openSettings(definition)}>{modelSettingsCopy[locale].title}</button>;
   const lifecycleButton = (definition: api.SessionDefinition, state: api.SessionStatus["state"], rowDefinition: api.SessionDefinition) =>
-    (loadingId === definition.id || state === "starting") && state !== "stopping"
-      ? <LocalTaskCancelButton taskId={`session-load-${definition.id}`} className="app-button app-button--secondary app-button--sm" onClick={() => void cancelLoad(definition.id)} disabled={busyId !== null && busyId !== definition.id}>{t("common.cancel")}</LocalTaskCancelButton>
+    (loadingIds.has(definition.id) || state === "starting") && state !== "stopping"
+      ? <LocalTaskCancelButton taskId={`session-load-${definition.id}`} className="app-button app-button--secondary app-button--sm" onClick={() => void cancelLoad(definition.id)} disabled={busyIds.has(definition.id)}>{t("common.cancel")}</LocalTaskCancelButton>
       : state === "running"
-        ? <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="stop" onClick={() => void stop(definition.id)} disabled={controlsDisabled}><StableLabel value={t("ui.sessionStop")} labels={[t("ui.sessionStart"), t("status.working")]} /></button>
-        : <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="play" onClick={() => void load(rowDefinition)} disabled={controlsDisabled || state === "stopping" || !rowDefinition.models.primary_model.trim() || missingModels.has(rowDefinition.models.primary_model)} title={!rowDefinition.models.primary_model.trim() ? t("ui.sessionNoModel") : missingModels.has(rowDefinition.models.primary_model) ? missingCopy.sessionModelMissing : undefined}><StableLabel value={state === "stopping" ? t("status.working") : t("ui.sessionStart")} labels={[t("ui.sessionStop"), t("ui.sessionStart"), t("status.working")]} /></button>;
+        ? <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="stop" onClick={() => void stop(definition.id)} disabled={sessionBusy(definition.id)}><StableLabel value={t("ui.sessionStop")} labels={[t("ui.sessionStart"), t("status.working")]} /></button>
+        : <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="play" onClick={() => void load(rowDefinition)} disabled={sessionBusy(definition.id) || state === "stopping" || !rowDefinition.models.primary_model.trim() || missingModels.has(rowDefinition.models.primary_model)} title={!rowDefinition.models.primary_model.trim() ? t("ui.sessionNoModel") : missingModels.has(rowDefinition.models.primary_model) ? missingCopy.sessionModelMissing : undefined}><StableLabel value={state === "stopping" ? t("status.working") : t("ui.sessionStart")} labels={[t("ui.sessionStop"), t("ui.sessionStart"), t("status.working")]} /></button>;
   const rowSummary = (name: string, model: string, displayedModel: string, redundantName: boolean) =>
     redundantName ? (
       <span className="min-w-0">
@@ -103,7 +103,7 @@ export default function LoadedModels(props: LoadedModelsProps) {
         <div className="loaded-models-saved-content">
           <div className="loaded-models-saved-heading">
             <p className="text-xs ui-color-muted">{t("ui.sessionsIntro")}</p>
-            <button type="button" className="app-button app-button--secondary app-button--sm" onClick={requestNewDefinition} disabled={!cfg || busyId !== null}>{t("ui.newSession")}</button>
+            <button type="button" className="app-button app-button--secondary app-button--sm" onClick={requestNewDefinition} disabled={!cfg}>{t("ui.newSession")}</button>
           </div>
           {sessionRows.length === 0
             ? <EmptyState title={copy.savedEmpty} description={t("ui.sessionEmpty")} />
@@ -139,12 +139,12 @@ export default function LoadedModels(props: LoadedModelsProps) {
                       </div>}
                       {!failed && state !== "stopped" && <pre tabIndex={0} role="region" aria-label={t("ui.diagnosticsTitle")} className="session-entry-log">{normalizeDisplayText(status?.log_tail || t("ui.noDiagnostics"))}</pre>}
                       <div className="grid gap-3 app-form-grid">
-                        <label className="text-xs ui-color-muted">{t("ui.sessionName")}<input className="app-input mt-1" disabled={controlsDisabled} value={normalizeDisplayText(rowDefinition.name)} onChange={(event) => updateEditing({ name: event.target.value })} placeholder={t("ui.sessionNamePlaceholder")} /></label>
+                        <label className="text-xs ui-color-muted">{t("ui.sessionName")}<input className="app-input mt-1" disabled={sessionBusy(definition.id)} value={normalizeDisplayText(rowDefinition.name)} onChange={(event) => updateEditing({ name: event.target.value })} placeholder={t("ui.sessionNamePlaceholder")} /></label>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <button type="button" className="app-button app-button--primary app-button--sm" onClick={() => void saveDefinition()} disabled={controlsDisabled}>{t("ui.saveSession")}</button>
-                        {state === "running" && <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="stop" onClick={() => void stop(definition.id, true)} disabled={controlsDisabled}>{t("ui.sessionUnload")}</button>}
-                        <button type="button" className="app-button app-button--ghost app-button--sm ml-auto" data-icon="delete" onClick={() => requestRemove(rowDefinition)} disabled={controlsDisabled}>{t("ui.sessionDelete")}</button>
+                        <button type="button" className="app-button app-button--primary app-button--sm" onClick={() => void saveDefinition()} disabled={sessionBusy(definition.id)}>{t("ui.saveSession")}</button>
+                        {state === "running" && <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="stop" onClick={() => void stop(definition.id, true)} disabled={sessionBusy(definition.id)}>{t("ui.sessionUnload")}</button>}
+                        <button type="button" className="app-button app-button--ghost app-button--sm ml-auto" data-icon="delete" onClick={() => requestRemove(rowDefinition)} disabled={sessionBusy(definition.id)}>{t("ui.sessionDelete")}</button>
                       </div>
                     </div>}
                   </article>

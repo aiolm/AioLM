@@ -269,13 +269,14 @@ fn remove_verified_file(path: &Path, expected: &Path) -> Result<(), AppError> {
 
 /// A benchmark holds `operation` for its whole run. Waiting for it would leave
 /// the request silently pending and delete the file long after the user asked,
-/// so any in-progress model operation rejects the deletion at once.
+/// so a running benchmark rejects the deletion at once. Model loads do not
+/// hold `operation`: a load conflicts only through the files it names, which
+/// [`model_in_use_by`] checks after the deletion has claimed its paths.
 fn claim_deletion(state: &AppState) -> Result<tokio::sync::MutexGuard<'_, ()>, AppError> {
-    state.operation.try_lock().map_err(|_| {
-        AppError::busy(
-            "wait for the current model or benchmark operation to finish before deleting a model",
-        )
-    })
+    state
+        .operation
+        .try_lock()
+        .map_err(|_| AppError::busy("wait for the benchmark to finish before deleting a model"))
 }
 
 /// Set on a deletion error once at least one file is already gone, so the
@@ -399,12 +400,6 @@ fn session_uses_non_llama_companion_dir(server: &server::ServerState, target_fil
     if !is_non_llama {
         return false;
     }
-    let Some(target_parent) = target_file
-        .parent()
-        .map(crate::download_jobs::normalize_path_key)
-    else {
-        return false;
-    };
     let mut paths = vec![&server.model, &server.mmproj, &server.draft_model]
         .into_iter()
         .filter(|path| !path.trim().is_empty())
@@ -413,12 +408,63 @@ fn session_uses_non_llama_companion_dir(server: &server::ServerState, target_fil
     if let Some(cfg) = &server.execution {
         paths.extend(config_model_paths(cfg));
     }
-    paths.into_iter().any(|path| {
-        Path::new(&path)
+    shares_companion_dir(&paths, target_file)
+}
+
+/// Whether any of `paths` lies in the folder of `target_file`, whose shared
+/// companion files a non-llama.cpp engine reads.
+fn shares_companion_dir(paths: &[String], target_file: &Path) -> bool {
+    let Some(target_parent) = target_file
+        .parent()
+        .map(crate::download_jobs::normalize_path_key)
+    else {
+        return false;
+    };
+    paths.iter().any(|path| {
+        Path::new(path)
             .parent()
             .map(crate::download_jobs::normalize_path_key)
             .is_some_and(|parent| parent == target_parent)
     })
+}
+
+/// Whether an accepted load that has no process yet will read `path` (a
+/// snapshot directory when `is_dir`, otherwise any of `files`), judged from
+/// its launch settings like a live session's. A request without settings is
+/// judged by its primary model alone.
+fn launch_uses_model_target(
+    claim: &crate::session::LaunchClaim,
+    path: &Path,
+    files: &[PathBuf],
+    is_dir: bool,
+    check_non_llama_companion_dir: bool,
+) -> bool {
+    let Some(cfg) = claim.config.as_deref() else {
+        if claim.model.trim().is_empty() {
+            return false;
+        }
+        return if is_dir {
+            launch_binds_into_snapshot(&claim.model, path)
+        } else {
+            files
+                .iter()
+                .any(|candidate| model_binding_uses_file(Path::new(&claim.model), candidate))
+        };
+    };
+    if is_dir {
+        return config_binding_problem(cfg, path).is_some()
+            || [&cfg.active_model, &cfg.mmproj, &cfg.spec_draft_model]
+                .iter()
+                .any(|model| launch_binds_into_snapshot(model, path));
+    }
+    let paths = config_model_paths(cfg);
+    files.iter().any(|candidate| {
+        paths
+            .iter()
+            .any(|model| model_binding_uses_file(Path::new(model), candidate))
+    }) || (check_non_llama_companion_dir
+        && crate::providers::provider_of(cfg) != crate::providers::ProviderId::Llama
+        && shares_companion_dir(&paths, path))
 }
 
 fn session_uses_model_target(
@@ -492,31 +538,21 @@ pub(super) fn model_in_use_by(
     } else {
         extra_files.to_vec()
     };
-    for (session_id, launch) in state.sessions.pending_launches() {
-        if launch.model.trim().is_empty() {
-            continue;
-        }
-        let matches = if is_dir {
-            launch_binds_into_snapshot(&launch.model, path)
-        } else {
-            files
-                .iter()
-                .any(|candidate| model_binding_uses_file(Path::new(&launch.model), candidate))
-        };
-        if matches {
-            if session_id == crate::session::DEFAULT_SESSION_ID {
+    for claim in state.sessions.launch_claims() {
+        if launch_uses_model_target(&claim, path, &files, is_dir, check_non_llama_companion_dir) {
+            if claim.session_id == crate::session::DEFAULT_SESSION_ID {
                 return Ok(Some(ModelUser::DefaultServer));
             }
             let name = state
                 .sessions
-                .get(&session_id)
+                .get(&claim.session_id)
                 .map(|entry| entry.display_name())
                 .filter(|name| !name.is_empty())
                 .unwrap_or_else(|| {
-                    if launch.name.is_empty() {
-                        session_id.clone()
+                    if claim.name.is_empty() {
+                        claim.session_id.clone()
                     } else {
-                        launch.name.clone()
+                        claim.name.clone()
                     }
                 });
             return Ok(Some(ModelUser::NamedSession(name)));
@@ -779,7 +815,7 @@ pub(crate) async fn delete_model(
     paths: Option<Vec<String>>,
     journal: Option<String>,
 ) -> Result<(), AppError> {
-    let _operation = claim_deletion(&state)?;
+    let operation = claim_deletion(&state)?;
     // Held until the files are gone: a settings save that selects the target
     // again cannot land between the check below and the removal.
     let config_write = state.lock_config().await?;
@@ -794,6 +830,10 @@ pub(crate) async fn delete_model(
     if let Some(problem) = target.selection_problem(&cfg) {
         return Err(AppError::busy(problem));
     }
+    // The path claim is registered, so a benchmark starting from here sees it
+    // and refuses these files; other benchmark or library work need not wait
+    // for the removal itself.
+    drop(operation);
     // From here the next start must not put the released selection back, so
     // record it before the first removal; a record that cannot be written
     // stops the deletion with nothing removed.
@@ -2441,6 +2481,60 @@ mod tests {
         assert!(plan_model_deletion(&state, &cfg, &first_path, None).is_ok());
 
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_load_in_progress_protects_only_the_files_it_names() {
+        let (root, first, second, other) = split_model_fixture("loading-delete");
+        let projector = root.join("mmproj-vision.gguf");
+        fs::write(&projector, b"synthetic").unwrap();
+        let cfg = config::AppConfig {
+            models_dir: root.to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        let state = crate::state::AppState::default();
+        // A load still queued or validating: it holds the load queue and has
+        // no process yet, only its accepted request.
+        let _loading = state.launches.lock().await;
+        let _pending = state
+            .sessions
+            .begin_pending_launch(
+                "named",
+                crate::session::PendingLaunch::for_config(
+                    &config::AppConfig {
+                        active_model: first.to_string_lossy().into_owned(),
+                        mmproj: projector.to_string_lossy().into_owned(),
+                        ..Default::default()
+                    },
+                    None,
+                ),
+            )
+            .unwrap();
+        let other_path = other.to_string_lossy().into_owned();
+        assert!(plan_model_deletion(&state, &cfg, &other_path, None).is_ok());
+        for used in [&first, &second, &projector] {
+            let error = plan_model_deletion(&state, &cfg, &used.to_string_lossy(), None)
+                .expect_err("a file the load names must stay");
+            assert_eq!(error.kind, crate::error::ErrorKind::Busy);
+        }
+
+        // A deletion in progress keeps loads off its files, and only those.
+        let deleting = state
+            .download_jobs
+            .claim_paths_for_cleanup(std::slice::from_ref(&other_path))
+            .unwrap();
+        let load = |model: &Path| config::AppConfig {
+            active_model: model.to_string_lossy().into_owned(),
+            ..Default::default()
+        };
+        let refused =
+            super::super::server::ensure_model_files_available(&state, &load(&other)).unwrap_err();
+        assert_eq!(refused.kind, crate::error::ErrorKind::Busy);
+        assert!(super::super::server::ensure_model_files_available(&state, &load(&first)).is_ok());
+        drop(deleting);
+        assert!(super::super::server::ensure_model_files_available(&state, &load(&other)).is_ok());
+
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]

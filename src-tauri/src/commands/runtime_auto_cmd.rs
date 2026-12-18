@@ -54,12 +54,24 @@ pub(crate) async fn runtime_auto_connect(
     replace: Option<bool>,
 ) -> Result<auto::ConnectedRuntime, crate::error::AppError> {
     let _operation = Operation::acquire()?;
-    let _busy = super::runtimes::RuntimeBusyGuard::acquire(&state)?;
-    let _mutation = super::runtimes::runtime_change_gate(&state)?;
-    if super::runtimes::runtime_resources_in_use(&state)? {
-        return Err(crate::error::AppError::busy(
-            "stop model sessions before connecting another runtime",
-        ));
+    let mut busy = super::runtimes::RuntimeBusyGuard::acquire(&state)?;
+    // Connecting adds a runtime no model uses. Replacing removes versions of
+    // `engine` in place, so only models on that engine hold it back.
+    let replaces = engine
+        .filter(|_| replace.unwrap_or(false))
+        .map(|engine| crate::state::RuntimeScope::AnyOf(engine.as_str().to_lowercase()));
+    if let Some(target) = &replaces {
+        busy.write(target.clone());
+    }
+    {
+        let _mutation = super::runtimes::runtime_change_gate(&state)?;
+        if let Some(target) = &replaces {
+            super::runtimes::ensure_runtime_unused(
+                &state,
+                target,
+                "unload models using this engine before replacing its runtime",
+            )?;
+        }
     }
     let connected = auto::connect(
         &prepared,

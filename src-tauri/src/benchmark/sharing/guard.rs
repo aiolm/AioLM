@@ -37,9 +37,9 @@ pub(crate) fn measurement_active(state: &AppState) -> bool {
     if non_operation_measurement_active(state) {
         return true;
     }
-    // The benchmark runner holds this for the whole measurement; any other
-    // holder (runtime install, model scan, server/session launch) also gates
-    // sharing while it runs.
+    // The benchmark runner holds this for the whole measurement. Model loads
+    // queue on `launches` instead, so a load does not gate sharing; the short
+    // library and runtime checks that also take it do, only while they run.
     if state.operation.try_lock().is_err() {
         return true;
     }

@@ -12,8 +12,9 @@ type EditSnapshot = { selectedId: string; editing: api.SessionDefinition | null 
 interface SessionLoadOptions {
   store: AppStore; cfg: api.AppConfig | null; t: ReturnType<typeof useI18n>['t'];
   editing: api.SessionDefinition | null; hasUnsavedChanges: boolean;
-  currentEdit: RefObject<EditSnapshot>; currentSelection: RefObject<string>; currentLoad: RefObject<object | null>;
-  setBusyId: Dispatch<SetStateAction<string | null>>; setLoadingId: Dispatch<SetStateAction<string | null>>;
+  currentEdit: RefObject<EditSnapshot>; currentSelection: RefObject<string>;
+  /** Marks only this session as loading; loads of other sessions keep their own state. */
+  setLoading: (id: string, loading: boolean) => void;
   setFailure: Dispatch<SetStateAction<string | null>>;
   setEditing: Dispatch<SetStateAction<api.SessionDefinition | null>>;
   updateStatus: (id: string, update: (current: api.SessionStatus | undefined) => api.SessionStatus | undefined) => void;
@@ -24,7 +25,17 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export async function loadSession(definition: api.SessionDefinition, { store, cfg, t, editing, hasUnsavedChanges, currentEdit, currentSelection, currentLoad, setBusyId, setLoadingId, setFailure, updateStatus, setEditing, refresh }: SessionLoadOptions) {
+// The latest load of each session, keyed like its `session-load-<id>` task, so a
+// late cancellation or failure of a superseded load cannot act on the next load
+// of that session, and loads of different sessions never displace each other.
+const sessionLoads = new Map<string, object>();
+
+/** The in-flight load of one session, compared by identity to detect a newer load. */
+export function currentSessionLoad(id: string): object | undefined {
+  return sessionLoads.get(id);
+}
+
+export async function loadSession(definition: api.SessionDefinition, { store, cfg, t, editing, hasUnsavedChanges, currentEdit, currentSelection, setLoading, setFailure, updateStatus, setEditing, refresh }: SessionLoadOptions) {
     // Other sessions keep running, so only a reply on this session blocks the load.
     if (sessionHasActivity(definition.id)) {
       setFailure(t("ui.sessionActiveResponseLoad"));
@@ -40,11 +51,11 @@ export async function loadSession(definition: api.SessionDefinition, { store, cf
     const cleanEditor = editing?.id === runnableDefinition.id && !hasUnsavedChanges;
     let launchConfig = store.getConfig?.() ?? cfg;
     const loadOperation = {};
-    currentLoad.current = loadOperation;
+    sessionLoads.set(runnableDefinition.id, loadOperation);
+    const current = () => sessionLoads.get(runnableDefinition.id) === loadOperation;
     const taskId = `session-load-${runnableDefinition.id}`;
     let cancelRequested = false;
-    setBusyId(runnableDefinition.id);
-    setLoadingId(runnableDefinition.id);
+    setLoading(runnableDefinition.id, true);
     setFailure(null);
     updateStatus(runnableDefinition.id, () => ({
       id: runnableDefinition.id,
@@ -61,10 +72,10 @@ export async function loadSession(definition: api.SessionDefinition, { store, cf
       phase: t("ui.sessionStarting"),
       interruptible: true,
       cancel: async () => {
-        if (currentLoad.current !== loadOperation) return;
+        if (!current()) return;
         cancelRequested = true;
         try { await api.sessionStop(runnableDefinition.id); }
-        catch (error) { if (currentLoad.current === loadOperation) throw error; }
+        catch (error) { if (current()) throw error; }
       },
     });
     try {
@@ -92,9 +103,11 @@ export async function loadSession(definition: api.SessionDefinition, { store, cf
         finishTask(taskId, "failed", message);
       }
     } finally {
-      if (currentLoad.current === loadOperation) currentLoad.current = null;
-      setBusyId(null);
-      setLoadingId(null);
+      // A newer load of this session owns its loading state until it settles.
+      if (current()) {
+        sessionLoads.delete(runnableDefinition.id);
+        setLoading(runnableDefinition.id, false);
+      }
       await refresh();
     }
 }

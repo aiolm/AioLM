@@ -103,7 +103,7 @@ pub(crate) async fn prepare_launch_for_operation(
     launch_cancel: &Arc<AtomicBool>,
     operation_id: Option<&str>,
 ) -> Result<PreparedLaunch, AppError> {
-    ensure_launch_allowed(state, launch_cancel)?;
+    ensure_launch_allowed(state, launch_cancel, &cfg)?;
     // Probes and dependency repair stop with their own cancellation messages.
     // Normalize a failed owned launch before post-success admission checks;
     // unrelated busy/exit state must not turn its cancellation into an alert.
@@ -126,10 +126,10 @@ pub(crate) async fn prepare_launch_for_operation(
             });
         }
     };
-    ensure_launch_allowed(state, launch_cancel)?;
+    ensure_launch_allowed(state, launch_cancel, &cfg)?;
     if persist {
         let config_write = state.lock_config().await?;
-        ensure_launch_allowed(state, launch_cancel)?;
+        ensure_launch_allowed(state, launch_cancel, &cfg)?;
         let latest = config::load_result_locked(config_write.file_lock_ref())?;
         cfg = config::save(
             &config::execution::merge_launch(&latest, &cfg).map_err(AppError::validation)?,
@@ -142,10 +142,17 @@ pub(crate) async fn prepare_launch_for_operation(
     })
 }
 
-fn ensure_launch_allowed(state: &AppState, launch_cancel: &AtomicBool) -> Result<(), AppError> {
-    if state.runtime_changing() {
+/// Refuse a launch of `cfg` while the runtime it reads is being installed in
+/// place or removed. Runtime work on other runtimes, a download of another
+/// build or an export never holds a load back.
+fn ensure_launch_allowed(
+    state: &AppState,
+    launch_cancel: &AtomicBool,
+    cfg: &config::AppConfig,
+) -> Result<(), AppError> {
+    if state.runtime_write_conflicts(&super::runtimes::launch_runtime_scope(cfg)) {
         return Err(AppError::busy(
-            "a runtime operation is in progress; wait for it to finish before starting the server",
+            "the runtime this model uses is being installed or removed; wait for it to finish",
         ));
     }
     if state.exiting.load(Ordering::Acquire) {
@@ -157,9 +164,12 @@ fn ensure_launch_allowed(state: &AppState, launch_cancel: &AtomicBool) -> Result
     Ok(())
 }
 
-/// Reject launches, preflights and benchmarks whose
-/// target weights, sidecars, or non-Llama companions are currently being updated.
-pub(super) fn ensure_not_updating(
+/// Reject launches, preflights and benchmarks whose target weights, sidecars,
+/// or non-Llama companions are currently being updated or deleted. Loads
+/// register their request first and check here after, while updates and
+/// deletions claim their files first and check loads after, so of a load and a
+/// conflicting change that overlap, at least one sees the other and refuses.
+pub(super) fn ensure_model_files_available(
     state: &AppState,
     cfg: &config::AppConfig,
 ) -> Result<(), AppError> {
@@ -178,6 +188,11 @@ pub(super) fn ensure_not_updating(
     if state.download_jobs.updating_paths_conflict(&paths) || companion_conflict {
         return Err(AppError::busy(
             "this model is being updated; wait for the update to finish",
+        ));
+    }
+    if state.download_jobs.deleting_paths_conflict(&paths) {
+        return Err(AppError::busy(
+            "this model is being deleted; choose another model",
         ));
     }
     Ok(())
@@ -224,7 +239,7 @@ pub(super) async fn start_on_target(
     launch_cancel: &Arc<AtomicBool>,
     operation: Option<&ServingLaunch>,
 ) -> Result<String, AppError> {
-    ensure_launch_allowed(state, launch_cancel)?;
+    ensure_launch_allowed(state, launch_cancel, &prepared.cfg)?;
     let PreparedLaunch {
         cfg: saved,
         gpu: resolved_gpu,
@@ -235,7 +250,7 @@ pub(super) async fn start_on_target(
             .lock()
             .map_err(|_| "server state lock was poisoned".to_string())?;
         // Stop/unload can complete while this launch waits for the target lock.
-        ensure_launch_allowed(state, launch_cancel)?;
+        ensure_launch_allowed(state, launch_cancel, &saved)?;
         if server.retired {
             return Err(AppError::cancelled("session was unloaded"));
         }
@@ -297,7 +312,7 @@ pub(super) async fn start_on_target(
         capabilities.as_ref(),
     )
     .await?;
-    ensure_launch_allowed(state, launch_cancel)?;
+    ensure_launch_allowed(state, launch_cancel, &saved)?;
     let server::SpawnedServer {
         child,
         url,
@@ -500,7 +515,7 @@ pub(super) async fn run_start_server(
     // through the queue wait and validation.
     let pending = state.sessions.begin_pending_launch(
         session::DEFAULT_SESSION_ID,
-        session::PendingLaunch::new(&cfg.active_model, operation_id.as_deref()),
+        session::PendingLaunch::for_config(&cfg, operation_id.as_deref()),
     )?;
     let launch_cancel = pending.cancel_flag();
     let serving = operation_id
@@ -510,7 +525,7 @@ pub(super) async fn run_start_server(
     if launch_cancel.load(Ordering::Acquire) {
         return Err(AppError::cancelled("server start cancelled"));
     }
-    ensure_not_updating(state, &cfg)?;
+    ensure_model_files_available(state, &cfg)?;
     ensure_no_active_requests(state, session::DEFAULT_SESSION_ID)?;
     let prepared = prepare_launch_for_operation(
         state,
@@ -520,7 +535,8 @@ pub(super) async fn run_start_server(
         serving.as_ref().map(ServingLaunch::operation_id),
     )
     .await?;
-    ensure_not_updating(state, &prepared.cfg)?;
+    pending.set_config(&prepared.cfg);
+    ensure_model_files_available(state, &prepared.cfg)?;
     ensure_no_active_requests(state, session::DEFAULT_SESSION_ID)?;
     let target = state.server.clone();
     let err = state.err.clone();
@@ -559,16 +575,18 @@ fn stop_target(
     teardown
 }
 
-/// Queue a model load behind the operation that holds the gate (a benchmark
-/// run, a download or another load), while honoring a cancel pressed during
-/// that wait right away rather than only once the holder finishes.
+/// Queue a model load behind another load or a benchmark run, while honoring a
+/// cancel pressed during that wait right away rather than only once the holder
+/// finishes. Loads queue on `launches`, not on `operation`, so a load in
+/// progress never refuses deletions, updates or runtime changes of other
+/// models and runtimes; those judge the resources the load names instead.
 pub(super) async fn acquire_launch_operation<'a>(
     state: &'a AppState,
     cancel: &AtomicBool,
 ) -> Result<tokio::sync::MutexGuard<'a, ()>, AppError> {
     tokio::select! {
         biased;
-        guard = state.operation.lock() => Ok(guard),
+        guard = state.launches.lock() => Ok(guard),
         () = async {
             while !cancel.load(Ordering::Acquire) {
                 tokio::time::sleep(Duration::from_millis(50)).await;
@@ -758,11 +776,9 @@ pub(crate) async fn apply_request_settings(
     cfg: config::AppConfig,
     session_id: Option<String>,
 ) -> Result<config::execution::ExecutionSettings, AppError> {
-    // Settings apply to a Ready model in place; queueing them behind another
-    // session's load or a benchmark would apply them long after the edit.
-    let _operation = state.operation.try_lock().map_err(|_| {
-        AppError::busy("wait for the current model operation to finish before applying settings")
-    })?;
+    // Settings apply to a Ready model in place, under its own state lock. A
+    // replacement of the same target brings its own settings when it starts,
+    // and loads of other sessions do not touch this one, so nothing waits.
     let target = activity_target(&state, session_id.as_deref())?;
     let mut server = target
         .lock()
@@ -788,9 +804,10 @@ pub(crate) async fn apply_request_settings(
     Ok(snapshot)
 }
 
-/// Idle unloads skip a tick while another model operation holds the gate
-/// instead of parking the watchdog behind a whole benchmark or model load;
-/// the next tick re-evaluates the idle deadline.
+/// Idle unloads skip a tick while a benchmark (or a short library or runtime
+/// check) holds the gate instead of parking the watchdog behind it; the next
+/// tick re-evaluates the idle deadline. Model loads do not hold the gate, so
+/// an idle model still unloads while another one loads.
 async fn unload_idle_server(state: &AppState) -> bool {
     let Ok(_operation) = state.operation.try_lock() else {
         return false;
@@ -996,7 +1013,8 @@ mod tests {
     #[tokio::test]
     async fn a_load_queued_behind_a_benchmark_cancels_without_waiting_for_it() {
         let state = AppState::default();
-        let benchmark = state.operation.lock().await;
+        // A benchmark holds the load queue for its whole run.
+        let benchmark = state.launches.lock().await;
         let cancel = Arc::new(AtomicBool::new(false));
         let flag = cancel.clone();
         let canceller = tokio::spawn(async move {
@@ -1133,7 +1151,7 @@ mod tests {
             model.lifecycle = server::Lifecycle::Failed;
             model.last_error = Some("synthetic previous failure".into());
         }
-        let gate = state.operation.lock().await;
+        let gate = state.launches.lock().await;
         let cfg = config::AppConfig {
             active_model: "models/queued.gguf".into(),
             ..Default::default()
@@ -1195,7 +1213,7 @@ mod tests {
     async fn a_ready_model_keeps_reporting_running_while_its_replacement_waits() {
         let state = AppState::default();
         attach_ready(&state.server, "models/current.gguf");
-        let gate = state.operation.lock().await;
+        let gate = state.launches.lock().await;
         let cfg = config::AppConfig {
             active_model: "models/replacement.gguf".into(),
             ..Default::default()
@@ -1286,7 +1304,7 @@ mod tests {
         }
         state.err.push(b"stale stderr line\n");
 
-        let gate = state.operation.lock().await;
+        let gate = state.launches.lock().await;
         let cfg = config::AppConfig {
             active_model: "models/next.gguf".into(),
             ..Default::default()
@@ -1889,7 +1907,7 @@ mod tests {
     }
 
     #[test]
-    fn ensure_not_updating_rejects_updating_roles_and_allows_unrelated_models() {
+    fn ensure_model_files_available_rejects_updating_roles_and_allows_unrelated_models() {
         let state = AppState::default();
         let root = std::env::temp_dir().join(format!("aiolm-launch-upd-{}", uuid::Uuid::new_v4()));
         let root_str = root.to_string_lossy().into_owned();
@@ -1927,7 +1945,7 @@ mod tests {
             active_model: other_str.clone(),
             ..Default::default()
         };
-        assert!(ensure_not_updating(&state, &ok_cfg).is_ok());
+        assert!(ensure_model_files_available(&state, &ok_cfg).is_ok());
 
         // Primary shard, second shard, mmproj, draft, enabled LoRA, and provider_options are blocked.
         let mut opt_map = serde_json::Map::new();
@@ -1967,7 +1985,7 @@ mod tests {
             },
         ];
         for cfg in &blocked_configs {
-            let err = ensure_not_updating(&state, cfg).unwrap_err();
+            let err = ensure_model_files_available(&state, cfg).unwrap_err();
             assert_eq!(err.kind, crate::error::ErrorKind::Busy);
         }
 
@@ -1981,7 +1999,7 @@ mod tests {
             }],
             ..Default::default()
         };
-        assert!(ensure_not_updating(&state, &disabled_lora).is_ok());
+        assert!(ensure_model_files_available(&state, &disabled_lora).is_ok());
 
         // Same-folder sibling GGUF is allowed on llama.cpp, blocked on non-llama.cpp when companions=true.
         let sibling_llama = config::AppConfig {
@@ -1989,14 +2007,16 @@ mod tests {
             active_model: companion_gguf_str.clone(),
             ..Default::default()
         };
-        assert!(ensure_not_updating(&state, &sibling_llama).is_ok());
+        assert!(ensure_model_files_available(&state, &sibling_llama).is_ok());
         let sibling_vllm = config::AppConfig {
             active_provider: "vllm".into(),
             active_model: companion_gguf_str,
             ..Default::default()
         };
         assert_eq!(
-            ensure_not_updating(&state, &sibling_vllm).unwrap_err().kind,
+            ensure_model_files_available(&state, &sibling_vllm)
+                .unwrap_err()
+                .kind,
             crate::error::ErrorKind::Busy
         );
 

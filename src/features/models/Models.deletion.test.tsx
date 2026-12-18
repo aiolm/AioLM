@@ -225,6 +225,27 @@ describe('model deletion beside downloads', () => {
     await act(async () => { f.release(); await firstDeletion(); });
   });
 
+  it.each(['starting', 'stopping'] as const)('deletes an unrelated model while the default model is %s and keeps that model protected', async state => {
+    const f = fixture(alpha);
+    const store: AppStore = {
+      cfg: f.initial, status: { state, model: alpha }, busy: true,
+      bootState: 'ready', bootError: null, actionError: null, statusPollError: null,
+      getConfig: () => f.initial, getConfigRevision: () => 1,
+      updateConfig: async () => f.initial, loadConfig: async () => undefined, refreshStatus: async () => undefined,
+      start: async () => '', stop: async () => undefined,
+      clearActionError: () => undefined, clearErrors: () => undefined,
+    };
+    render(<I18nProvider initialLocale="en"><ModelsPanel store={store} compact /></I18nProvider>);
+    const alphaDelete = await screen.findByRole('button', { name: 'Delete: alpha.gguf' });
+    const betaDelete = screen.getByRole('button', { name: 'Delete: beta.gguf' });
+    await waitFor(() => expect(betaDelete).toBeEnabled());
+    expect(alphaDelete).toBeDisabled();
+    fireEvent.click(betaDelete);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete model' }));
+    await waitFor(() => expect(api.deleteModel).toHaveBeenCalledWith(beta, undefined, 'journal-1'));
+    await act(async () => { f.release(); await firstDeletion(); });
+  });
+
   it('translates active update and download deletion refusals', async () => {
     const { deletionRefusal } = await import('./copy/modelDeletionCopy');
     expect(deletionRefusal('wait for the active model update to finish before deleting this model', 'en'))

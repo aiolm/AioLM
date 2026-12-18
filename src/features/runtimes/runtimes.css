@@ -352,33 +352,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.runtime-session-lock {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-  padding: 12px 16px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-md);
-  background: var(--tone-warning-bg);
-}
-
-.runtime-session-lock__list {
-  display: grid;
-  gap: 4px;
-  margin: 0;
-  color: var(--ui-ink);
-  font-size: var(--ui-text-support);
-}
-
-.runtime-session-lock__item {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 .runtime-flash {
   margin: 0;
 }

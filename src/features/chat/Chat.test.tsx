@@ -671,6 +671,23 @@ describe("ChatPanel document context warning", () => {
     expect(screen.getByRole("button", { name: "Load model" })).toBeEnabled();
   });
 
+  it("answers on a running named session while the default slot is still loading", async () => {
+    // The default slot's own start does not hold back a session that answers
+    // on its own process.
+    mocked.sessionList.mockResolvedValue([{ id: "work", name: "Work", state: "running", port: 8091, model: "models/work.gguf", url: "http://127.0.0.1:8091", api_key: "work-key" }]);
+    respondWithText("Answer from work");
+    const loadingDefault = { ...store, status: { state: "starting", model: cfg.active_model }, busy: true } as unknown as AppStore;
+    renderPanel(loadingDefault);
+    const picker = screen.getByLabelText("Loaded sessions");
+    fireEvent.click(picker);
+    fireEvent.click(await screen.findByRole("option", { name: "work.gguf" }));
+    expect(picker).toHaveTextContent("work.gguf");
+    await sendMessage("Question for work");
+    await waitFor(() => expect(mocked.chatStream).toHaveBeenCalledOnce());
+    expect(mocked.chatStream.mock.calls[0]![0]).toBe("http://127.0.0.1:8091");
+    expect(await screen.findByText("Answer from work")).toBeInTheDocument();
+  });
+
   it("changes the answering session without clearing the composer or attachments", async () => {
     mocked.sessionList.mockResolvedValue([{ id: "work", name: "Work", state: "running", port: 8091, model: "models/work.gguf", url: "http://127.0.0.1:8091", api_key: "work-key" }]);
     renderPanel();

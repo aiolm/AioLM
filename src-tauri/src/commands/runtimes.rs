@@ -1,4 +1,5 @@
 //! Managed runtime installation, selection, diagnostics and transfer IPC.
+use crate::state::RuntimeScope;
 use crate::{backends, config, error::AppError, gpu, hardware, runtime, state::AppState};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -10,6 +11,7 @@ pub(super) struct RuntimeBusyGuard {
     busy: Arc<AtomicBool>,
     work: Arc<crate::state::RuntimeWork>,
     install: bool,
+    writing: bool,
 }
 
 /// Holds one runtime's removal; see [`crate::state::RuntimeWork`].
@@ -30,49 +32,48 @@ pub(super) fn provider_runtime_key(provider: &str, runtime_id: &str) -> String {
     format!("{}:{}", provider.trim(), runtime_id.trim()).to_lowercase()
 }
 
-pub(super) fn runtime_resources_in_use(state: &AppState) -> Result<bool, String> {
-    if state
-        .server
-        .lock()
-        .map_err(|_| "server state lock was poisoned".to_string())?
-        .lifecycle
-        .blocks_resource_change()
-    {
-        return Ok(true);
+/// Error code the frontend localizes when a change is refused because a model
+/// is using the runtime it would replace or remove.
+pub(super) const RUNTIME_IN_USE: &str = "runtime_in_use";
+
+/// The runtimes a model launched with `cfg` reads: its llama.cpp build or its
+/// engine's runtime, or any runtime of that engine when `cfg` names none.
+pub(super) fn launch_runtime_scope(cfg: &config::AppConfig) -> RuntimeScope {
+    let provider = crate::providers::provider_of(cfg);
+    if provider == crate::providers::ProviderId::Llama {
+        let (backend, build) = (cfg.active_backend.trim(), cfg.active_build.trim());
+        return if backend.is_empty() || build.is_empty() {
+            RuntimeScope::AnyOf(crate::providers::LLAMA_PROVIDER.to_owned())
+        } else {
+            RuntimeScope::Exact(llama_runtime_key(backend, build))
+        };
     }
-    for entry in state.sessions.entries() {
-        if entry
-            .state
-            .lock()
-            .map_err(|_| "server state lock was poisoned".to_string())?
-            .lifecycle
-            .blocks_resource_change()
-        {
-            return Ok(true);
-        }
+    let runtime = cfg.active_runtime.trim();
+    if runtime.is_empty() {
+        RuntimeScope::AnyOf(provider.as_str().to_lowercase())
+    } else {
+        RuntimeScope::Exact(provider_runtime_key(provider.as_str(), runtime))
     }
-    Ok(false)
 }
 
-/// Error code the frontend localizes when a change is refused because a model
-/// is using the build it would replace or remove.
-const RUNTIME_IN_USE: &str = "runtime_in_use";
-
-/// Whether a model process that is running, starting or stopping may be using
-/// the llama.cpp build `backend`/`build`. Installing or removing a build only
-/// touches that build's own directory, so a model serving from another build
-/// or another engine does not hold either back. A process whose launch
-/// settings are not known yet could be using any build and counts as a user.
-fn llama_runtime_in_use(state: &AppState, backend: &str, build: &str) -> Result<bool, String> {
-    let target = llama_runtime_key(backend, build);
-    let uses = |server: &crate::server::ServerState| {
+/// Whether a model reads a runtime in `target`: a process that is running,
+/// starting or stopping, or a load that was accepted but has no process yet.
+/// Installing, replacing or removing a runtime touches only that runtime, so a
+/// model serving from another one, or loading it, does not hold the change
+/// back. A process still starting is judged by its load request; one starting
+/// without a recorded request could read any runtime and counts.
+pub(super) fn runtime_in_use(state: &AppState, target: &RuntimeScope) -> Result<bool, String> {
+    let claims = state.sessions.launch_claims();
+    let live_uses = |id: &str, server: &crate::server::ServerState| {
         server.lifecycle.blocks_resource_change()
-            && (server.execution.is_none()
-                || server
-                    .llama_runtime()
-                    .is_some_and(|(backend, build)| llama_runtime_key(backend, build) == target))
+            && match &server.execution {
+                Some(cfg) => target.overlaps(&launch_runtime_scope(cfg)),
+                // Its load request is judged below with every other one.
+                None => !claims.iter().any(|claim| claim.session_id == id),
+            }
     };
-    if uses(
+    if live_uses(
+        crate::session::DEFAULT_SESSION_ID,
         &*state
             .server
             .lock()
@@ -81,7 +82,8 @@ fn llama_runtime_in_use(state: &AppState, backend: &str, build: &str) -> Result<
         return Ok(true);
     }
     for entry in state.sessions.entries() {
-        if uses(
+        if live_uses(
+            &entry.id,
             &*entry
                 .state
                 .lock()
@@ -90,31 +92,59 @@ fn llama_runtime_in_use(state: &AppState, backend: &str, build: &str) -> Result<
             return Ok(true);
         }
     }
-    Ok(false)
+    Ok(claims.iter().any(|claim| {
+        claim
+            .config
+            .as_deref()
+            .is_none_or(|cfg| target.overlaps(&launch_runtime_scope(cfg)))
+    }))
+}
+
+/// Refuse a runtime change with `refusal` while a model reads a runtime in
+/// `target`. The `runtime_in_use` code lets the frontend localize it.
+pub(super) fn ensure_runtime_unused(
+    state: &AppState,
+    target: &RuntimeScope,
+    refusal: &'static str,
+) -> Result<(), AppError> {
+    if runtime_in_use(state, target)? {
+        return Err(AppError::busy(refusal).with_code(RUNTIME_IN_USE));
+    }
+    Ok(())
 }
 
 /// Claim `operation` before a runtime change checks which models use runtimes.
-/// Model downloads no longer hold the gate (they run beside loaded models), so
-/// only a benchmark run or a model load can be holding it. Those reject the
-/// change at once instead of queueing: a queued change would stay silently
-/// pending for the whole run and then apply long after the user asked,
-/// ignoring a cancel pressed meanwhile.
-/// Callers hold `RuntimeBusyGuard` first, so no start can slip in meanwhile.
+/// Neither model downloads nor model loads hold the gate, so only a benchmark
+/// run (or another short library or runtime check) can be holding it. A
+/// benchmark rejects the change at once instead of queueing: a queued change
+/// would stay silently pending for the whole run and then apply long after the
+/// user asked, ignoring a cancel pressed meanwhile.
+/// Callers hold `RuntimeBusyGuard` or `RuntimeRemovalGuard` first, which keeps
+/// loads off the runtimes they write, so no such load can slip in meanwhile.
 pub(super) fn runtime_change_gate(
     state: &AppState,
 ) -> Result<Option<tokio::sync::MutexGuard<'_, ()>>, AppError> {
-    state.operation.try_lock().map(Some).map_err(|_| {
-        AppError::busy(
-            "wait for the current model or benchmark operation to finish before changing runtimes",
-        )
-    })
+    state
+        .operation
+        .try_lock()
+        .map(Some)
+        .map_err(|_| AppError::busy("wait for the benchmark to finish before changing runtimes"))
 }
 
 impl RuntimeBusyGuard {
-    /// Claim exclusive runtime work. Refused while another runtime operation
-    /// or a removal runs.
+    /// Claim exclusive runtime work. It keeps no model from starting until it
+    /// calls [`Self::write`] for runtimes it replaces in place; an export, a
+    /// registration or a runtime created under a fresh id never does.
+    /// Refused while another runtime operation or a removal runs.
     pub(super) fn acquire(state: &AppState) -> Result<Self, AppError> {
-        Self::claim(state, None)
+        Self::claim(state, None, None)
+    }
+
+    /// From now on, write the runtimes in `writes` in place: models reading
+    /// them cannot start until this work finishes.
+    pub(super) fn write(&mut self, writes: RuntimeScope) {
+        self.work.lock().writing = Some(writes);
+        self.writing = true;
     }
 
     /// Claim a download install of the runtime `target` names (`None` for a
@@ -124,10 +154,15 @@ impl RuntimeBusyGuard {
         state: &AppState,
         target: Option<String>,
     ) -> Result<Self, AppError> {
-        Self::claim(state, Some(target))
+        let writes = target.clone().map(RuntimeScope::Exact);
+        Self::claim(state, Some(target), writes)
     }
 
-    fn claim(state: &AppState, install: Option<Option<String>>) -> Result<Self, AppError> {
+    fn claim(
+        state: &AppState,
+        install: Option<Option<String>>,
+        writes: Option<RuntimeScope>,
+    ) -> Result<Self, AppError> {
         state
             .runtime_busy
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
@@ -136,10 +171,11 @@ impl RuntimeBusyGuard {
             busy: state.runtime_busy.clone(),
             work: state.runtime_work.clone(),
             install: false,
+            writing: false,
         };
         let refusal = {
             let mut work = state.runtime_work.lock();
-            match install {
+            let refusal = match install {
                 None if !work.removing.is_empty() => Some(AppError::busy(
                     "wait for the runtime removal to finish before changing runtimes",
                 )),
@@ -152,7 +188,12 @@ impl RuntimeBusyGuard {
                     guard.install = true;
                     None
                 }
+            };
+            if refusal.is_none() && writes.is_some() {
+                work.writing = writes;
+                guard.writing = true;
             }
+            refusal
         };
         match refusal {
             // Dropping the guard hands `runtime_busy` back.
@@ -166,8 +207,14 @@ impl Drop for RuntimeBusyGuard {
     fn drop(&mut self) {
         // Withdraw the install target before the flag, so a removal never
         // sees the flag set without knowing whether it may run beside it.
-        if self.install {
-            self.work.lock().installing = None;
+        if self.install || self.writing {
+            let mut work = self.work.lock();
+            if self.install {
+                work.installing = None;
+            }
+            if self.writing {
+                work.writing = None;
+            }
         }
         self.busy.store(false, Ordering::Release);
     }
@@ -268,12 +315,11 @@ pub(crate) async fn rt_install(
         RuntimeBusyGuard::acquire_install(&state, Some(llama_runtime_key(&backend, &build)))?;
     {
         let _operation = runtime_change_gate(&state)?;
-        if llama_runtime_in_use(&state, &backend, &build)? {
-            return Err(AppError::busy(
-                "unload the model using this runtime before reinstalling it",
-            )
-            .with_code(RUNTIME_IN_USE));
-        }
+        ensure_runtime_unused(
+            &state,
+            &RuntimeScope::Exact(llama_runtime_key(&backend, &build)),
+            "unload the model using this runtime before reinstalling it",
+        )?;
     }
     runtime::validate_runtime_identifiers(&backend, &build)?;
     state.runtime_cancel.store(false, Ordering::Release);
@@ -318,17 +364,25 @@ pub(crate) async fn rt_install_pr(
     source: String,
     confirmed_commit: String,
 ) -> Result<runtime::InstalledRuntime, AppError> {
-    let _runtime_busy = RuntimeBusyGuard::acquire(&state)?;
-    {
-        let _operation = runtime_change_gate(&state)?;
-        if runtime_resources_in_use(&state)? {
-            return Err(AppError::busy("stop the server before changing runtimes"));
-        }
-    }
     // Re-validated here rather than trusted from the caller: the frontend's
     // checks are for the user's benefit, these are the ones that bind.
     runtime::validate_source_build_backend(&backend)?;
-    runtime::pull_request_build_id(&source)?;
+    // The pull request installs under its own build id, so only a model on
+    // that build holds it back.
+    let target = RuntimeScope::Exact(llama_runtime_key(
+        &backend,
+        &runtime::pull_request_build_id(&source)?,
+    ));
+    let mut runtime_busy = RuntimeBusyGuard::acquire(&state)?;
+    runtime_busy.write(target.clone());
+    {
+        let _operation = runtime_change_gate(&state)?;
+        ensure_runtime_unused(
+            &state,
+            &target,
+            "unload the model using this runtime before reinstalling it",
+        )?;
+    }
     state.runtime_cancel.store(false, Ordering::Release);
     runtime::install_pr(
         app,
@@ -347,13 +401,8 @@ pub(crate) async fn rt_export(
     backend: String,
     build: String,
 ) -> Result<runtime::RuntimeBundleInfo, AppError> {
+    // Exporting only reads the build, which a model may keep serving from.
     let _runtime_busy = RuntimeBusyGuard::acquire(&state)?;
-    {
-        let _operation = runtime_change_gate(&state)?;
-        if runtime_resources_in_use(&state)? {
-            return Err(AppError::busy("stop the server before exporting a runtime"));
-        }
-    }
     runtime::validate_runtime_identifiers(&backend, &build)?;
     let suggested_name = format!("aiolm-runtime-{backend}-{build}.zip");
     let path = rfd::AsyncFileDialog::new()
@@ -396,13 +445,7 @@ pub(crate) async fn rt_import(
     state: State<'_, AppState>,
     app: tauri::AppHandle,
 ) -> Result<runtime::InstalledRuntime, AppError> {
-    let _runtime_busy = RuntimeBusyGuard::acquire(&state)?;
-    {
-        let _operation = runtime_change_gate(&state)?;
-        if runtime_resources_in_use(&state)? {
-            return Err(AppError::busy("stop the server before importing a runtime"));
-        }
-    }
+    let mut runtime_busy = RuntimeBusyGuard::acquire(&state)?;
     let path = rfd::AsyncFileDialog::new()
         .set_title("Import aiolm runtime bundle")
         .add_filter("aiolm runtime bundle", &["zip"])
@@ -410,6 +453,19 @@ pub(crate) async fn rt_import(
         .await
         .map(|handle| handle.path().to_path_buf())
         .ok_or_else(|| AppError::cancelled("runtime import cancelled"))?;
+    // The build an archive writes is named only inside it, so the import holds
+    // back every llama.cpp build, and only llama.cpp models hold it back. Loads
+    // stay free while the file is being picked.
+    let target = RuntimeScope::AnyOf(crate::providers::LLAMA_PROVIDER.to_owned());
+    runtime_busy.write(target.clone());
+    {
+        let _operation = runtime_change_gate(&state)?;
+        ensure_runtime_unused(
+            &state,
+            &target,
+            "unload llama.cpp models before importing a runtime bundle",
+        )?;
+    }
     state.runtime_cancel.store(false, Ordering::Release);
     let cancel = state.runtime_cancel.clone();
     let progress_app = app.clone();
@@ -481,12 +537,11 @@ pub(crate) async fn rt_uninstall(
     let _removal = RuntimeRemovalGuard::acquire(&state, llama_runtime_key(&backend, &build))?;
     {
         let _operation = runtime_change_gate(&state)?;
-        if llama_runtime_in_use(&state, &backend, &build)? {
-            return Err(
-                AppError::busy("unload the model using this runtime before removing it")
-                    .with_code(RUNTIME_IN_USE),
-            );
-        }
+        ensure_runtime_unused(
+            &state,
+            &RuntimeScope::Exact(llama_runtime_key(&backend, &build)),
+            "unload the model using this runtime before removing it",
+        )?;
     }
     let (removed_backend, removed_build) = (backend.clone(), build.clone());
     tokio::task::spawn_blocking(move || runtime::uninstall(&backend, &build))
@@ -612,36 +667,105 @@ mod tests {
         }
     }
 
+    fn llama(backend: &str, build: &str) -> config::AppConfig {
+        config::AppConfig {
+            active_backend: backend.into(),
+            active_build: build.into(),
+            ..Default::default()
+        }
+    }
+
+    fn build_in_use(state: &AppState, backend: &str, build: &str) -> bool {
+        runtime_in_use(
+            state,
+            &RuntimeScope::Exact(llama_runtime_key(backend, build)),
+        )
+        .unwrap()
+    }
+
     #[test]
-    fn runtime_mutations_check_named_sessions_as_well_as_default() {
+    fn a_load_in_progress_holds_back_only_the_runtime_its_request_names() {
         let state = AppState::default();
-        assert!(!runtime_resources_in_use(&state).unwrap());
+        // Queued or validating: the load has no process yet.
+        let queued = state
+            .sessions
+            .begin_pending_launch(
+                "named",
+                crate::session::PendingLaunch::for_config(&llama("cuda", "b100"), None),
+            )
+            .unwrap();
+        assert!(build_in_use(&state, "cuda", "b100"));
+        assert!(!build_in_use(&state, "cuda", "b200"));
+        let vllm = RuntimeScope::Exact(provider_runtime_key("vllm", "env-1"));
+        assert!(!runtime_in_use(&state, &vllm).unwrap());
+
+        // Starting: the process exists but its launch settings are recorded
+        // only once it is ready, so the request still decides.
         let named = state.sessions.get_or_create("named", "Named").unwrap();
-        named.state.lock().unwrap().lifecycle = crate::server::Lifecycle::Ready;
-        assert!(runtime_resources_in_use(&state).unwrap());
+        named.state.lock().unwrap().lifecycle = crate::server::Lifecycle::Starting;
+        assert!(build_in_use(&state, "cuda", "b100"));
+        assert!(!build_in_use(&state, "cuda", "b200"));
+        drop(queued);
+
+        // A starting process with no recorded request could read anything.
+        assert!(build_in_use(&state, "cuda", "b200"));
+        assert!(runtime_in_use(&state, &vllm).unwrap());
         named.state.lock().unwrap().lifecycle = crate::server::Lifecycle::Stopped;
-        assert!(!runtime_resources_in_use(&state).unwrap());
-        state.server.lock().unwrap().lifecycle = crate::server::Lifecycle::Starting;
-        assert!(runtime_resources_in_use(&state).unwrap());
+        assert!(!build_in_use(&state, "cuda", "b200"));
+
+        // A request without settings may use any runtime.
+        let _unknown = state.sessions.begin_pending_start("other").unwrap();
+        assert!(runtime_in_use(&state, &vllm).unwrap());
+    }
+
+    #[test]
+    fn runtime_work_keeps_only_loads_of_the_runtime_it_writes_from_starting() {
+        let state = AppState::default();
+        let b100 = RuntimeScope::Exact(llama_runtime_key("cuda", "b100"));
+        let b200 = RuntimeScope::Exact(llama_runtime_key("cuda", "b200"));
+        let vllm = RuntimeScope::Exact(provider_runtime_key("vllm", "env-1"));
+        {
+            let _install =
+                RuntimeBusyGuard::acquire_install(&state, Some(llama_runtime_key("cuda", "b200")))
+                    .unwrap();
+            assert!(state.runtime_write_conflicts(&b200));
+            assert!(!state.runtime_write_conflicts(&b100));
+            assert!(!state.runtime_write_conflicts(&vllm));
+            // A load whose build is not named yet may read the one being written.
+            assert!(state.runtime_write_conflicts(&RuntimeScope::AnyOf("llama.cpp".into())));
+        }
+        assert!(!state.runtime_write_conflicts(&b200));
+        {
+            // An export or registration writes nothing a model reads.
+            let _export = RuntimeBusyGuard::acquire(&state).unwrap();
+            assert!(!state.runtime_write_conflicts(&b100));
+            assert!(state.runtime_changing());
+        }
+        {
+            let mut import = RuntimeBusyGuard::acquire(&state).unwrap();
+            import.write(RuntimeScope::AnyOf("llama.cpp".into()));
+            assert!(state.runtime_write_conflicts(&b100));
+            assert!(!state.runtime_write_conflicts(&vllm));
+        }
+        assert!(!state.runtime_write_conflicts(&b100));
+        let _removal =
+            RuntimeRemovalGuard::acquire(&state, provider_runtime_key("vllm", "env-1")).unwrap();
+        assert!(state.runtime_write_conflicts(&vllm));
+        assert!(!state.runtime_write_conflicts(&b100));
     }
 
     #[test]
     fn only_a_model_running_from_the_build_holds_back_its_install_or_removal() {
         let state = AppState::default();
-        let llama = |backend: &str, build: &str| config::AppConfig {
-            active_backend: backend.into(),
-            active_build: build.into(),
-            ..Default::default()
-        };
         {
             let mut default = state.server.lock().unwrap();
             default.lifecycle = crate::server::Lifecycle::Ready;
             default.execution = Some(llama("cuda", "b100"));
         }
         // Build directories are case-insensitive, so the check is too.
-        assert!(llama_runtime_in_use(&state, "CUDA", "B100").unwrap());
-        assert!(!llama_runtime_in_use(&state, "cuda", "b200").unwrap());
-        assert!(!llama_runtime_in_use(&state, "vulkan", "b100").unwrap());
+        assert!(build_in_use(&state, "CUDA", "B100"));
+        assert!(!build_in_use(&state, "cuda", "b200"));
+        assert!(!build_in_use(&state, "vulkan", "b100"));
 
         // Another engine never runs from a llama.cpp build, whatever its
         // settings still name.
@@ -654,20 +778,12 @@ mod tests {
                 ..llama("cuda", "b200")
             });
         }
-        assert!(!llama_runtime_in_use(&state, "cuda", "b200").unwrap());
-
-        // A launch whose settings are not recorded yet may use any build.
-        {
-            let mut session = named.state.lock().unwrap();
-            session.lifecycle = crate::server::Lifecycle::Starting;
-            session.execution = None;
-        }
-        assert!(llama_runtime_in_use(&state, "cuda", "b200").unwrap());
+        assert!(!build_in_use(&state, "cuda", "b200"));
 
         // A stopped model holds nothing, even with settings left behind.
         named.state.lock().unwrap().lifecycle = crate::server::Lifecycle::Stopped;
         state.server.lock().unwrap().lifecycle = crate::server::Lifecycle::Stopped;
-        assert!(!llama_runtime_in_use(&state, "cuda", "b100").unwrap());
+        assert!(!build_in_use(&state, "cuda", "b100"));
     }
 
     #[test]

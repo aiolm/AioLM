@@ -15,7 +15,15 @@ pub(crate) struct AppState {
     /// cover a source download or compile, so read-only calls and settings
     /// saves remain responsive during a PR build.
     pub(crate) config_write: Arc<tokio::sync::Mutex<()>>,
+    /// Held by a benchmark run for its whole measurement, and briefly by
+    /// library deletions, model updates and runtime changes so they never
+    /// overlap one. Model loads do not hold it: they queue on [`Self::launches`],
+    /// so a load never refuses work on other models or runtimes. Those check
+    /// the resources a load uses instead (see `PendingLaunch::config`).
     pub(crate) operation: Arc<tokio::sync::Mutex<()>>,
+    /// Serialises model loads with each other and with benchmark runs, which
+    /// hold it together with [`Self::operation`].
+    pub(crate) launches: Arc<tokio::sync::Mutex<()>>,
     /// Runtime mutations (install, uninstall, select, activation) are
     /// mutually exclusive without holding the global operation mutex for the
     /// duration of a multi-minute build, except that a runtime can be removed
@@ -66,6 +74,7 @@ impl Default for AppState {
             err: Arc::new(server::ErrBuf::default()),
             config_write: Arc::new(tokio::sync::Mutex::new(())),
             operation: Arc::new(tokio::sync::Mutex::new(())),
+            launches: Arc::new(tokio::sync::Mutex::new(())),
             runtime_busy: Arc::new(AtomicBool::new(false)),
             runtime_work: Arc::new(RuntimeWork::default()),
             bench_cancel: Arc::new(AtomicBool::new(false)),
@@ -188,11 +197,42 @@ fn load_or_create_api_key(path: &Path) -> Result<Arc<str>, AppError> {
     Ok(key)
 }
 
+/// Which runtimes a model process reads or runtime work writes, by the keys
+/// runtimes are installed and removed under (`llama.cpp:<backend>/<build>`,
+/// `<provider>:<runtime id>`, lowercase).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum RuntimeScope {
+    /// The runtime under exactly this key.
+    Exact(String),
+    /// Some runtime of the engine whose keys start with `<engine>:`, not known
+    /// yet (a llama.cpp bundle import names its build only inside the archive).
+    AnyOf(String),
+}
+
+impl RuntimeScope {
+    /// Whether the runtime under `key` is in this scope.
+    pub(crate) fn contains(&self, key: &str) -> bool {
+        match self {
+            Self::Exact(exact) => exact == key,
+            Self::AnyOf(engine) => key
+                .strip_prefix(engine.as_str())
+                .is_some_and(|rest| rest.starts_with(':')),
+        }
+    }
+
+    pub(crate) fn overlaps(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Exact(key), scope) | (scope, Self::Exact(key)) => scope.contains(key),
+            (Self::AnyOf(left), Self::AnyOf(right)) => left == right,
+        }
+    }
+}
+
 /// Runtime work that may overlap. A download install holding `runtime_busy`
 /// names the runtime it writes, and removals of other runtimes run beside it:
 /// a download can take many minutes and only ever writes its own target.
 /// Every other runtime operation stays exclusive, of installs and removals
-/// alike, and a removal in progress still keeps models from starting.
+/// alike. Model loads are kept off only the runtimes being written or removed.
 #[derive(Debug, Default)]
 pub(crate) struct RuntimeWork {
     inner: Mutex<RuntimeWorkInner>,
@@ -204,6 +244,10 @@ pub(crate) struct RuntimeWorkInner {
     /// runtime it writes, or `None` when it creates a runtime under a fresh
     /// id that no removal can name.
     pub(crate) installing: Option<Option<String>>,
+    /// The runtimes the work holding `runtime_busy` writes in place, which no
+    /// model may start from meanwhile. `None` when it writes none a model could
+    /// be using (an export, a runtime created under a fresh id, a registration).
+    pub(crate) writing: Option<RuntimeScope>,
     /// Keys of the runtimes being removed.
     pub(crate) removing: Vec<String>,
 }
@@ -245,8 +289,20 @@ impl AppState {
         })
     }
 
-    /// A runtime is being installed, changed or removed, so nothing may start
-    /// a model or measurement on the runtime files now.
+    /// Whether runtime work now writes or removes a runtime in `scope`, so a
+    /// model reading it must not start. Runtime work registers what it writes
+    /// before checking which models use it, and loads register their request
+    /// before checking here, so of the two that overlap one always refuses.
+    pub(crate) fn runtime_write_conflicts(&self, scope: &RuntimeScope) -> bool {
+        let work = self.runtime_work.lock();
+        work.writing
+            .as_ref()
+            .is_some_and(|writing| writing.overlaps(scope))
+            || work.removing.iter().any(|key| scope.contains(key))
+    }
+
+    /// Any runtime is being installed, changed or removed. A measurement waits
+    /// for all runtime work, since a concurrent install would skew its timing.
     pub(crate) fn runtime_changing(&self) -> bool {
         self.runtime_busy.load(std::sync::atomic::Ordering::Acquire)
             || !self.runtime_work.lock().removing.is_empty()

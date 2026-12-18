@@ -21,7 +21,7 @@ import type { AppStore } from "@/shared/state/store";
 import { getTaskSnapshot, subscribeTasks, updateTask } from "@/shared/state/taskRegistry";
 import { useModelSettings } from "@/shared/state/modelSettingsContext";
 import { loadedModelsCopy } from '../copy/loadedModelsCopy';
-import { loadSession } from "../lib/sessionLoad";
+import { currentSessionLoad, loadSession } from "../lib/sessionLoad";
 import { sameData } from './useExecutionStore';
 /** One delivery from the library's shared detailed session subscription. */
 import type { SessionPoll } from "../components/LoadedModels";
@@ -31,6 +31,21 @@ type PendingNavigation =
   | { kind: "new" }
   | { kind: "close" };
 const EMPTY_DEFINITIONS: api.SessionDefinition[] = [];
+const SESSION_LOAD_TASK = "session-load-";
+// Ids of session loads being cancelled, as one string so the snapshot stays
+// equal across unrelated task updates such as download progress.
+function cancellingLoadsSnapshot(): string {
+  return getTaskSnapshot()
+    .filter(task => task.state === "cancelling" && task.id.startsWith(SESSION_LOAD_TASK))
+    .map(task => task.id.slice(SESSION_LOAD_TASK.length))
+    .join("\0");
+}
+function withMember(current: ReadonlySet<string>, id: string, member: boolean): ReadonlySet<string> {
+  if (current.has(id) === member) return current;
+  const next = new Set(current);
+  if (member) next.add(id); else next.delete(id);
+  return next;
+}
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -79,11 +94,14 @@ export function useLoadedModelsController({ store, poll, refresh }: LoadedModels
   const [selectedId, setSelectedId] = useState(DEFAULT_SESSION_ID);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [editing, setEditing] = useState<api.SessionDefinition | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const [loadingId, setLoadingId] = useState<string | null>(null);
-  const loadCancelling = useSyncExternalStore(subscribeTasks,
-    () => loadingId !== null && getTaskSnapshot().some(task => task.id === `session-load-${loadingId}` && task.state === 'cancelling'),
-    () => false);
+  // Sessions are independent: a stop, unload, removal or load marks only its
+  // own session, so other sessions stay controllable while it runs.
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [loadingIds, setLoadingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const cancellingKey = useSyncExternalStore(subscribeTasks, cancellingLoadsSnapshot, () => "");
+  const cancellingIds = useMemo(() => new Set(cancellingKey ? cancellingKey.split("\0") : []), [cancellingKey]);
+  const setBusy = useCallback((id: string, busy: boolean) => setBusyIds(current => withMember(current, id, busy)), []);
+  const setLoading = useCallback((id: string, loading: boolean) => setLoadingIds(current => withMember(current, id, loading)), []);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [pendingNavigation, setPendingNavigation] = useState<PendingNavigation | null>(null);
@@ -92,7 +110,6 @@ export function useLoadedModelsController({ store, poll, refresh }: LoadedModels
   currentEdit.current = { selectedId, editing };
   const currentSelection = useRef(selectedId);
   currentSelection.current = selectedId;
-  const currentLoad = useRef<object | null>(null);
   const saving = useRef(false);
   const legacyState = store.status.state;
   const legacyUrl = store.status.url;
@@ -225,9 +242,9 @@ export function useLoadedModelsController({ store, poll, refresh }: LoadedModels
     addDefinition();
   };
 
-  const load = (definition: api.SessionDefinition) => loadSession(definition, { store, cfg, t, editing, hasUnsavedChanges, currentEdit, currentSelection, currentLoad, setBusyId, setLoadingId, setFailure, updateStatus, setEditing, refresh });
+  const load = (definition: api.SessionDefinition) => loadSession(definition, { store, cfg, t, editing, hasUnsavedChanges, currentEdit, currentSelection, setLoading, setFailure, updateStatus, setEditing, refresh });
   const stop = async (id: string, unload = false) => {
-    setBusyId(id);
+    setBusy(id, true);
     setFailure(null);
     try {
       cancelSessionActivity(id);
@@ -238,21 +255,21 @@ export function useLoadedModelsController({ store, poll, refresh }: LoadedModels
     } catch (error) {
       setFailure(errorText(error));
     } finally {
-      setBusyId(null);
+      setBusy(id, false);
       await refresh();
     }
   };
 
   const cancelLoad = async (id: string) => {
-    const loadOperation = currentLoad.current;
-    updateTask(`session-load-${id}`, { state: "cancelling", phase: t("ui.taskCancelling") });
+    const loadOperation = currentSessionLoad(id);
+    updateTask(`${SESSION_LOAD_TASK}${id}`, { state: "cancelling", phase: t("ui.taskCancelling") });
     updateStatus(id, current => current ? { ...current, state: "stopping" } : current);
     try {
       await api.sessionStop(id);
-      if (currentLoad.current !== loadOperation) return;
+      if (currentSessionLoad(id) !== loadOperation) return;
       notifySessionStatusChanged();
     } catch (error) {
-      if (currentLoad.current === loadOperation) setFailure(errorText(error));
+      if (currentSessionLoad(id) === loadOperation) setFailure(errorText(error));
     }
   };
 
@@ -262,7 +279,7 @@ export function useLoadedModelsController({ store, poll, refresh }: LoadedModels
       setFailure(t("ui.sessionActiveResponseRemove"));
       return;
     }
-    setBusyId(definition.id);
+    setBusy(definition.id, true);
     setFailure(null);
     try {
       if (hasPendingSessionActivityRelease(definition.id)) await waitSessionActivityRelease(definition.id);
@@ -285,7 +302,7 @@ export function useLoadedModelsController({ store, poll, refresh }: LoadedModels
     } catch (error) {
       setFailure(errorText(error));
     } finally {
-      setBusyId(null);
+      setBusy(definition.id, false);
       await refresh();
     }
   };
@@ -335,7 +352,8 @@ export function useLoadedModelsController({ store, poll, refresh }: LoadedModels
   const rowFor = (definition: api.SessionDefinition) => {
     const status = statuses[definition.id] ?? (definition.id === DEFAULT_SESSION_ID ? fallbackDefaultStatus() : undefined);
     const polledState = status?.state ?? "stopped";
-    const state = loadingId === definition.id && (polledState === 'stopped' || loadCancelling && polledState === 'starting')
+    const loadCancelling = cancellingIds.has(definition.id);
+    const state = loadingIds.has(definition.id) && (polledState === 'stopped' || loadCancelling && polledState === 'starting')
       ? loadCancelling ? 'stopping' : 'starting' : polledState;
     const rowDefinition = selectedId === definition.id && currentDefinition ? currentDefinition : definition;
     const live = state === "running" || state === "starting" || state === "stopping";
@@ -353,6 +371,8 @@ export function useLoadedModelsController({ store, poll, refresh }: LoadedModels
     }
     setPendingDelete(definition);
   };
-  const controlsDisabled = busyId !== null || savingId !== null || store.busy;
-  return { allDefinitions, t, locale, copy, cfg, definitions, selectedId, setSelectedId, detailsOpen, setDetailsOpen, editing, setEditing, busyId, loadingId, failure, setFailure, pendingNavigation, setPendingNavigation, pendingDelete, setPendingDelete, definitionsById, performSelection, selectDefinition, saveDefinition, addDefinition, requestNewDefinition, load, stop, cancelLoad, remove, requestRemove, updateEditing, currentDefinition, closeDetails, openSettings, rowFor, controlsDisabled, modelSettings };
+  // Only an operation on the same session disables its controls; the default
+  // slot and other named sessions loading, stopping or saving do not.
+  const sessionBusy = (id: string) => busyIds.has(id) || loadingIds.has(id) || savingId === id;
+  return { allDefinitions, t, locale, copy, cfg, definitions, selectedId, setSelectedId, detailsOpen, setDetailsOpen, editing, setEditing, busyIds, loadingIds, failure, setFailure, pendingNavigation, setPendingNavigation, pendingDelete, setPendingDelete, definitionsById, performSelection, selectDefinition, saveDefinition, addDefinition, requestNewDefinition, load, stop, cancelLoad, remove, requestRemove, updateEditing, currentDefinition, closeDetails, openSettings, rowFor, sessionBusy, modelSettings };
 }

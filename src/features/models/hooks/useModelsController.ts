@@ -170,14 +170,16 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
   for (const model of models ?? []) {
     modelsByKey.set(modelPathIdentity(model.path), model);
   }
+  // A model loading or unloading elsewhere does not hold back another model's
+  // update or deletion: only a session using these files does (`modelInUse`).
   const isUpdatePathBlocked = (path: string) => {
-    if (store.busy || scanning || folderAction !== 'idle' || !sessionsReady) return true;
+    if (scanning || folderAction !== 'idle' || !sessionsReady) return true;
     const matched = modelsByKey.get(modelPathIdentity(path));
     return matched ? !!modelInUse(matched) : !!pathInUse(path);
   };
   const modelUpdates = useModelUpdates({ active, directory: dir, catalog: updateCatalog, isBlocked: isUpdatePathBlocked });
   const updateBlockedFor = (model: api.GgufModel) =>
-    store.busy || scanning || folderAction !== 'idle' || !sessionsReady || !!modelInUse(model) || modelUpdates.isUpdating(model.path);
+    scanning || folderAction !== 'idle' || !sessionsReady || !!modelInUse(model) || modelUpdates.isUpdating(model.path);
 
   useEffect(() => {
     if (!active) setOwnSessionsReady(false);

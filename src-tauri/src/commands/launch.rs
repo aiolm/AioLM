@@ -31,15 +31,13 @@ async fn run_launch_preflight(
     if state.exiting.load(Ordering::Acquire) || job.cancel.load(Ordering::Acquire) {
         return Err(AppError::cancelled("server start cancelled"));
     }
-    super::server::ensure_not_updating(state, &cfg)?;
+    super::server::ensure_model_files_available(state, &cfg)?;
     let target = session_id.map(|id| match id.trim() {
         "" => crate::session::DEFAULT_SESSION_ID.to_string(),
         trimmed => trimmed.to_string(),
     });
-    let launch = crate::session::PendingLaunch::new(
-        &cfg.active_model,
-        has_operation_id.then_some(op_id.as_str()),
-    );
+    let launch =
+        crate::session::PendingLaunch::for_config(&cfg, has_operation_id.then_some(op_id.as_str()));
     let _preflight = target
         .as_deref()
         .map(|id| {
@@ -50,7 +48,7 @@ async fn run_launch_preflight(
         .transpose()?;
     // Re-check after registering the pending launch so a concurrent update that
     // started before registration cannot race validation or handoff.
-    super::server::ensure_not_updating(state, &cfg)?;
+    super::server::ensure_model_files_available(state, &cfg)?;
     let result = validate_launch_detailed(&mut cfg, Some(&job.cancel), false).await;
     // A cancellation racing a successful probe must not publish settings for
     // the caller to save or use to replace a running model.
@@ -69,7 +67,8 @@ async fn run_launch_preflight(
                     id,
                     crate::session::PendingLaunch {
                         expires_at: Some(completed_at + crate::launch_jobs::PREFLIGHT_HANDOFF_TTL),
-                        ..launch
+                        // The validated settings are what the start will read.
+                        ..crate::session::PendingLaunch::for_config(&cfg, Some(op_id.as_str()))
                     },
                 )
             })

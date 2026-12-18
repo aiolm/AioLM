@@ -245,13 +245,15 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
       }
       const list = api.normalizeSessionList(await api.sessionList());
       const status = id === 'default' ? await api.serverStatus() : list.find(item => item.id === id);
-      // Only a launch has to wait for the server to settle: two overlapping
-      // transitions race over the same process. Saving is configuration on
-      // disk, so it stays available while a model loads into VRAM or shuts
-      // down — which is the whole point of not blocking those windows.
-      if (intent === 'start' && (latest.current.busy
+      // Only a launch has to wait for its own target to settle: two overlapping
+      // transitions race over the same process. Other sessions loading or
+      // unloading are independent, and runtime work that writes the runtime
+      // this launch uses is refused by the backend with a typed busy error.
+      // A benchmark run is an exclusive measurement, so it still blocks launches.
+      // Saving is configuration on disk, so it stays available meanwhile.
+      if (intent === 'start' && ((id === 'default' && latest.current.busy)
         || (status && ['starting', 'stopping'].includes(status.state))
-        || getTaskSnapshot().some(task => ['runtime', 'benchmark'].includes(task.kind) && ['running', 'cancelling'].includes(task.state)))) throw new Error(copy.busy);
+        || getTaskSnapshot().some(task => task.kind === 'benchmark' && ['running', 'cancelling'].includes(task.state)))) throw new Error(copy.busy);
       const existing = target.kind === 'session' ? current.sessions?.find(item => item.id === id) : undefined;
       const definition = existing ?? editor.request.definition;
       if (target.kind === 'session' && (!definition || (editor.existingSession && !existing))) throw new Error(copy.missing);

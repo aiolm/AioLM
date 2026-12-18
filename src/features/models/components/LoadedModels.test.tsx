@@ -56,9 +56,9 @@ function Panel({ store }: { store: AppStore }) {
   const refresh = useSessionPolling({ active: true, details: true, onData: sessions => setPoll({ sessions }), onError: error => setPoll(previous => ({ sessions: previous.sessions, error })) });
   return <LoadedModels store={store} poll={poll} refresh={refresh} />;
 }
-function renderPanel(config = cfg, status: api.ServerStatus = { state: "stopped" }) {
+function renderPanel(config = cfg, status: api.ServerStatus = { state: "stopped" }, busy = false) {
   const current = structuredClone(config);
-  const store = { cfg: current, getConfig: vi.fn(() => current), status, busy: false,
+  const store = { cfg: current, getConfig: vi.fn(() => current), status, busy,
     updateConfig: vi.fn(async (patch: Parameters<AppStore['updateConfig']>[0]) => Object.assign(current, typeof patch === 'function' ? patch(current) : patch)), start: vi.fn(), stop: vi.fn(), refreshStatus: vi.fn(),
   } as unknown as AppStore;
   render(<I18nProvider initialLocale="en"><Panel store={store} /></I18nProvider>);
@@ -205,6 +205,26 @@ describe("loaded model and saved session controls", () => {
     expect(request.config?.active_model).toBe(cfg.active_model);
     expect(store.updateConfig).not.toHaveBeenCalled();
   });
+  it("keeps every other session controllable while one loads and while the default slot starts", async () => {
+    mocked.isNativeRuntimeAvailable.mockReturnValue(true);
+    mocked.sessionList.mockResolvedValue([{ id: "other", name: "Other session", state: "running", model: "models/other.gguf" }]);
+    mocked.sessionStart.mockImplementation(() => new Promise(() => undefined));
+    mocked.sessionStop.mockResolvedValue(undefined);
+    renderPanel({ ...cfg, sessions: [definition, otherDefinition] }, { state: "starting" }, true);
+    const other = await waitFor(() => {
+      const row = savedRow("Other session");
+      expect(row.getByRole("button", { name: "Stop session" })).toBeEnabled();
+      return row;
+    });
+    fireEvent.click(savedRow().getByRole("button", { name: "Load session" }));
+    await waitFor(() => expect(mocked.sessionStart).toHaveBeenCalledWith("work", expect.anything()));
+    // The loading session offers only its own cancellation.
+    expect(savedRow().getByRole("button", { name: "Cancel" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "New session" })).toBeEnabled();
+    fireEvent.click(other.getByRole("button", { name: "Stop session" }));
+    await waitFor(() => expect(mocked.sessionStop).toHaveBeenCalledExactlyOnceWith("other"));
+  });
+
   it("loads a session directly with its own settings beside other sessions", async () => {
     renderPanel();
     fireEvent.click(savedRow().getByRole("button", { name: "Load session" }));

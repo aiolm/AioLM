@@ -8,7 +8,6 @@ import { useI18n } from "@/shared/i18n/i18n";
 import { formatRuntimeError } from "@/shared/runtime/runtimeErrorText";
 import { isServerBusy } from "@/shared/runtime/serverLifecycle";
 import { useSessionPolling } from "@/shared/hooks/useSessionPolling";
-import { useSessionTransitionInProgress } from "@/shared/state/sessionTransitions";
 import { useFlashMessage } from "@/shared/hooks/useFlashMessage";
 import { isDownloadCenterTask, useTasks } from "@/shared/state/taskRegistry";
 import { subscribeRuntimeProgress } from "@/shared/state/runtimeProgressTask";
@@ -47,22 +46,22 @@ export function useRuntimesController(store: AppStore, active: boolean, native =
   const [showAll, setShowAll] = useState(readShowAll);
   const refreshGeneration = useRef(0);
   const prBackendTouched = useRef(false);
-  const [sessionsInUse, setSessionsInUse] = useState<api.SessionSummary[]>([]);
-  const transitionInProgress = useSessionTransitionInProgress();
-  useSessionPolling({ active, onData: sessions => setSessionsInUse(sessions.filter(session => isServerBusy(session.state))) });
-  // Pull request builds, bundle transfers and engine environments still wait
-  // for every model, default and named, including starting/stopping ones.
-  const serverRunning = isServerBusy(store.status.state) || sessionsInUse.length > 0 || transitionInProgress;
-  // Installing or removing a llama.cpp build touches only that build, so a
-  // loaded model holds back only the build it runs from. A load or unload in
-  // progress holds the native operation lock, which refuses every change.
-  const modelTransition = store.status.state === "starting" || store.status.state === "stopping"
-    || sessionsInUse.some(session => session.state !== "running") || transitionInProgress;
-  const modelHold = (backend: string, build: string): string | null => modelTransition
-    ? t("ui.waitModelTransitionForRuntime")
-    : sessionsInUse.some(session => session.runtime && sameRuntimeBuild(session.runtime, backend, build))
-      ? t("ui.runtimeInUse")
-      : null;
+  // Sessions, default included, report the runtime they run or will run from
+  // while running, starting and stopping. A model holds back only the runtime
+  // it uses; models elsewhere never lock installs, transfers or registration.
+  const [liveSessions, setLiveSessions] = useState<api.SessionSummary[]>([]);
+  useSessionPolling({ active, onData: sessions => setLiveSessions(sessions.filter(session => isServerBusy(session.state))) });
+  const usesRuntime = (match: (session: api.SessionSummary) => boolean) => liveSessions.some(session => match(session)
+    // A load that names no runtime yet may still resolve to any of them.
+    || (session.state === "starting" && !session.runtime && !session.provider_runtime));
+  /** Why a model keeps this llama.cpp build from being installed over or removed now, if one does. */
+  const modelHold = (backend: string, build: string): string | null =>
+    usesRuntime(session => !!session.runtime && sameRuntimeBuild(session.runtime, backend, build)) ? t("ui.runtimeInUse") : null;
+  // A bundle names its build only inside the archive, so importing one waits
+  // for every model that runs from a llama.cpp build.
+  const importHold = usesRuntime(session => !!session.runtime) ? t("ui.runtimeBundleImportInUse") : null;
+  const providerRuntimeInUse = (provider: string, runtimeId: string) =>
+    usesRuntime(session => session.provider_runtime?.provider === provider && session.provider_runtime.runtime_id === runtimeId);
   const tasks = useTasks();
   const ownedRuntimeBusy = bundleBusy || prBusy || rows.some((row) => row.busy);
   const runtimeBusy = ownedRuntimeBusy
@@ -219,11 +218,11 @@ export function useRuntimesController(store: AppStore, active: boolean, native =
     }
   };
 
-  const commonDeps = { locale, flashT, setFailure, serverRunning, modelHold };
+  const commonDeps = { locale, flashT, setFailure, modelHold };
   const installedVersion = (backend: string, build: string) =>
     rows.find((row) => row.backend === backend)?.installed.find((item) => item.build === build)?.version;
   const exportRuntime = (backend: string, build: string) => runExportRuntime(backend, build, runtimeBusy, setBundleBusy, setBundleProgress, commonDeps, installedVersion(backend, build));
-  const importRuntime = () => runImportRuntime(runtimeBusy, setBundleBusy, setBundleProgress, refresh, commonDeps);
+  const importRuntime = () => runImportRuntime(runtimeBusy, importHold, setBundleBusy, setBundleProgress, refresh, commonDeps);
   const install = (backend: string) => runInstall(backend, rows, setRows, refresh, prBusy, bundleBusy, commonDeps);
   const reviewPullRequest = () => runReviewPullRequest(prSource, prBackend, rows, prBusy, bundleBusy, prReviewBusy, setPrReviewBusy, setPrPreview, commonDeps);
 
@@ -296,7 +295,7 @@ export function useRuntimesController(store: AppStore, active: boolean, native =
     prBackend, setPrBackend, prBackendTouched,
     prSource, setPrSource, prBusy, bundleBusy, bundleProgress, activePrBackend, prReviewBusy,
     prPreview, setPrPreview, pendingUninstall, setPendingUninstall, uninstallBusy, cancelBusy,
-    device, showAll, toggleShowAll, serverRunning, modelHold, sessionsInUse, runtimeBusy, ownedRuntimeBusy, exclusiveRuntimeBusy, removalBlocked,
+    device, showAll, toggleShowAll, modelHold, importHold, providerRuntimeInUse, runtimeBusy, ownedRuntimeBusy, exclusiveRuntimeBusy, removalBlocked,
     hasFailedRuntimeDownload, activeDownloadSpeedBps,
     refresh,
     cancelInstall, exportRuntime, importRuntime, install,

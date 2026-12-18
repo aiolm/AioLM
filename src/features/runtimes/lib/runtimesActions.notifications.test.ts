@@ -17,7 +17,7 @@ vi.mock("@/shared/api/index", () => ({
 }));
 vi.mock("@/shared/lib/notifications", () => ({ notifyCompletion: vi.fn(async () => undefined) }));
 
-const deps = { locale: "en" as const, flashT: vi.fn(), setFailure: vi.fn(), serverRunning: false, modelHold: () => null };
+const deps = { locale: "en" as const, flashT: vi.fn(), setFailure: vi.fn(), modelHold: () => null };
 const refresh = vi.fn(async () => undefined);
 
 beforeAll(async () => {
@@ -41,7 +41,7 @@ describe("runtime completion notifications", () => {
     const rows = [{ backend: "cpu", latest: { build: "b1" } }] as unknown as BackendRow[];
     await runInstall("cpu", rows, vi.fn(), refresh, false, false, deps);
     await runExportRuntime("cpu", "b1", false, vi.fn(), vi.fn(), deps);
-    await runImportRuntime(false, vi.fn(), vi.fn(), refresh, deps);
+    await runImportRuntime(false, null, vi.fn(), vi.fn(), refresh, deps);
     expect(notifyCompletion).not.toHaveBeenCalled();
   });
 });
@@ -54,7 +54,7 @@ describe("native runtime cancellation kinds", () => {
     { name: "export", reject: (cause: Error) => vi.mocked(api.rtExport).mockRejectedValueOnce(cause),
       run: () => runExportRuntime("cpu", "b1", false, vi.fn(), vi.fn(), deps) },
     { name: "import", reject: (cause: Error) => vi.mocked(api.rtImport).mockRejectedValueOnce(cause),
-      run: () => runImportRuntime(false, vi.fn(), vi.fn(), refresh, deps) },
+      run: () => runImportRuntime(false, null, vi.fn(), vi.fn(), refresh, deps) },
     { name: "PR build", reject: (cause: Error) => vi.mocked(api.rtInstallPr).mockRejectedValueOnce(cause),
       run: () => runInstallPullRequest({
         pending: { backend: "cpu", source: "123", preview: { commit: "a".repeat(40) } as api.PullRequestPreview },

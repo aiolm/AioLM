@@ -305,3 +305,23 @@ describe('selected Safetensors model bundles', () => {
     expect(store.updateConfig).not.toHaveBeenCalled();
   });
 });
+
+describe('downloads beside a model load', () => {
+  it.each(['starting', 'stopping'] as const)('downloads GGUF files, selected bundles and whole folders while the default model is %s', async state => {
+    // Downloads stage bytes outside any model in use, so a model loading or
+    // unloading elsewhere never holds them back.
+    const store = createTestStore({ active_model: 'models/current.gguf', active_provider: 'llama.cpp' });
+    store.busy = true;
+    store.status = { state, model: 'models/current.gguf' };
+    vi.mocked(api.hfDownloadModel).mockImplementation(() => new Promise(() => undefined));
+    vi.mocked(api.hfDownloadSnapshot).mockImplementation(() => new Promise(() => undefined));
+    render(<I18nProvider initialLocale="en"><DiscoverPanel store={store} /></I18nProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: /example\/variants/ }));
+    await clickDownload('Download: model.gguf');
+    await waitFor(() => expect(api.hfDownloadModel).toHaveBeenCalledOnce());
+    await clickDownload('Download: variants · 8bit/model.safetensors');
+    await waitFor(() => expect(api.hfDownloadSnapshot).toHaveBeenCalledOnce());
+    await clickDownload('Download complete model folder');
+    await waitFor(() => expect(api.hfDownloadSnapshot).toHaveBeenCalledTimes(2));
+  });
+});

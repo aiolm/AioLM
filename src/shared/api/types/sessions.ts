@@ -49,9 +49,12 @@ export interface SessionStatus {
   error?: string;
   gpu?: GpuPlacement;
   execution?: Partial<ExecutionSettings>;
-  /** The llama.cpp build the model process runs from, once its launch settings
-   * are known; absent for other engines. */
+  /** The llama.cpp build the model process runs from, or will run from while it
+   * is starting (read from its load request); absent for other engines. */
   runtime?: { backend: string; build: string };
+  /** The same for a model on another engine: the provider runtime it runs or
+   * will run from. Neither field is set only for a load that names no runtime. */
+  provider_runtime?: { provider: string; runtime_id: string };
 }
 
 export interface SessionListResult {

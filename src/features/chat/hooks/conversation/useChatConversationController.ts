@@ -306,11 +306,14 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   const generates = selectedStatus.engine?.tasks?.includes('generate') ?? true;
   // A session that serves only other tasks (embeddings, transcription) is explained by those tasks, not as a missing chat template.
   const chatUnavailable = !serverOn ? null : !generates ? chatTaskCopy(locale, selectedStatus.engine?.tasks ?? []) : !chatSupported ? chatTemplateCopy[locale] : null;
+  // The store's busy flag is the default slot's own start or stop; a named
+  // session answers and loads independently of it.
+  const defaultSlotBusy = selectedSessionId === 'default' && store.busy;
   // Whether this conversation can start a turn now, whether or not it is on screen.
-  const turnReady = serverOn && chatSupported && !startingSession && !clearingWorkspace && generates && !!apiKey && !!model && phase === 'idle' && !pendingToolCall && !toolCheckpoint && !aborting && !store.busy;
+  const turnReady = serverOn && chatSupported && !startingSession && !clearingWorkspace && generates && !!apiKey && !!model && phase === 'idle' && !pendingToolCall && !toolCheckpoint && !aborting && !defaultSlotBusy;
   const composerReady = !incompatibleMedia && attachmentStatus !== 'reading' && (!!input.trim() || attachments.length > 0 || documents.length > 0);
   const canSend = visible && turnReady && composerReady;
-  const loadingModel = !serverOn && selectedStatus.state !== 'failed' && selectedStatus.state !== 'crashed' && (selectedStatus.state === 'starting' || store.busy || startingSession);
+  const loadingModel = !serverOn && selectedStatus.state !== 'failed' && selectedStatus.state !== 'crashed' && (selectedStatus.state === 'starting' || defaultSlotBusy || startingSession);
   // No model is loaded and none is on its way, so nothing would ever start the queue.
   const modelUnavailable = !serverOn && !loadingModel;
   // A message can wait for a reply, an approval or a model load, but not for a
@@ -324,7 +327,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   const undo = useChatUndo({
     threadId: thread.id, msgs, setMsgs, canUndo: canEditMessages && !hasQueued && !writeBackPending, locale, notify: showComposerNotice,
   });
-  const canRegenerate = visible && serverOn && chatSupported && !startingSession && !clearingWorkspace && generates && !!apiKey && !!model && phase === 'idle' && !pendingToolCall && !toolCheckpoint && !toolCallInProgress && !aborting && !store.busy;
+  const canRegenerate = visible && serverOn && chatSupported && !startingSession && !clearingWorkspace && generates && !!apiKey && !!model && phase === 'idle' && !pendingToolCall && !toolCheckpoint && !toolCallInProgress && !aborting && !defaultSlotBusy;
   const disabled = !serverOn || !model || !apiKey;
   const { isDragOver } = useNativeAttachmentDrop({ targetRef: composerDropRef, active: shown,
     enabled: shown && phase === 'idle' && pendingToolCall === null && toolCheckpoint === null && attachmentStatus !== 'reading',

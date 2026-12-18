@@ -49,8 +49,7 @@ interface CommonDeps {
   locale: Locale;
   flashT: (message: string) => void;
   setFailure: (message: string | null) => void;
-  serverRunning: boolean;
-  /** Why a loaded model keeps `build` from being installed over now, if it does. */
+  /** Why a model running or loading from `build` keeps it from being written now, if one does. */
   modelHold: (backend: string, build: string) => string | null;
 }
 
@@ -110,11 +109,8 @@ export async function runExportRuntime(
   deps: CommonDeps,
   version?: api.RuntimeVersion,
 ): Promise<void> {
+  // Exporting only reads the build, so models running from it do not hold it.
   if (runtimeBusy) return;
-  if (deps.serverRunning) {
-    deps.flashT(translate(deps.locale, "ui.stopBeforeRuntime"));
-    return;
-  }
   const owner = beginRuntimeTask(translate(deps.locale, "ui.exportRuntime"), translate(deps.locale, "ui.runtimeBundleWorking"));
   if (!owner) { deps.flashT(translate(deps.locale, "ui.runtimeOperationInProgress")); return; }
   deps.setFailure(null);
@@ -145,14 +141,16 @@ export async function runExportRuntime(
 /** Imports a portable runtime archive picked by the user. */
 export async function runImportRuntime(
   runtimeBusy: boolean,
+  /** Why models keep an archive's unknown build from being written now, if they do. */
+  modelHold: string | null,
   setBundleBusy: (value: boolean) => void,
   setBundleProgress: (value: api.DownloadProgress | null) => void,
   refresh: (force?: boolean) => Promise<void>,
   deps: CommonDeps,
 ): Promise<void> {
   if (runtimeBusy) return;
-  if (deps.serverRunning) {
-    deps.flashT(translate(deps.locale, "ui.stopBeforeRuntime"));
+  if (modelHold) {
+    deps.flashT(modelHold);
     return;
   }
   const owner = beginRuntimeTask(translate(deps.locale, "ui.importRuntimeBundle"), translate(deps.locale, "ui.runtimeBundleWorking"));
@@ -207,10 +205,7 @@ export async function runReviewPullRequest(
     deps.setFailure(translate(deps.locale, "ui.prBackendBlocked", { backend: backendDisplayName(deps.locale, backend) }));
     return;
   }
-  if (deps.serverRunning) {
-    deps.flashT(translate(deps.locale, "ui.stopBeforeRuntime"));
-    return;
-  }
+  // Reviewing only reads the pull request; the build it writes is checked on confirmation.
   if (prBusy || bundleBusy || prReviewBusy || rows.some((row) => row.busy)) return;
   deps.setFailure(null);
   setPrReviewBusy(true);
@@ -253,14 +248,17 @@ export async function runInstallPullRequest(state: PrInstallState, deps: CommonD
     deps.setFailure(translate(deps.locale, "ui.prBackendBlocked", { backend: backendLabel }));
     return;
   }
-  if (deps.serverRunning) {
+  const prNumber = preview.pull_request ?? source.replace(/^#/, "");
+  // The build directory of a pull request is `pr<N>`, as the backend names it.
+  const build = `pr${prNumber}`;
+  const hold = deps.modelHold(backend, build);
+  if (hold) {
     state.setPrPreview(null);
-    deps.flashT(translate(deps.locale, "ui.stopBeforeRuntime"));
+    deps.flashT(hold);
     return;
   }
-  const prNumber = preview.pull_request ?? source.replace(/^#/, "");
   const prLabel = translate(deps.locale, "ui.runtimePrBuild", { pr: prNumber });
-  const owner = beginRuntimeTask(`llama.cpp · ${prLabel} · ${backendLabel}`, "resolving", true, { backend, build: `pr${prNumber}` });
+  const owner = beginRuntimeTask(`llama.cpp · ${prLabel} · ${backendLabel}`, "resolving", true, { backend, build });
   if (!owner) {
     state.setPrPreview(null);
     deps.flashT(translate(deps.locale, "ui.runtimeOperationInProgress"));

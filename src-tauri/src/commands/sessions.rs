@@ -1,6 +1,6 @@
 //! Named model session IPC.
 use super::server::{
-    acquire_launch_operation, ensure_no_active_requests, ensure_not_updating,
+    acquire_launch_operation, ensure_model_files_available, ensure_no_active_requests,
     prepare_launch_for_operation, start_on_target, stop_session_by_id,
 };
 use crate::error::AppError;
@@ -44,7 +44,7 @@ pub(super) async fn run_session_start(
     // queue wait and validation.
     let pending = state.sessions.begin_pending_launch(
         &id,
-        session::PendingLaunch::new(&cfg.active_model, operation_id.as_deref()),
+        session::PendingLaunch::for_config(&cfg, operation_id.as_deref()),
     )?;
     let launch_cancel = pending.cancel_flag();
     let serving = operation_id
@@ -54,7 +54,7 @@ pub(super) async fn run_session_start(
     if launch_cancel.load(Ordering::Acquire) {
         return Err(AppError::cancelled("server start cancelled"));
     }
-    ensure_not_updating(state, &cfg)?;
+    ensure_model_files_available(state, &cfg)?;
     ensure_no_active_requests(state, &id)?;
     let name = Some(crate::model_names::resolve_display_name(
         cfg.active_model.trim(),
@@ -72,7 +72,8 @@ pub(super) async fn run_session_start(
             .map(crate::launch_jobs::ServingLaunch::operation_id),
     )
     .await?;
-    ensure_not_updating(state, &prepared.cfg)?;
+    pending.set_config(&prepared.cfg);
+    ensure_model_files_available(state, &prepared.cfg)?;
     ensure_no_active_requests(state, &id)?;
     if launch_cancel.load(Ordering::Acquire) {
         return Err(AppError::cancelled("server start cancelled"));
@@ -229,6 +230,10 @@ fn collect_sessions<T: session::PendingLaunchView>(
         let (_, launch) = pending.remove(index);
         if session::shows_pending_launch(*lifecycle) {
             status.show_pending_launch(&launch);
+        } else if *lifecycle == server::Lifecycle::Starting {
+            // A process still starting has no launch settings of its own yet;
+            // its request names the runtime it is reading.
+            status.show_launch_runtime(&launch);
         }
     }
     let mut statuses: Vec<T> = out.into_iter().map(|(_, status, _)| status).collect();
@@ -280,7 +285,7 @@ mod tests {
     #[tokio::test]
     async fn a_new_session_is_listed_as_starting_from_the_moment_its_load_is_accepted() {
         let state = AppState::default();
-        let gate = state.operation.lock().await;
+        let gate = state.launches.lock().await;
         let cfg = config::AppConfig {
             active_model: "models/queued.gguf".into(),
             ..Default::default()

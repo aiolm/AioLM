@@ -14,7 +14,7 @@ import { ModelSettingsProvider, useModelSettings, type ModelSettingsContext, typ
 import { applySettingsProfile, captureProfile, defaultSettingsProfile, deleteSettingsProfile, emptyProfileLibrary, ensureProfileLibrary, materializeProfileApplication, profileSettingsSnapshot, profileTargetKey, setDefaultSettingsProfile } from '@/shared/config/profiles/settingsProfiles';
 import { profileLibraryConfigPatch, requestProfileFromApplication, SettingsDeliveryError, type ProfileCommitResult, type ProfileEditorResult } from '@/shared/config/profiles/profileEditor';
 import { createConfigSaveQueue } from '@/shared/state/configSaveQueue';
-import { getTaskSnapshot, removeTask } from '@/shared/state/taskRegistry';
+import { getTaskSnapshot, registerTask, removeTask } from '@/shared/state/taskRegistry';
 import { lastModelLaunchRequest, readLastModelLaunch } from '@/shared/state/lastModelLaunch';
 import TaskStrip from '@/shared/components/tasks/TaskStrip';
 
@@ -953,6 +953,33 @@ describe('model launch preparation', () => {
     // what made the dialog useless for the length of a VRAM load.
     await act(async () => { await apply(dialog, { ...dialog.initialConfig, temperature: 0.2 }, 'save'); });
     expect(store.cfg?.temperature).toBe(0.2);
+  });
+
+  it('starts a named session while the default slot loads and unrelated runtime work runs', async () => {
+    const store = createTestStore({ sessions: [namedSession()] });
+    store.busy = true; store.status = { state: 'starting', model: store.cfg!.active_model };
+    mocks.serverStatus.mockResolvedValue({ state: 'starting' });
+    registerTask({ id: 'runtime-other', kind: 'runtime', label: 'Install engine', interruptible: true });
+    const dialog = await open(store, { target: { kind: 'session', sessionId: 'work' } });
+    await act(async () => { await apply(dialog, dialog.initialConfig, 'start'); });
+    await waitFor(() => expect(mocks.sessionStart).toHaveBeenCalledWith('work', expect.anything(), expect.anything()));
+    expect(store.start).not.toHaveBeenCalled();
+  });
+
+  it('defers a default launch while the default slot itself is busy', async () => {
+    const store = createTestStore();
+    store.busy = true;
+    const dialog = await open(store, { target: { kind: 'default' } });
+    await act(async () => { await expect(apply(dialog, dialog.initialConfig, 'start')).rejects.toThrow('Wait for the current model operation'); });
+    expect(store.start).not.toHaveBeenCalled();
+  });
+
+  it('refuses a named session launch while a benchmark measures', async () => {
+    const store = createTestStore({ sessions: [namedSession()] });
+    registerTask({ id: 'benchmark-run', kind: 'benchmark', label: 'Benchmark', interruptible: false });
+    const dialog = await open(store, { target: { kind: 'session', sessionId: 'work' } });
+    await act(async () => { await expect(apply(dialog, dialog.initialConfig, 'start')).rejects.toThrow('Wait for the current model operation'); });
+    expect(mocks.sessionStart).not.toHaveBeenCalled();
   });
 
   it('closes as soon as a launch is issued, leaving the load to finish on its own', async () => {

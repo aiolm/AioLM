@@ -52,8 +52,8 @@ const runtime = (overrides = {}) => ({
   ...overrides,
 });
 
-function renderPanel(resourcesInUse = false, onBusyChange?: (busy: boolean) => void, backgroundTasks = false) {
-  const panel = createElement(ProviderEnvironments, { active: true, resourcesInUse, onBusyChange });
+function renderPanel(runtimeInUse = (_provider: string, _runtimeId: string) => false, onBusyChange?: (busy: boolean) => void, backgroundTasks = false) {
+  const panel = createElement(ProviderEnvironments, { active: true, runtimeInUse, onBusyChange });
   return render(createElement(I18nProvider, {
     initialLocale: 'en',
     children: backgroundTasks ? createElement('div', null, createElement(TaskStrip), panel) : panel,
@@ -197,8 +197,8 @@ describe('provider runtime removal', () => {
     expect(screen.getByRole('button', { name: 'Remove' })).toBeDisabled();
   });
 
-  it('does not remove after approval if a model session became busy while confirmation was open', async () => {
-    const panel = (resourcesInUse: boolean) => <I18nProvider initialLocale="en"><ProviderEnvironments active resourcesInUse={resourcesInUse} /></I18nProvider>;
+  it('does not remove after approval if a model started on that runtime while confirmation was open', async () => {
+    const panel = (inUse: boolean) => <I18nProvider initialLocale="en"><ProviderEnvironments active runtimeInUse={() => inUse} /></I18nProvider>;
     const view = render(panel(false));
     fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
     view.rerender(panel(true));
@@ -210,21 +210,21 @@ describe('provider runtime removal', () => {
 });
 
 describe('provider portable import/export', () => {
-  it('explains the model-session lock before submitting runtime changes or transfers', async () => {
-    renderPanel(true);
+  it('holds back only the removal of a runtime a model uses', async () => {
+    // A model on this runtime holds back only its removal: installing,
+    // registering and transferring create or read runtimes no model uses.
+    renderPanel((provider, runtimeId) => provider === 'vllm' && runtimeId === 'portable-0-31-0-synthetic');
     const label = await screen.findByText('0.31.0 (portable-0-31-0-synthetic)');
     expect(label.closest('.provider-runtime-row__name')).toHaveTextContent('0.31.0 (portable-0-31-0-synthetic) cpu Installed by AioLM');
+    const remove = screen.getByRole('button', { name: 'Remove' });
+    expect(remove).toBeDisabled();
+    expect(remove).toHaveAttribute('title', 'Unload the model using this runtime first.');
+    fireEvent.click(remove);
+    expect(mocked.providerRemove).not.toHaveBeenCalled();
     fireEvent.click(screen.getByText('Use a Python I installed myself'));
     fireEvent.change(screen.getByRole('textbox', { name: 'Python executable path' }), { target: { value: '/synthetic/python' } });
-    const actions = ['Install vLLM 0.31.0', 'Install with this Python', 'Register existing Python environment', 'Remove', 'Export Python runtime bundle', 'Import Python runtime bundle'];
-    for (const name of actions) {
-      const button = screen.getByRole('button', { name });
-      expect(button).toBeDisabled();
-      fireEvent.click(button);
-    }
-    expect(screen.getByText('Unload all model sessions before changing or transferring runtimes.')).toBeVisible();
-    for (const command of ['providerInstall', 'providerRegister', 'providerRemove', 'providerPortableExport', 'providerPortableImport'] as const) {
-      expect(mocked[command]).not.toHaveBeenCalled();
+    for (const name of ['Install vLLM 0.31.0', 'Install with this Python', 'Register existing Python environment', 'Export Python runtime bundle', 'Import Python runtime bundle']) {
+      expect(screen.getByRole('button', { name })).toBeEnabled();
     }
   });
 
@@ -302,7 +302,7 @@ describe('provider portable import/export', () => {
     const onBusyChange = vi.fn();
     mocked.providerPortableImport.mockReturnValue(operation.promise);
     mocked.rtCancel.mockReturnValue(cancellation.promise);
-    renderPanel(false, onBusyChange);
+    renderPanel(undefined, onBusyChange);
     fireEvent.click(await importButton());
     const cancelButton = await screen.findByRole('button', { name: 'Cancel' });
     fireEvent.click(cancelButton);
@@ -390,7 +390,7 @@ describe('provider portable import/export', () => {
     const onBusyChange = vi.fn();
     mocked.providerPortableImport.mockReturnValue(operation.promise);
     mocked.rtCancel.mockRejectedValueOnce('synthetic global cancellation IPC unavailable');
-    renderPanel(false, onBusyChange, true);
+    renderPanel(undefined, onBusyChange, true);
     fireEvent.click(await importButton());
     const strip = within(screen.getByRole('complementary', { name: 'Background tasks' }));
     fireEvent.click(strip.getByRole('button', { name: 'Cancel' }));
@@ -418,7 +418,7 @@ describe('provider portable import/export', () => {
     const cancellation = deferred<void>();
     mocked.providerPortableImport.mockReturnValueOnce(firstOperation.promise).mockReturnValueOnce(nextOperation.promise);
     mocked.rtCancel.mockReturnValue(cancellation.promise);
-    renderPanel(false, undefined, true);
+    renderPanel(undefined, undefined, true);
     fireEvent.click(await importButton());
     const strip = within(screen.getByRole('complementary', { name: 'Background tasks' }));
     fireEvent.click(strip.getByRole('button', { name: 'Cancel' }));
@@ -438,7 +438,7 @@ describe('provider portable import/export', () => {
     const firstOperation = deferred<unknown>();
     const nextOperation = deferred<unknown>();
     mocked.providerPortableImport.mockReturnValueOnce(firstOperation.promise).mockReturnValueOnce(nextOperation.promise);
-    renderPanel(false, undefined, true);
+    renderPanel(undefined, undefined, true);
     fireEvent.click(await importButton());
     const previousCancel = environmentTask()?.cancel;
     expect(previousCancel).toBeDefined();

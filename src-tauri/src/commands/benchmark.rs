@@ -162,16 +162,17 @@ pub(crate) async fn run_performance_bench_with_progress(
     mut request: performance_bench::PerformanceBenchRequest,
     progress: performance_bench::Progress,
 ) -> Result<performance_bench::PerformanceBenchResult, AppError> {
-    let _operation = state
-        .operation
-        .try_lock()
-        .map_err(|_| AppError::busy("another server or benchmark operation is in progress"))?;
+    // A measurement excludes model loads (`launches`) and the library and
+    // runtime changes that check `operation`, for its whole run.
+    let busy = || AppError::busy("another server or benchmark operation is in progress");
+    let _launches = state.launches.try_lock().map_err(|_| busy())?;
+    let _operation = state.operation.try_lock().map_err(|_| busy())?;
     let validation = performance_bench::validate_desktop_request(&mut request)
         .map_err(AppError::validation)
         .and_then(|()| {
             cfg.normalize();
             cfg.validate().map_err(AppError::validation)?;
-            super::server::ensure_not_updating(state, &cfg)?;
+            super::server::ensure_model_files_available(state, &cfg)?;
             if state.runtime_changing() || state.exiting.load(Ordering::Acquire) {
                 return Err(AppError::busy(
                     "wait for the runtime operation to finish before benchmarking",

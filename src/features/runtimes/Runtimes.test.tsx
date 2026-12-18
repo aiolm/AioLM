@@ -5,8 +5,6 @@ import RuntimesPanel from "./Runtimes";
 import { I18nProvider } from "@/shared/i18n/i18n";
 import * as api from "@/shared/api/index";
 import type { AppStore } from "@/shared/state/store";
-import { notifySessionStatusChanged } from "@/shared/runtime/sessionUtils";
-import { withSessionTransition } from "@/shared/state/sessionTransitions";
 import * as runtimeHelp from "@/shared/api/runtimeHelp";
 import * as runtimeAuto from "@/shared/api/runtimeAuto";
 import { notifyRuntimeInventoryChanged } from "@/shared/runtime/runtimeInventoryEvents";
@@ -186,43 +184,14 @@ describe("RuntimesPanel pull-request builds", () => {
     await act(async () => { finish(); });
     await waitFor(() => expect(onBusyChange).toHaveBeenLastCalledWith(false));
   });
-  it('locks runtime changes while a session command is pending before the native status poll catches up', async () => {
-    mocked.providerCatalog.mockResolvedValue([{ id: 'vllm', engine: 'vLLM', server: 'vllm', availability: { supported: true, detail: '' }, options: [] }]);
-    const selectedStore = { ...store, cfg: { active_provider: 'vllm' } } as unknown as AppStore;
-    render(<I18nProvider initialLocale="en"><RuntimesPanel store={selectedStore} engineRequest={{ provider: 'vllm', revision: 1 }} /></I18nProvider>);
-    const install = await screen.findByRole('button', { name: 'Install vLLM' });
-    expect(install).toBeEnabled();
-    let release!: () => void;
-    let command!: Promise<void>;
-    act(() => { command = withSessionTransition(() => new Promise<void>(resolve => { release = resolve; })); });
-    try {
-      expect(install).toBeDisabled();
-      expect(screen.getByText('Unload all model sessions before changing or transferring runtimes.')).toBeVisible();
-    } finally {
-      await act(async () => { release(); await command; });
-    }
-    await waitFor(() => expect(install).toBeEnabled());
-  });
-
-  it.each(['running', 'starting', 'stopping'])('locks Python runtime operations during the default model %s state', async state => {
+  it.each(['running', 'starting', 'stopping'])('installs a Python runtime while a model is %s, since the install creates a runtime no model uses', async state => {
+    mocked.sessionSummaryList.mockResolvedValue([{ id: 'synthetic-named-session', state, provider_runtime: { provider: 'vllm', runtime_id: 'env-in-use' } }]);
     mocked.providerCatalog.mockResolvedValue([{ id: 'vllm', engine: 'vLLM', server: 'vllm', availability: { supported: true, detail: '' }, options: [] }]);
     const selectedStore = { ...store, cfg: { active_provider: 'vllm' }, status: { state } } as unknown as AppStore;
     render(<I18nProvider initialLocale="en"><RuntimesPanel store={selectedStore} engineRequest={{ provider: 'vllm', revision: 1 }} /></I18nProvider>);
-    expect(await screen.findByRole('button', { name: 'Install vLLM' })).toBeDisabled();
-    expect(screen.getByText('Unload all model sessions before changing or transferring runtimes.')).toBeVisible();
-  });
-
-  it('keeps runtime changes locked for a named session when the default model is stopped, then unlocks after it stops', async () => {
-    mocked.sessionSummaryList.mockResolvedValue([{ id: 'synthetic-named-session', state: 'stopping' }]);
-    mocked.providerCatalog.mockResolvedValue([{ id: 'vllm', engine: 'vLLM', server: 'vllm', availability: { supported: true, detail: '' }, options: [] }]);
-    const selectedStore = { ...store, cfg: { active_provider: 'vllm' } } as unknown as AppStore;
-    render(<I18nProvider initialLocale="en"><RuntimesPanel store={selectedStore} engineRequest={{ provider: 'vllm', revision: 1 }} /></I18nProvider>);
     const install = await screen.findByRole('button', { name: 'Install vLLM' });
-    await waitFor(() => expect(install).toBeDisabled());
-    mocked.sessionSummaryList.mockResolvedValue([{ id: 'synthetic-named-session', state: 'stopped' }]);
-    notifySessionStatusChanged();
-    await waitFor(() => expect(install).toBeEnabled());
-    expect(screen.queryByText('Unload all model sessions before changing or transferring runtimes.')).not.toBeInTheDocument();
+    await waitFor(() => expect(mocked.sessionSummaryList).toHaveBeenCalled());
+    expect(install).toBeEnabled();
   });
 
   it('follows a model editor engine request independently of the saved execution engine', async () => {
@@ -485,17 +454,21 @@ describe("RuntimesPanel pull-request builds", () => {
     await waitFor(() => expect(mocked.rtExport).toHaveBeenCalledWith("cuda", "b10638"));
   });
 
-  it('keeps installed runtime export controls named and disabled while a model is running', async () => {
+  it('exports a build a model runs from, and holds only the bundle import while llama.cpp models run', async () => {
+    mocked.sessionSummaryList.mockResolvedValue([{ id: 'default', name: 'default', state: 'running', runtime: { backend: 'cuda', build: 'b10638' } }]);
+    mocked.rtExport.mockImplementation(() => new Promise(() => undefined));
     const runningStore = { ...store, status: { state: 'running' } } as AppStore;
     render(<I18nProvider initialLocale="en"><RuntimesPanel store={runningStore} engineRequest={LLAMA_REQUEST} /></I18nProvider>);
     const advanced = (await screen.findByText("Advanced")).closest("details")!;
     fireEvent.click(advanced.querySelector("summary")!);
+    const importButton = await screen.findByRole('button', { name: 'Import runtime ZIP' });
+    await waitFor(() => expect(importButton).toBeDisabled());
+    expect(importButton).toHaveAttribute('title', 'A bundle names its llama.cpp build only inside the archive. Unload llama.cpp models before importing one.');
     const exports = await screen.findByRole('group', { name: 'Export runtime' });
     const exportButton = within(exports).getByRole('button', { name: 'Export runtime: cuda b10638' });
-    expect(exportButton).toBeDisabled();
-    expect(exportButton).toHaveAttribute('title', 'Unload the model before changing runtimes.');
+    expect(exportButton).toBeEnabled();
     fireEvent.click(exportButton);
-    expect(mocked.rtExport).not.toHaveBeenCalled();
+    expect(mocked.rtExport).toHaveBeenCalledExactlyOnceWith('cuda', 'b10638');
   });
 
   it("shows who wrote the code and where it comes from before building it", async () => {
@@ -770,19 +743,28 @@ describe("RuntimesPanel pull-request builds", () => {
     expect(mocked.rtInstall).toHaveBeenCalledExactlyOnceWith("cuda", "b10638");
   });
 
-  it.each(["starting", "stopping"])("holds installs and removals while the default model is %s", async state => {
+  it.each(["starting", "stopping"])("holds only the build a %s model reads, and every build for a load that names none", async state => {
+    mocked.rtInstall.mockImplementation(() => new Promise(() => undefined));
+    mocked.sessionSummaryList.mockResolvedValue([{ id: "default", name: "default", state, runtime: { backend: "cuda", build: "b10638" } }]);
     const transitioning = { ...store, status: { state } } as unknown as AppStore;
-    render(createElement(I18nProvider, { initialLocale: "en", children: createElement(RuntimesPanel, { store: transitioning, active: true, engineRequest: LLAMA_REQUEST }) }));
+    const view = render(createElement(I18nProvider, { initialLocale: "en", children: createElement(RuntimesPanel, { store: transitioning, active: true, engineRequest: LLAMA_REQUEST }) }));
     const remove = await screen.findByRole("button", { name: "Remove: CUDA (NVIDIA) b10638" });
-    expect(remove).toHaveAttribute("aria-disabled", "true");
+    await waitFor(() => expect(remove).toHaveAttribute("aria-disabled", "true"));
     fireEvent.click(remove);
-    expect(screen.getByRole("alert")).toHaveTextContent("A model is loading or unloading. Try again once it finishes.");
+    expect(screen.getByRole("alert")).toHaveTextContent("Unload the model using this runtime first.");
     fireEvent.click(screen.getByRole("switch", { name: "Show all backends" }));
     const install = await screen.findByRole("button", { name: "Install b10638: Vulkan" });
-    expect(install).toHaveAttribute("aria-disabled", "true");
+    expect(install).not.toHaveAttribute("aria-disabled");
     fireEvent.click(install);
-    expect(mocked.rtInstall).not.toHaveBeenCalled();
+    expect(mocked.rtInstall).toHaveBeenCalledExactlyOnceWith("vulkan", "b10638");
     expect(mocked.rtUninstall).not.toHaveBeenCalled();
+    view.unmount();
+
+    // A load whose request names no runtime yet may still resolve to any build.
+    mocked.sessionSummaryList.mockResolvedValue([{ id: "named", name: "named", state: "starting" }]);
+    render(createElement(I18nProvider, { initialLocale: "en", children: createElement(RuntimesPanel, { store, active: true, engineRequest: LLAMA_REQUEST }) }));
+    const held = await screen.findByRole("button", { name: "Remove: CUDA (NVIDIA) b10638" });
+    await waitFor(() => expect(held).toHaveAttribute("aria-disabled", "true"));
   });
 
   it("explains a removal the backend refuses because a model it had not reported yet uses the build", async () => {
@@ -871,48 +853,24 @@ describe('neutral inference engine inventory', () => {
     expect(await screen.findByRole('button', { name: 'Find running engines' })).toBeEnabled();
   });
 
-  it('explains which starting named session blocks Add and offers Library without mutating engines', async () => {
+  it('keeps Add usable while model sessions start or run, since connecting adds a runtime no model uses', async () => {
     mocked.sessionSummaryList.mockResolvedValue([{ id: 'translation', name: 'Translation worker', state: 'starting' }]);
-    const onOpenLibrary = vi.fn();
-    render(panel({ onOpenLibrary }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Add inference engine' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Find running engines' })).toBeDisabled());
-    expect(screen.getByText(/Model sessions are running, starting, or stopping/)).toBeVisible();
-    expect(screen.getByText('Translation worker')).toBeVisible();
-    expect(screen.getByText(/Open Library to stop or cancel/)).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Open Library' }));
-    expect(onOpenLibrary).toHaveBeenCalledOnce();
-    expect(runtimeAuto.runtimeAutoDiscover).not.toHaveBeenCalled();
-    mocked.sessionSummaryList.mockResolvedValue([]);
-    notifySessionStatusChanged();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Find running engines' })).toBeEnabled());
-    expect(screen.queryByText(/Model sessions are running, starting, or stopping/)).not.toBeInTheDocument();
-  });
-
-  it('explains the lifecycle lock before a session appears in polling', async () => {
-    let release!: () => void;
-    let command!: Promise<void>;
     render(panel());
-    act(() => { command = withSessionTransition(() => new Promise<void>(resolve => { release = resolve; })); });
-    try {
-      fireEvent.click(await screen.findByRole('button', { name: 'Add inference engine' }));
-      expect(screen.getByRole('button', { name: 'Find running engines' })).toBeDisabled();
-      expect(screen.getByText(/Model sessions are running, starting, or stopping/)).toBeVisible();
-      expect(screen.getByText(/Open Library to stop or cancel/)).toBeVisible();
-    } finally {
-      await act(async () => { release(); await command; });
-    }
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Find running engines' })).toBeEnabled());
+    fireEvent.click(await screen.findByRole('button', { name: 'Add inference engine' }));
+    await waitFor(() => expect(mocked.sessionSummaryList).toHaveBeenCalled());
+    const find = screen.getByRole('button', { name: 'Find running engines' });
+    expect(find).toBeEnabled();
+    fireEvent.click(find);
+    await waitFor(() => expect(runtimeAuto.runtimeAutoDiscover).toHaveBeenCalled());
   });
 
-  it('distinguishes an owned runtime operation from a session lock in Add', async () => {
+  it('locks Add only for another runtime operation', async () => {
     render(panel());
     act(() => { registerTask({ id: 'runtime-operation', kind: 'runtime', label: 'Synthetic CPU installation', interruptible: true }); });
     fireEvent.click(await screen.findByRole('button', { name: 'Add inference engine' }));
     expect(screen.getByRole('button', { name: 'Find running engines' })).toBeDisabled();
     expect(screen.getByText(/Another engine operation is in progress/)).toBeVisible();
     expect(screen.getByText(/Wait for it to finish or cancel it/)).toBeVisible();
-    expect(screen.queryByText(/Model sessions are running, starting, or stopping/)).not.toBeInTheDocument();
     expect(runtimeAuto.runtimeAutoDiscover).not.toHaveBeenCalled();
   });
 

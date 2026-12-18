@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import * as api from "@/shared/api/index";
 import { errorMessage } from "@/shared/api/errors";
 import { useSessionPolling } from "@/shared/hooks/useSessionPolling";
@@ -193,7 +193,6 @@ export function useHeaderSessions({ store, active, startDefault, stopDefault }: 
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(() => new Set());
   const [error, setError] = useState<string | null>(null);
-  const currentLoad = useRef<object | null>(null);
 
   const refresh = useSessionPolling({
     active,
@@ -299,9 +298,7 @@ export function useHeaderSessions({ store, active, startDefault, stopDefault }: 
         hasUnsavedChanges: false,
         currentEdit: { current: { selectedId: "", editing: null } },
         currentSelection: { current: "" },
-        currentLoad,
-        setBusyId: () => {},
-        setLoadingId: () => {},
+        setLoading: () => {},
         setFailure: next => setError(typeof next === "function" ? next(null) : next),
         setEditing: () => {},
         updateStatus: () => {},

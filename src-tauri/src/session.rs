@@ -65,10 +65,16 @@ pub type LaunchListener = Arc<dyn Fn() + Send + Sync>;
 pub const LAUNCH_CHANGED_EVENT: &str = "session-launch-changed";
 
 /// What an accepted load request shows before its process exists.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub struct PendingLaunch {
     /// The requested primary model; empty when the request did not name one.
     pub model: String,
+    /// The launch settings the load will read, from the request and then from
+    /// its validated form. Library deletions, model updates and runtime changes
+    /// judge an accepted load by these model files and runtime, so a load in
+    /// progress refuses only changes to what it actually uses. `None` when the
+    /// request carried no settings: it may then use any model file or runtime.
+    pub config: Option<Arc<crate::config::AppConfig>>,
     /// Display name for a session that has no tracked entry yet.
     pub name: String,
     /// The frontend operation that owns this request, if it supplied one.
@@ -83,11 +89,31 @@ impl PendingLaunch {
         let model = model.trim();
         Self {
             model: model.to_string(),
+            config: None,
             name: crate::model_names::resolve_display_name(model),
             operation_id: operation_id.map(str::to_string),
             expires_at: None,
         }
     }
+
+    /// A load request for `cfg`, recording the model files and runtime it uses.
+    pub fn for_config(cfg: &crate::config::AppConfig, operation_id: Option<&str>) -> Self {
+        Self {
+            config: Some(Arc::new(cfg.clone())),
+            ..Self::new(&cfg.active_model, operation_id)
+        }
+    }
+}
+
+/// Launch settings of one accepted load request that has not finished.
+#[derive(Clone, Debug)]
+pub struct LaunchClaim {
+    pub session_id: String,
+    pub config: Option<Arc<crate::config::AppConfig>>,
+    /// The requested primary model, for requests without settings.
+    pub model: String,
+    /// Display name for a session that has no tracked entry yet.
+    pub name: String,
 }
 
 struct PendingStart {
@@ -112,6 +138,26 @@ pub struct PendingStartGuard {
 impl PendingStartGuard {
     pub fn cancel_flag(&self) -> Arc<AtomicBool> {
         self.cancel.clone()
+    }
+
+    /// Record the validated launch settings. A load calls this before checking
+    /// for conflicting updates, deletions and runtime changes again, so a
+    /// change that checks after this sees the files and runtime the load will
+    /// actually read.
+    pub fn set_config(&self, cfg: &crate::config::AppConfig) {
+        let mut pending = self
+            .manager
+            .pending_starts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(start) = pending.get_mut(&self.id).and_then(|starts| {
+            starts
+                .iter_mut()
+                .find(|start| Arc::ptr_eq(&start.cancel, &self.cancel))
+        }) {
+            start.launch.model = cfg.active_model.trim().to_string();
+            start.launch.config = Some(Arc::new(cfg.clone()));
+        }
     }
 
     pub fn is_cancelled(&self) -> bool {
@@ -161,6 +207,35 @@ pub trait PendingLaunchView: Sized {
     fn show_pending_launch(&mut self, launch: &PendingLaunch);
     /// Describe a session whose load was accepted before its entry exists.
     fn pending_only(id: &str, launch: &PendingLaunch) -> Self;
+    /// Report the runtime the accepted load will run from, before its process
+    /// has launch settings of its own.
+    fn show_launch_runtime(&mut self, launch: &PendingLaunch);
+}
+
+/// The runtime a model launched with `cfg` runs from, as status views report
+/// it: a managed llama.cpp build, or another engine's runtime. Neither when
+/// `cfg` is unknown or names no runtime.
+pub fn launch_runtimes(
+    cfg: Option<&crate::config::AppConfig>,
+) -> (Option<LlamaRuntime>, Option<ProviderRuntime>) {
+    let Some(cfg) = cfg else {
+        return (None, None);
+    };
+    let provider = crate::providers::provider_of(cfg);
+    if provider == crate::providers::ProviderId::Llama {
+        let (backend, build) = (cfg.active_backend.trim(), cfg.active_build.trim());
+        let runtime = (!backend.is_empty() && !build.is_empty()).then(|| LlamaRuntime {
+            backend: backend.to_owned(),
+            build: build.to_owned(),
+        });
+        return (runtime, None);
+    }
+    let runtime_id = cfg.active_runtime.trim();
+    let runtime = (!runtime_id.is_empty()).then(|| ProviderRuntime {
+        provider: provider.as_str().to_owned(),
+        runtime_id: runtime_id.to_owned(),
+    });
+    (None, runtime)
 }
 
 impl PendingLaunchView for SessionSummary {
@@ -171,7 +246,11 @@ impl PendingLaunchView for SessionSummary {
         self.mmproj = None;
         self.draft_model = None;
         self.pid = None;
-        self.runtime = None;
+        self.show_launch_runtime(launch);
+    }
+
+    fn show_launch_runtime(&mut self, launch: &PendingLaunch) {
+        (self.runtime, self.provider_runtime) = launch_runtimes(launch.config.as_deref());
     }
 
     fn pending_only(id: &str, launch: &PendingLaunch) -> Self {
@@ -191,6 +270,7 @@ impl PendingLaunchView for SessionSummary {
             active_requests: 0,
             idle_seconds: 0,
             runtime: None,
+            provider_runtime: None,
         };
         summary.show_pending_launch(launch);
         summary
@@ -210,7 +290,11 @@ impl PendingLaunchView for SessionStatus {
         self.error = None;
         self.log_tail = None;
         self.execution = None;
-        self.runtime = None;
+        self.show_launch_runtime(launch);
+    }
+
+    fn show_launch_runtime(&mut self, launch: &PendingLaunch) {
+        (self.runtime, self.provider_runtime) = launch_runtimes(launch.config.as_deref());
     }
 
     fn pending_only(id: &str, launch: &PendingLaunch) -> Self {
@@ -231,7 +315,8 @@ impl PendingLaunchView for SessionStatus {
             log_tail: None,
             error: None,
             execution: None,
-            runtime: None,
+            runtime: summary.runtime,
+            provider_runtime: summary.provider_runtime,
         }
     }
 }
@@ -332,6 +417,37 @@ impl SessionManager {
             .collect();
         launches.sort_by(|left, right| left.0.cmp(&right.0));
         launches
+    }
+
+    /// Every accepted load request whose load has not finished, for judging
+    /// which model files and runtimes loads are about to read. Unlike
+    /// [`Self::pending_launches`] this keeps every request of a session and
+    /// cancelled ones too: a cancelled load can still be opening files until
+    /// it notices. Only a preflight result whose handoff expired is left out,
+    /// since no load will start from it.
+    pub fn launch_claims(&self) -> Vec<LaunchClaim> {
+        let now = Instant::now();
+        self.pending_starts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .flat_map(|(id, starts)| {
+                starts
+                    .iter()
+                    .filter(move |start| {
+                        start
+                            .launch
+                            .expires_at
+                            .is_none_or(|deadline| now < deadline)
+                    })
+                    .map(move |start| LaunchClaim {
+                        session_id: id.clone(),
+                        config: start.launch.config.clone(),
+                        model: start.launch.model.clone(),
+                        name: start.launch.name.clone(),
+                    })
+            })
+            .collect()
     }
 
     pub fn set_launch_listener(&self, listener: LaunchListener) {
@@ -511,6 +627,8 @@ pub struct SessionStatus {
     pub execution: Option<crate::config::execution::ExecutionSettings>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub runtime: Option<LlamaRuntime>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider_runtime: Option<ProviderRuntime>,
 }
 
 /// A managed llama.cpp build, named the way it is installed and removed.
@@ -518,6 +636,14 @@ pub struct SessionStatus {
 pub struct LlamaRuntime {
     pub backend: String,
     pub build: String,
+}
+
+/// A runtime of an engine other than llama.cpp (a Python environment, a
+/// registered adapter or a connected runtime), named the way it is removed.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct ProviderRuntime {
+    pub provider: String,
+    pub runtime_id: String,
 }
 
 /// Lightweight local status for selectors and badges. Diagnostics and execution
@@ -534,11 +660,15 @@ pub struct SessionSummary {
     pub pid: Option<u32>,
     pub active_requests: u32,
     pub idle_seconds: u64,
-    /// The llama.cpp build the model process runs from, once its launch
-    /// settings are known; absent for other engines. Runtime management uses
-    /// it to tell which installed build a loaded model holds.
+    /// The llama.cpp build the model process runs from, or will run from while
+    /// it is starting; absent for other engines. Runtime management uses it to
+    /// tell which installed build a model holds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub runtime: Option<LlamaRuntime>,
+    /// The same for a model on another engine: the runtime it runs or will run
+    /// from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider_runtime: Option<ProviderRuntime>,
 }
 
 /// Return a snapshot and cleanup to drop after releasing the session state lock.
@@ -551,6 +681,7 @@ pub fn build_summary(
 ) -> (SessionSummary, Option<server::Teardown>) {
     let teardown = server::reap_if_exited(state, err);
     let model = state.loaded_model();
+    let (runtime, provider_runtime) = launch_runtimes(state.execution.as_ref());
     (
         SessionSummary {
             id: id.to_string(),
@@ -563,10 +694,8 @@ pub fn build_summary(
             pid: state.child.as_ref().map(|child| child.id()),
             active_requests: state.active_requests,
             idle_seconds: state.idle_seconds(),
-            runtime: state.llama_runtime().map(|(backend, build)| LlamaRuntime {
-                backend: backend.to_owned(),
-                build: build.to_owned(),
-            }),
+            runtime,
+            provider_runtime,
         },
         teardown,
     )
@@ -610,6 +739,7 @@ pub fn build_status(
                 .as_ref()
                 .map(crate::config::execution::snapshot),
             runtime: summary.runtime,
+            provider_runtime: summary.provider_runtime,
         },
         teardown,
     )
@@ -661,10 +791,12 @@ mod tests {
             .expect("accepted load is visible");
         assert_eq!(launch.model, "models/synthetic.gguf");
         assert_eq!(launch.operation_id.as_deref(), Some("op-1"));
-        assert_eq!(
-            manager.pending_launches(),
-            vec![("s1".to_string(), launch.clone())]
-        );
+        let listed: Vec<_> = manager
+            .pending_launches()
+            .into_iter()
+            .map(|(id, launch)| (id, launch.model))
+            .collect();
+        assert_eq!(listed, vec![("s1".to_string(), launch.model.clone())]);
         assert!(manager.pending_launch("other").is_none());
 
         // A newer request for the same target describes what will load.
@@ -775,6 +907,7 @@ mod tests {
                 backend: "cuda".into(),
                 build: "b100".into(),
             }),
+            provider_runtime: None,
         };
         summary.show_pending_launch(&launch);
         assert_eq!(summary.state, "starting");
@@ -791,6 +924,40 @@ mod tests {
         assert_eq!(listed.state, "starting");
         assert_eq!(listed.model.as_deref(), Some("models/synthetic.gguf"));
         assert!(!listed.name.is_empty());
+
+        // A load request names the runtime it will run from, so runtime
+        // management can tell which build or environment it holds.
+        let llama = crate::config::AppConfig {
+            active_model: "models/synthetic.gguf".into(),
+            active_backend: "cuda".into(),
+            active_build: "b200".into(),
+            ..Default::default()
+        };
+        let starting =
+            SessionSummary::pending_only("new-session", &PendingLaunch::for_config(&llama, None));
+        assert_eq!(
+            starting.runtime,
+            Some(LlamaRuntime {
+                backend: "cuda".into(),
+                build: "b200".into()
+            })
+        );
+        assert!(starting.provider_runtime.is_none());
+        let vllm = crate::config::AppConfig {
+            active_provider: "vllm".into(),
+            active_runtime: "env-1".into(),
+            ..llama
+        };
+        let status =
+            SessionStatus::pending_only("new-session", &PendingLaunch::for_config(&vllm, None));
+        assert!(status.runtime.is_none());
+        assert_eq!(
+            status.provider_runtime,
+            Some(ProviderRuntime {
+                provider: "vllm".into(),
+                runtime_id: "env-1".into()
+            })
+        );
         let unnamed = SessionStatus::pending_only("new-session", &PendingLaunch::default());
         assert_eq!(unnamed.name, "new-session");
         assert_eq!(unnamed.state, "starting");

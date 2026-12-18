@@ -28,7 +28,6 @@ export function DiscoverSafetensorsList({
   groups: SafetensorsGroups;
 }) {
   const {
-    store,
     t,
     locale,
     modelCopy,
@@ -123,7 +122,6 @@ export function DiscoverSafetensorsList({
                       className="app-button app-button--primary app-button--sm shrink-0"
                       disabled={
                         !!activeItemTask ||
-                        store.busy ||
                         checkingSnapshots ||
                         !!readyPath ||
                         group.missingParts > 0
@@ -167,7 +165,6 @@ export function DiscoverSafetensorsList({
                   entry={pausedEntry}
                   label={formatModelLabel(pausedEntry.label || displayPath)}
                   busy={resumingIds.has(pausedEntry.id) || discardingIds.has(pausedEntry.id)}
-                  serverBlocked={store.busy}
                   onResume={(entry) => void resumePending(entry)}
                   onDiscard={requestDiscard}
                   t={t}
@@ -198,7 +195,6 @@ export function DiscoverGgufList({
   hasTopDivider: boolean;
 }) {
   const {
-    store,
     t,
     modelCopy,
     modelsDir,
@@ -307,7 +303,7 @@ export function DiscoverGgufList({
                       void download(group);
                     }}
                     disabled={
-                      !!activeItemTask || store.busy || (!!present && !downloadCompanions) || checkingInstalled
+                      !!activeItemTask || (!!present && !downloadCompanions) || checkingInstalled
                     }
                     title={blockedReason}
                     aria-label={`${downloadActionLabel}: ${displayFilePath}`}
@@ -344,7 +340,6 @@ export function DiscoverGgufList({
                 entry={pausedEntry}
                 label={formatModelLabel(pausedEntry.label || displayFilePath)}
                 busy={resumingIds.has(pausedEntry.id) || discardingIds.has(pausedEntry.id)}
-                serverBlocked={store.busy}
                 onResume={(entry) => void resumePending(entry)}
                 onDiscard={requestDiscard}
                 t={t}

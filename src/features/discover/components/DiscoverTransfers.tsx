@@ -79,7 +79,6 @@ export function InlinePausedTransfer({
   entry,
   label,
   busy,
-  serverBlocked,
   onResume,
   onDiscard,
   t,
@@ -87,7 +86,6 @@ export function InlinePausedTransfer({
   entry: PendingDownload;
   label: string;
   busy: boolean;
-  serverBlocked: boolean;
   onResume: (entry: PendingDownload) => void;
   onDiscard: (entry: PendingDownload) => void;
   t: DiscoverTranslate;
@@ -111,7 +109,7 @@ export function InlinePausedTransfer({
           <button
             type="button"
             className="app-button app-button--primary app-button--sm"
-            disabled={serverBlocked || busy}
+            disabled={busy}
             aria-label={`${t("ui.pendingResume")}: ${label}`}
             onClick={() => onResume(entry)}
           >

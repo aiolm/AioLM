@@ -99,7 +99,8 @@ export default function ChatConversationPane({ thread, visible, project, shared,
   const openModelsHandler = modelSettings || shared.onOpenModels ? openModelSettings : undefined;
   const discoverModelsHandler = selectedSessionId === "default" && !configuredModel ? frame.onDiscoverModels : undefined;
   const modelSettingsTitle = modelSettings ? modelSettingsCopy[locale].title : undefined;
-  const startingSelectedSession = store.busy || startingSession;
+  // The store's busy flag is the default slot's own start or stop.
+  const startingSelectedSession = (selectedSessionId === "default" && store.busy) || startingSession;
   const retryToolsAction = useMemo(
     () =>
       retryTools

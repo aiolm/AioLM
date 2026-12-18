@@ -18,7 +18,6 @@ interface Props {
   prBusy: boolean;
   bundleBusy: boolean;
   prReviewBusy: boolean;
-  serverRunning: boolean;
   rows: BackendRow[];
   activePrProgress: api.DownloadProgress | null | undefined;
   downloadSpeedBps?: number;
@@ -27,7 +26,7 @@ interface Props {
 
 export default function RuntimePullRequestCard({
   t, prBackend, setPrBackend, prBackendTouched, prSource, setPrSource, prBusy, bundleBusy, prReviewBusy,
-  serverRunning, rows, activePrProgress, downloadSpeedBps, onReview,
+  rows, activePrProgress, downloadSpeedBps, onReview,
 }: Props) {
   const isPrDownload = Boolean(activePrProgress && isRuntimeDownloadPhase(activePrProgress.phase));
   const showPrBytes = Boolean(
@@ -72,16 +71,16 @@ export default function RuntimePullRequestCard({
               prBackendTouched.current = true;
               setPrBackend(val);
             }}
-            disabled={prBusy || bundleBusy || serverRunning}
+            disabled={prBusy || bundleBusy}
             triggerClassName="w-full"
           />
         </label>
         <label className="runtime-tool__field">
           <span>{t("ui.prSourceLabel")}</span>
-          <input value={prSource} onChange={(event) => setPrSource(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") onReview(); }} disabled={prBusy || bundleBusy || serverRunning} placeholder={t("ui.prSourcePlaceholder")} className="app-input" />
+          <input value={prSource} onChange={(event) => setPrSource(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") onReview(); }} disabled={prBusy || bundleBusy} placeholder={t("ui.prSourcePlaceholder")} className="app-input" />
         </label>
         <div className="app-page-actions runtime-tool__actions">
-          <button type="button" onClick={onReview} disabled={!prSource.trim() || prBusy || bundleBusy || prReviewBusy || !canBuildPrBackend(prBackend) || rows.some((row) => row.busy) || serverRunning} title={serverRunning ? t("ui.stopBeforeRuntime") : !canBuildPrBackend(prBackend) ? t("ui.prBackendBlocked", { backend: prBackend }) : undefined} className="app-button app-button--secondary"><StableLabel value={prBusy ? t("ui.installingPr") : prReviewBusy ? t("ui.prResolving") : t("ui.reviewPrAction")} labels={[t("ui.installingPr"), t("ui.prResolving"), t("ui.reviewPrAction")]} /></button>
+          <button type="button" onClick={onReview} disabled={!prSource.trim() || prBusy || bundleBusy || prReviewBusy || !canBuildPrBackend(prBackend) || rows.some((row) => row.busy)} title={!canBuildPrBackend(prBackend) ? t("ui.prBackendBlocked", { backend: prBackend }) : undefined} className="app-button app-button--secondary"><StableLabel value={prBusy ? t("ui.installingPr") : prReviewBusy ? t("ui.prResolving") : t("ui.reviewPrAction")} labels={[t("ui.installingPr"), t("ui.prResolving"), t("ui.reviewPrAction")]} /></button>
         </div>
       </div>
       <div className="runtime-progress-slot">

@@ -49,8 +49,11 @@ impl UpdateLease {
 }
 
 /// Register one model update lease without holding `state.operation` across
-/// the transfer. The global gate is held only long enough to atomically check
-/// active/pending sessions on this model and register the per-target lease.
+/// the transfer. The gate is held only long enough to keep a benchmark from
+/// starting between the checks below; model loads do not hold it. The lease is
+/// registered before sessions and accepted loads are checked, while loads
+/// register first and check for update leases after, so of an update and a
+/// load of the same files that overlap, at least one refuses.
 fn begin_update(
     state: &AppState,
     path: &str,
@@ -58,11 +61,10 @@ fn begin_update(
     targets: Vec<String>,
     include_companions: bool,
 ) -> Result<(String, UpdateLease), AppError> {
-    let _operation = state.operation.try_lock().map_err(|_| {
-        AppError::busy(
-            "wait for the current model or benchmark operation to finish before updating a model",
-        )
-    })?;
+    let _operation = state
+        .operation
+        .try_lock()
+        .map_err(|_| AppError::busy("wait for the benchmark to finish before updating a model"))?;
     if state.exiting.load(Ordering::Acquire) {
         return Err(AppError::busy("application is exiting"));
     }
@@ -83,13 +85,14 @@ fn begin_update(
             }
         }
     }
+    let id = normalize_transfer_id(download_id);
+    let lease = state.download_jobs.begin_update(&id, targets)?;
+    // Refusing drops the lease again.
     if super::models::model_in_use_by(state, local, &files, include_companions)?.is_some() {
         return Err(AppError::busy(
             "stop sessions using this model before updating it",
         ));
     }
-    let id = normalize_transfer_id(download_id);
-    let lease = state.download_jobs.begin_update(&id, targets)?;
     Ok((id, UpdateLease { lease }))
 }
 
@@ -504,8 +507,8 @@ mod tests {
         drop(gate);
         drop(download);
 
-        // A benchmark run or model load holding the gate rejects the change at
-        // once instead of leaving it queued until that operation ends.
+        // A benchmark run holding the gate rejects the change at once instead
+        // of leaving it queued until the run ends.
         let operation = state.operation.lock().await;
         let error = super::super::runtimes::runtime_change_gate(&state).unwrap_err();
         assert_eq!(error.kind, crate::error::ErrorKind::Busy);
@@ -535,13 +538,15 @@ mod tests {
         let q8_targets = download_jobs::update_target_keys(&q8_path, &root, false).unwrap();
         let beta_targets = download_jobs::update_target_keys(&beta_path, &root, true).unwrap();
 
-        // An existing launch or benchmark holding `operation` still blocks starting an update.
+        // A benchmark holding `operation` still blocks starting an update.
         let operation = state.operation.lock().await;
         let blocked = begin_update(&state, &q4_path, None, q4_targets.clone(), false)
             .err()
-            .expect("update must be rejected while an operation holds the gate");
+            .expect("update must be rejected while a benchmark holds the gate");
         assert_eq!(blocked.kind, crate::error::ErrorKind::Busy);
         drop(operation);
+        // A load of another model queues on `launches` and leaves updates free.
+        let _loading = state.launches.lock().await;
 
         let (_id, upd_q4) = begin_update(
             &state,

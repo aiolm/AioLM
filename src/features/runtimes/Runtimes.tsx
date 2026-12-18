@@ -34,8 +34,6 @@ import { notifyRuntimeInventoryChanged, useRuntimeInventoryRevision } from '@/sh
 import { useModelSettings } from '@/shared/state/modelSettingsContext';
 import { settingsFlowCopy } from '@/shared/i18n/copy/settingsFlowCopy';
 import { runtimeAutoCopy } from './copy/runtimeAutoCopy';
-import { isServerBusy } from '@/shared/runtime/serverLifecycle';
-import { sessionStatusLabel } from '@/shared/runtime/sessionUtils';
 
 export type { BackendRow } from "./lib/runtimesHelpers";
 
@@ -49,7 +47,7 @@ function BackIcon() {
 /** Opens on the full engine inventory. An explicit request without a provider
  * restores that inventory even if the page is already showing an engine.
  * Provider-specific requests remain independent of execution selection. */
-export default function RuntimesPanel({ store, active = true, onOpenProfiles, onOpenLibrary, engineRequest, onBusyChange }: { store: AppStore; active?: boolean; onOpenProfiles?: () => void; onOpenLibrary?: () => void; engineRequest?: { provider?: ProviderId; revision: number }; onBusyChange?: (busy: boolean) => void }) {
+export default function RuntimesPanel({ store, active = true, onOpenProfiles, engineRequest, onBusyChange }: { store: AppStore; active?: boolean; onOpenProfiles?: () => void; engineRequest?: { provider?: ProviderId; revision: number }; onBusyChange?: (busy: boolean) => void }) {
   const { t, locale } = useI18n();
   const copy = adapterCatalogCopy[locale];
   const autoCopy = runtimeAutoCopy[locale];
@@ -230,24 +228,10 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, on
       {wizardOpened && (
         <div className="runtimes-main runtimes-wizard" hidden={view.kind !== 'add'}>
           <div className="adapter-context">{backButton(adapterBusy)}</div>
-          {(rt.serverRunning || rt.runtimeBusy || providerBusy || manifestBusy || wizardBusy) && <FeedbackBanner tone="info">
-            <div className="runtime-session-lock">
-            {rt.serverRunning && <>
-              <p>{autoCopy.sessionsLocked}</p>
-              {(isServerBusy(store.status.state) || rt.sessionsInUse.length > 0) && <ul className="runtime-session-lock__list list-disc pl-5">
-                {isServerBusy(store.status.state) && <li className="runtime-session-lock__item"><span>{autoCopy.defaultSession}</span><Badge tone="warning">{executionText[locale][sessionStatusLabel(store.status.state)]}</Badge></li>}
-                {rt.sessionsInUse.filter(session => session.id !== 'default' || !isServerBusy(store.status.state)).map(session => <li key={session.id} className="runtime-session-lock__item">
-                  <span>{normalizeDisplayText(session.id === 'default' ? autoCopy.defaultSession : store.cfg?.sessions?.find(item => item.id === session.id)?.name || session.name || session.id)}</span>
-                  <Badge tone="warning">{executionText[locale][sessionStatusLabel(session.state)]}</Badge>
-                </li>)}
-              </ul>}
-              <p>{autoCopy.sessionsLockedHint}</p>
-              {onOpenLibrary && <div><button type="button" className="app-button app-button--secondary app-button--sm" onClick={onOpenLibrary}>{autoCopy.openLibrary}</button></div>}
-            </>}
-            {(rt.runtimeBusy || providerBusy || manifestBusy || wizardBusy) && <p>{autoCopy.operationLocked}</p>}
-            </div>
-          </FeedbackBanner>}
-          <AutomaticRuntimeConnection key={`auto-${wizardKey}`} titleRef={wizardHeading} locked={rt.serverRunning || rt.runtimeBusy || providerBusy || manifestBusy || wizardBusy}
+          {/* Connecting or registering adds a runtime no model uses, so only
+              other runtime work holds it back; loaded models never do. */}
+          {(rt.runtimeBusy || providerBusy || manifestBusy || wizardBusy) && <FeedbackBanner tone="info">{autoCopy.operationLocked}</FeedbackBanner>}
+          <AutomaticRuntimeConnection key={`auto-${wizardKey}`} titleRef={wizardHeading} locked={rt.runtimeBusy || providerBusy || manifestBusy || wizardBusy}
             onConnected={result => {
               if (result.replaced?.length) void store.loadConfig();
               notifyRuntimeInventoryChanged();
@@ -256,7 +240,7 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, on
           <details className="runtime-advanced">
             <summary>{copy.advancedManual}</summary>
             <div className="runtime-advanced__body">
-              <EntrypointRegistration key={wizardKey} cfg={store.cfg ?? undefined} locked={rt.serverRunning || rt.runtimeBusy || providerBusy || manifestBusy || autoBusy}
+              <EntrypointRegistration key={wizardKey} cfg={store.cfg ?? undefined} locked={rt.runtimeBusy || providerBusy || manifestBusy || autoBusy}
                 onPublished={() => { setProviderRevision(value => value + 1); notifyRuntimeInventoryChanged(); }}
                 onRegistered={(engine, identity) => { notifyRuntimeInventoryChanged(); onRegistered(engine, identity); }} onBusyChange={setWizardBusy} />
             </div>
@@ -264,7 +248,7 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, on
           <details className="runtime-advanced">
             <summary>{copy.advancedManifest}</summary>
             <div className="runtime-advanced__body">
-              <ExternalRuntimeRegistration locked={rt.serverRunning || rt.runtimeBusy || providerBusy || wizardBusy || autoBusy} onRegistered={onRegistered} onBusyChange={setManifestBusy} />
+              <ExternalRuntimeRegistration locked={rt.runtimeBusy || providerBusy || wizardBusy || autoBusy} onRegistered={onRegistered} onBusyChange={setManifestBusy} />
             </div>
           </details>
         </div>
@@ -285,7 +269,7 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, on
             ? <FeedbackBanner tone="warning">{copy.missing}</FeedbackBanner>
             : <>
           <RuntimeDeviceCard t={t} device={rt.device} deviceSummary={deviceSummary} />
-          {!llama && <ProviderEnvironments active={active} provider={selected} initialCatalog={inventory.catalog} initialRuntimes={inventory.runtimes} revision={providerRevision} cfg={store.cfg} resourcesInUse={rt.serverRunning} operationBusy={rt.runtimeBusy || adapterBusy} removalBlocked={rt.exclusiveRuntimeBusy || adapterBusy} onBusyChange={setProviderBusy} onRemoved={() => { void store.loadConfig(); }} />}
+          {!llama && <ProviderEnvironments active={active} provider={selected} initialCatalog={inventory.catalog} initialRuntimes={inventory.runtimes} revision={providerRevision} cfg={store.cfg} runtimeInUse={rt.providerRuntimeInUse} operationBusy={rt.runtimeBusy || adapterBusy} removalBlocked={rt.exclusiveRuntimeBusy || adapterBusy} onBusyChange={setProviderBusy} onRemoved={() => { void store.loadConfig(); }} />}
           {llama && <>
           {rt.failure && rt.hasFailedRuntimeDownload && (
             <FeedbackBanner tone="error" title={t("error.wrong")} onDismiss={() => rt.setFailure(null)}>{rt.failure}</FeedbackBanner>
@@ -333,7 +317,6 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, on
                 prBusy={rt.prBusy}
                 bundleBusy={rt.bundleBusy}
                 prReviewBusy={rt.prReviewBusy}
-                serverRunning={rt.serverRunning}
                 rows={rt.rows}
                 activePrProgress={activePrProgress}
                 downloadSpeedBps={rt.activeDownloadSpeedBps}
@@ -345,7 +328,7 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, on
                 bundleBusy={rt.bundleBusy}
                 bundleProgress={rt.bundleProgress}
                 runtimeBusy={rt.runtimeBusy}
-                serverRunning={rt.serverRunning}
+                importHold={rt.importHold}
                 onImport={() => void rt.importRuntime()}
                 onExport={(backend, build) => void rt.exportRuntime(backend, build)}
               />
@@ -363,7 +346,7 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, on
         description={rt.prPreview ? <PullRequestProvenance t={t} locale={locale} preview={rt.prPreview.preview} backend={rt.prPreview.backend} /> : ""}
         confirmLabel={t("ui.prConfirmAction")}
         tone="primary"
-        confirmDisabled={rt.serverRunning || rt.runtimeBusy}
+        confirmDisabled={rt.runtimeBusy}
         busy={rt.prBusy}
         onConfirm={() => void rt.installPullRequest()}
         onCancel={() => { if (!rt.prBusy) rt.setPrPreview(null); }}

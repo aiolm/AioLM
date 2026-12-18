@@ -216,7 +216,10 @@ async fn isolated_preparation_worker() {
         .unwrap();
         let saved_bytes = fs::read(config::config_path()).unwrap();
         if case.starts_with("busy-") {
+            // Runtime work that writes the runtime this launch reads.
             state.runtime_busy.store(true, Ordering::Release);
+            state.runtime_work.lock().writing =
+                Some(super::super::runtimes::launch_runtime_scope(&cfg));
         }
         if case.starts_with("exit-") {
             state.exiting.store(true, Ordering::Release);
@@ -277,7 +280,9 @@ async fn isolated_preparation_worker() {
                     assert_eq!(error.kind, crate::error::ErrorKind::Cancelled);
                 } else if case.starts_with("busy-") {
                     assert!(
-                        error.message.contains("a runtime operation is in progress"),
+                        error
+                            .message
+                            .contains("the runtime this model uses is being installed or removed"),
                         "{error}"
                     );
                 } else if case.starts_with("exit-") {
@@ -304,27 +309,35 @@ async fn isolated_preparation_worker() {
         println!("{row}");
         observations.push(row);
     }
-    for (busy, exiting, expected) in [
+    let own_build = crate::state::RuntimeScope::Exact("llama.cpp:cuda/b100".into());
+    let other_engine = crate::state::RuntimeScope::Exact("vllm:env-1".into());
+    for (writing, exiting, expected) in [
         (
+            Some(own_build),
             true,
-            true,
-            "a runtime operation is in progress; wait for it to finish before starting the server",
+            "the runtime this model uses is being installed or removed; wait for it to finish",
         ),
-        (false, true, "application is exiting"),
-        (false, false, "server start cancelled"),
+        // Runtime work on another engine's runtime never holds a load back.
+        (Some(other_engine), false, "server start cancelled"),
+        (None, true, "application is exiting"),
+        (None, false, "server start cancelled"),
     ] {
         let state = AppState::default();
-        state.runtime_busy.store(busy, Ordering::Release);
+        let busy = expected.starts_with("the runtime");
+        state
+            .runtime_busy
+            .store(writing.is_some(), Ordering::Release);
+        state.runtime_work.lock().writing = writing;
         state.exiting.store(exiting, Ordering::Release);
-        let error = prepare_launch(
-            &state,
-            config::AppConfig::default(),
-            true,
-            &Arc::new(AtomicBool::new(true)),
-        )
-        .await
-        .err()
-        .unwrap();
+        let llama = config::AppConfig {
+            active_backend: "cuda".into(),
+            active_build: "b100".into(),
+            ..Default::default()
+        };
+        let error = prepare_launch(&state, llama, true, &Arc::new(AtomicBool::new(true)))
+            .await
+            .err()
+            .unwrap();
         assert_eq!(error.message, expected);
         assert_eq!(
             error.kind,
