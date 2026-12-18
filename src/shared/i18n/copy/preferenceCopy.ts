@@ -4,10 +4,10 @@ import type { Locale } from "../i18nCatalog";
 export interface PreferenceCopy {
   appFont: string; appFontDesc: string;
   fontDefault: string; fontSystem: string; fontSerif: string;
-  fontPreview: string; fontPreviewText: string;
+  fontPreview: string; fontPreviewSpecimen: string; fontPreviewText: string;
   lineSpacing: string; lineSpacingDesc: string;
   lineSpacingCompact: string; lineSpacingNormal: string; lineSpacingRelaxed: string;
-  lineSpacingPreview: string; lineSpacingPreviewText: string;
+  lineSpacingPreview: string; lineSpacingPreviewQuestion: string; lineSpacingPreviewText: string;
   busySubmit: string; busySubmitDesc: string; busySubmitQueue: string; busySubmitSteer: string;
   expandReasoning: string; expandReasoningDesc: string;
   autoCompact: string; autoCompactDesc: string;
@@ -30,10 +30,11 @@ export const preferenceText: Record<Locale, PreferenceCopy> = {
   en: {
     appFont: "App font", appFontDesc: "Typeface for interface text and chat.",
     fontDefault: "AioLM default", fontSystem: "System sans-serif", fontSerif: "Serif",
-    fontPreview: "Font preview", fontPreviewText: "The quick brown fox jumps over the lazy dog. 0123456789",
+    fontPreview: "Font preview", fontPreviewSpecimen: "Aa Bb Gg Qq", fontPreviewText: "The quick brown fox jumps over the lazy dog. 0123456789",
     lineSpacing: "Chat line spacing", lineSpacingDesc: "Space between lines in messages and reasoning. Code keeps its layout.",
     lineSpacingCompact: "Compact", lineSpacingNormal: "Normal", lineSpacingRelaxed: "Relaxed",
-    lineSpacingPreview: "Line spacing preview", lineSpacingPreviewText: "Local models answer here. Longer replies wrap across several lines, so the spacing between them decides how dense a conversation reads.",
+    lineSpacingPreview: "Line spacing preview", lineSpacingPreviewQuestion: "How will replies look?",
+    lineSpacingPreviewText: "This reply is shown at the same size as a real chat message. Longer answers wrap across several lines, so compact spacing fits more on screen while relaxed spacing makes each line easier to follow. Pick another spacing above and this preview changes right away.",
     busySubmit: "While a reply is running", busySubmitDesc: "What Enter does when you send another message before the current reply finishes. The other choice stays available as a button and with Alt+Enter.",
     busySubmitQueue: "Queue the message", busySubmitSteer: "Stop the reply and send now",
     expandReasoning: "Expand thinking automatically", expandReasoningDesc: "Show the model's thinking open in every reply, including while it is being generated. You can still collapse each one.",
@@ -60,10 +61,11 @@ export const preferenceText: Record<Locale, PreferenceCopy> = {
   ko: {
     appFont: "앱 글꼴", appFontDesc: "인터페이스와 채팅에 쓰는 글꼴입니다.",
     fontDefault: "AioLM 기본", fontSystem: "시스템 산세리프", fontSerif: "세리프",
-    fontPreview: "글꼴 미리보기", fontPreviewText: "다람쥐 헌 쳇바퀴에 타고파. The quick brown fox 0123456789",
+    fontPreview: "글꼴 미리보기", fontPreviewSpecimen: "가나다라 Aa Bb", fontPreviewText: "다람쥐 헌 쳇바퀴에 타고파. The quick brown fox 0123456789",
     lineSpacing: "채팅 줄 간격", lineSpacingDesc: "메시지와 추론 과정의 줄 사이 간격입니다. 코드는 원래 배치를 유지합니다.",
     lineSpacingCompact: "좁게", lineSpacingNormal: "보통", lineSpacingRelaxed: "넓게",
-    lineSpacingPreview: "줄 간격 미리보기", lineSpacingPreviewText: "로컬 모델의 답변이 여기에 표시됩니다. 긴 답변은 여러 줄로 이어지므로 줄 간격에 따라 대화가 읽히는 밀도가 달라집니다.",
+    lineSpacingPreview: "줄 간격 미리보기", lineSpacingPreviewQuestion: "답변은 어떻게 보이나요?",
+    lineSpacingPreviewText: "이 답변은 실제 채팅 메시지와 같은 크기로 표시됩니다. 긴 답변은 여러 줄로 이어지므로, 줄 간격이 좁으면 한 화면에 더 많은 내용이 들어오고 넓으면 줄을 따라 읽기가 편해집니다. 위에서 다른 간격을 고르면 이 미리보기가 바로 바뀝니다.",
     busySubmit: "응답 생성 중 전송", busySubmitDesc: "현재 응답이 끝나기 전에 다음 메시지를 보낼 때 Enter가 하는 동작입니다. 다른 동작도 버튼과 Alt+Enter로 언제든 선택할 수 있습니다.",
     busySubmitQueue: "대기열에 추가", busySubmitSteer: "응답을 중지하고 즉시 전송",
     expandReasoning: "생각 과정 자동 펼치기", expandReasoningDesc: "생성 중인 응답을 포함해 모든 응답의 생각 과정을 펼친 상태로 보여 줍니다. 각 항목은 직접 접을 수 있습니다.",
@@ -90,10 +92,11 @@ export const preferenceText: Record<Locale, PreferenceCopy> = {
   ja: {
     appFont: "アプリのフォント", appFontDesc: "インターフェースとチャットに使う書体です。",
     fontDefault: "AioLM 標準", fontSystem: "システムのゴシック体", fontSerif: "明朝・セリフ体",
-    fontPreview: "フォントのプレビュー", fontPreviewText: "いろはにほへと ちりぬるを。The quick brown fox 0123456789",
+    fontPreview: "フォントのプレビュー", fontPreviewSpecimen: "あア永 Aa Bb", fontPreviewText: "いろはにほへと ちりぬるを。The quick brown fox 0123456789",
     lineSpacing: "チャットの行間", lineSpacingDesc: "メッセージと推論の行の間隔です。コードは元のレイアウトを保ちます。",
     lineSpacingCompact: "狭い", lineSpacingNormal: "標準", lineSpacingRelaxed: "広い",
-    lineSpacingPreview: "行間のプレビュー", lineSpacingPreviewText: "ローカルモデルの回答はここに表示されます。長い回答は複数行にわたるため、行間によって会話の読みやすさが変わります。",
+    lineSpacingPreview: "行間のプレビュー", lineSpacingPreviewQuestion: "回答はどう見えますか?",
+    lineSpacingPreviewText: "この回答は実際のチャットメッセージと同じ大きさで表示されます。長い回答は複数行にわたるため、行間を狭くすると一度に多くの内容が見え、広くすると行を追って読みやすくなります。上で別の行間を選ぶと、このプレビューがすぐに変わります。",
     busySubmit: "応答の生成中に送信", busySubmitDesc: "現在の応答が終わる前に次のメッセージを送るときの Enter の動作です。もう一方の動作もボタンと Alt+Enter でいつでも選べます。",
     busySubmitQueue: "キューに追加", busySubmitSteer: "応答を停止して今すぐ送信",
     expandReasoning: "思考過程を自動で展開", expandReasoningDesc: "生成中の応答を含め、すべての応答の思考過程を開いた状態で表示します。個別に折りたたむこともできます。",
@@ -120,10 +123,11 @@ export const preferenceText: Record<Locale, PreferenceCopy> = {
   zh: {
     appFont: "应用字体", appFontDesc: "界面文字和聊天使用的字体。",
     fontDefault: "AioLM 默认", fontSystem: "系统无衬线", fontSerif: "衬线",
-    fontPreview: "字体预览", fontPreviewText: "本地模型的回答显示在这里。The quick brown fox 0123456789",
+    fontPreview: "字体预览", fontPreviewSpecimen: "汉字永 Aa Bb", fontPreviewText: "本地模型的回答显示在这里。The quick brown fox 0123456789",
     lineSpacing: "聊天行距", lineSpacingDesc: "消息和推理过程的行间距。代码保持原有排版。",
     lineSpacingCompact: "紧凑", lineSpacingNormal: "标准", lineSpacingRelaxed: "宽松",
-    lineSpacingPreview: "行距预览", lineSpacingPreviewText: "本地模型的回答显示在这里。较长的回答会跨越多行，行距决定了对话读起来的疏密。",
+    lineSpacingPreview: "行距预览", lineSpacingPreviewQuestion: "回答看起来怎么样？",
+    lineSpacingPreviewText: "这条回答以与实际聊天消息相同的字号显示。较长的回答会跨越多行，行距紧凑时一屏能显示更多内容，宽松时更便于逐行阅读。在上方选择其他行距，此预览会立即更新。",
     busySubmit: "回复生成期间发送", busySubmitDesc: "在当前回复结束前发送下一条消息时 Enter 的行为。另一种行为也可随时通过按钮和 Alt+Enter 选择。",
     busySubmitQueue: "加入队列", busySubmitSteer: "停止回复并立即发送",
     expandReasoning: "自动展开思考过程", expandReasoningDesc: "以展开状态显示所有回复（包括正在生成的回复）的思考过程。仍可单独折叠每一项。",

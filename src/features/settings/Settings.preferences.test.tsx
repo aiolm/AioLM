@@ -23,6 +23,8 @@ const mount = (preferences: AppPreferences = defaultPreferences(), locale: AppPr
   render(<I18nProvider initialLocale={locale}><SettingsPanel preferences={preferences} update={update} reset={vi.fn()} /></I18nProvider>);
   return update;
 };
+// The visible caption names each preview; the selected font or leading styles the sample inside it.
+const previewPart = (name: string, selector: string) => screen.getByRole("figure", { name }).querySelector<HTMLElement>(selector)!;
 const choose = (combobox: string, option: string) => {
   fireEvent.click(screen.getByRole("combobox", { name: combobox }));
   fireEvent.click(screen.getByRole("option", { name: option }));
@@ -52,8 +54,7 @@ describe("typography preferences", () => {
   it("patches the app font and previews it immediately, with no code font choice", () => {
     const update = mount({ ...defaultPreferences(), appearance: { ...defaultPreferences().appearance, fontFamily: "serif" } });
     fireEvent.click(screen.getByRole("tab", { name: "Appearance" }));
-    const preview = screen.getByRole("figure", { name: "Font preview" });
-    expect(preview.querySelector("p")!.style.fontFamily).toMatch(/serif$/);
+    expect(previewPart("Font preview", ".settings-preview__card").style.fontFamily).toMatch(/serif$/);
     expect(screen.queryByRole("combobox", { name: "Code font" })).not.toBeInTheDocument();
 
     choose("App font", "System sans-serif");
@@ -63,14 +64,13 @@ describe("typography preferences", () => {
   it("previews the default font through the stylesheet token", () => {
     mount();
     fireEvent.click(screen.getByRole("tab", { name: "Appearance" }));
-    const preview = screen.getByRole("figure", { name: "Font preview" });
-    expect(preview.querySelector("p")!.style.fontFamily).toBe("var(--font-sans)");
+    expect(previewPart("Font preview", ".settings-preview__card").style.fontFamily).toBe("var(--font-sans)");
   });
 
   it("patches chat line spacing and previews the chosen leading", () => {
     const update = mount({ ...defaultPreferences(), chat: { ...defaultPreferences().chat, lineSpacing: "relaxed" } });
     fireEvent.click(screen.getByRole("tab", { name: "Chat" }));
-    expect(screen.getByRole("figure", { name: "Line spacing preview" }).querySelector("p")!.style.lineHeight).toBe("1.9");
+    expect(previewPart("Line spacing preview", ".settings-preview__chat").style.lineHeight).toBe("1.9");
     choose("Chat line spacing", "Compact");
     expect(update).toHaveBeenLastCalledWith({ chat: { ...defaultPreferences().chat, lineSpacing: "compact" } });
   });

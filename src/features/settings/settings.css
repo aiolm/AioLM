@@ -306,21 +306,107 @@
   color: var(--tone-error-ink);
 }
 
-/* Render selected font stacks directly, including before document typography applies. */
-.settings-preview {
-  margin: 0;
-  padding: 16px 0;
-  border-bottom: 1px solid var(--ui-border);
-}
-
-.settings-preview:last-child {
+/*
+ * A preview joins the setting row above it: the row hands its divider to the row
+ * after the preview, and a captioned frame around a dotted stage sets the live
+ * sample apart from setting text. Selected font stacks and leading render
+ * directly, including before document typography applies.
+ */
+.settings-row:has(+ .settings-preview) {
   border-bottom: 0;
 }
 
-.settings-preview > p {
-  max-width: 72ch;
+.settings-preview + .settings-row {
+  border-top: 1px solid var(--ui-border);
+}
+
+.settings-preview {
+  margin: 0 0 16px;
+  overflow: hidden;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-panel);
+  box-shadow: var(--ui-elev-1);
+}
+
+.settings-preview:last-child {
+  margin-bottom: 0;
+}
+
+.settings-preview__header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-surface-muted);
+  color: var(--ui-muted);
+  font-size: var(--ui-text-caption);
+  font-weight: 600;
+}
+
+.settings-preview__header > svg {
+  flex-shrink: 0;
+}
+
+.settings-preview__stage {
+  padding: 20px;
+  background-color: var(--ui-bg);
+  background-image: radial-gradient(circle, color-mix(in oklab, var(--ui-border-strong) 45%, transparent) 1px, transparent 1.5px);
+  background-size: 14px 14px;
+}
+
+.settings-preview__card {
+  padding: 16px 18px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-elev-1);
   color: var(--ui-ink);
+}
+
+.settings-preview__card > p {
   font-size: var(--ui-text);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.settings-preview__card > .settings-preview__specimen {
+  margin-bottom: 6px;
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+/* Chat message size and bubbles; the reply keeps a fixed measure so it wraps over several lines at any window width. */
+.settings-preview__chat {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--ui-ink);
+  font-size: 0.9375rem;
+}
+
+.settings-preview__bubble {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.settings-preview__bubble--user {
+  align-self: flex-end;
+  padding: 9px 14px;
+  border: 1px solid var(--ui-bubble-user-line);
+  border-radius: 16px 16px 4px 16px;
+  background: var(--ui-bubble-user);
+}
+
+.settings-preview__bubble--reply {
+  align-self: flex-start;
+  width: 28em;
+  padding: 13px 17px;
+  border: 1px solid var(--ui-bubble-ai-line);
+  border-radius: 16px 16px 16px 4px;
+  background: var(--ui-bubble-ai);
+  box-shadow: var(--ui-elev-1);
 }
 
 /* Checkboxes apply files to chat; radio buttons choose the active editor. */

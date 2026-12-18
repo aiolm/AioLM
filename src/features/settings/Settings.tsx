@@ -83,6 +83,22 @@ function Row({ id, label, description, children }: { id: string; label: string; 
 }
 
 /**
+ * A live sample of the setting row directly above it. A captioned frame around a
+ * dotted stage keeps first-time users from reading the sample as setting text;
+ * the caption also names the figure.
+ */
+function SettingsPreview({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+  const captionId = `${id}-caption`;
+  return <figure className="settings-preview" aria-labelledby={captionId}>
+    <figcaption id={captionId} className="settings-preview__header">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>
+      {label}
+    </figcaption>
+    <div className="settings-preview__stage">{children}</div>
+  </figure>;
+}
+
+/**
  * Launch at login reads and writes the operating system's startup entry
  * directly, so a change made in the OS startup list shows up here too.
  */
@@ -491,9 +507,12 @@ export default function SettingsPanel({ preferences, update, reset, store, updat
           <Row id="settings-font-family" label={prefCopy.appFont} description={prefCopy.appFontDesc}>
             <CustomSelect<AppFontFamily> id="settings-font-family" {...settingAria("settings-font-family")} value={preferences.appearance.fontFamily} options={[{ value: "default", label: prefCopy.fontDefault }, { value: "system", label: prefCopy.fontSystem }, { value: "serif", label: prefCopy.fontSerif }]} onChange={(fontFamily) => patch({ appearance: { ...preferences.appearance, fontFamily } })} triggerClassName="settings-select" />
           </Row>
-          {!normalizedQuery && <figure className="settings-preview" aria-label={prefCopy.fontPreview}>
-            <p style={{ fontFamily: appFontFamilyValue(preferences.appearance.fontFamily) }}>{prefCopy.fontPreviewText}</p>
-          </figure>}
+          {!normalizedQuery && <SettingsPreview id="settings-font-family-preview" label={prefCopy.fontPreview}>
+            <div className="settings-preview__card" style={{ fontFamily: appFontFamilyValue(preferences.appearance.fontFamily) }}>
+              <p className="settings-preview__specimen">{prefCopy.fontPreviewSpecimen}</p>
+              <p>{prefCopy.fontPreviewText}</p>
+            </div>
+          </SettingsPreview>}
           <Row id="settings-reduce-motion" label={t("settings.reduceMotion")} description={t("settings.reduceMotionDesc")}>{bool("settings-reduce-motion", preferences.appearance.reduceMotion, (value) => patch({ appearance: { ...preferences.appearance, reduceMotion: value } }))}</Row>
         </Group>}
         {(normalizedQuery || section === "chat") && <Group id="chat" title={t("settings.chat")}>
@@ -522,9 +541,12 @@ export default function SettingsPanel({ preferences, update, reset, store, updat
           <Row id="settings-chat-line-spacing" label={prefCopy.lineSpacing} description={prefCopy.lineSpacingDesc}>
             <CustomSelect<ChatLineSpacing> id="settings-chat-line-spacing" {...settingAria("settings-chat-line-spacing")} value={preferences.chat.lineSpacing} options={[{ value: "compact", label: prefCopy.lineSpacingCompact }, { value: "normal", label: prefCopy.lineSpacingNormal }, { value: "relaxed", label: prefCopy.lineSpacingRelaxed }]} onChange={(lineSpacing) => patch({ chat: { ...preferences.chat, lineSpacing } })} triggerClassName="settings-select" />
           </Row>
-          {!normalizedQuery && <figure className="settings-preview" aria-label={prefCopy.lineSpacingPreview}>
-            <p style={{ lineHeight: chatLineHeights[preferences.chat.lineSpacing].prose }}>{prefCopy.lineSpacingPreviewText}</p>
-          </figure>}
+          {!normalizedQuery && <SettingsPreview id="settings-chat-line-spacing-preview" label={prefCopy.lineSpacingPreview}>
+            <div className="settings-preview__chat" style={{ lineHeight: chatLineHeights[preferences.chat.lineSpacing].prose }}>
+              <p className="settings-preview__bubble settings-preview__bubble--user">{prefCopy.lineSpacingPreviewQuestion}</p>
+              <p className="settings-preview__bubble settings-preview__bubble--reply">{prefCopy.lineSpacingPreviewText}</p>
+            </div>
+          </SettingsPreview>}
           {isNativeRuntimeAvailable() && <NewProjectModeRow onSaved={() => showSaved("saved")} />}
         </Group>}
         {(normalizedQuery || section === "personalization") && <Group id="personalization" title={personalizationCopy.title}>
