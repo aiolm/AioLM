@@ -39,6 +39,26 @@ pub(super) struct HeadlessFileBindings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) model_target: Option<PathBuf>,
     pub(super) auxiliary: Vec<String>,
+    /// Existing files and folders named by provider options (draft, embedding
+    /// and adapter paths of other engines). `None` in records from releases
+    /// that did not keep them, which therefore cannot clear a snapshot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) option_paths: Option<Vec<String>>,
+}
+
+/// A headless server start in progress, written before its process opens any
+/// model or runtime file and removed once the state file takes over (or the
+/// start fails). Deletions and runtime removals read it under the claims lock,
+/// so a start and a change of what it uses never overlap.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(super) struct HeadlessLaunchIntent {
+    /// The CLI process performing the start; a record whose process is gone
+    /// is stale and describes nothing.
+    pub(super) pid: u32,
+    pub(super) model: String,
+    pub(super) file_bindings: HeadlessFileBindings,
+    pub(super) provider: String,
+    pub(super) runtime_id: String,
 }
 
 impl HeadlessFileBindings {
@@ -63,17 +83,16 @@ impl HeadlessFileBindings {
             )
             .filter(|path| !path.trim().is_empty())
         {
-            let path = directory.join(path);
-            // Preserve the original name for split siblings and an existing canonical
-            // target for aliases. An ignored, nonexistent selection must not block start.
-            for retained in std::iter::once(path.clone()).chain(fs::canonicalize(&path).ok()) {
-                let retained = retained
-                    .into_os_string()
-                    .into_string()
-                    .map_err(|_| "cannot retain a non-UTF-8 configured file path")?;
-                if !auxiliary.contains(&retained) {
-                    auxiliary.push(retained);
-                }
+            // An ignored, nonexistent selection must not block start.
+            retain_path(&mut auxiliary, directory.join(path))?;
+        }
+        // Option values are free text; only those naming an existing file or
+        // folder can be a model the engine reads.
+        let mut option_paths = Vec::new();
+        for value in aiolm_lib::provider_option_strings(cfg) {
+            let path = directory.join(value);
+            if path.exists() {
+                retain_path(&mut option_paths, path)?;
             }
         }
         let model_target = fs::canonicalize(directory.join(&cfg.active_model)).ok();
@@ -81,12 +100,28 @@ impl HeadlessFileBindings {
             working_directory: directory,
             model_target,
             auxiliary,
+            option_paths: Some(option_paths),
         })
     }
 
     pub(super) fn model(&self, model: &str) -> PathBuf {
         self.working_directory.join(model)
     }
+}
+
+/// Keep `path` as given, preserving the original name for split siblings, and
+/// its existing canonical target for aliases.
+fn retain_path(retained: &mut Vec<String>, path: PathBuf) -> Result<(), String> {
+    for candidate in std::iter::once(path.clone()).chain(fs::canonicalize(&path).ok()) {
+        let candidate = candidate
+            .into_os_string()
+            .into_string()
+            .map_err(|_| "cannot retain a non-UTF-8 configured file path")?;
+        if !retained.contains(&candidate) {
+            retained.push(candidate);
+        }
+    }
+    Ok(())
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -266,34 +301,99 @@ pub(super) fn log_path() -> PathBuf {
     state_path().with_file_name("headless-server.log")
 }
 
-pub(super) fn acquire_command_lock() -> Result<CommandLock, String> {
-    CommandLock::acquire(&state_path().with_extension("lock"))
+fn intent_path() -> PathBuf {
+    state_path().with_file_name("headless-launch.json")
+}
+
+/// Record a start in progress. Callers hold the claims lock.
+pub(super) fn write_intent(intent: &HeadlessLaunchIntent) -> Result<(), String> {
+    let path = intent_path();
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
+    }
+    let bytes = serde_json::to_vec(intent).map_err(|error| error.to_string())?;
+    fs::write(&path, bytes).map_err(|error| format!("cannot record the headless start: {error}"))
+}
+
+/// The start in progress, if its CLI process is still alive. A record that
+/// cannot be read describes nothing usable and is reported as an error.
+pub(super) fn read_intent() -> Result<Option<HeadlessLaunchIntent>, String> {
+    let bytes = match fs::read(intent_path()) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("cannot read the headless start record: {error}")),
+    };
+    let intent: HeadlessLaunchIntent = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("invalid headless start record: {error}"))?;
+    Ok(super::process::process_is_alive(intent.pid).then_some(intent))
+}
+
+pub(super) fn remove_intent() {
+    let _ = fs::remove_file(intent_path());
+}
+
+/// Held by `server start`, `stop` and `restart`, which own the state file and
+/// the server process. Nothing else waits for it, so a model loading in the
+/// headless server never holds back unrelated commands.
+pub(super) fn acquire_lifecycle_lock() -> Result<CommandLock, String> {
+    CommandLock::acquire(
+        &state_path().with_extension("lock"),
+        "another headless server start or stop is already running",
+    )
+}
+
+/// Held by commands that install, register, connect, select, transfer or
+/// remove runtimes, which stay exclusive with each other.
+pub(super) fn acquire_runtime_lock() -> Result<CommandLock, String> {
+    CommandLock::acquire(
+        &state_path().with_file_name("headless-runtime.lock"),
+        "another runtime command is already running",
+    )
+}
+
+/// Short critical sections that must not interleave with a headless start: a
+/// start records what it will use, and deletions and runtime removals check
+/// that record and the state file, then change files, without releasing it.
+pub(super) fn acquire_claims_lock() -> Result<CommandLock, String> {
+    CommandLock::wait(&state_path().with_file_name("headless-claims.lock"))
 }
 
 impl CommandLock {
-    pub(super) fn acquire(path: &Path) -> Result<Self, String> {
+    fn open(path: &Path) -> Result<fs::File, String> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)
                 .map_err(|error| format!("cannot create lock directory: {error}"))?;
         }
         // Keep a permanent name: unlinking a lock file lets another command
         // lock a different inode while an existing owner still holds its lock.
-        let file = fs::OpenOptions::new()
+        fs::OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
             .truncate(false)
             .open(path)
-            .map_err(|error| format!("cannot open headless lock: {error}"))?;
+            .map_err(|error| format!("cannot open headless lock: {error}"))
+    }
+
+    /// Take the lock at once, or fail with `busy` while another command holds it.
+    pub(super) fn acquire(path: &Path, busy: &str) -> Result<Self, String> {
+        let file = Self::open(path)?;
         match file.try_lock() {
             Ok(()) => Ok(Self { file }),
-            Err(fs::TryLockError::WouldBlock) => {
-                Err("another headless command is already running".into())
-            }
+            Err(fs::TryLockError::WouldBlock) => Err(busy.into()),
             Err(fs::TryLockError::Error(error)) => {
                 Err(format!("cannot lock headless command: {error}"))
             }
         }
+    }
+
+    /// Wait for the lock; its holders keep it only for a short check and change.
+    pub(super) fn wait(path: &Path) -> Result<Self, String> {
+        let file = Self::open(path)?;
+        file.lock()
+            .map_err(|error| format!("cannot lock headless command: {error}"))?;
+        Ok(Self { file })
     }
 }
 

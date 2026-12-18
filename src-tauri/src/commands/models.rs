@@ -368,12 +368,21 @@ pub(super) fn config_model_paths(cfg: &config::AppConfig) -> Vec<String> {
             }
         }
     }
+    paths.extend(provider_option_strings(cfg));
+    paths
+}
+
+/// Every non-empty string among `cfg`'s provider options: the draft,
+/// embedding and adapter paths a non-llama.cpp engine launches with, among
+/// other values.
+pub fn provider_option_strings(cfg: &config::AppConfig) -> Vec<String> {
+    let mut values = Vec::new();
     for options in cfg.provider_options.values() {
         for value in options.values() {
-            collect_string_values(value, &mut paths);
+            collect_string_values(value, &mut values);
         }
     }
-    paths
+    values
 }
 
 fn same_local_path(left: &Path, right: &Path) -> bool {

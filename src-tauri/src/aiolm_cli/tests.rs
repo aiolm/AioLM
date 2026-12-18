@@ -1,5 +1,6 @@
 use super::args::{parse_command, CliCommand};
 use super::commands::run_interruptible;
+use super::commands::HeadlessUse;
 use super::configure::apply_config_override;
 use super::lifecycle::status_health_path;
 use super::logs::{append_log_chunk, read_bounded_log, MAX_HEADLESS_LOG_BYTES};
@@ -10,7 +11,7 @@ use super::process::{
 use super::redact::redact_json;
 use super::state::{
     configured_server_url, read_first_state, recorded_server_port, serialized_state,
-    state_paths_for, validate_state_url, CommandLock, HeadlessState,
+    state_paths_for, validate_state_url, CommandLock, HeadlessFileBindings, HeadlessState,
 };
 use aiolm_lib::config;
 use serde_json::{json, Value};
@@ -788,15 +789,92 @@ fn headless_log_retention_compacts_only_above_the_high_water_mark() {
 fn command_lock_excludes_other_handles_and_releases_without_removing_the_file() {
     let root = env::temp_dir().join(format!("aiolm-command-lock-{}", uuid::Uuid::new_v4()));
     let path = root.join("headless-state.lock");
-    let first = CommandLock::acquire(&path).unwrap();
-    assert_eq!(
-        CommandLock::acquire(&path).err().unwrap(),
-        "another headless command is already running"
-    );
+    let busy = "another headless server start or stop is already running";
+    let first = CommandLock::acquire(&path, busy).unwrap();
+    assert_eq!(CommandLock::acquire(&path, busy).err().unwrap(), busy);
+    // A server start or stop holds only its own lock: runtime commands and
+    // the short claims sections use other files and never wait for it.
+    let runtime =
+        CommandLock::acquire(&root.join("headless-runtime.lock"), "runtime busy").unwrap();
+    let claims = CommandLock::wait(&root.join("headless-claims.lock")).unwrap();
+    drop((claims, runtime));
     drop(first);
     assert!(path.is_file());
-    let second = CommandLock::acquire(&path).unwrap();
+    let second = CommandLock::acquire(&path, busy).unwrap();
     drop(second);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn a_headless_server_holds_back_only_the_runtime_and_snapshots_it_reads() {
+    let root = env::temp_dir().join(format!("aiolm-headless-use-{}", uuid::Uuid::new_v4()));
+    let used_snapshot = root.join("models/used");
+    let other_snapshot = root.join("models/other");
+    for directory in [&used_snapshot, &other_snapshot] {
+        fs::create_dir_all(directory).unwrap();
+        fs::write(directory.join("model.safetensors"), b"weights").unwrap();
+    }
+    let root = fs::canonicalize(&root).unwrap();
+    let used_snapshot = fs::canonicalize(&used_snapshot).unwrap();
+    let other_snapshot = fs::canonicalize(&other_snapshot).unwrap();
+    let mut cfg = config::AppConfig {
+        active_provider: "vllm".into(),
+        active_runtime: "env-1".into(),
+        active_model: used_snapshot.to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+    // An option naming an existing folder is kept; free text is not.
+    cfg.provider_options.insert(
+        "vllm".into(),
+        serde_json::Map::from_iter([
+            ("dtype".to_string(), json!("auto")),
+            (
+                "embedding_model".to_string(),
+                json!(other_snapshot.join("model.safetensors")),
+            ),
+        ]),
+    );
+    let bindings = HeadlessFileBindings::capture(&cfg, Some(&root)).unwrap();
+    let options = bindings.option_paths.clone().unwrap();
+    assert!(options
+        .iter()
+        .any(|path| PathBuf::from(path).starts_with(&other_snapshot)));
+    assert!(!options.iter().any(|path| path.ends_with("auto")));
+    let server = HeadlessUse {
+        model: cfg.active_model.clone(),
+        bindings: Some(bindings.clone()),
+        runtime: Some(("vllm".into(), "env-1".into())),
+    };
+    assert!(server.uses_snapshot(&used_snapshot).unwrap());
+    assert!(server.uses_snapshot(&other_snapshot).unwrap());
+    let unrelated = root.join("models/unrelated");
+    fs::create_dir_all(&unrelated).unwrap();
+    assert!(!server
+        .uses_snapshot(&fs::canonicalize(&unrelated).unwrap())
+        .unwrap());
+    // A record from before option paths were kept cannot clear a snapshot.
+    let older = HeadlessUse {
+        bindings: Some(HeadlessFileBindings {
+            option_paths: None,
+            ..bindings
+        }),
+        ..server
+    };
+    assert!(older
+        .uses_snapshot(&fs::canonicalize(&unrelated).unwrap())
+        .is_err());
+
+    // Runtime directories match without regard to case; another runtime or
+    // engine is free, and a record that names no runtime holds every one.
+    assert!(older.uses_runtime("vllm", Some("ENV-1")));
+    assert!(older.uses_runtime("vllm", None));
+    assert!(!older.uses_runtime("vllm", Some("env-2")));
+    assert!(!older.uses_runtime("mlx-vlm", None));
+    let unknown = HeadlessUse {
+        runtime: None,
+        ..older
+    };
+    assert!(unknown.uses_runtime("mlx-vlm", Some("env-3")));
     fs::remove_dir_all(root).unwrap();
 }
 

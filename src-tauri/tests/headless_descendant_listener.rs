@@ -1781,40 +1781,35 @@ impl PublicCase {
     fn snapshot_controls(&mut self, running: bool) -> PublicResult<()> {
         let snapshot =
             self.file("models/hf/example/model/snapshots/0000000000000000000000000000000000000000");
-        if running {
-            public_io(fs::create_dir_all(snapshot.join("nested")))?;
-            let config = br#"{"architectures":["LlamaForCausalLM"],"model_type":"llama"}"#;
-            for (name, bytes) in [
-                ("config.json", &config[..]),
-                ("model.safetensors", &b"0000000000000000"[..]),
-                ("nested/tokenizer.json", &b"{}"[..]),
-                ("user-notes.txt", &b"kept"[..]),
-            ] {
-                public_io(fs::write(snapshot.join(name), bytes))?;
-            }
-            let manifest = serde_json::json!({"format":1,"repository":"example/model","revision":"0000000000000000000000000000000000000000","complete":true,
-                "files":[{"path":"config.json","size":59},{"path":"model.safetensors","size":16},{"path":"nested/tokenizer.json","size":2}]});
-            public_io(fs::write(
-                snapshot.join(".aiolm-snapshot.json"),
-                serde_json::to_vec(&manifest).map_err(|e| e.to_string())?,
-            ))?;
-            let (ok, value) = self.command(&["models", "delete", &snapshot.to_string_lossy()])?;
-            self.expect(
-                "live snapshot refusal preserved",
-                !ok && value["error"]
-                    .as_str()
-                    .is_some_and(|e| e.contains("stop the headless server"))
-                    && snapshot.join("model.safetensors").exists(),
-            );
-        } else {
-            let (ok, value) = self.command(&["models", "delete", &snapshot.to_string_lossy()])?;
-            self.expect(
-                "stopped snapshot removes only owned files",
-                ok && value["unlisted_files_preserved"] == true
-                    && !snapshot.join("model.safetensors").exists()
-                    && !snapshot.join("nested").exists(),
-            );
+        public_io(fs::create_dir_all(snapshot.join("nested")))?;
+        let config = br#"{"architectures":["LlamaForCausalLM"],"model_type":"llama"}"#;
+        for (name, bytes) in [
+            ("config.json", &config[..]),
+            ("model.safetensors", &b"0000000000000000"[..]),
+            ("nested/tokenizer.json", &b"{}"[..]),
+            ("user-notes.txt", &b"kept"[..]),
+        ] {
+            public_io(fs::write(snapshot.join(name), bytes))?;
         }
+        let manifest = serde_json::json!({"format":1,"repository":"example/model","revision":"0000000000000000000000000000000000000000","complete":true,
+            "files":[{"path":"config.json","size":59},{"path":"model.safetensors","size":16},{"path":"nested/tokenizer.json","size":2}]});
+        public_io(fs::write(
+            snapshot.join(".aiolm-snapshot.json"),
+            serde_json::to_vec(&manifest).map_err(|e| e.to_string())?,
+        ))?;
+        // The running server reads a GGUF model, so this snapshot is not its
+        // and is deletable while it runs, exactly as after it stops.
+        let (ok, value) = self.command(&["models", "delete", &snapshot.to_string_lossy()])?;
+        self.expect(
+            if running {
+                "unrelated snapshot removes only owned files while the server runs"
+            } else {
+                "stopped snapshot removes only owned files"
+            },
+            ok && value["unlisted_files_preserved"] == true
+                && !snapshot.join("model.safetensors").exists()
+                && !snapshot.join("nested").exists(),
+        );
         self.expect(
             "snapshot unlisted bytes preserved",
             fs::read(snapshot.join("user-notes.txt")).ok().as_deref() == Some(&b"kept"[..]),

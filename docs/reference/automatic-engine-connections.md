@@ -195,7 +195,7 @@ aiolm-cli runtime probe <custom.engine-id> <runtime-id>
 aiolm-cli runtime remove <custom.engine-id> <runtime-id>
 ```
 
-Stop the headless server before registering. Registration runs the manifest's
+A running headless server does not hold registration back. Registration runs the manifest's
 probe; removing a registration deletes only AioLM's record, never the engine's
 files or models.
 

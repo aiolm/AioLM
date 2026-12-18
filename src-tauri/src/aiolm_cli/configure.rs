@@ -2,7 +2,6 @@
 //! redacted output.
 
 use super::redact::redact_json;
-use super::state::acquire_command_lock;
 use aiolm_lib::config;
 use serde_json::{json, Value};
 
@@ -158,8 +157,9 @@ fn parse_provider_options(
 }
 
 pub(super) fn config_set_value(key: &str, value: &str) -> Result<Value, String> {
-    let _command_lock = acquire_command_lock()?;
-    // The desktop app writes the same file; wait for it rather than interleave.
+    // Settings describe the next launch, so a running or starting headless
+    // server does not hold them back. The desktop app writes the same file;
+    // wait for it rather than interleave.
     let config_lock = config::concurrent::lock(config::concurrent::CLI_WAIT)?;
     let mut cfg = config::load_result_locked(&config_lock)?;
     apply_config_override(&mut cfg, key, value).map_err(|error| {

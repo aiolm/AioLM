@@ -7,8 +7,11 @@ use super::lifecycle::{
 };
 use super::logs::read_bounded_log;
 use super::output::help_value;
-use super::process::{process_is_alive, state_process_is_managed};
-use super::state::{acquire_command_lock, log_path, read_state, state_path};
+use super::process::state_process_is_managed;
+use super::state::{
+    acquire_claims_lock, acquire_lifecycle_lock, acquire_runtime_lock, log_path, read_intent,
+    read_state, state_path, HeadlessFileBindings,
+};
 use aiolm_lib::{
     backends, config, deletable_model_path, delete_owned_model_file, delete_owned_snapshot,
     hardware, runtime, server,
@@ -20,13 +23,89 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+/// What a managed headless server, running or starting, holds: the files its
+/// launch named and the runtime it runs from, as `(engine, runtime id)`;
+/// `None` when its record does not say, so it may use any runtime.
+pub(super) struct HeadlessUse {
+    pub(super) model: String,
+    pub(super) bindings: Option<HeadlessFileBindings>,
+    pub(super) runtime: Option<(String, String)>,
+}
+
+impl HeadlessUse {
+    /// Whether this server reads the runtime `runtime` of `engine`. Runtime
+    /// directories are matched without regard to case, as the app does.
+    pub(super) fn uses_runtime(&self, engine: &str, runtime: Option<&str>) -> bool {
+        self.runtime
+            .as_ref()
+            .is_none_or(|(used_engine, used_runtime)| {
+                used_engine.eq_ignore_ascii_case(engine)
+                    && runtime.is_none_or(|runtime| used_runtime.eq_ignore_ascii_case(runtime))
+            })
+    }
+
+    /// Whether this server reads anything inside the canonical snapshot
+    /// `directory`. `Err` when its record predates the option paths that
+    /// decide it.
+    pub(super) fn uses_snapshot(&self, directory: &Path) -> Result<bool, String> {
+        let Some(bindings) = &self.bindings else {
+            return Err(OLD_LAUNCH_RECORD.into());
+        };
+        let Some(option_paths) = &bindings.option_paths else {
+            return Err(OLD_LAUNCH_RECORD.into());
+        };
+        let inside = |path: &Path| {
+            path.starts_with(directory)
+                || fs::canonicalize(path).is_ok_and(|path| path.starts_with(directory))
+        };
+        Ok(inside(&bindings.model(&self.model))
+            || bindings.model_target.as_deref().is_some_and(inside)
+            || bindings
+                .auxiliary
+                .iter()
+                .chain(option_paths)
+                .any(|path| inside(Path::new(path))))
+    }
+}
+
+const OLD_LAUNCH_RECORD: &str = "stop and start the headless server once before deleting files: this older launch did not record its configured file references";
+
+/// The running server, from the state file, and a start in progress, from its
+/// record. Callers hold the claims lock, so neither changes meanwhile.
+fn headless_uses() -> Result<Vec<HeadlessUse>, String> {
+    let mut uses = Vec::new();
+    if let Some(state) = read_state()?.filter(state_process_is_managed) {
+        let runtime = state.engine.as_ref().and_then(|engine| {
+            Some((
+                engine.get("provider")?.as_str()?.to_owned(),
+                engine.get("runtime_id")?.as_str()?.to_owned(),
+            ))
+        });
+        uses.push(HeadlessUse {
+            model: state.model,
+            bindings: state.file_bindings,
+            runtime,
+        });
+    }
+    if let Some(intent) = read_intent()? {
+        uses.push(HeadlessUse {
+            model: intent.model,
+            bindings: Some(intent.file_bindings),
+            runtime: Some((intent.provider, intent.runtime_id)),
+        });
+    }
+    Ok(uses)
+}
+
 fn runtime_select_value(backend: &str, build: &str) -> Result<Value, String> {
     let provider = aiolm_lib::providers::ProviderId::parse(backend)
         .filter(|provider| *provider != aiolm_lib::providers::ProviderId::Llama);
     if provider.is_none() {
         runtime::validate_runtime_identifiers(backend, build)?;
     }
-    let _command_lock = acquire_command_lock()?;
+    // The selection describes the next launch; a running headless server
+    // keeps its own. Runtime commands stay exclusive with each other.
+    let _runtime_lock = acquire_runtime_lock()?;
     let config_lock = config::concurrent::lock(config::concurrent::CLI_WAIT)?;
     let mut cfg = config::load_result_locked(&config_lock)?;
     // First-time selection must validate and save both fields as one change.
@@ -54,7 +133,9 @@ fn runtime_select_value(backend: &str, build: &str) -> Result<Value, String> {
 }
 
 fn delete_model_value(path: &str) -> Result<Value, String> {
-    let _command_lock = acquire_command_lock()?;
+    // Held through the removal, so a headless start cannot begin using the
+    // file in between, and a start already recorded is checked below.
+    let _claims = acquire_claims_lock()?;
     // Held through the removal, so the app cannot select the model in between.
     let config_lock = config::concurrent::lock(config::concurrent::CLI_WAIT)?;
     let cfg = config::load_result_locked(&config_lock)?;
@@ -65,11 +146,19 @@ fn delete_model_value(path: &str) -> Result<Value, String> {
     } else {
         root.join(requested)
     };
+    let uses = headless_uses()?;
     if candidate.is_dir() {
-        // The running server's draft, embedding and LoRA bindings were fixed
-        // when it started and may differ from the saved configuration now.
-        if read_state()?.is_some_and(|state| state_process_is_managed(&state)) {
-            return Err("stop the headless server before deleting a snapshot".into());
+        // The server's model, draft, embedding and LoRA bindings were fixed
+        // when it started and may differ from the saved configuration now, so
+        // its own record decides; a snapshot it does not read is deletable.
+        let directory = fs::canonicalize(&candidate)
+            .map_err(|error| format!("cannot resolve snapshot path: {error}"))?;
+        for used in &uses {
+            if used.uses_snapshot(&directory)? {
+                return Err(
+                    "stop the headless server before deleting a snapshot it is using".into(),
+                );
+            }
         }
         let deleted = delete_owned_snapshot(&cfg, &candidate)?;
         let preserved = deleted.exists();
@@ -84,11 +173,11 @@ fn delete_model_value(path: &str) -> Result<Value, String> {
         &cfg.mmproj,
         &cfg.spec_draft_model,
     )?;
-    if let Some(state) = read_state()?.filter(state_process_is_managed) {
-        let Some(bindings) = state.file_bindings.as_ref() else {
+    for used in &uses {
+        let Some(bindings) = used.bindings.as_ref() else {
             // Preserve the primary/shard guard for legacy records before refusing unknown files.
-            deletable_model_path(root, &safe, &state.model, "", "")?;
-            return Err("stop and start the headless server once before deleting files: this older launch did not record its configured file references".into());
+            deletable_model_path(root, &safe, &used.model, "", "")?;
+            return Err(OLD_LAUNCH_RECORD.into());
         };
         if !bindings.working_directory.is_absolute()
             || bindings
@@ -102,7 +191,7 @@ fn delete_model_value(path: &str) -> Result<Value, String> {
         {
             return Err("stop the headless server before deleting files: select absolute paths and restart to replace invalid launch references".into());
         }
-        let model = bindings.model(&state.model);
+        let model = bindings.model(&used.model);
         if !model.is_absolute() {
             return Err("stop the headless server before deleting files: select absolute paths and restart to replace unresolved launch references".into());
         }
@@ -116,7 +205,11 @@ fn delete_model_value(path: &str) -> Result<Value, String> {
                 .ok_or("cannot resolve the recorded model target")?;
             deletable_model_path(root, &safe, target, "", "")?;
         }
-        for binding in &bindings.auxiliary {
+        for binding in bindings
+            .auxiliary
+            .iter()
+            .chain(bindings.option_paths.iter().flatten())
+        {
             deletable_model_path(root, &safe, binding, "", "")?;
         }
     }
@@ -136,7 +229,7 @@ async fn runtime_probe_value(backend: &str, build: &str) -> Result<Value, String
     if let Some(provider) =
         aiolm_lib::providers::ProviderId::parse(backend).filter(|p| p.is_custom())
     {
-        let _lock = acquire_command_lock()?;
+        let _lock = acquire_runtime_lock()?;
         let mut cfg = config::load_result()?;
         cfg.active_provider = provider.as_str().into();
         cfg.active_runtime = build.into();
@@ -262,7 +355,7 @@ pub(super) async fn run(args: &[String]) -> Result<Value, String> {
         CliCommand::ModelsDelete { path } => delete_model_value(&path),
         CliCommand::RuntimesList => runtimes_value(),
         CliCommand::RuntimeDiscover { folder } => {
-            let _lock = acquire_command_lock()?;
+            // Discovery only reads, so it needs no lock.
             let cancel = aiolm_lib::providers::runtime_auto::cancellation();
             cancel.store(false, Ordering::Release);
             let discover =
@@ -289,12 +382,7 @@ pub(super) async fn run(args: &[String]) -> Result<Value, String> {
                         .ok_or_else(|| format!("unknown connected engine: {id}"))
                 })
                 .transpose()?;
-            let _lock = acquire_command_lock()?;
-            if read_state()?.is_some_and(|state| {
-                state_process_is_managed(&state) && process_is_alive(state.pid)
-            }) {
-                return Err("stop the headless server before connecting another runtime".into());
-            }
+            let _lock = acquire_runtime_lock()?;
             let cancel = aiolm_lib::providers::runtime_auto::cancellation();
             cancel.store(false, Ordering::Release);
             let work = async {
@@ -329,6 +417,22 @@ pub(super) async fn run(args: &[String]) -> Result<Value, String> {
                         "this program documents several commands that can serve a model; repeat with one of: {choices}"
                     ));
                 }
+                // Connecting adds a runtime no model uses. Replacing removes
+                // versions of `engine` in place, so only a headless server on
+                // that engine holds it back, and no start may begin meanwhile.
+                let _claims = match engine.filter(|_| replace) {
+                    Some(engine) => {
+                        let claims = acquire_claims_lock()?;
+                        if headless_uses()?
+                            .iter()
+                            .any(|used| used.uses_runtime(engine.as_str(), None))
+                        {
+                            return Err("stop the headless server using this engine before replacing its runtime".to_string());
+                        }
+                        Some(claims)
+                    }
+                    None => None,
+                };
                 runtime_auto::connect(&prepared, engine, replace, cancel.clone())
                     .await
                     .map_err(Into::into)
@@ -358,12 +462,9 @@ pub(super) async fn run(args: &[String]) -> Result<Value, String> {
         CliCommand::RuntimeProbe { backend, build } => runtime_probe_value(&backend, &build).await,
         CliCommand::RuntimeSelect { backend, build } => runtime_select_value(&backend, &build),
         CliCommand::RuntimeAdapterRegister { manifest } => {
-            let _lock = acquire_command_lock()?;
-            if read_state()?.is_some_and(|state| {
-                state_process_is_managed(&state) && process_is_alive(state.pid)
-            }) {
-                return Err("stop the headless server before registering a runtime".into());
-            }
+            // Registration refuses to replace an existing runtime ID, so it
+            // never touches a runtime the headless server uses.
+            let _lock = acquire_runtime_lock()?;
             let cancel = Arc::new(AtomicBool::new(false));
             let register = aiolm_lib::providers::registry::register(
                 Path::new(&manifest),
@@ -378,7 +479,7 @@ pub(super) async fn run(args: &[String]) -> Result<Value, String> {
             let provider = aiolm_lib::providers::ProviderId::parse(&provider)
                 .filter(|provider| provider.is_python())
                 .ok_or("select vllm or mlx-vlm")?;
-            let _lock = acquire_command_lock()?;
+            let _lock = acquire_runtime_lock()?;
             serde_json::to_value(
                 aiolm_lib::providers::python_env::register_external(provider, Path::new(&python))
                     .await?,
@@ -389,7 +490,7 @@ pub(super) async fn run(args: &[String]) -> Result<Value, String> {
             let provider = aiolm_lib::providers::ProviderId::parse(&provider)
                 .filter(|provider| provider.is_python())
                 .ok_or("select vllm or mlx-vlm")?;
-            let _lock = acquire_command_lock()?;
+            let _lock = acquire_runtime_lock()?;
             let cancel = Arc::new(AtomicBool::new(false));
             let install = aiolm_lib::providers::python_env::install_managed(
                 provider,
@@ -407,18 +508,25 @@ pub(super) async fn run(args: &[String]) -> Result<Value, String> {
             let provider = aiolm_lib::providers::ProviderId::parse(&provider)
                 .filter(|provider| *provider != aiolm_lib::providers::ProviderId::Llama)
                 .ok_or("select vllm or mlx-vlm")?;
-            let _lock = acquire_command_lock()?;
-            let cfg = config::load_result()?;
+            let _lock = acquire_runtime_lock()?;
+            // Held through the removal: no headless start begins on this
+            // runtime, and no settings save selects it, in between.
+            let _claims = acquire_claims_lock()?;
+            let config_lock = config::concurrent::lock(config::concurrent::CLI_WAIT)?;
+            let cfg = config::load_result_locked(&config_lock)?;
             if aiolm_lib::providers::provider_of(&cfg) == provider
                 && cfg.active_runtime == runtime
                 && !provider.is_custom()
             {
                 return Err("select another runtime before removing this environment".into());
             }
-            if read_state()?.is_some_and(|state| {
-                state_process_is_managed(&state) && process_is_alive(state.pid)
-            }) {
-                return Err("stop the headless server before removing a runtime".into());
+            if headless_uses()?
+                .iter()
+                .any(|used| used.uses_runtime(provider.as_str(), Some(&runtime)))
+            {
+                return Err(
+                    "stop the headless server using this runtime before removing it".into(),
+                );
             }
             if provider.is_custom() {
                 aiolm_lib::providers::registry::remove(provider, &runtime)?;
@@ -435,8 +543,8 @@ pub(super) async fn run(args: &[String]) -> Result<Value, String> {
             let provider = aiolm_lib::providers::ProviderId::parse(&provider)
                 .filter(|provider| provider.is_python())
                 .ok_or("select vllm or mlx-vlm")?;
-            let _lock = acquire_command_lock()?;
-            ensure_portable_server_stopped()?;
+            // Exporting only reads the environment, which may keep serving.
+            let _lock = acquire_runtime_lock()?;
             let destination = PathBuf::from(path);
             if destination.exists() {
                 return Err("portable export destination already exists; choose a new file".into());
@@ -453,8 +561,8 @@ pub(super) async fn run(args: &[String]) -> Result<Value, String> {
                 .map_err(|error| error.to_string())
         }
         CliCommand::RuntimeImport { path } => {
-            let _lock = acquire_command_lock()?;
-            ensure_portable_server_stopped()?;
+            // An import creates a new `portable-*` runtime no server uses.
+            let _lock = acquire_runtime_lock()?;
             let archive = PathBuf::from(path);
             let cancel = Arc::new(AtomicBool::new(false));
             let import = aiolm_lib::providers::portable::import_bundle(
@@ -470,21 +578,12 @@ pub(super) async fn run(args: &[String]) -> Result<Value, String> {
         CliCommand::ServerStatus => server_status().await,
         CliCommand::ServerStop => server_stop().await,
         CliCommand::ServerRestart => {
-            let _command_lock = acquire_command_lock()?;
+            let _lifecycle_lock = acquire_lifecycle_lock()?;
             let _ = server_stop_unlocked().await?;
             server_start_unlocked().await
         }
         CliCommand::ServerLogs { lines } => server_logs_value(lines),
     }
-}
-
-fn ensure_portable_server_stopped() -> Result<(), String> {
-    if read_state()?
-        .is_some_and(|state| state_process_is_managed(&state) && process_is_alive(state.pid))
-    {
-        return Err("stop the headless server before importing or exporting a runtime".into());
-    }
-    Ok(())
 }
 
 /// Run `work` to completion. When `interrupt` (Ctrl-C) fires first, raise

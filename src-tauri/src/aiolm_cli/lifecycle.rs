@@ -6,8 +6,9 @@ use super::process::{
     state_process_is_managed, terminate_pid, wait_for_log_collector, wait_for_process_exit,
 };
 use super::state::{
-    acquire_command_lock, configured_server_url, log_path, read_state, recorded_server_port,
-    remove_state, state_path, write_state, HeadlessFileBindings, HeadlessState,
+    acquire_claims_lock, acquire_lifecycle_lock, configured_server_url, log_path, read_state,
+    recorded_server_port, remove_intent, remove_state, state_path, write_intent, write_state,
+    HeadlessFileBindings, HeadlessLaunchIntent, HeadlessState,
 };
 use aiolm_lib::{config, server, validate_launch_config};
 use serde_json::{json, Value};
@@ -148,6 +149,21 @@ pub(super) async fn server_start_unlocked() -> Result<Value, String> {
     let resource_id = resources.as_ref().map(|value| value.id().to_owned());
     let working_directory = plan.working_directory;
     let file_bindings = HeadlessFileBindings::capture(&cfg, working_directory.as_deref())?;
+    // Before the probe and the process open anything, record what this start
+    // uses. A deletion or runtime removal finishing first leaves this start
+    // to fail on the missing file; one checking after sees this record.
+    let _intent = {
+        let _claims = acquire_claims_lock()?;
+        write_intent(&HeadlessLaunchIntent {
+            pid: std::process::id(),
+            model: cfg.active_model.clone(),
+            file_bindings: file_bindings.clone(),
+            provider: provider.as_str().to_owned(),
+            runtime_id: aiolm_lib::providers::runtime_id_of(&cfg),
+        })
+        .inspect_err(|_| remove_intent())?;
+        IntentRecord
+    };
     let engine_info = aiolm_lib::providers::execution::probed_info(&cfg).await?;
     let log_file_path = log_path();
     if let Some(parent) = log_file_path.parent() {
@@ -312,12 +328,25 @@ pub(super) async fn server_start_unlocked() -> Result<Value, String> {
     }))
 }
 
+/// Removes the start record when the start ends: by then the state file
+/// describes the running server, or nothing was started.
+struct IntentRecord;
+
+impl Drop for IntentRecord {
+    fn drop(&mut self) {
+        remove_intent();
+    }
+}
+
 pub(super) async fn server_start() -> Result<Value, String> {
-    let _command_lock = acquire_command_lock()?;
+    let _lifecycle_lock = acquire_lifecycle_lock()?;
     server_start_unlocked().await
 }
 
 pub(super) async fn server_stop_unlocked() -> Result<Value, String> {
+    // Callers hold the lifecycle lock, so no start is in progress: a start
+    // record left by a CLI that exited mid-start describes nothing.
+    remove_intent();
     let Some(state) = read_state()? else {
         return Ok(json!({"state":"stopped","managed":false}));
     };
@@ -355,6 +384,6 @@ pub(super) async fn server_stop_unlocked() -> Result<Value, String> {
 }
 
 pub(super) async fn server_stop() -> Result<Value, String> {
-    let _command_lock = acquire_command_lock()?;
+    let _lifecycle_lock = acquire_lifecycle_lock()?;
     server_stop_unlocked().await
 }

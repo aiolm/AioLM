@@ -186,7 +186,7 @@ Standard vLLM inference needs a supported Linux accelerator environment; vllm-me
 
 Runtime archive import/export supports llama.cpp binaries and Python engine wheel bundles. Python exports capture the exact installed dependency closure, platform/ABI and wheel hashes; imports create a new isolated environment using local wheels only, then run the normal readiness probe. They require a compatible base interpreter on the destination. The virtual environment itself is not relocated. Metal bundles preserve matched core/plugin wheels and the pinned pure-Python mlx-lm revision. Unrelated packages, credentials, interpreter paths and model files are excluded. Source or editable installs other than that pinned mlx-lm are refused with an explanation. Export may download missing wheels; import is offline and cancellable. Existing export files are preserved.
 
-Use Runtime settings or `aiolm-cli runtime export <vllm|mlx-vlm> <runtime-id> <new.zip>` and `aiolm-cli runtime import <bundle.zip>`. Stop running headless sessions before either CLI operation.
+Use Runtime settings or `aiolm-cli runtime export <vllm|mlx-vlm> <runtime-id> <new.zip>` and `aiolm-cli runtime import <bundle.zip>`. Neither CLI operation waits for a running headless server.
 
 ## llama.cpp PR builds
 
