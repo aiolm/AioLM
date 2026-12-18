@@ -42,7 +42,7 @@ describe('public benchmark review', () => {
     expect(screen.queryByText(copy.asConfigured)).not.toBeInTheDocument();
     expect(screen.getByText(record.result.provenance!.workload.prompt_nonce)).toBeVisible();
     const table = screen.getByRole('table', { name: copy.shareResults });
-    expect(within(table).getByText('60.0')).toBeVisible();
+    expect(within(table).getByText('200.0')).toBeVisible();
     expect(within(table).getAllByText(copy.unavailable).length).toBeGreaterThan(0);
   });
 
@@ -50,12 +50,12 @@ describe('public benchmark review', () => {
     render(<PublicBenchmarkReview record={servingBenchmark()} busy={false} copy={benchmarkCopy('en')} />);
     await waitForShare();
     const summary = screen.getByLabelText('Shared details');
-    expect(summary).toHaveTextContent('openai-chat-serving@5');
+    expect(summary).toHaveTextContent('openai-chat-serving@6');
     expect(summary).toHaveTextContent('Maximum output token request');
     const table = within(summary).getByRole('table', { name: 'Results' });
     expect(within(table).getByRole('columnheader', { name: /Throughput/ })).toBeVisible();
     expect(within(table).getAllByText('N/A').length).toBeGreaterThan(0);
-    expect(within(table).getByText('60.0')).toBeVisible();
+    expect(within(table).getByText('200.0')).toBeVisible();
     expect(summary).not.toHaveTextContent(/PRIVATE|synthetic|private|diagnostic/);
     expect(enqueuePublicationBenchmark).not.toHaveBeenCalled();
     expect(dispatchSelectedBenchmark).not.toHaveBeenCalled();
@@ -73,16 +73,17 @@ describe('public benchmark review', () => {
       { target: 'launch', scope: [], name: 'batch', value: 0, unit: 'count', role: null },
       { target: 'launch', scope: ['serve'], name: 'cache', value: false, unit: null, role: null },
     );
-    snapshot.measurements.rows.push({ ...observed, repetition: 2, input_sha256_by_request: ['b'.repeat(64)], e2e_ms: 400, first_output_ms: null });
+    snapshot.measurements.rows.push({ ...observed, repetition: 2, input_sha256_by_request: ['b'.repeat(64)], e2e_ms: 400, first_output_ms: null,
+      first_output_ms_by_request: [null], last_output_ms_by_request: [null] });
     render(<PublicBenchmarkSummary snapshot={snapshot} copy={benchmarkCopy('en')} />);
     const summary = screen.getByLabelText('Shared details');
     const table = within(summary).getByRole('table', { name: 'Results' });
     const cells = within(defined(within(table).getAllByRole('row')[1])).getAllByRole('cell');
-    expect(cells[7]).toHaveTextContent(/^45\.0$/);
+    expect(cells[9]).toHaveTextContent(/^300\.0$/);
     expect(cells[1]).toHaveTextContent(/^50\.0$/);
-    expect(cells[3]).toHaveTextContent(/^N\/A$/);
     expect(cells[4]).toHaveTextContent(/^N\/A$/);
-    expect(cells[6]).toHaveTextContent(/^N\/A$/);
+    expect(cells[5]).toHaveTextContent(/^N\/A$/);
+    expect(cells[8]).toHaveTextContent(/^N\/A$/);
     expect(summary).toHaveTextContent('sglang');
     expect(summary).toHaveTextContent('example/model');
     expect(summary).toHaveTextContent('a'.repeat(40));
@@ -93,13 +94,15 @@ describe('public benchmark review', () => {
     expect(summary).toHaveTextContent('false');
   });
 
-  it('keeps zero output throughput distinct from unavailable timing and token observations', () => {
+  it('keeps a completed zero-byte stream measured while its first output and token observations are unavailable', () => {
     const snapshot = toPublicBenchmark(servingBenchmark(), '00000000-0000-4000-8000-000000000001');
-    Object.assign(defined(snapshot.measurements.rows[0]), { first_output_ms: null, output_bytes: 0 });
+    Object.assign(defined(snapshot.measurements.rows[0]), { first_output_ms: null, output_bytes: 0,
+      first_output_ms_by_request: [null], last_output_ms_by_request: [null] });
     render(<PublicBenchmarkSummary snapshot={snapshot} copy={benchmarkCopy('en')} />);
     const cells = within(defined(within(screen.getByRole('table', { name: 'Results' })).getAllByRole('row')[1])).getAllByRole('cell');
     expect(cells[1]).toHaveTextContent('N/A');
-    expect(cells[7]).toHaveTextContent(/^0\.0$/);
+    expect(cells[9]).toHaveTextContent(/^200\.0$/);
+    expect(cells[8]).toHaveTextContent('N/A');
     expect(cells[6]).toHaveTextContent('N/A');
     expect(screen.getByLabelText('Shared details')).toHaveTextContent('valid zero-byte output');
   });
@@ -114,7 +117,7 @@ describe('public benchmark review', () => {
         .sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
     };
     Object.assign(defined(record.result.rows[0]), {
-      reported_prompt_tokens: 55, reported_completion_tokens: 24,
+      reported_prompt_tokens: 55, reported_completion_tokens: 24, completion_tokens_by_request: [24],
       prefill_tokens_per_second: 2750, decode_tokens_per_second: 127.7777777778, tpot_ms: 180 / 23,
       usage_status: 'complete', peak_memory_bytes: 1073741824,
     });
@@ -123,14 +126,18 @@ describe('public benchmark review', () => {
     const cells = within(defined(within(screen.getByRole('table')).getAllByRole('row')[1])).getAllByRole('cell');
     expect(cells[1]).toHaveTextContent('20.0');
     expect(cells[2]).toHaveTextContent('2750.0');
-    expect(cells[3]).toHaveTextContent('127.8');
+    // Prompt tokens over the single request's first output at 20 ms.
+    expect(cells[3]).toHaveTextContent('2750.0');
     expect(cells[4]).toHaveTextContent('127.8');
-    expect(cells[5]).toHaveTextContent('7.8');
-    expect(cells[6]).toHaveTextContent('120.0');
-    expect(cells[9]).toHaveTextContent('1.00 GiB');
+    // One request's share is the whole batch rate, and it is its own single-request baseline.
+    expect(cells[5]).toHaveTextContent('127.8');
+    expect(cells[6]).toHaveTextContent(/^1\.00$/);
+    expect(cells[7]).toHaveTextContent('7.8');
+    expect(cells[8]).toHaveTextContent('120.0');
+    expect(cells[10]).toHaveTextContent('1.00 GiB');
   });
 
-  it('displays combined decode multiplied by concurrency separately from per-request decode when concurrency > 1', () => {
+  it('multiplies the per-request share back to the combined rates without a single-request baseline', () => {
     const record = servingBenchmark();
     record.request.concurrencies = record.result.provenance!.workload.concurrencies = [2];
     record.request.request_usage = record.result.provenance!.workload.request_usage = true;
@@ -144,7 +151,8 @@ describe('public benchmark review', () => {
       concurrency: 2,
       input_sha256_by_request: ['a'.repeat(64), 'b'.repeat(64)],
       finish_reasons: ['stop', 'stop'],
-      reported_prompt_tokens: 110, reported_completion_tokens: 48,
+      reported_prompt_tokens: 110, reported_completion_tokens: 48, completion_tokens_by_request: [24, 24],
+      first_output_ms_by_request: [20, 20], last_output_ms_by_request: [180, 180],
       prefill_tokens_per_second: 2750, decode_tokens_per_second: 127.7777777778, tpot_ms: 180 / 23,
       usage_status: 'complete', peak_memory_bytes: 1073741824,
     });
@@ -152,8 +160,10 @@ describe('public benchmark review', () => {
     render(<PublicBenchmarkSummary snapshot={snapshot} copy={benchmarkCopy('en')} />);
     const cells = within(defined(within(screen.getByRole('table')).getAllByRole('row')[1])).getAllByRole('cell');
     expect(cells[0]).toHaveTextContent(/^2×$/);
-    expect(cells[3]).toHaveTextContent(/^127\.8$/);
-    expect(cells[4]).toHaveTextContent(/^255\.6$/);
+    expect(cells[4]).toHaveTextContent(/^127\.8$/);
+    expect(cells[3]).toHaveTextContent(/^5500\.0$/);
+    expect(cells[5]).toHaveTextContent(/^255\.6$/);
+    expect(cells[6]).toHaveTextContent(/^N\/A$/);
   });
 
   it('prepares a review only when opened and never publishes automatically', async () => {

@@ -12,7 +12,7 @@ export function usePerformanceConditions(targetConfig: api.AppConfig | null, act
   const valid = promptBytes.length > 0 && concurrencies.length > 0;
   const total = promptBytes.length * concurrencies.length * REPETITIONS;
   const admissionKey = targetConfig ? JSON.stringify({ revision: admissionRevision, cfg: targetConfig, request: {
-    run_id: 'admission', method: { id: 'openai-chat-serving', version: 5 }, context_profile: corpus,
+    run_id: 'admission', method: { id: 'openai-chat-serving', version: 6 }, context_profile: corpus,
     prompt_bytes: [...promptBytes].sort((a, b) => a - b), max_output_tokens: OUTPUT_TOKENS,
     concurrencies: [...concurrencies].sort((a, b) => a - b), repetitions: REPETITIONS, warmup: false, request_usage: true,
   } }) : '';

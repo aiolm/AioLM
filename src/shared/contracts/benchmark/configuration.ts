@@ -26,10 +26,10 @@ export function publicBenchmarkProfileSource(value: unknown, id: string): Benchm
   return validateBenchmarkProfileSource(detail.benchmark);
 }
 
-type LocalConfigurationRecord = { schemaVersion: 3; result: PerformanceBenchmarkResult };
+type LocalConfigurationRecord = { schemaVersion: 4; result: PerformanceBenchmarkResult };
 
 export function localBenchmarkProfileSource(record: LocalConfigurationRecord): BenchmarkProfileSource {
-  if (record.schemaVersion !== 3) throw new Error('Unsupported benchmark configuration version.');
+  if (record.schemaVersion !== 4) throw new Error('Unsupported benchmark configuration version.');
   const p = record.result.provenance;
   if (!p || p.schema_version !== 3) throw new Error('Serving benchmark provenance is unavailable.');
   return validateBenchmarkProfileSource({ schema_version: 4, runtime: p.runtime, execution: p.execution });

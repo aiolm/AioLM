@@ -127,6 +127,12 @@ export interface ServingBenchmarkRow {
   decode_tokens_per_second: number | null;
   tpot_ms: number | null;
   usage_status: 'complete' | 'partial' | 'missing' | 'invalid';
+  /** Batch start to each request's first non-empty content/reasoning byte, ms, in launch-slot order. */
+  first_output_ms_by_request: (number | null)[];
+  /** Batch start to each request's last non-empty content/reasoning byte, ms, in launch-slot order. */
+  last_output_ms_by_request: (number | null)[];
+  /** Each request's self-reported completion_tokens, in launch-slot order. */
+  completion_tokens_by_request: (number | null)[];
   /** One last-observed reason per request, in launch-slot order. */
   finish_reasons: string[];
   peak_memory_bytes: number | null;
@@ -140,8 +146,9 @@ export type ServingAggregationRow = Omit<ServingBenchmarkRow, 'failed'> & {
 };
 
 export type ServingMetricKey =
-  | 'first_output_ms' | 'prefill_tokens_per_second' | 'decode_tokens_per_second' | 'decode_tokens_per_second_total' | 'tpot_ms'
-  | 'reported_tokens_per_second' | 'output_bytes_per_second' | 'e2e_ms' | 'peak_memory_bytes';
+  | 'first_output_ms' | 'prefill_tokens_per_second' | 'prefill_tokens_per_second_total'
+  | 'decode_tokens_per_second' | 'decode_tokens_per_second_total' | 'tpot_ms'
+  | 'reported_tokens_per_second' | 'e2e_ms' | 'peak_memory_bytes';
 
 export interface ServingMetricStat {
   median: number;
@@ -161,7 +168,7 @@ export interface ServingPublicBenchmarkSubmission extends BenchmarkConfiguration
   schema_version: 4;
   submission_id: string;
   app_version: string | null;
-  method: { id: 'openai-chat-serving'; version: 5 };
+  method: { id: 'openai-chat-serving'; version: 6 };
   workload: ServingWorkload;
   model: ServingBenchmarkModelIdentity;
   environment: (BenchmarkEnvironment & { scope: 'aiolm_host' }) | null;

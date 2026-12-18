@@ -453,8 +453,8 @@ async fn automatic_cli_connection_verifies_and_registers_an_independent_service_
         assert_eq!(result.rows.len(), 2);
         assert_eq!(
             benchmark_calls.load(Ordering::Acquire),
-            4,
-            "one rejected first measured request, then three accepted requests; no workload warmup"
+            5,
+            "one unmeasured warm-up, one rejected first measured request, then three accepted requests"
         );
         for row in &result.rows {
             assert_eq!(row.output_bytes, 12 * u64::from(row.concurrency));
@@ -473,7 +473,7 @@ async fn automatic_cli_connection_verifies_and_registers_an_independent_service_
             assert_eq!(row.finish_reasons, vec!["stop"; row.concurrency as usize]);
         }
         let recorded = serde_json::to_value(&result).unwrap();
-        assert_eq!(recorded["provenance"]["method"]["version"], 5);
+        assert_eq!(recorded["provenance"]["method"]["version"], 6);
         assert_eq!(
             recorded["provenance"]["workload"]["cache_policy"],
             "cold_prompt"
@@ -818,7 +818,7 @@ async fn managed_options_and_probe_cache_journey(home: &Path) {
                 && row.tpot_ms.is_none()
                 && row.input_sha256_by_request.len() == row.concurrency as usize));
         let recorded = serde_json::to_value(&result).unwrap();
-        assert_eq!(recorded["provenance"]["method"]["version"], 5);
+        assert_eq!(recorded["provenance"]["method"]["version"], 6);
         assert_eq!(recorded["provenance"]["workload"]["request_usage"], false);
         let bodies: Vec<Value> =
             fs::read_to_string(folder.join("automatic-benchmark-requests.jsonl"))
@@ -829,7 +829,7 @@ async fn managed_options_and_probe_cache_journey(home: &Path) {
         assert_eq!(
             bodies.len(),
             3,
-            "no generating benchmark warmup or usage probe"
+            "only measured prompts and no usage probe reach the benchmark stream"
         );
         for body in bodies {
             assert_eq!(body.as_object().unwrap().len(), 5);
@@ -863,13 +863,18 @@ async fn managed_options_and_probe_cache_journey(home: &Path) {
             .filter(|call| call["body"]["max_tokens"] == 128)
             .map(|call| call["body"]["messages"][0]["content"].as_str().unwrap())
             .collect();
-        assert_eq!(texts.len(), 3);
+        assert_eq!(
+            texts.len(),
+            4,
+            "one unmeasured warm-up and three measured prompts"
+        );
+        assert_eq!(texts[0].as_bytes()[0], b'~');
         assert_eq!(
             texts
                 .iter()
                 .collect::<std::collections::BTreeSet<_>>()
                 .len(),
-            3
+            4
         );
         assert!(process.lock().unwrap().is_none());
         let launched = launches();

@@ -803,7 +803,7 @@ mod tests {
         use crate::providers::protocol::{ServingMemoryScope, ServingTopology};
         let mut provenance = serving_fixture(false);
         assert_eq!(provenance.schema_version, 3);
-        assert_eq!(provenance.method.version, 5);
+        assert_eq!(provenance.method.version, 6);
         for cap in [1, 128] {
             provenance.workload.max_output_tokens = cap;
             provenance.execution.settings = common_request_settings(cap, false);
@@ -821,6 +821,7 @@ mod tests {
         for (pointer, value) in [
             ("/schema_version", json!(2)),
             ("/method/version", json!(4)),
+            ("/method/version", json!(5)),
             ("/workload/prompt_nonce", Value::Null),
             ("/workload/prompt_nonce", json!("a".repeat(31))),
             ("/workload/prompt_nonce", json!("a".repeat(33))),

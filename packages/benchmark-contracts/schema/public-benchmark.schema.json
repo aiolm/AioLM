@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:aiolm:benchmark:public:1",
   "title": "AioLM public benchmark submission",
-  "description": "A reviewed public schema-4 snapshot for openai-chat-serving@5. Null means unknown. Local paths, raw arguments, diagnostics and persistent hardware identifiers are excluded. Model status sha256 requires a hash; unidentified and multipart require null. Cold Prompt uses corpus version 2, a fresh run nonce, no workload warmup and unique actual request input hashes. The nine metrics are first-output latency, per-request prompt processing, per-request generation speed, combined generation speed across concurrent launch slots (decode_tokens_per_second multiplied by concurrency), time per output token, total reported token throughput, output byte throughput, batch end-to-end duration and sampled owned process-tree memory. Token metrics depend on engine-reported usage; unavailable evidence remains null.",
+  "description": "A reviewed public schema-4 snapshot for openai-chat-serving@6. Null means unknown. Local paths, raw arguments, diagnostics and persistent hardware identifiers are excluded. Model status sha256 requires a hash; unidentified and multipart require null. Cold Prompt uses corpus version 2, a fresh run nonce, no workload warmup, one unmeasured warmup request at the largest input size whose input is unrelated to every measured input, and unique actual request input hashes. Rows record per-request first and last output offsets from batch start and per-request reported completion tokens in launch-slot order. The ten metrics are first-output latency, per-request prompt processing (the combined rate divided by concurrency), combined prompt processing (batch reported prompt tokens divided by the latest first output), per-request generation speed (the combined rate divided by concurrency), combined generation speed (tokens generated from the latest first output to the latest last output divided by that window, each request's reported tokens apportioned evenly over its first-to-last output span), time per output token (1000 divided by the per-request generation speed), total reported token throughput, output byte throughput, batch end-to-end duration and sampled owned process-tree memory. Token metrics depend on engine-reported usage; unavailable evidence remains null.",
   "$ref": "#/$defs/serving",
   "$defs": {
     "gpu": {
@@ -671,7 +671,10 @@
       ]
     },
     "servingEnvironment": {
-      "type": ["object", "null"],
+      "type": [
+        "object",
+        "null"
+      ],
       "properties": {
         "os": {
           "type": [
@@ -876,6 +879,46 @@
             "invalid"
           ]
         },
+        "first_output_ms_by_request": {
+          "description": "Batch start to each request first non-empty content or reasoning byte, ms, in launch-slot order; null without output. Length equals concurrency.",
+          "type": "array",
+          "items": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "minItems": 1,
+          "maxItems": 64
+        },
+        "last_output_ms_by_request": {
+          "description": "Batch start to each request last non-empty content or reasoning byte, ms, in launch-slot order; null exactly when the first output is null. Length equals concurrency.",
+          "type": "array",
+          "items": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "minItems": 1,
+          "maxItems": 64
+        },
+        "completion_tokens_by_request": {
+          "description": "Each request reported completion_tokens in launch-slot order; null when not reported. Length equals concurrency; non-null values sum to reported_completion_tokens.",
+          "type": "array",
+          "items": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "minItems": 1,
+          "maxItems": 64
+        },
         "finish_reasons": {
           "type": "array",
           "items": {
@@ -921,6 +964,9 @@
         "decode_tokens_per_second",
         "tpot_ms",
         "usage_status",
+        "first_output_ms_by_request",
+        "last_output_ms_by_request",
+        "completion_tokens_by_request",
         "finish_reasons",
         "peak_memory_bytes",
         "timing_source",
@@ -955,7 +1001,7 @@
             },
             "version": {
               "type": "integer",
-              "const": 5
+              "const": 6
             }
           },
           "required": [

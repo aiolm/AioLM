@@ -122,6 +122,21 @@ fn benchmark_request(request: &serde_json::Value) -> bool {
         })
 }
 
+/// The unmeasured warm-up input: `~`, a 64-hex digest and a newline, then corpus text.
+fn warmup_request(request: &serde_json::Value) -> bool {
+    request
+        .pointer("/messages/0/content")
+        .and_then(serde_json::Value::as_str)
+        .is_some_and(|text| {
+            text.len() >= 66
+                && text.as_bytes()[0] == b'~'
+                && text.as_bytes()[1..65]
+                    .iter()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte))
+                && text.as_bytes()[65] == b'\n'
+        })
+}
+
 /// Standard streaming observations may finish early or omit token usage.
 fn standard_stream(
     request: &serde_json::Value,
@@ -162,12 +177,23 @@ fn standard_stream(
         return Some("data: [DONE]\n\n".into());
     }
     let early = flag("--benchmark-early-eos");
-    let content = if early { "x" } else { "short output" };
-    let mut body = format!(
-        "data: {}\n\ndata: {}\n\n",
-        serde_json::json!({"choices":[{"delta":{"content":content}}]}),
+    // A generating engine streams several output deltas; the first and last are
+    // sent apart, so a completed response has a positive decode span.
+    let mut body = String::new();
+    for content in if early {
+        &["x"][..]
+    } else {
+        &["short ", "output"][..]
+    } {
+        body.push_str(&format!(
+            "data: {}\n\n",
+            serde_json::json!({"choices":[{"delta":{"content":content}}]})
+        ));
+    }
+    body.push_str(&format!(
+        "data: {}\n\n",
         serde_json::json!({"choices":[{"delta":{},"finish_reason":"stop"}]})
-    );
+    ));
     if !flag("--benchmark-missing-usage") {
         let count = if flag("--benchmark-unequal-counts") {
             if call.is_multiple_of(2) {
@@ -459,10 +485,22 @@ fn handle(mut stream: TcpStream) {
                 );
                 return;
             }
+            let request: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            // The warm-up is not a numbered call, so fault flags keep addressing
+            // measured batches; receipts still record it.
+            if warmup_request(&request) {
+                respond_standard_stream(
+                    &mut stream,
+                    &format!(
+                        "data: {}\n\ndata: [DONE]\n\n",
+                        serde_json::json!({"choices":[{"delta":{"content":"warm"}}]})
+                    ),
+                );
+                return;
+            }
             static CHAT_CALLS: std::sync::atomic::AtomicUsize =
                 std::sync::atomic::AtomicUsize::new(0);
             let call = CHAT_CALLS.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-            let request: serde_json::Value = serde_json::from_slice(&body).unwrap();
             if benchmark_request(&request)
                 && request.get("stream_options").is_some()
                 && (arguments

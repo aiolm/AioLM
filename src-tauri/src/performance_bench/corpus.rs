@@ -89,6 +89,21 @@ pub(super) fn cold_prefix(
     )
 }
 
+/// The unmeasured warm-up input keeps the measured prefix length, but `~` is
+/// outside the slot alphabet, so it shares no leading byte with any measured
+/// prompt, and its digest comes from a domain no measured point produces.
+pub(super) fn warmup_text(base: &str, nonce: &str) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write;
+    let mut text = String::with_capacity(COLD_PREFIX_BYTES + base.len());
+    text.push('~');
+    write!(text, "{:x}", Sha256::digest(format!("{nonce}:warmup")))
+        .expect("writing to a String cannot fail");
+    text.push('\n');
+    text.push_str(base);
+    text
+}
+
 /// Consume neither the shared base nor an additional copy of the finished text.
 pub(super) fn cold_text(base: &str, nonce: &str, point: (u32, u32, u32), slot: usize) -> String {
     let mut text = String::with_capacity(point.0 as usize);

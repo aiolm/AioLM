@@ -23,7 +23,7 @@ const cells = (line: string) => line.slice(1, -1).split(/(?<!\\)\|/).map(cell =>
 describe('performance Markdown', () => {
   it.each<Locale>(['en', 'ko', 'ja', 'zh'])('preserves the serving method and unavailable token observations in %s', locale => {
     const markdown = performanceMarkdown(servingBenchmark(), locale);
-    expect(markdown).toContain('openai-chat-serving@5');
+    expect(markdown).toContain('openai-chat-serving@6');
     expect(markdown).toContain(benchmarkCopy(locale).unavailable);
     expect(markdown).not.toMatch(/PRIVATE|synthetic|private|diagnostic|NaN|Infinity/);
     const lines = markdown.split('\n').filter(line => line.startsWith('|')).map(cells);
@@ -33,7 +33,7 @@ describe('performance Markdown', () => {
       const headers = defined(lines[0]);
       const values = defined(lines[2]);
       expect(values[headers.indexOf('Max output token request')]).toBe('128');
-      expect(values[headers.indexOf('Observed output (B/s) · median')]).toBe('60');
+      expect(values[headers.indexOf('Batch duration (E2E, ms) · median')]).toBe('200');
       expect(values[headers.indexOf('Total token throughput (tok/s) · median')]).toBe('N/A');
     }
     expect(markdown).toContain('Per-point medians of client-observed timings; token metrics are engine-reported and empty when unreported.');

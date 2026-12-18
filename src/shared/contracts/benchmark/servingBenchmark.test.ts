@@ -19,7 +19,7 @@ describe('frozen serving benchmark snapshots', () => {
     expect(isPerformanceRecord(record)).toBe(true);
     const published = toPublicBenchmark(record, submission);
     expect(published.schema_version).toBe(4);
-    expect(published.method.version).toBe(5);
+    expect(published.method.version).toBe(6);
     expect(published.workload).toEqual(record.result.provenance!.workload);
     expect(defined(published.measurements.rows[0]).input_sha256_by_request).toEqual(defined(record.result.rows[0]).input_sha256_by_request);
     const body = createPublicationBody({ benchmark: published, description_md: '' });
@@ -54,7 +54,7 @@ describe('frozen serving benchmark snapshots', () => {
       target: 'request', scope: [], name: 'stream_options.include_usage', value: true, unit: null, role: null,
     });
     Object.assign(defined(record.result.rows[0]), {
-      reported_prompt_tokens: 50, reported_completion_tokens: 11, usage_status: 'complete',
+      reported_prompt_tokens: 50, reported_completion_tokens: 11, completion_tokens_by_request: [11], usage_status: 'complete',
       prefill_tokens_per_second: 2500, decode_tokens_per_second: 1000 / 18, tpot_ms: 18,
     });
     expect(isPerformanceRecord(record)).toBe(true);
@@ -104,7 +104,7 @@ describe('frozen serving benchmark snapshots', () => {
     const replayed = readPerformanceHistory();
     expect(replayed).toEqual([record]);
     expect(summarizeServingPoints(defined(replayed[0]).result.rows)).toEqual([
-      expect.objectContaining({ input_bytes: 4096, samples: 1, output_bytes_per_second: { median: 60, min: 60, max: 60, samples: 1 },
+      expect.objectContaining({ input_bytes: 4096, samples: 1, e2e_ms: { median: 200, min: 200, max: 200, samples: 1 },
         reported_tokens_per_second: null }),
     ]);
     expect(localStorage.getItem(PERFORMANCE_HISTORY_KEY)).toBe(bytes);

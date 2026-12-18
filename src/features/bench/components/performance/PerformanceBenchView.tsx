@@ -55,7 +55,7 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
     displayedTarget, displayedModel, blockingSessions, setupGaps, admission, canRun,
     total, selectedRecord, localImportUnavailable, previousRecords, exportAllDiffers,
     visibleResult, provenance, selectedGpuNames, modelHash,
-    servingRecord, servingPoints, servingProvenance,
+    servingRecord, servingPoints, servingQueued, servingProvenance,
     modelSource, refreshSessions, loadHistory, editModel, selectProfile, stopSessions, cancel,
     run, toggle, statusLabel, progressMessage, copyResults,
     exportResults, deleteSelectedHistory,
@@ -200,6 +200,7 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
           {historyWarnings && <FeedbackBanner tone="warning" className="performance-notice">{copy.historyWarning}</FeedbackBanner>}
           {exportNotice && <FeedbackBanner tone="success" className="performance-notice">{exportNotice}</FeedbackBanner>}
           {historyNotice && <FeedbackBanner tone="success" className="performance-notice">{historyNotice}</FeedbackBanner>}
+          {servingQueued && <FeedbackBanner tone="warning" className="performance-notice">{copy.overlapWarning}</FeedbackBanner>}
           <ServingResultTable points={servingPoints} copy={copy} />
           {/* Reserve the result space whenever no table shows (idle, running before the first point, or failed), so later sections never jump. */}
           {!servingPoints.length && <div className="app-card performance-results-empty"><EmptyState title={copy.emptyTitle} description={copy.empty} /></div>}
@@ -288,11 +289,12 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
             <details className="performance-details"><summary>{copy.metrics}</summary><div className="performance-details-body"><dl className="performance-metric-guide">
               <div><dt>{copy.firstOutput}</dt><dd>{copy.firstOutputHint}</dd></div>
               <div><dt>{copy.prefillRate}</dt><dd>{copy.prefillRateHint}</dd></div>
+              <div><dt>{copy.prefillTotalRate}</dt><dd>{copy.prefillTotalRateHint}</dd></div>
               <div><dt>{copy.decodeRate}</dt><dd>{copy.decodeRateHint}</dd></div>
               <div><dt>{copy.decodeTotalRate}</dt><dd>{copy.decodeTotalRateHint}</dd></div>
+              <div><dt>{copy.decodeSpeedup}</dt><dd>{copy.decodeSpeedupHint}</dd></div>
               <div><dt>{copy.tpot}</dt><dd>{copy.tpotHint}</dd></div>
               <div><dt>{copy.reportedRate}</dt><dd>{copy.reportedRateHint}</dd></div>
-              <div><dt>{copy.outputRate}</dt><dd>{copy.outputRateHint}</dd></div>
               <div><dt>{copy.e2e}</dt><dd>{copy.e2eHint}</dd></div>
               <div><dt>{copy.memory}</dt><dd>{copy.servingMemoryHint}</dd></div>
             </dl><p>{copy.medianHint}</p></div></details>

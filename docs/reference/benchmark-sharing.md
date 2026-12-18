@@ -15,9 +15,10 @@ so an interrupted run keeps the measurements it completed. A damaged record is
 kept and reported without hiding the rest of the history. History loads in
 pages of at most 100 runs.
 
-History replay follows the journal's 16 MiB budget. Only local schema3 journals
-are listed and counted. Pre-cutover files remain untouched on disk and are
-silently hidden; direct operations reject them as unsupported. Browser history
+History replay follows the journal's 16 MiB budget. Only local journals with
+record envelope 4 (`openai-chat-serving@6`) are listed and counted. Pre-cutover
+files remain untouched on disk and are silently hidden; direct operations reject
+them as unsupported. Browser history
 uses a new storage key and never imports older browser records. Public
 publication retains its separate 4 MiB limit.
 
@@ -27,13 +28,15 @@ deletion.
 
 ## Versioned public contracts
 
-`@aiolm/benchmark-contracts` 0.16.0 accepts only `openai-chat-serving@5`
-with public schema4. The `/v1` publication body is always
+`@aiolm/benchmark-contracts` 0.17.0 accepts only `openai-chat-serving@6`
+with public schema4; its rows add per-request output spans and completion
+counts. The `/v1` publication body is always
 `{ benchmark, description_md }`; bare submissions and historical methods are
 rejected. A website must deploy the matching contract before accepting uploads.
 
 Requests cap output at 1–128 tokens without forced generation and never warm up
-the measured inputs. Corpus2 records a fresh `prompt_nonce` per run and actual
+the measured inputs; one unmeasured warm-up with unrelated input precedes the
+first point. Corpus2 records a fresh `prompt_nonce` per run and actual
 `input_sha256_by_request` for every row. First-point input descriptors remain
 actual first-slot prompt hashes. The engine starts once with normal readiness;
 loading and readiness are excluded from row timing. Input isolation is not
@@ -46,13 +49,17 @@ rejection fails. Provenance records the effective usage request and exact
 matching request descriptors. Valid unsolicited response counters are preserved.
 
 Each operating point exposes exactly nine metrics: first output, prompt
-processing per request, generation speed per request, summed generation speed
-across the concurrent requests, time per output token, total token throughput,
-output byte throughput, batch end-to-end time and peak owned process-tree RAM.
-Token-derived per-request metrics require engine usage;
-missing evidence stays unavailable. Raw output bytes and prompt/completion
-counts remain row inputs, not displayed metrics. See [Benchmarks](benchmarks.md)
-for formulas and aggregation.
+processing per request, combined prompt processing, generation speed per
+request, combined generation speed over the time requests actually generated,
+time per output token, total token throughput, batch end-to-end time and peak
+memory, the owned engine processes' RAM plus the GPU memory they hold.
+Token-derived per-request and combined metrics require engine usage;
+missing evidence stays unavailable. Per-request values are the combined values
+divided by concurrency. Combined generation counts the window in which every
+request has started generating, apportioning each request's reported tokens
+evenly over its output span, as oMLX does. Raw output bytes and prompt/completion counts
+remain row inputs, not displayed metrics. See [Benchmarks](benchmarks.md) for
+formulas and aggregation.
 
 Public settings are bounded, typed facts with explicit target, scope, unit and
 semantic role. Host snapshots are marked `aiolm_host`; attached or unknown

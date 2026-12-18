@@ -3,12 +3,12 @@ import type { BenchmarkDevice, PerformanceBenchmarkRecord, ServingPerformanceBen
 import { normalizeDisplayText } from '@/shared/lib/displayPaths.ts';
 import type { Locale } from '@/shared/i18n/i18n';
 import { benchmarkReport } from './benchmarkReport';
-import { MAX_SERVING_OUTPUT_TOKENS, validateBenchmarkConfiguration } from '@aiolm/benchmark-contracts';
+import { MAX_SERVING_OUTPUT_TOKENS, servingRequestEvidenceValid, validateBenchmarkConfiguration } from '@aiolm/benchmark-contracts';
 import { visibleBenchmarkRecords } from './benchmarkCancellation';
 import { toPublicBenchmark } from '@/shared/contracts/benchmark/publicBenchmark';
 
 export const PERFORMANCE_HISTORY_KEY = 'aiolm-performance-history.v2';
-export { summarizeServingPoints, servingMetricValues, SERVING_METRIC_KEYS } from '@/shared/contracts/benchmark/aggregation.ts';
+export { summarizeServingPoints, servingMetricValues, servingOverlap, SERVING_METRIC_KEYS } from '@/shared/contracts/benchmark/aggregation.ts';
 export type { ServingBenchmarkPoint, ServingMetricKey } from '@/shared/contracts/benchmark/aggregation.ts';
 
 const isFiniteNonnegative = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
@@ -23,7 +23,7 @@ function isDevice(value: unknown): value is BenchmarkDevice {
 }
 
 export function isPerformanceRecord(value: unknown): value is PerformanceBenchmarkRecord {
-  if (!isObject(value) || value.schemaVersion !== 3 || typeof value.id !== 'string'
+  if (!isObject(value) || value.schemaVersion !== 4 || typeof value.id !== 'string'
       || !isFiniteNonnegative(value.createdAt) || value.createdAt > 8.64e15
       || typeof value.model !== 'string'
       || (value.device !== undefined && !isDevice(value.device))) return false;
@@ -39,7 +39,7 @@ const nullableCount = (value: unknown) => value === null || count(value);
 const nullableTime = (value: unknown) => value === null || isFiniteNonnegative(value);
 const orderedIntegers = (value: unknown, min: number, max: number): value is number[] => Array.isArray(value)
   && value.length > 0 && value.length <= 64 && value.every((n, i) => boundedInteger(n, min, max) && (i === 0 || n > value[i - 1]));
-const methodValid = (value: unknown): value is PerformanceBenchmarkRequest['method'] => isObject(value) && value.id === 'openai-chat-serving' && value.version === 5
+const methodValid = (value: unknown): value is PerformanceBenchmarkRequest['method'] => isObject(value) && value.id === 'openai-chat-serving' && value.version === 6
   && Object.keys(value).every(key => key === 'id' || key === 'version');
 
 function isServingRow(value: unknown): value is PerformanceBenchmarkRow {
@@ -47,6 +47,7 @@ function isServingRow(value: unknown): value is PerformanceBenchmarkRow {
     || !Object.keys(value).every(key => ['id', 'input_bytes', 'max_output_tokens', 'concurrency', 'repetition',
       'first_output_ms', 'e2e_ms', 'output_bytes', 'reported_prompt_tokens', 'reported_completion_tokens',
       'input_sha256_by_request', 'prefill_tokens_per_second', 'decode_tokens_per_second', 'tpot_ms', 'usage_status', 'finish_reasons',
+      'first_output_ms_by_request', 'last_output_ms_by_request', 'completion_tokens_by_request',
       'peak_memory_bytes', 'timing_source', 'failed', 'error'].includes(key))
     || !boundedInteger(value.input_bytes, 256, 1048576) || !boundedInteger(value.max_output_tokens, 1, MAX_SERVING_OUTPUT_TOKENS)
     || !boundedInteger(value.concurrency, 1, 64) || !boundedInteger(value.repetition, 1, 100)
@@ -68,7 +69,8 @@ function isServingRow(value: unknown): value is PerformanceBenchmarkRow {
     && Array.isArray(value.input_sha256_by_request)
     && value.input_sha256_by_request.length === value.concurrency
     && value.input_sha256_by_request.every(hash => typeof hash === 'string' && hash.length === 64 && /^[0-9a-f]{64}$/.test(hash))
-    && new Set(value.input_sha256_by_request).size === value.concurrency;
+    && new Set(value.input_sha256_by_request).size === value.concurrency
+    && servingRequestEvidenceValid(value as unknown as PerformanceBenchmarkRow);
 }
 
 function isServingRecord(value: Record<string, unknown>, request: Record<string, unknown>, result: Record<string, unknown>): boolean {

@@ -922,7 +922,7 @@ fn catalog_reuses_one_inventory_without_changing_host_recovery_order_or_freshnes
         serde_json::json!({"id":record.manifest.engine_id,
             "engine":record.manifest.display_name,"server":"openai-v1",
             "availability":availability,"options":options,"managed_version":null,
-            "kind":"external-process","capabilities":{"benchmark":"openai-chat-serving@5",
+            "kind":"external-process","capabilities":{"benchmark":"openai-chat-serving@6",
                 "portable":"unsupported"}})
     }
 

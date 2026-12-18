@@ -79,11 +79,14 @@ impl Default for Budget {
 pub(super) struct Measurement {
     pub output_bytes: u64,
     pub first_output_ms: Option<f64>,
-    pub e2e_ms: f64,
     pub reported_prompt_tokens: Option<u64>,
     pub reported_completion_tokens: Option<u64>,
     pub usage_status: String,
     pub finish_reason: String,
+    /// First and last nonempty content or reasoning bytes; both are absent
+    /// for a request that produced no output.
+    pub first_output: Option<Instant>,
+    pub last_output: Option<Instant>,
     pub finished: Instant,
 }
 
@@ -161,6 +164,7 @@ struct Observed {
     reasoning_bytes: u64,
     first_content: Option<Instant>,
     first_reasoning: Option<Instant>,
+    last_output: Option<Instant>,
     usage: Usage,
     finish_reason: Option<&'static str>,
     finished: Option<Instant>,
@@ -256,6 +260,7 @@ impl Observed {
                     *bytes += text.len() as u64;
                     if !text.is_empty() {
                         first.get_or_insert(now);
+                        self.last_output = Some(now);
                     }
                 }
             }
@@ -277,11 +282,12 @@ impl Observed {
         Ok(Measurement {
             output_bytes: self.content_bytes + self.reasoning_bytes,
             first_output_ms: latency(first_output),
-            e2e_ms: finished.duration_since(started).as_secs_f64() * 1000.0,
             reported_prompt_tokens: prompt,
             reported_completion_tokens: completion,
             usage_status: status.into(),
             finish_reason: self.finish_reason.unwrap_or("not_reported").into(),
+            first_output,
+            last_output: self.last_output,
             finished,
         })
     }
@@ -465,7 +471,7 @@ mod tests {
     }
 
     #[test]
-    fn two_channels_measure_observed_utf8_bytes_and_first_chunk_times() {
+    fn two_channels_measure_observed_utf8_bytes_and_first_and_last_output_times() {
         let started = Instant::now();
         let mut stream = CompletionStream::default();
         stream
@@ -480,13 +486,21 @@ mod tests {
                 started + Duration::from_millis(100),
             )
             .unwrap();
+        // An empty delta is framing, not output: it must not move the last output.
+        stream
+            .push(
+                event(json!({"choices":[{"delta":{"content":""}}]})).as_bytes(),
+                started + Duration::from_millis(150),
+            )
+            .unwrap();
         assert!(stream
             .push(b"data: [DONE]\n\n", started + Duration::from_millis(200))
             .unwrap());
         let row = stream.complete(started).unwrap();
         assert_eq!(row.output_bytes, 12);
         assert_eq!(row.first_output_ms, Some(50.0));
-        assert_eq!(row.e2e_ms, 200.0);
+        assert_eq!(row.first_output, Some(started + Duration::from_millis(50)));
+        assert_eq!(row.last_output, Some(started + Duration::from_millis(100)));
         assert_eq!(
             row.finished.duration_since(started),
             Duration::from_millis(200)
@@ -525,6 +539,7 @@ mod tests {
         let row = measured(b"data: [DONE]\n\n").unwrap();
         assert_eq!(row.output_bytes, 0);
         assert_eq!(row.first_output_ms, None);
+        assert_eq!((row.first_output, row.last_output), (None, None));
         assert_eq!(row.finish_reason, "not_reported");
         assert_eq!(row.usage_status, "missing");
     }

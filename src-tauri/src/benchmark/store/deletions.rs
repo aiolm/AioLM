@@ -333,7 +333,7 @@ mod tests {
     #[test]
     fn unsupported_journal_deletion_fails_without_tombstone_or_disk_changes() {
         let root = fixtures::root();
-        for version in [1, 2] {
+        for version in [1, 2, 3] {
             let id = format!("unsupported-delete-{version}");
             let mut record = fixtures::serving_record(&id, version);
             record["schemaVersion"] = json!(version);

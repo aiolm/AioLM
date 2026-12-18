@@ -42,12 +42,15 @@ function row(overrides: Partial<api.PerformanceBenchmarkRow> = {}): api.Performa
   return { ...defined(servingBenchmark().result.rows[0]), id: "single-4096-1",
     first_output_ms: 50, concurrency,
     input_sha256_by_request: Array.from({ length: concurrency }, (_, slot) => inputHash(4096, concurrency, 1, slot)),
-    finish_reasons: Array.from({ length: concurrency }, () => 'stop' as const), ...overrides };
+    finish_reasons: Array.from({ length: concurrency }, () => 'stop' as const),
+    first_output_ms_by_request: Array.from({ length: concurrency }, () => 50),
+    last_output_ms_by_request: Array.from({ length: concurrency }, () => 180),
+    completion_tokens_by_request: Array.from({ length: concurrency }, () => null), ...overrides };
 }
 const inputHash = (...point: number[]) => createHash('sha256').update(point.join('/')).digest('hex');
 function result(runId: string, rows: api.PerformanceBenchmarkRow[] = [], status: api.PerformanceBenchmarkResult["status"] = "complete"): api.PerformanceBenchmarkResult {
   const request = mocked.runPerformanceBench.mock.calls.find(([, request]) => request.run_id === runId)?.[1]
-    ?? { run_id: runId, method: { id: 'openai-chat-serving', version: 5 }, context_profile: 'code_python', prompt_bytes: [4096], max_output_tokens: 128, concurrencies: [1], repetitions: 1, warmup: false, request_usage: false } satisfies api.PerformanceBenchmarkRequest;
+    ?? { run_id: runId, method: { id: 'openai-chat-serving', version: 6 }, context_profile: 'code_python', prompt_bytes: [4096], max_output_tokens: 128, concurrencies: [1], repetitions: 1, warmup: false, request_usage: false } satisfies api.PerformanceBenchmarkRequest;
   const observations = status === 'complete' ? request.prompt_bytes.flatMap(bytes => request.concurrencies.flatMap(concurrency =>
     Array.from({ length: request.repetitions }, (_, i) => rows.find(row => row.input_bytes === bytes && row.concurrency === concurrency && row.repetition === i + 1)
       ?? row({ id: `${bytes}/${concurrency}/${i + 1}`, input_bytes: bytes, concurrency, repetition: i + 1, max_output_tokens: request.max_output_tokens, finish_reasons: Array.from({ length: concurrency }, () => 'not_reported') })))) : rows;
@@ -162,7 +165,7 @@ describe("Performance benchmark workflow", () => {
     fireEvent.keyDown(table, { key: 'ArrowRight' });
     expect(table.scrollLeft).toBeGreaterThan(0);
     expect(within(table).getByRole('columnheader', { name: /per req/ })).toBeVisible();
-    expect(within(table).getByRole('columnheader', { name: /Output/ })).toBeVisible();
+    expect(within(table).getByRole('columnheader', { name: /Peak memory/ })).toBeVisible();
     fireEvent.keyDown(table, { key: 'End' });
     expect(table.scrollLeft).toBe(640);
     fireEvent.keyDown(table, { key: 'Home' });
@@ -629,12 +632,12 @@ describe("Performance benchmark workflow", () => {
     expect(corpus).toBeDisabled();
     expect(screen.getByRole('checkbox', { name: '8×' })).toBeDisabled();
     const request = defined(mocked.runPerformanceBench.mock.calls[0])[1];
-    expect(request).toMatchObject({ method: { id: 'openai-chat-serving', version: 5 }, max_output_tokens: 128, concurrencies: [1, 2, 4, 8], repetitions: 1, warmup: false, request_usage: true });
+    expect(request).toMatchObject({ method: { id: 'openai-chat-serving', version: 6 }, max_output_tokens: 128, concurrencies: [1, 2, 4, 8], repetitions: 1, warmup: false, request_usage: true });
     const admissionRequest = defined(mocked.performanceBenchAdmission.mock.calls.at(-1))[1];
     expect({ ...admissionRequest, run_id: request.run_id }).toEqual(request);
     await act(async () => finish(result(request.run_id)));
     const saved = defined(performanceRecords.readPerformanceHistory()[0]);
-    expect(saved.request).toMatchObject({ method: { version: 5 }, context_profile: 'novel_ko', max_output_tokens: 128, repetitions: 1, warmup: false, request_usage: true });
+    expect(saved.request).toMatchObject({ method: { version: 6 }, context_profile: 'novel_ko', max_output_tokens: 128, repetitions: 1, warmup: false, request_usage: true });
     expect(saved.result.rows).toHaveLength(8);
     expect(corpus).toBeEnabled();
   });
@@ -772,7 +775,7 @@ describe("Performance benchmark workflow", () => {
     await screen.findByText('The result could not be saved to history. It remains on this screen and can be exported to a file.');
     expect(localStorage.getItem(PERFORMANCE_HISTORY_KEY)).toBe(original);
     expect(screen.getByRole('button', { name: 'Export result' })).toBeEnabled();
-    expect(within(screen.getByRole('table', { name: 'API serving results' })).getAllByText('60.0').length).toBeGreaterThan(0);
+    expect(within(screen.getByRole('table', { name: 'API serving results' })).getAllByText('200.0').length).toBeGreaterThan(0);
   });
 
   it("offers one file export and no redundant history selector for the only current result", async () => {
@@ -1071,9 +1074,31 @@ describe("Performance benchmark workflow", () => {
     act(() => emit({ run_id: request.run_id, phase: "loading", completed: 0, total: 6, message: "Loading benchmark server" }));
     expect(screen.getAllByText("모델 준비 중…").length).toBeGreaterThan(0);
     expect(screen.queryByText("Loading benchmark server")).not.toBeInTheDocument();
+    act(() => emit({ run_id: request.run_id, phase: "warmup", completed: 0, total: 6 }));
+    expect(screen.getAllByText("측정하지 않는 예열 요청을 보내는 중…").length).toBeGreaterThan(0);
     act(() => emit({ run_id: request.run_id, phase: "cleanup", completed: 6, total: 6, message: "Stopping benchmark server" }));
     expect(screen.getAllByText("벤치마크 마무리 중…").length).toBeGreaterThan(0);
     expect(getTaskSnapshot().find((task) => task.id === "performance-benchmark-active")?.phase).toBe("벤치마크 마무리 중…");
+    await act(async () => finish(result(request.run_id)));
+  });
+
+  it("warns when concurrent requests did not all produce output at the same time", async () => {
+    let finish!: (value: api.PerformanceBenchmarkResult) => void;
+    mocked.runPerformanceBench.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    seedBenchmarkTarget(store.cfg!);
+    renderPanel();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run benchmark' })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Run benchmark" }));
+    await waitFor(() => expect(mocked.runPerformanceBench).toHaveBeenCalledOnce());
+    const request = defined(mocked.runPerformanceBench.mock.calls[0])[1];
+    const warning = benchmarkCopy('en').overlapWarning;
+    act(() => emit({ run_id: request.run_id, phase: "batch", completed: 1, total: 6,
+      row: row({ id: 'parallel', concurrency: 2, first_output_ms_by_request: [20, 30], last_output_ms_by_request: [180, 170] }) }));
+    expect(screen.getByRole("table", { name: "API serving results" })).toBeInTheDocument();
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+    act(() => emit({ run_id: request.run_id, phase: "batch", completed: 2, total: 6,
+      row: row({ id: 'queued', repetition: 2, concurrency: 2, first_output_ms_by_request: [20, 100], last_output_ms_by_request: [90, 180] }) }));
+    expect(screen.getByText(warning)).toBeVisible();
     await act(async () => finish(result(request.run_id)));
   });
 

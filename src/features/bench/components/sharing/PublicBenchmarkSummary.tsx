@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 import BenchmarkTableScroll from './BenchmarkTableScroll';
-import { SERVING_METRIC_KEYS, summarizeServingPoints, type RecordedSetting, type ServingBenchmarkPoint, type ServingMetricKey, type ServingMetricStat, type PublicBenchmarkSubmission } from '@aiolm/benchmark-contracts';
+import { SERVING_METRIC_KEYS, servingDecodeSpeedup, summarizeServingPoints, type RecordedSetting, type ServingBenchmarkPoint, type ServingMetricKey, type ServingMetricStat, type PublicBenchmarkSubmission } from '@aiolm/benchmark-contracts';
 import type { benchmarkCopy } from '../../copy/benchmarkCopy.ts';
 import { formatBytes, formatCpuCores, formatMebibytes } from '@/shared/lib/units.ts';
 import { formatInputSize } from '../../lib/performance/performanceBenchConfig.ts';
@@ -23,13 +23,13 @@ export function ServingResultTable({ points, copy, label = copy.servingResults }
   const metrics: Record<ServingMetricKey, readonly [string, string, string, string]> = {
     first_output_ms: [copy.tableFirstOutput, copy.tableFirstOutputSub, copy.milliseconds, copy.firstOutput],
     prefill_tokens_per_second: [copy.tablePrefillRate, copy.tablePrefillRateSub, copy.tokens, copy.prefillRate],
+    prefill_tokens_per_second_total: [copy.tablePrefillTotalRate, copy.tablePrefillTotalRateSub, copy.tokens, copy.prefillTotalRate],
     decode_tokens_per_second: [copy.tableDecodeRate, copy.tableDecodeRateSub, copy.tokens, copy.decodeRate],
     decode_tokens_per_second_total: [copy.tableDecodeTotalRate, copy.tableDecodeTotalRateSub, copy.tokens, copy.decodeTotalRate],
     tpot_ms: [copy.tableTpot, copy.tableTpotSub, copy.milliseconds, copy.tpot],
     reported_tokens_per_second: [copy.tableReportedRate, copy.tableReportedRateSub, copy.tokens, copy.reportedRate],
-    output_bytes_per_second: [copy.tableOutputRate, '', copy.bytesPerSecond, copy.outputRate],
     e2e_ms: [copy.tableE2e, copy.tableE2eSub, copy.milliseconds, copy.e2e],
-    peak_memory_bytes: [copy.tableMemory, '', copy.bytes, copy.memory],
+    peak_memory_bytes: [copy.tableMemory, copy.tableMemorySub, copy.bytes, copy.memory],
   };
   return <section className="app-card app-card--flush performance-card performance-results" aria-label={label}>
     <div className="performance-card-heading"><h3>{label}</h3></div>
@@ -41,14 +41,23 @@ export function ServingResultTable({ points, copy, label = copy.servingResults }
         <th scope="col" title={copy.concurrency}>{copy.tableConcurrency}</th>
         {SERVING_METRIC_KEYS.map(key => {
           const [heading, sub, unit, full] = metrics[key];
-          return <th scope="col" key={key} title={full}>{heading}{sub && <span className="performance-th-sub">{sub}</span>}<small>{unit}</small></th>;
+          return <Fragment key={key}>
+            <th scope="col" title={full}>{heading}{sub && <span className="performance-th-sub">{sub}</span>}<small>{unit}</small></th>
+            {key === 'decode_tokens_per_second_total' && <th scope="col" title={copy.decodeSpeedup}>{copy.tableDecodeSpeedup}<span className="performance-th-sub">{copy.tableDecodeSpeedupSub}</span><small>×</small></th>}
+          </Fragment>;
         })}
       </tr></thead>
-      <tbody>{points.map(point => <tr key={`${point.input_bytes}/${point.concurrency}/${point.max_output_tokens}`}>
-        <th scope="row">{formatInputSize(point.input_bytes)}</th>
-        <td>{point.concurrency}×</td>
-        {SERVING_METRIC_KEYS.map(key => <MetricCell key={key} stat={point[key]} copy={copy} memory={key === 'peak_memory_bytes'} />)}
-      </tr>)}</tbody>
+      <tbody>{points.map(point => {
+        const speedup = servingDecodeSpeedup(point, points);
+        return <tr key={`${point.input_bytes}/${point.concurrency}/${point.max_output_tokens}`}>
+          <th scope="row">{formatInputSize(point.input_bytes)}</th>
+          <td>{point.concurrency}×</td>
+          {SERVING_METRIC_KEYS.map(key => <Fragment key={key}>
+            <MetricCell stat={point[key]} copy={copy} memory={key === 'peak_memory_bytes'} />
+            {key === 'decode_tokens_per_second_total' && <td>{numberLabel(speedup, copy.unavailable, 2)}</td>}
+          </Fragment>)}
+        </tr>;
+      })}</tbody>
     </table></BenchmarkTableScroll>
   </section>;
 }

@@ -64,20 +64,27 @@ Upgrades keep your existing settings:
 
 ### Single benchmark method
 
-Only `openai-chat-serving@5` is supported. Local records and serving provenance
-use schema3; public submissions use schema4. Requests retain Cold Prompt
-input isolation, a fresh run nonce and per-slot input hashes. The output cap is
-1–128 tokens; desktop runs send 128 and measure each point once.
+Only `openai-chat-serving@6` is supported. Local records use envelope 4 with
+serving provenance schema3; public submissions use schema4. Records from
+`openai-chat-serving@5` (envelope 3) are pre-cutover journals. Requests retain
+Cold Prompt input isolation, a fresh run nonce and per-slot input hashes. One
+unmeasured warm-up with unrelated input precedes the first point. The output cap
+is 1–128 tokens; desktop runs send 128 and measure each point once.
 
-Results expose exactly nine metrics. Per-request prompt processing,
-generation speed and time per output token require engine usage evidence; the
-combined generation speed sums the per-request decode across concurrent slots.
-Raw byte and token counts remain row evidence rather than display metrics.
+Results expose exactly nine metrics; output byte throughput is no longer one,
+and peak memory now adds the GPU memory the owned engine processes hold to their
+RAM. Per-request prompt processing,
+generation speed and time per output token require engine usage evidence.
+Per-request values are the combined values divided by concurrency. Combined
+generation is measured while every request generates, as oMLX does, so a
+runtime that queues concurrent requests no longer shows a multiplied speed. Raw
+byte and token counts remain row evidence
+rather than display metrics.
 
 Older journals and frozen requests are not converted or rewritten. Unsupported
 local journals stay on disk and direct operations reject them. Queued
 publications without a valid wrapper-only request body are discarded.
-Back up before downgrading: older releases may not understand schema3 journals.
+Back up before downgrading: older releases may not understand envelope 4 journals.
 Do not relabel records or rewrite frozen publication requests.
 
 Journal replay preserves recorded floating-point timings exactly across restarts.

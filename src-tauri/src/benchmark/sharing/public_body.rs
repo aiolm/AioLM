@@ -314,7 +314,7 @@ mod tests {
     fn reviewed_cold_prompt_body_round_trip_preserves_nonce_and_dispatched_hashes() {
         let body = json!({"benchmark": {
             "schema_version": 4,
-            "method": {"id": "openai-chat-serving", "version": 5},
+            "method": {"id": "openai-chat-serving", "version": 6},
             "workload": {
                 "corpus": "novel_en", "corpus_version": 2,
                 "inputs": [{"bytes": 256, "sha256": "a".repeat(64)}],
@@ -327,6 +327,8 @@ mod tests {
             "measurements": {"status": "complete", "rows": [{
                 "input_bytes": 256, "max_output_tokens": 128, "concurrency": 2,
                 "repetition": 1, "input_sha256_by_request": ["a".repeat(64), "b".repeat(64)],
+                "first_output_ms_by_request": [10.5, null], "last_output_ms_by_request": [90.25, null],
+                "completion_tokens_by_request": [5, null],
                 "prefill_tokens_per_second": null, "decode_tokens_per_second": null, "tpot_ms": null
             }]}
         }, "description_md": "Reviewed benchmark."});
@@ -354,6 +356,16 @@ mod tests {
             let mut invalid = body.clone();
             invalid["benchmark"]["measurements"]["rows"][0]["input_sha256_by_request"] = hashes;
             assert!(validate(&invalid).is_err());
+        }
+        // Per-request evidence is numeric only; text cannot ride along in it.
+        for (field, values) in [
+            ("first_output_ms_by_request", json!(["C:\\private"])),
+            ("last_output_ms_by_request", json!(vec![1.0; 65])),
+            ("completion_tokens_by_request", json!([1.5])),
+        ] {
+            let mut invalid = body.clone();
+            invalid["benchmark"]["measurements"]["rows"][0][field] = values;
+            assert!(validate(&invalid).is_err(), "{field}");
         }
         let mut private = body;
         private["benchmark"]["workload"]["inputs"][0]["text"] = json!("private prompt");

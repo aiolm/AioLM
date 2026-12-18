@@ -11,11 +11,11 @@ const measured = (value: number | null): value is number => value !== null && Nu
 export const SERVING_METRIC_KEYS = [
   'first_output_ms',
   'prefill_tokens_per_second',
+  'prefill_tokens_per_second_total',
   'decode_tokens_per_second',
   'decode_tokens_per_second_total',
   'tpot_ms',
   'reported_tokens_per_second',
-  'output_bytes_per_second',
   'e2e_ms',
   'peak_memory_bytes',
 ] as const satisfies readonly ServingMetricKey[];
@@ -26,16 +26,40 @@ function servingRate(numerator: number | null, e2eMs: number): number | null {
   return Number.isFinite(rate) ? rate : null;
 }
 
+type ServingIntervals = Pick<ServingBenchmarkRow, 'first_output_ms_by_request' | 'last_output_ms_by_request'>;
+
+/** Per-request [first, last] output intervals, or null when any slot lacks output. */
+function outputIntervals(row: ServingIntervals): Array<[number, number]> | null {
+  const intervals: Array<[number, number]> = [];
+  for (let index = 0; index < row.first_output_ms_by_request.length; index += 1) {
+    const first = row.first_output_ms_by_request[index];
+    const last = row.last_output_ms_by_request[index];
+    if (first === null || last === null || first === undefined || last === undefined) return null;
+    intervals.push([first, last]);
+  }
+  return intervals.length > 0 ? intervals : null;
+}
+
 /**
- * Decode is stored as the arithmetic mean of exactly `concurrency` per-request rates, so
- * multiplying it back recovers the batch sum of single-stream decode speeds: the combined
- * generation throughput while every concurrent request decodes together. Single-request
- * and total decode separate cleanly only because that mean has one sample per launch slot.
+ * Rows store per-request prompt processing and generation as the batch rate shared equally
+ * across the `concurrency` launch slots (oMLX's per-request batch convention), so multiplying
+ * back recovers the batch rate exactly and per-request values always add up to the total.
  */
-function decodeTotal(rate: number | null, concurrency: number): number | null {
+function batchTotal(rate: number | null, concurrency: number): number | null {
   if (!measured(rate) || !Number.isSafeInteger(concurrency) || concurrency <= 0) return null;
   const total = rate * concurrency;
   return Number.isFinite(total) ? total : null;
+}
+
+/**
+ * Requests still producing output once the last request produced its first output. Fewer than
+ * `concurrency` means the server did not run the whole batch concurrently.
+ */
+export function servingOverlap(row: ServingIntervals & Pick<ServingBenchmarkRow, 'concurrency'>): { overlapped: number; concurrency: number } | null {
+  const intervals = outputIntervals(row);
+  if (!intervals) return null;
+  const maxFirst = Math.max(...intervals.map(([first]) => first));
+  return { overlapped: intervals.filter(([, last]) => last >= maxFirst).length, concurrency: row.concurrency };
 }
 
 function servingValues(row: Omit<ServingBenchmarkRow, 'failed'>): Record<ServingMetricKey, number | null> {
@@ -43,19 +67,33 @@ function servingValues(row: Omit<ServingBenchmarkRow, 'failed'>): Record<Serving
   return {
     first_output_ms: observation(row.first_output_ms),
     prefill_tokens_per_second: observation(row.prefill_tokens_per_second),
+    prefill_tokens_per_second_total: batchTotal(row.prefill_tokens_per_second, row.concurrency),
     decode_tokens_per_second: observation(row.decode_tokens_per_second),
-    decode_tokens_per_second_total: decodeTotal(row.decode_tokens_per_second, row.concurrency),
+    decode_tokens_per_second_total: batchTotal(row.decode_tokens_per_second, row.concurrency),
     tpot_ms: observation(row.tpot_ms),
     reported_tokens_per_second: servingRate(row.reported_completion_tokens, row.e2e_ms),
-    output_bytes_per_second: servingRate(row.output_bytes, row.e2e_ms),
     e2e_ms: observation(row.e2e_ms),
     peak_memory_bytes: observation(row.peak_memory_bytes),
   };
 }
 
-/** Client-observed byte rates and self-reported token rates share the batch E2E duration. */
+/** Self-reported token throughput spans the batch E2E duration. */
 export function servingMetricValues(row: ServingBenchmarkRow): Record<ServingMetricKey, number | null> {
   return servingValues(row);
+}
+
+/**
+ * Combined generation of a point relative to one request at the same input size and output cap
+ * (oMLX's batch speedup). Unknown without a measured single-request point.
+ */
+export function servingDecodeSpeedup(point: ServingBenchmarkPoint, points: readonly ServingBenchmarkPoint[]): number | null {
+  const single = points.find(candidate => candidate.concurrency === 1
+    && candidate.input_bytes === point.input_bytes && candidate.max_output_tokens === point.max_output_tokens);
+  const base = single?.decode_tokens_per_second_total?.median;
+  const total = point.decode_tokens_per_second_total?.median;
+  if (base === undefined || total === undefined || !(base > 0)) return null;
+  const ratio = total / base;
+  return Number.isFinite(ratio) ? ratio : null;
 }
 
 function servingStat(values: number[]): ServingMetricStat | null {
@@ -91,11 +129,11 @@ export function summarizeServingPoints(rows: readonly ServingAggregationRow[]): 
         observations: {
           first_output_ms: [],
           prefill_tokens_per_second: [],
+          prefill_tokens_per_second_total: [],
           decode_tokens_per_second: [],
           decode_tokens_per_second_total: [],
           tpot_ms: [],
           reported_tokens_per_second: [],
-          output_bytes_per_second: [],
           e2e_ms: [],
           peak_memory_bytes: [],
         },
@@ -116,11 +154,11 @@ export function summarizeServingPoints(rows: readonly ServingAggregationRow[]): 
     samples: group.samples,
     first_output_ms: servingStat(group.observations.first_output_ms),
     prefill_tokens_per_second: servingStat(group.observations.prefill_tokens_per_second),
+    prefill_tokens_per_second_total: servingStat(group.observations.prefill_tokens_per_second_total),
     decode_tokens_per_second: servingStat(group.observations.decode_tokens_per_second),
     decode_tokens_per_second_total: servingStat(group.observations.decode_tokens_per_second_total),
     tpot_ms: servingStat(group.observations.tpot_ms),
     reported_tokens_per_second: servingStat(group.observations.reported_tokens_per_second),
-    output_bytes_per_second: servingStat(group.observations.output_bytes_per_second),
     e2e_ms: servingStat(group.observations.e2e_ms),
     peak_memory_bytes: servingStat(group.observations.peak_memory_bytes),
   })).sort((a, b) => a.concurrency - b.concurrency

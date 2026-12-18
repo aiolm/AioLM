@@ -1,5 +1,5 @@
 import { publicBenchmarkSchema, benchmarkReceiptSchema } from './schema.js';
-import type { PublicBenchmarkSubmission, ServingPublicBenchmarkSubmission, BenchmarkConfiguration, BenchmarkReceipt, RecordedSetting, ServingExecution } from './types.js';
+import type { PublicBenchmarkSubmission, ServingPublicBenchmarkSubmission, BenchmarkConfiguration, BenchmarkReceipt, RecordedSetting, ServingBenchmarkRow, ServingExecution } from './types.js';
 
 interface JsonSchema {
   type?: string | string[]; properties?: Record<string, JsonSchema>; required?: string[];
@@ -88,6 +88,34 @@ function validateExecution(execution: ServingExecution): void {
   }
 }
 
+type ServingRequestEvidence = Pick<ServingBenchmarkRow,
+  'concurrency' | 'first_output_ms' | 'e2e_ms' | 'output_bytes' | 'usage_status' | 'reported_completion_tokens'
+  | 'first_output_ms_by_request' | 'last_output_ms_by_request' | 'completion_tokens_by_request'>;
+
+/** Per-request first/last output and completion evidence rules shared by public and local records. */
+export function servingRequestEvidenceValid(row: ServingRequestEvidence): boolean {
+  const firsts = row.first_output_ms_by_request;
+  const lasts = row.last_output_ms_by_request;
+  const completions = row.completion_tokens_by_request;
+  if (!Array.isArray(firsts) || !Array.isArray(lasts) || !Array.isArray(completions)
+    || firsts.length !== row.concurrency || lasts.length !== row.concurrency || completions.length !== row.concurrency) return false;
+  for (let index = 0; index < row.concurrency; index += 1) {
+    const first = firsts[index];
+    const last = lasts[index];
+    if ((first === null) !== (last === null)) return false;
+    if (first !== null && last !== null && (typeof first !== 'number' || typeof last !== 'number'
+      || !Number.isFinite(first) || !Number.isFinite(last) || first < 0 || first > last || last > row.e2e_ms)) return false;
+    if (row.output_bytes === 0 && first !== null) return false;
+    const completion = completions[index];
+    if (completion !== null && (!Number.isSafeInteger(completion) || completion < 0)) return false;
+  }
+  if ((row.first_output_ms !== null) !== firsts.every(value => value !== null)) return false;
+  if (row.usage_status === 'invalid' || row.usage_status === 'missing') return completions.every(value => value === null);
+  const reported = completions.every(value => value !== null);
+  if ((row.reported_completion_tokens !== null) !== reported) return false;
+  return !reported || completions.reduce<number>((sum, value) => sum + (value as number), 0) === row.reported_completion_tokens;
+}
+
 function validateServing(result: ServingPublicBenchmarkSubmission): void {
   const { workload, execution } = result;
   const ordered = (values: number[]) => values.every((value, index) => index === 0 || value > values[index - 1]);
@@ -137,6 +165,7 @@ function validateServing(result: ServingPublicBenchmarkSubmission): void {
       throw new Error('Serving rates must match their usage evidence.');
     }
     if (row.output_bytes === 0 && row.first_output_ms !== null) throw new Error('Empty serving output cannot have a first-output observation.');
+    if (!servingRequestEvidenceValid(row)) throw new Error('Serving per-request evidence must match the row.');
     if (execution.memory_scope === 'unavailable' && row.peak_memory_bytes !== null) throw new Error('Unavailable compute memory cannot carry a measurement.');
   }
 }

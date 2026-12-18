@@ -25,7 +25,7 @@ interface PerformanceRecordIdentity {
 }
 
 export interface ServingPerformanceBenchmarkRecord extends PerformanceRecordIdentity {
-  schemaVersion: 3;
+  schemaVersion: 4;
   request: PerformanceBenchmarkRequest;
   result: PerformanceBenchmarkResult;
 }

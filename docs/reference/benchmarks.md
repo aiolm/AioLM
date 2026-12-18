@@ -1,7 +1,7 @@
 # Benchmarks
 
 AioLM is a GUI adapter, not an inference engine. New measurements use
-`openai-chat-serving@5`: the same Cold Prompt output-cap streaming chat workload
+`openai-chat-serving@6`: the same Cold Prompt output-cap streaming chat workload
 for built-in, manually registered and automatic engine connections. Streamed
 usage support is optional. Text-chat, generate-task, chat-template and
 input-modality requirements still apply.
@@ -79,7 +79,8 @@ Input sizes and concurrencies are always-visible checkbox chips. Input choices
 are 1K, 4K, 8K, 16K, 32K, 64K, 128K, 256K and 1M UTF-8 bytes (K=1024, M=1024K), and the
 benchmark page labels input sizes in K/M; concurrency choices are 1, 2, 4 and 8. Defaults are
 1K/4K input bytes, concurrencies
-1/2 and Python code. No measured-workload warmup is sent. Optional streamed token usage is requested
+1/2 and Python code. No measured-workload warmup is sent; one unmeasured warm-up with unrelated
+input runs before the first point (see below). Optional streamed token usage is requested
 when supported; valid unsolicited reports are preserved too.
 
 Every new run requests **at most 128 output tokens** and measures each
@@ -133,7 +134,16 @@ exact usage descriptor, or false without it. No reports are fabricated when an
 engine accepts the field but sends no counters.
 The model is launched once per run with normal readiness verification. Readiness
 may infer with unrelated inputs; it never receives the fresh measured prompts.
-Loading and readiness are excluded from measurement timing. `warmup` must be
+Loading and readiness are excluded from measurement timing.
+After readiness, one unmeasured warm-up request at the largest selected input
+size lets the engine finish first-inference and largest-context setup, so that
+one-time cost does not land on the lowest-concurrency rows measured first. Its
+user input is `~`, the SHA256 of `nonce:warmup` and a newline, followed by the
+corpus text for that size; `~` is outside the slot alphabet, so it shares no
+leading byte with any measured prompt. It sends the five standard fields without
+`stream_options`, so the first measured batch still negotiates usage. A failed
+warm-up is reported as a warning and measurement continues; cancellation stops
+the run. The warm-up is excluded from timing and memory sampling. `warmup` must be
 false; no measured prompt is sent before its measured batch. This is
 Cold Prompt input isolation, not cold-start or cold-kernel measurement. Attached
 and unknown external services remain supported without resetting their caches.
@@ -164,21 +174,56 @@ not retained in memory.
 | Metric | Meaning |
 | --- | --- |
 | First observed output (TTFT, ms) | Mean request start to first nonempty content or reasoning byte; unavailable if any slot emits no output. |
-| Prompt processing per request (Prefill, tok/s) | Mean of `1000 × reported prompt tokens / first-output ms`; each slot needs positive prompt usage and first-output time. |
-| Generation speed per request (Decode, tok/s) | Mean of `1000 / slot TPOT`; needs at least two reported completion tokens and positive post-first-output duration in every slot. |
-| Combined generation speed of all requests (Decode total, tok/s) | `decode_tokens_per_second × concurrency`: the sum of the per-slot decode speeds while every concurrent request generates; same evidence as generation speed per request. |
-| Time per output token (TPOT, ms) | Mean of `(request E2E − first output) / (reported completion tokens − 1)`; request E2E ends at its `[DONE]`. |
+| Prompt processing per request (Prefill, tok/s) | Combined prompt processing ÷ concurrency: one request's share, so per-request × concurrency is always the combined value. |
+| Combined prompt processing (Prefill total, tok/s) | `1000 × batch reported prompt tokens / latest first output`, with first outputs timed from batch start: prompt tokens processed per second until every request has produced output. Needs every slot's first output and a positive reported prompt total. |
+| Generation speed per request (Decode, tok/s) | Combined generation speed ÷ concurrency: one request's share, so per-request × concurrency is always the combined value. |
+| Combined generation speed of all requests (Decode total, tok/s) | Tokens generated in the window in which every request has started generating — from the latest first output to the latest last output — divided by that window, as oMLX measures batches. Usage reports counts, not token times, so each request's reported completion tokens after its first are spread evenly over its first-to-last-output span and only the part inside the window counts: an estimate. A request that finished before the window adds nothing, so a runtime that queues requests stays near one request's speed. Needs every slot's span and reported completion count, and a positive window. |
+| Generation speedup over one request | Combined generation speed ÷ the combined generation speed of the concurrency-1 point at the same input size; 1.00 means requests sent together gained no throughput. Shown in the result table; unavailable without that single-request point. |
+| Time per output token (TPOT, ms) | `1000 / generation speed per request`: one request's share expressed per token. Usage and `[DONE]` events after the last output are not generation. |
 | Total token throughput (tok/s) | Batch reported completion-token total divided by batch E2E in seconds. |
-| Output throughput (B/s) | Batch decoded UTF-8 output bytes divided by batch E2E in seconds; includes content and reasoning, not tool arguments or framing. |
 | End-to-end time (E2E, ms) | Batch start to the last request's `[DONE]`, not socket EOF. |
-| Peak process RAM (bytes) | Sampled RSS of owned compute process-tree members; summed RSS may count shared pages more than once, and attached/unknown compute remains unavailable. |
+| Peak memory (RAM + GPU, bytes) | Largest sampled total of the owned engine processes' RAM plus the GPU memory those processes hold, during the measurement only. See [Peak memory](#peak-memory). |
 
-The three per-request token metrics need engine-reported usage and stay
-unavailable without it. A missing slot input or non-finite result makes that
-metric unavailable for the row. Invalid usage clears all three derived metrics
-and the combined generation speed derived from them.
+### Peak memory
+
+AioLM samples the owned compute processes every 150 ms while a point runs and
+keeps the largest total. Model loading and the warm-up are outside the window,
+so this is the memory the engine holds while serving the point, as oMLX reports
+peak memory for its own runs. Peaks shorter than the sampling interval can be
+missed, and summed RAM may count pages shared between processes more than once.
+
+| Platform | RAM | GPU memory |
+| --- | --- | --- |
+| Windows | Working set of the owned job's processes | Each process's dedicated GPU memory from the WDDM `GPU Process Memory` counters, for any GPU vendor |
+| Linux | RSS of the owned process group | NVIDIA: `nvidia-smi --query-compute-apps` usage of the group's processes. AMD and Intel: device-local (VRAM) residency from DRM fdinfo, counted once per client |
+| macOS | Physical footprint of the owned process group, which includes Metal allocations in unified memory | Included in the footprint |
+
+Inference engines allocate GPU memory up front, so Windows and Linux read it at
+most once a second while RAM is sampled every 150 ms.
+
+Shared GPU memory on Windows and GTT/system regions on Linux are system RAM and
+are not added, so pinned host buffers are not counted twice; an integrated GPU's
+allocations outside the process working set are therefore not counted on
+Windows. The value is unavailable for attached or unknown compute, and when a
+process holds GPU memory that cannot be read, such as an NVIDIA device without a
+working `nvidia-smi` listing; RAM alone is never reported as the total.
+
+Rows record, in launch-slot order, every request's first and last nonempty output
+time from batch start and its reported completion count. The runner derives the
+per-request shares from that evidence; `@aiolm/benchmark-contracts` multiplies
+them by concurrency for the combined values, so local results, exports and public
+comparisons share one definition. When a request had already finished before the last
+request began generating, the two did not generate together; the result then
+warns that the runtime may have queued requests. Client concurrency does not
+raise server capacity such as llama.cpp `--parallel`.
+
+The per-request token metrics and both combined speeds need engine-reported
+usage and stay unavailable without it. A missing slot input or non-finite result
+makes that metric unavailable for the row. Invalid usage clears every
+per-request count, the three per-request token metrics and both combined speeds.
 Raw output bytes and prompt/completion counts remain evidence, not display or
-export metrics. Counters are never inferred from chunks, bytes, caps or earlier
+export metrics. Apart from the even spread over each request's output span in the
+combined generation window, counters are never inferred from chunks, bytes, caps or earlier
 usage snapshots. A completed zero-byte response has no first-output observation;
 with a positive batch duration it has known zero byte throughput.
 
@@ -197,14 +242,15 @@ Runs are journaled after execution admission; completed batches survive interrup
 and restart. Validation, unsupported-target rejection or cancellation before a
 measurement starts does not create an empty failed result or invalidate existing
 sharing permits. Genuine failures after measurement starts remain recordable.
-Local schema3 records freeze method, configured workload and input
+Local records (envelope 4) freeze method, configured workload and input
 hashes, runtime identity, model evidence, AioLM-host hardware, compute ownership,
 public typed settings and a private display label. Capture masks secrets before
 typed parsing. Unannotated text/JSON, credentials, local paths and machine-local
 option IDs are not automatically made public. Missing metadata does not gate a
 run. Settings omitted for safety or bounds are reported as omissions.
 Replay requires the nonce, unique request input hashes and first-point descriptor
-consistency. Provenance uses schema3; public submissions use schema4.
+consistency. Provenance uses schema3; public submissions use schema4. Earlier
+envelopes, including every `openai-chat-serving@5` record, are pre-cutover.
 
 
 CSV, Excel and Markdown use the same recorded identities and serving-point

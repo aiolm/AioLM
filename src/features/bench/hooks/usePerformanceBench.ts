@@ -8,7 +8,7 @@ import { isServerBusy } from '@/shared/runtime/serverLifecycle';
 import { cancelSessionActivity, hasPendingSessionActivityRelease, waitSessionActivityRelease } from '@/shared/state/sessionActivity';
 import { normalizeDisplayText } from '@/shared/lib/displayPaths';
 import type { PerformanceBenchmarkRecord } from '@/shared/api/benchmarkHistory';
-import { readPerformanceHistory, summarizeServingPoints } from '../lib/performance/performanceRecords';
+import { readPerformanceHistory, servingOverlap, summarizeServingPoints } from '../lib/performance/performanceRecords';
 import { exportBenchmarkResults, type BenchmarkExportFormat } from '../lib/performance/benchmarkExport';
 import { performanceMarkdown } from '../lib/performance/performanceMarkdown';
 import { deleteBenchmarkHistoryRecord, initializeBenchmarkHistory, loadAllBenchmarkHistory, loadBenchmarkHistoryPage, rememberBenchmarkResult } from '../lib/sharing/benchmarkRepository';
@@ -89,7 +89,7 @@ function benchmarkTarget(current: api.AppConfig, saved: BenchmarkTargetSelection
 
 function progressLabel(phase: api.PerformanceBenchmarkProgress["phase"] | undefined, copy: Copy): string {
   switch (phase) {
-    case "warmup": return copy.starting;
+    case "warmup": return copy.warmingUp;
     case "single": return copy.measuringSingle;
     case "batch": return copy.measuringBatch;
     case "cleanup": return copy.cleanup;
@@ -184,7 +184,14 @@ export function usePerformanceBench({ store, active = true }: { store: AppStore;
     : [];
   const modelHash = provenance?.model?.sha256;
   const servingRecord = selectedRecord;
-  const servingPoints = useMemo(() => summarizeServingPoints(servingRecord ? servingRecord.result.rows : rows), [servingRecord, rows]);
+  const servingRows = servingRecord ? servingRecord.result.rows : rows;
+  const servingPoints = useMemo(() => summarizeServingPoints(servingRows), [servingRows]);
+  /** Some concurrent batch did not have every request producing output at once (e.g. a queued server). */
+  const servingQueued = useMemo(() => servingRows.some(row => {
+    if (row.failed || row.error) return false;
+    const overlap = servingOverlap(row);
+    return overlap !== null && overlap.concurrency > 1 && overlap.overlapped < overlap.concurrency;
+  }), [servingRows]);
   const servingProvenance = servingRecord?.result.provenance;
   const modelSource = servingProvenance ? publicModelSource(servingProvenance.model) : undefined;
 
@@ -326,7 +333,7 @@ export function usePerformanceBench({ store, active = true }: { store: AppStore;
     const snapshot = structuredClone(benchmarkTarget(store.getConfig?.() ?? store.cfg, targetSelection));
     const cfg = snapshot.config;
     const runId = `performance-${crypto.randomUUID()}`;
-    const request: api.PerformanceBenchmarkRequest = { run_id: runId, method: { id: 'openai-chat-serving', version: 5 }, context_profile: corpus, prompt_bytes: [...promptBytes].sort((a, b) => a - b), max_output_tokens: OUTPUT_TOKENS, concurrencies: [...concurrencies].sort((a, b) => a - b), repetitions: REPETITIONS, warmup: false, request_usage: true };
+    const request: api.PerformanceBenchmarkRequest = { run_id: runId, method: { id: 'openai-chat-serving', version: 6 }, context_profile: corpus, prompt_bytes: [...promptBytes].sort((a, b) => a - b), max_output_tokens: OUTPUT_TOKENS, concurrencies: [...concurrencies].sort((a, b) => a - b), repetitions: REPETITIONS, warmup: false, request_usage: true };
     const createdAt = Date.now();
     setRunTarget(snapshot);
     activeRef.current = true;
@@ -364,7 +371,7 @@ export function usePerformanceBench({ store, active = true }: { store: AppStore;
       void store.refreshStatus();
     }
     finalResult = withoutCancelledTrials(finalResult);
-    const saved: PerformanceBenchmarkRecord = { schemaVersion: 3, id: runId, createdAt, model: cfg.active_model, request, result: finalResult };
+    const saved: PerformanceBenchmarkRecord = { schemaVersion: 4, id: runId, createdAt, model: cfg.active_model, request, result: finalResult };
     // A rejected admission is not a failed measurement. Genuine returned
     // failures (including zero-row failures after start) remain recordable.
     const unstarted = !executionReturned && !finalResult.rows.length;
@@ -460,7 +467,7 @@ export function usePerformanceBench({ store, active = true }: { store: AppStore;
     displayedTarget, displayedModel, blockingSessions, setupGaps, admission,
     canRun, total, selectedRecord, localImportUnavailable, previousRecords,
     exportAllDiffers, visibleResult, provenance, selectedGpuNames, modelHash,
-    servingRecord, servingPoints,
+    servingRecord, servingPoints, servingQueued,
     servingProvenance, modelSource, refreshSessions, loadHistory, editModel, selectProfile, stopSessions,
     cancel, run, toggle, statusLabel, progressMessage,
     copyResults, exportResults, deleteSelectedHistory,

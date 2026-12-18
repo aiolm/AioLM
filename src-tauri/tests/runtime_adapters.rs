@@ -304,7 +304,7 @@ async fn external_engine_registration_preserves_identity_and_owns_only_its_proce
                 && row.peak_memory_bytes.is_none()
                 && row.finish_reasons == vec!["stop"; row.concurrency as usize]));
         let recorded = serde_json::to_value(&result).unwrap();
-        assert_eq!(recorded["provenance"]["method"]["version"], 5);
+        assert_eq!(recorded["provenance"]["method"]["version"], 6);
         assert_eq!(recorded["provenance"]["workload"]["request_usage"], false);
         let settings: Vec<_> = recorded["provenance"]["execution"]["settings"]
             .as_array()
@@ -331,7 +331,15 @@ async fn external_engine_registration_preserves_identity_and_owns_only_its_proce
                     .is_some_and(|text| text.len() == 1024)
             })
             .collect();
-        assert_eq!(calls.len(), 3);
+        // The unmeasured warm-up uses the largest (here the only) input size.
+        assert_eq!(calls.len(), 4);
+        assert_eq!(
+            calls[0]["body"]["messages"][0]["content"]
+                .as_str()
+                .unwrap()
+                .as_bytes()[0],
+            b'~'
+        );
         for call in calls {
             let body = call["body"].as_object().unwrap();
             assert_eq!(body.len(), 5);

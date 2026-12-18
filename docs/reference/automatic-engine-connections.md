@@ -293,7 +293,9 @@ batch is rejected with HTTP 400/422 may it be resent once without the field;
 subsequent requests omit it and provenance records false. Mixed accepted/rejected
 requests fail rather than replaying accepted work. Authentication and other
 server failures are not usage fallbacks. No separate usage-check inference or
-measured-workload warmup is sent; readiness verification may still infer.
+measured-workload warmup is sent; readiness verification may still infer, and
+one unmeasured warm-up with unrelated input and without `stream_options`
+precedes the first measured batch.
 The standard API cannot guarantee a reset of attached or unknown external caches.
 
 
@@ -333,7 +335,7 @@ or the helper, remove the registration and register again.
 
 A registered engine is used for chat, document search, MCP tools and
 the API server to the extent its probe reports. The catalog advertises common
-`openai-chat-serving@5` capability regardless of optional usage declarations.
+`openai-chat-serving@6` capability regardless of optional usage declarations.
 Read-only benchmark admission checks the selected model's actual streaming
 text-chat support and configuration without launching or probing controls.
 Numerical verification against a CPU reference and portable runtime archives

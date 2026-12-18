@@ -822,7 +822,7 @@ async fn assert_common_serving_benchmarks(root: &std::path::Path) {
         .windows(2)
         .any(|args| args == ["--api-key-file", "[redacted]"]));
     let frozen = serde_json::to_value(&complete).unwrap();
-    assert_eq!(frozen["provenance"]["method"]["version"], 5);
+    assert_eq!(frozen["provenance"]["method"]["version"], 6);
     assert_eq!(
         frozen["provenance"]["workload"]["cache_policy"],
         "cold_prompt"
@@ -890,9 +890,20 @@ async fn assert_common_serving_benchmarks(root: &std::path::Path) {
         .collect();
     assert_eq!(
         chats.len(),
-        6,
-        "only the measured batches generate benchmark prompts"
+        7,
+        "one unmeasured warm-up, then only the measured batches generate benchmark prompts"
     );
+    let (warmup, chats) = chats.split_first().unwrap();
+    let warmup_text = warmup["body"]["messages"][0]["content"].as_str().unwrap();
+    assert_eq!(
+        warmup_text.len(),
+        4096,
+        "the warm-up uses the largest input size"
+    );
+    assert_eq!(warmup_text.as_bytes()[0], b'~');
+    assert_eq!(warmup_text.as_bytes()[65], b'\n');
+    assert_eq!(warmup["body"].as_object().unwrap().len(), 5);
+    assert_eq!(warmup["body"]["max_tokens"], 128);
     assert!(
         calls.iter().any(|call| call["path"] == "/completion"),
         "ordinary generation readiness remains enabled"
@@ -1109,12 +1120,27 @@ async fn assert_common_serving_benchmarks(root: &std::path::Path) {
         .collect();
     assert_eq!(
         usage_chats.len(),
-        1,
-        "warmup off performs exactly the measured inference"
+        2,
+        "one unmeasured warm-up, then exactly the measured inference"
     );
-    assert_eq!(usage_chats[0]["body"]["max_tokens"], 128);
+    assert!(
+        usage_chats[0]["body"].get("stream_options").is_none(),
+        "the warm-up never negotiates optional usage"
+    );
     assert_eq!(
         usage_chats[0]["body"]["messages"][0]["content"]
+            .as_str()
+            .unwrap()
+            .as_bytes()[0],
+        b'~'
+    );
+    assert_eq!(usage_chats[1]["body"]["max_tokens"], 128);
+    assert_eq!(
+        usage_chats[1]["body"]["stream_options"]["include_usage"],
+        true
+    );
+    assert_eq!(
+        usage_chats[1]["body"]["messages"][0]["content"]
             .as_str()
             .unwrap()
             .as_bytes()[65],
@@ -1182,7 +1208,12 @@ async fn assert_common_serving_benchmarks(root: &std::path::Path) {
         .map(|line| serde_json::from_str(line).unwrap())
         .filter(|call: &serde_json::Value| call["path"] == "/v1/chat/completions")
         .collect();
-    assert_eq!(wire.len(), 6);
+    assert_eq!(wire.len(), 7);
+    let (warmup, wire) = wire.split_first().unwrap();
+    assert!(
+        warmup["body"].get("stream_options").is_none(),
+        "the warm-up is not the usage negotiation"
+    );
     assert!(wire[..2]
         .iter()
         .all(|call| call["body"]["stream_options"]["include_usage"] == true));
@@ -1221,8 +1252,9 @@ async fn assert_common_serving_benchmarks(root: &std::path::Path) {
     // Mixed acceptance must not duplicate already accepted inference; a
     // later point rejection must not silently renegotiate a frozen policy.
     for (flag, concurrencies, expected_status, expected_rows, expected_calls) in [
-        ("--benchmark-mixed-usage", vec![2], "failed", 0, 2),
-        ("--benchmark-late-reject-usage", vec![1], "partial", 1, 2),
+        // Each count includes the one unmeasured warm-up.
+        ("--benchmark-mixed-usage", vec![2], "failed", 0, 3),
+        ("--benchmark-late-reject-usage", vec![1], "partial", 1, 3),
     ] {
         let receipt = root.join(format!("{flag}.jsonl"));
         let server = AppConfig {
@@ -1302,7 +1334,8 @@ async fn assert_common_serving_benchmarks(root: &std::path::Path) {
     }
     assert!(process.lock().unwrap().is_none());
 
-    // Cancel after the second request reaches the actual child, not at a phase event.
+    // Cancel after the second measured request (behind the warm-up) reaches the
+    // actual child, not at a phase event.
     let cancel_receipt = root.join("cancel-serving-requests.jsonl");
     let cancel_cfg = AppConfig {
         server_args: vec![
@@ -1325,7 +1358,7 @@ async fn assert_common_serving_benchmarks(root: &std::path::Path) {
                     .lines()
                     .filter(|line| line.contains("/v1/chat/completions"))
                     .count()
-                    >= 2
+                    >= 3
                 {
                     break;
                 }
@@ -1440,7 +1473,7 @@ async fn assert_common_serving_benchmarks(root: &std::path::Path) {
             && r.input_sha256_by_request.len() == r.concurrency as usize
             && r.finish_reasons == vec!["stop"; r.concurrency as usize]));
         let recorded = serde_json::to_value(&result).unwrap();
-        assert_eq!(recorded["provenance"]["method"]["version"], 5);
+        assert_eq!(recorded["provenance"]["method"]["version"], 6);
         assert_eq!(recorded["provenance"]["workload"]["request_usage"], false);
         let settings: Vec<_> = recorded["provenance"]["execution"]["settings"]
             .as_array()

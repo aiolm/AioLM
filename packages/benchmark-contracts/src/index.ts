@@ -6,9 +6,9 @@ export type {
   ServingBenchmarkModelIdentity, ServingBenchmarkRow, ServingAggregationRow, ServingMetricKey,
   ServingMetricStat, ServingBenchmarkPoint,
 } from './types.js';
-export { validatePublicBenchmark, validateBenchmarkReceipt, validateBenchmarkConfiguration } from './validate.js';
+export { validatePublicBenchmark, validateBenchmarkReceipt, validateBenchmarkConfiguration, servingRequestEvidenceValid } from './validate.js';
 export {
-  SERVING_METRIC_KEYS, servingMetricValues, summarizeServingPoints,
+  SERVING_METRIC_KEYS, servingMetricValues, summarizeServingPoints, servingOverlap, servingDecodeSpeedup,
 } from './aggregation.js';
 export { publicBenchmarkSchema, benchmarkReceiptSchema, publicationSchema } from './schema.js';
 export {

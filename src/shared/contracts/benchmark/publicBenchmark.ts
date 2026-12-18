@@ -104,7 +104,9 @@ export function publicServingRow(row: PerformanceBenchmarkResult['rows'][number]
     first_output_ms: row.first_output_ms, e2e_ms: row.e2e_ms, output_bytes: row.output_bytes,
     reported_prompt_tokens: row.reported_prompt_tokens, reported_completion_tokens: row.reported_completion_tokens,
     prefill_tokens_per_second: row.prefill_tokens_per_second, decode_tokens_per_second: row.decode_tokens_per_second,
-    tpot_ms: row.tpot_ms, usage_status: row.usage_status, finish_reasons: [...row.finish_reasons],
+    tpot_ms: row.tpot_ms, usage_status: row.usage_status,
+    first_output_ms_by_request: [...row.first_output_ms_by_request], last_output_ms_by_request: [...row.last_output_ms_by_request],
+    completion_tokens_by_request: [...row.completion_tokens_by_request], finish_reasons: [...row.finish_reasons],
     peak_memory_bytes: row.peak_memory_bytes, timing_source: row.timing_source, failed: row.failed,
   };
 }

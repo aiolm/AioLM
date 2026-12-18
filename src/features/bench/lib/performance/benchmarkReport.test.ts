@@ -49,23 +49,24 @@ describe('benchmark report exports', () => {
     const record = servingBenchmark();
     const report = benchmarkReport([record]);
     const column = (key: string) => report.columns.findIndex(value => value.key === key);
-    const metricKeys = ['first_output_ms', 'prefill_tokens_per_second', 'decode_tokens_per_second', 'decode_tokens_per_second_total', 'tpot_ms',
-      'reported_tokens_per_second', 'output_bytes_per_second', 'e2e_ms', 'peak_memory_bytes'];
+    const metricKeys = ['first_output_ms', 'prefill_tokens_per_second', 'prefill_tokens_per_second_total', 'decode_tokens_per_second',
+      'decode_tokens_per_second_total', 'tpot_ms',
+      'reported_tokens_per_second', 'e2e_ms', 'peak_memory_bytes'];
     expect(report.columns.filter(value => /\.(median|min|max|samples)$/.test(value.key ?? '')).map(value => value.key))
       .toEqual(metricKeys.flatMap(key => ['median', 'min', 'max', 'samples'].map(stat => `${key}.${stat}`)));
     expect(report.columns).toHaveLength(64);
-    expect(report.columns.map(value => value.key).join(' ')).not.toMatch(/legacy|content_bytes|reasoning_bytes|reported_prompt_tokens|reported_completion_tokens|cached|output_bytes\./);
+    expect(report.columns.map(value => value.key).join(' ')).not.toMatch(/legacy|content_bytes|reasoning_bytes|reported_prompt_tokens|reported_completion_tokens|cached|output_bytes/);
     const csv = performanceCsv([record]).trim().split('\r\n').map(csvCells);
     const markdown = performanceMarkdown(record, 'en').split('\n').filter(line => line.startsWith('|')).map(markdownCells);
     const workbook = new Workbook();
     await workbook.xlsx.load(await benchmarkWorkbook(report));
     const sheet = defined(workbook.worksheets[0]);
     for (const [key, value] of Object.entries({
-      method: 'openai-chat-serving@5', 'workload.corpus': 'novel_en', 'workload.cache_policy': 'cold_prompt',
+      method: 'openai-chat-serving@6', 'workload.corpus': 'novel_en', 'workload.cache_policy': 'cold_prompt',
       'workload.prompt_nonce': '0123456789abcdef0123456789abcdef', max_output_tokens: 128,
       'first_output_ms.median': 20, 'prefill_tokens_per_second.median': null, 'decode_tokens_per_second.median': null,
-      'decode_tokens_per_second_total.median': null,
-      'tpot_ms.median': null, 'reported_tokens_per_second.median': null, 'output_bytes_per_second.median': 60,
+      'decode_tokens_per_second_total.median': null, 'prefill_tokens_per_second_total.median': null,
+      'tpot_ms.median': null, 'reported_tokens_per_second.median': null,
       'e2e_ms.median': 200, 'peak_memory_bytes.median': null,
     })) {
       const index = column(key);
@@ -78,10 +79,10 @@ describe('benchmark report exports', () => {
   });
 
   it.each<[Locale, string[]]>([
-    ['en', ['First output (TTFT, ms)', 'Prompt processing per request (Prefill, tok/s)', 'Generation speed per request (Decode, tok/s)', 'Combined generation speed of all requests (Decode total, tok/s)', 'Time per output token (TPOT, ms)', 'Total token throughput (tok/s)', 'Observed output (B/s)', 'Batch duration (E2E, ms)', 'Peak process RAM (bytes)']],
-    ['ko', ['첫 출력 (TTFT, ms)', '요청당 입력 처리 속도 (Prefill, tok/s)', '요청당 생성 속도 (Decode, tok/s)', '전체 생성 속도 (Decode 총합, tok/s)', '출력 토큰당 시간 (TPOT, ms)', '전체 토큰 처리량 (Throughput, tok/s)', '관측 출력 (B/s)', '배치 소요 시간 (E2E, ms)', '최대 프로세스 RAM (bytes)']],
-    ['ja', ['最初の出力 (TTFT, ms)', 'リクエストあたりの入力処理速度 (Prefill, tok/s)', 'リクエストあたりの生成速度 (Decode, tok/s)', '全リクエスト合計生成速度 (Decode 合計, tok/s)', '出力トークンあたりの時間 (TPOT, ms)', '全体トークン処理量 (Throughput, tok/s)', '観測出力 (B/s)', 'バッチ所要時間 (E2E, ms)', '最大プロセス RAM (bytes)']],
-    ['zh', ['首次输出 (TTFT, ms)', '每请求输入处理速度 (Prefill, tok/s)', '每请求生成速度 (Decode, tok/s)', '所有请求生成速度合计 (Decode 总量, tok/s)', '每输出令牌时间 (TPOT, ms)', '总令牌吞吐量 (Throughput, tok/s)', '观测输出 (B/s)', '批次耗时 (E2E, ms)', '进程峰值 RAM (bytes)']],
+    ['en', ['First output (TTFT, ms)', 'Prompt processing per request (Prefill, tok/s)', 'Combined prompt processing (Prefill total, tok/s)', 'Generation speed per request (Decode, tok/s)', 'Combined generation speed of all requests (Decode total, tok/s)', 'Time per output token (TPOT, ms)', 'Total token throughput (tok/s)', 'Batch duration (E2E, ms)', 'Peak memory (RAM + GPU, bytes)']],
+    ['ko', ['첫 출력 (TTFT, ms)', '요청당 입력 처리 속도 (Prefill, tok/s)', '전체 입력 처리 속도 (Prefill 총합, tok/s)', '요청당 생성 속도 (Decode, tok/s)', '전체 생성 속도 (Decode 총합, tok/s)', '출력 토큰당 시간 (TPOT, ms)', '전체 토큰 처리량 (Throughput, tok/s)', '배치 소요 시간 (E2E, ms)', '최대 메모리 (RAM + GPU, bytes)']],
+    ['ja', ['最初の出力 (TTFT, ms)', 'リクエストあたりの入力処理速度 (Prefill, tok/s)', '全体の入力処理速度 (Prefill 合計, tok/s)', 'リクエストあたりの生成速度 (Decode, tok/s)', '全リクエスト合計生成速度 (Decode 合計, tok/s)', '出力トークンあたりの時間 (TPOT, ms)', '全体トークン処理量 (Throughput, tok/s)', 'バッチ所要時間 (E2E, ms)', '最大メモリ (RAM + GPU, bytes)']],
+    ['zh', ['首次输出 (TTFT, ms)', '每请求输入处理速度 (Prefill, tok/s)', '整体输入处理速度 (Prefill 总量, tok/s)', '每请求生成速度 (Decode, tok/s)', '所有请求生成速度合计 (Decode 总量, tok/s)', '每输出令牌时间 (TPOT, ms)', '总令牌吞吐量 (Throughput, tok/s)', '批次耗时 (E2E, ms)', '峰值内存 (RAM + GPU, bytes)']],
   ])('keeps %s metric labels in display order', (locale, labels) => {
     expect(benchmarkReport([servingBenchmark()], locale).columns.filter(column => column.key?.endsWith('.median'))
       .map(column => column.label.split(' · ')[0])).toEqual(labels);
@@ -90,8 +91,8 @@ describe('benchmark report exports', () => {
   it('preserves the same frozen identity, typed settings and observed statistics in all three formats', async () => {
     const record = serving([
       trial(),
-      trial({ id: 'trial-2', repetition: 2, first_output_ms: null, e2e_ms: 0, output_bytes: 20 }),
-      trial({ id: 'trial-3', repetition: 3, first_output_ms: 30, output_bytes: 30 }),
+      trial({ id: 'trial-2', repetition: 2, first_output_ms: null, e2e_ms: 0 }),
+      trial({ id: 'trial-3', repetition: 3, first_output_ms: 30 }),
     ]);
     const report = benchmarkReport([record]);
     const csv = performanceCsv([record]).trim().split('\r\n').map(csvCells);
@@ -103,7 +104,7 @@ describe('benchmark report exports', () => {
     const csvValues = defined(csv[1]);
     const markdownValues = defined(markdown[2]);
     const expected = {
-      'Model': 'Recorded-label', 'Method': 'openai-chat-serving@5', 'Input unit': 'utf8_bytes',
+      'Model': 'Recorded-label', 'Method': 'openai-chat-serving@6', 'Input unit': 'utf8_bytes',
       'Runtime name': 'sglang', 'Runtime version': '1.2', 'Runtime backend': 'cuda', 'Runtime build': 'build-7',
       'Runtime variant': 'variant-x', 'Runtime plugin version': null, 'Model format': 'hf-safetensors',
       'Model identity status': 'sha256', 'Model SHA256': 'a'.repeat(64), 'Model size (bytes)': 123456,
@@ -111,7 +112,7 @@ describe('benchmark report exports', () => {
       'App version': '0.3.5', 'Execution topology': 'owned', 'Memory scope': 'owned_process_tree',
       'Input UTF8 bytes': 4096, 'Max output token request': 128, 'Samples': 3,
       'First output (TTFT, ms) · median': 20, 'First output (TTFT, ms) · min': 10, 'First output (TTFT, ms) · max': 30, 'First output (TTFT, ms) · samples': 2,
-      'Observed output (B/s) · median': 20, 'Observed output (B/s) · min': 10, 'Observed output (B/s) · max': 30, 'Observed output (B/s) · samples': 2,
+      'Batch duration (E2E, ms) · median': 1000, 'Batch duration (E2E, ms) · min': 0, 'Batch duration (E2E, ms) · max': 1000, 'Batch duration (E2E, ms) · samples': 3,
       'Total token throughput (tok/s) · median': null, 'Time per output token (TPOT, ms) · median': null,
     };
     for (const [header, value] of Object.entries(expected)) {
@@ -138,12 +139,12 @@ describe('benchmark report exports', () => {
 
   it('distinguishes unknown derived rates from observed zero without re-averaging or nonfinite output', () => {
     const record = serving([
-      trial({ e2e_ms: 1e-320, output_bytes: 1 }),
-      trial({ id: 'zero', input_bytes: 8192, e2e_ms: 1, first_output_ms: null, output_bytes: 0 }),
+      trial({ e2e_ms: 1e-320, reported_completion_tokens: 1 }),
+      trial({ id: 'zero', input_bytes: 8192, e2e_ms: 1, first_output_ms: null, reported_completion_tokens: 0 }),
     ]);
     const report = benchmarkReport([record]);
-    const rate = report.columns.findIndex(column => column.key === 'output_bytes_per_second.median');
-    const samples = report.columns.findIndex(column => column.key === 'output_bytes_per_second.samples');
+    const rate = report.columns.findIndex(column => column.key === 'reported_tokens_per_second.median');
+    const samples = report.columns.findIndex(column => column.key === 'reported_tokens_per_second.samples');
     const first = defined(report.rows[0]);
     const second = defined(report.rows[1]);
     expect(first[rate]).toBeNull();
@@ -176,16 +177,20 @@ describe('benchmark report exports', () => {
       trial({
         reported_prompt_tokens: 50, reported_completion_tokens: 11, usage_status: 'complete',
         prefill_tokens_per_second: 500, decode_tokens_per_second: 10, tpot_ms: 100,
+        first_output_ms_by_request: [10], last_output_ms_by_request: [110], completion_tokens_by_request: [11],
       }),
       trial({
         id: '4k-c2', concurrency: 2, finish_reasons: ['stop', 'stop'], input_sha256_by_request: ['b'.repeat(64), 'c'.repeat(64)],
         reported_prompt_tokens: 100, reported_completion_tokens: 22, usage_status: 'complete',
         prefill_tokens_per_second: 500, decode_tokens_per_second: 10, tpot_ms: 100,
+        // A queued server: the second request starts output only after the first finishes.
+        first_output_ms_by_request: [10, 110], last_output_ms_by_request: [110, 210], completion_tokens_by_request: [11, 11],
       }),
     ]);
     const report = benchmarkReport([record]);
     for (const [key, value] of Object.entries({
-      prefill_tokens_per_second: 500, decode_tokens_per_second: 10, decode_tokens_per_second_total: 10, tpot_ms: 100, reported_tokens_per_second: 11,
+      prefill_tokens_per_second: 500, prefill_tokens_per_second_total: 500, decode_tokens_per_second: 10, decode_tokens_per_second_total: 10,
+      tpot_ms: 100, reported_tokens_per_second: 11,
     })) {
       const index = report.columns.findIndex(column => column.key === `${key}.median`);
       expect(defined(report.rows[0])[index]).toBe(value);
@@ -193,6 +198,7 @@ describe('benchmark report exports', () => {
     const decodeIndex = report.columns.findIndex(column => column.key === 'decode_tokens_per_second.median');
     const decodeTotalIndex = report.columns.findIndex(column => column.key === 'decode_tokens_per_second_total.median');
     expect(defined(report.rows[1])[decodeIndex]).toBe(10);
+    // Each request's share times the two requests is the combined rate.
     expect(defined(report.rows[1])[decodeTotalIndex]).toBe(20);
     expect(report.columns.some(column => column.key?.startsWith('reported_prompt_tokens'))).toBe(false);
     expect(report.columns.some(column => column.key?.startsWith('reported_completion_tokens'))).toBe(false);

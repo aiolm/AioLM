@@ -1,9 +1,27 @@
-//! Per-measurement sampling of the benchmark server's resident RAM.
+//! Per-measurement sampling of the benchmark engine's peak memory: the RAM of
+//! its owned process tree plus the GPU memory those processes hold.
 //!
-//! This records the largest observed *current* working set, not the process's
-//! lifetime peak (which includes model loading), and does not measure GPU VRAM.
-//! Peaks shorter than the sampling interval can be missed. Unsupported platforms
-//! and unavailable process counters produce `None` rather than an estimate.
+//! This records the largest observed *current* total, not the processes'
+//! lifetime peak (which includes model loading). Peaks shorter than the
+//! sampling interval can be missed. Unsupported platforms and unavailable
+//! counters produce `None` rather than an estimate; a process holding GPU
+//! memory this module cannot read makes the sample unknown instead of
+//! reporting its RAM alone. `current_process_tree_rss` stays RAM only.
+//!
+//! GPU memory:
+//! - Windows: each member's dedicated GPU memory from the WDDM per-process
+//!   counters (`GPU Process Memory`), for every GPU vendor. Shared GPU memory is
+//!   system RAM and is left out, so an integrated GPU's allocations outside the
+//!   working set are not counted.
+//! - Linux: NVIDIA usage from `nvidia-smi --query-compute-apps` for processes
+//!   holding an NVIDIA GPU device, plus device-local (VRAM) residency from DRM
+//!   fdinfo for amdgpu, i915 and xe clients.
+//! - macOS: the physical footprint replaces RSS; on Apple Silicon it includes
+//!   Metal allocations in unified memory.
+//!
+//! Inference engines allocate GPU memory up front, so Windows and Linux read it
+//! at most once a second (`GPU_REFRESH`) while RAM is sampled every 150 ms.
+//!
 //! Linux uses the kernel's lightweight RSS counter, whose asynchronous accounting
 //! can lag actual residency; walking all model pages would perturb the benchmark.
 //!
@@ -15,18 +33,20 @@
 //! the server's owned job object. Pages shared between members are counted
 //! once per member. A member that leaves the group is not counted.
 //!
-//! Metal's unified memory does not turn RSS into a full GPU allocation counter.
-//! MLX active/cache/peak counters are local to the worker holding its allocator;
-//! querying MLX in a separate helper would measure that helper. Until the serving
-//! engine exposes those counters with ownership and timing, this field remains
-//! sampled process-group RSS and must not be labelled unified GPU memory.
+//! MLX's own active/cache/peak counters are local to the worker holding its
+//! allocator, so the footprint is read from outside instead of querying MLX.
+
+/// How long a GPU memory reading is reused; querying driver counters or
+/// spawning nvidia-smi on every RAM sample would perturb the measurement.
+#[cfg(any(windows, target_os = "linux"))]
+const GPU_REFRESH: std::time::Duration = std::time::Duration::from_secs(1);
 
 #[cfg(target_os = "linux")]
-use linux::ProcessMemoryReader;
+use linux::{EngineMemoryReader, ProcessMemoryReader};
 #[cfg(target_os = "macos")]
-use macos::ProcessMemoryReader;
+use macos::{EngineMemoryReader, ProcessMemoryReader};
 #[cfg(windows)]
-use windows::ProcessMemoryReader;
+use windows::{EngineMemoryReader, ProcessMemoryReader};
 
 /// Owns one sampling thread; finishing or dropping it always stops and joins it.
 pub(crate) struct PeakMemorySampler {
@@ -49,13 +69,13 @@ impl PeakMemorySampler {
                 .name("benchmark-memory".into())
                 .spawn(move || {
                     #[cfg(windows)]
-                    let mut process = ProcessMemoryReader::open(pid, tree)?;
+                    let mut engine = EngineMemoryReader::open(pid, tree)?;
                     #[cfg(not(windows))]
-                    let mut process = {
+                    let mut engine = {
                         drop(tree);
-                        ProcessMemoryReader::open(pid)?
+                        EngineMemoryReader::open(pid)?
                     };
-                    sample(|| process.current(), receiver, ready)
+                    sample(|| engine.current(), receiver, ready)
                 })
                 .ok();
             // Wait for the initial sample so even a short measurement starts
@@ -184,7 +204,45 @@ mod windows {
     }
 
     /// The root process handle, plus the owned job when descendants count.
-    pub(super) struct ProcessMemoryReader(OwnedHandle, Option<crate::procutil::ProcessHandle>);
+    pub(super) struct ProcessMemoryReader(OwnedHandle, Option<crate::procutil::ProcessHandle>, u32);
+
+    /// Owned-tree RAM plus each member's dedicated GPU memory.
+    pub(super) struct EngineMemoryReader {
+        process: ProcessMemoryReader,
+        gpu: crate::telemetry::windows_gpu::ProcessGpuMemoryMonitor,
+        by_pid: Option<std::collections::HashMap<u32, u64>>,
+        gpu_read: Option<std::time::Instant>,
+    }
+
+    impl EngineMemoryReader {
+        pub(super) fn open(pid: u32, tree: Option<crate::procutil::ProcessHandle>) -> Option<Self> {
+            Some(Self {
+                process: ProcessMemoryReader::open(pid, tree)?,
+                gpu: crate::telemetry::windows_gpu::ProcessGpuMemoryMonitor::new()?,
+                by_pid: None,
+                gpu_read: None,
+            })
+        }
+
+        pub(super) fn current(&mut self) -> Option<u64> {
+            let ram = self.process.current()?;
+            if self
+                .gpu_read
+                .is_none_or(|read| read.elapsed() >= super::GPU_REFRESH)
+            {
+                self.by_pid = self.gpu.sample();
+                self.gpu_read = Some(std::time::Instant::now());
+            }
+            let by_pid = self.by_pid.as_ref()?;
+            let held = self
+                .process
+                .member_ids()?
+                .iter()
+                .filter_map(|pid| by_pid.get(pid))
+                .try_fold(0_u64, |sum, bytes| sum.checked_add(*bytes))?;
+            ram.checked_add(held)
+        }
+    }
 
     fn working_set(handle: HANDLE) -> Option<u64> {
         let mut counters = ProcessMemoryCounters {
@@ -224,7 +282,15 @@ mod windows {
             {
                 return None;
             }
-            Some(Self(handle, tree))
+            Some(Self(handle, tree, pid))
+        }
+
+        /// Process IDs whose GPU memory belongs to the engine.
+        fn member_ids(&self) -> Option<Vec<u32>> {
+            match &self.1 {
+                Some(tree) => tree.member_ids().ok(),
+                None => Some(vec![self.2]),
+            }
         }
 
         /// Sum only readable, live members of the owned job. Membership is
@@ -266,6 +332,88 @@ fn resident_bytes_from_statm(contents: &str, page_size: u64) -> Option<u64> {
     pages.checked_mul(page_size)
 }
 
+/// `nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader,nounits`
+/// rows as `(pid, bytes)`; rows without a numeric MiB value are skipped.
+#[cfg(any(target_os = "linux", test))]
+fn nvidia_compute_apps(csv: &str) -> Vec<(u32, u64)> {
+    csv.lines()
+        .filter_map(|line| {
+            let (pid, used) = line.split_once(',')?;
+            let mib = used.trim().parse::<u64>().ok()?;
+            Some((pid.trim().parse().ok()?, mib.checked_mul(1024 * 1024)?))
+        })
+        .collect()
+}
+
+/// An NVIDIA GPU device node (`/dev/nvidia0`), not the control or UVM nodes
+/// every CUDA process opens.
+#[cfg(any(target_os = "linux", test))]
+fn nvidia_gpu_device(path: &str) -> bool {
+    path.strip_prefix("/dev/nvidia")
+        .is_some_and(|index| !index.is_empty() && index.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+/// A DRM fdinfo size: bytes, or a `KiB`/`MiB`/`GiB` suffix.
+#[cfg(any(target_os = "linux", test))]
+fn drm_bytes(value: &str) -> Option<u64> {
+    let mut parts = value.split_whitespace();
+    let number = parts.next()?.parse::<u64>().ok()?;
+    let scale = match parts.next() {
+        None => 1,
+        Some("KiB") => 1 << 10,
+        Some("MiB") => 1 << 20,
+        Some("GiB") => 1 << 30,
+        Some(_) => return None,
+    };
+    number.checked_mul(scale)
+}
+
+/// Device-local memory one DRM client holds, from `/proc/<pid>/fdinfo/<fd>`:
+/// `(client id, bytes)`, or `None` for a file that is not a DRM client. The
+/// standard `drm-resident-<region>` keys count for VRAM regions (`vram*` on
+/// amdgpu and xe, `local*` on i915); amdgpu's older `drm-memory-vram` is the
+/// fallback. A client reporting only system-memory regions (an integrated GPU)
+/// holds zero; one reporting no memory keys, or unreadable sizes, is unknown.
+#[cfg(any(target_os = "linux", test))]
+fn drm_client_vram(fdinfo: &str) -> Option<(u64, Option<u64>)> {
+    let mut client = None;
+    let mut resident: Option<u64> = None;
+    let mut legacy = None;
+    let mut reported = false;
+    let mut malformed = false;
+    for line in fdinfo.lines() {
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        let value = value.trim();
+        if key == "drm-client-id" {
+            client = value.parse::<u64>().ok();
+        } else if let Some(region) = key.strip_prefix("drm-resident-") {
+            reported = true;
+            if region.starts_with("vram") || region.starts_with("local") {
+                match drm_bytes(value) {
+                    Some(bytes) => resident = Some(resident.unwrap_or(0).saturating_add(bytes)),
+                    None => malformed = true,
+                }
+            }
+        } else if key == "drm-memory-vram" {
+            reported = true;
+            match drm_bytes(value) {
+                Some(bytes) => legacy = Some(bytes),
+                None => malformed = true,
+            }
+        } else if key.starts_with("drm-memory-") || key.starts_with("drm-total-") {
+            reported = true;
+        }
+    }
+    let bytes = if malformed {
+        None
+    } else {
+        resident.or(legacy).or(reported.then_some(0))
+    };
+    Some((client?, bytes))
+}
+
 /// The process group in `/proc/<pid>/stat`. The command name is parenthesized
 /// and may itself contain spaces and `)`, so fields are read after the last `)`.
 #[cfg(any(target_os = "linux", test))]
@@ -304,6 +452,11 @@ mod linux {
         }
 
         pub(super) fn current(&mut self) -> Option<u64> {
+            self.current_with_members().map(|(bytes, _)| bytes)
+        }
+
+        /// Resident bytes of the leader and its group, with the PIDs counted.
+        fn current_with_members(&mut self) -> Option<(u64, Vec<u32>)> {
             self.statm.rewind().ok()?;
             let mut contents = String::new();
             self.statm.read_to_string(&mut contents).ok()?;
@@ -311,6 +464,7 @@ mod linux {
             if bytes == 0 {
                 return None;
             }
+            let mut pids = vec![self.pid];
             // Members are counted only while the leader's own procfs descriptor
             // is live, so a recycled leader PID cannot adopt another group.
             for pid in group_members(self.pid) {
@@ -318,10 +472,98 @@ mod linux {
                     bytes = bytes.saturating_add(
                         super::resident_bytes_from_statm(&statm, self.page_size).unwrap_or(0),
                     );
+                    pids.push(pid);
                 }
             }
-            Some(bytes)
+            Some((bytes, pids))
         }
+    }
+
+    /// Process-group RSS plus the GPU memory the group holds.
+    pub(super) struct EngineMemoryReader {
+        process: ProcessMemoryReader,
+        gpu: Option<u64>,
+        gpu_read: Option<std::time::Instant>,
+    }
+
+    impl EngineMemoryReader {
+        pub(super) fn open(pid: u32) -> Option<Self> {
+            Some(Self {
+                process: ProcessMemoryReader::open(pid)?,
+                gpu: None,
+                gpu_read: None,
+            })
+        }
+
+        pub(super) fn current(&mut self) -> Option<u64> {
+            let (ram, pids) = self.process.current_with_members()?;
+            if self
+                .gpu_read
+                .is_none_or(|read| read.elapsed() >= super::GPU_REFRESH)
+            {
+                self.gpu = gpu_bytes(&pids);
+                self.gpu_read = Some(std::time::Instant::now());
+            }
+            ram.checked_add(self.gpu?)
+        }
+    }
+
+    fn gpu_bytes(pids: &[u32]) -> Option<u64> {
+        let mut clients = std::collections::HashMap::new();
+        let mut nvidia = false;
+        for pid in pids {
+            if let Ok(fds) = std::fs::read_dir(format!("/proc/{pid}/fd")) {
+                nvidia |= fds
+                    .flatten()
+                    .filter_map(|fd| std::fs::read_link(fd.path()).ok())
+                    .any(|target| super::nvidia_gpu_device(&target.to_string_lossy()));
+            }
+            let Ok(records) = std::fs::read_dir(format!("/proc/{pid}/fdinfo")) else {
+                continue;
+            };
+            for record in records.flatten() {
+                let Ok(contents) = std::fs::read_to_string(record.path()) else {
+                    continue;
+                };
+                // Duplicated descriptors share one client; its memory counts once.
+                if let Some((client, bytes)) = super::drm_client_vram(&contents) {
+                    clients.insert(client, bytes?);
+                }
+            }
+        }
+        let drm = clients
+            .into_values()
+            .try_fold(0_u64, |sum, bytes| sum.checked_add(bytes))?;
+        if !nvidia {
+            return Some(drm);
+        }
+        drm.checked_add(nvidia_bytes(pids)?)
+    }
+
+    /// A group holding an NVIDIA GPU that nvidia-smi lists under none of its
+    /// PIDs (another PID namespace, a graphics-only context) is unknown.
+    fn nvidia_bytes(pids: &[u32]) -> Option<u64> {
+        let mut command = crate::procutil::std_command("nvidia-smi");
+        command.args([
+            "--query-compute-apps=pid,used_memory",
+            "--format=csv,noheader,nounits",
+        ]);
+        let output = crate::procutil::capture_stdout_with_cap(
+            &mut command,
+            std::time::Duration::from_secs(5),
+            256 * 1024,
+        )
+        .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let mut held = None;
+        for (pid, bytes) in super::nvidia_compute_apps(&String::from_utf8_lossy(&output.stdout)) {
+            if pids.contains(&pid) {
+                held = Some(held.unwrap_or(0_u64).checked_add(bytes)?);
+            }
+        }
+        held
     }
 
     /// Processes other than `leader` in the process group `leader` leads.
@@ -365,6 +607,45 @@ mod macos {
             )
         };
         (written == size).then(|| unsafe { info.assume_init() })
+    }
+
+    /// The physical footprint, which counts a process's Metal allocations in
+    /// Apple Silicon's unified memory as RSS does not.
+    fn footprint(pid: libc::pid_t) -> Option<u64> {
+        let mut info = std::mem::MaybeUninit::<libc::rusage_info_v2>::uninit();
+        // SAFETY: RUSAGE_INFO_V2 writes exactly one rusage_info_v2 into the
+        // buffer; only a successful call exposes it as initialized.
+        let status = unsafe {
+            libc::proc_pid_rusage(
+                pid,
+                libc::RUSAGE_INFO_V2,
+                info.as_mut_ptr().cast::<libc::rusage_info_t>(),
+            )
+        };
+        (status == 0).then(|| unsafe { info.assume_init() }.ri_phys_footprint)
+    }
+
+    /// Process-group physical footprint: RAM and GPU memory together.
+    pub(super) struct EngineMemoryReader(ProcessMemoryReader);
+
+    impl EngineMemoryReader {
+        pub(super) fn open(pid: u32) -> Option<Self> {
+            ProcessMemoryReader::open(pid).map(Self)
+        }
+
+        pub(super) fn current(&mut self) -> Option<u64> {
+            let reader = &self.0;
+            let info = task_info(reader.pid)?;
+            // A recycled leader PID must not supply another process's footprint.
+            if (info.pbsd.pbi_start_tvsec, info.pbsd.pbi_start_tvusec) != reader.started {
+                return None;
+            }
+            let members = group_members(reader.pid as u32)
+                .into_iter()
+                .filter_map(|pid| footprint(pid as libc::pid_t))
+                .fold(0u64, u64::saturating_add);
+            Some(footprint(reader.pid)?.saturating_add(members))
+        }
     }
 
     impl ProcessMemoryReader {
@@ -442,6 +723,45 @@ mod tests {
         assert!(super::current_process_tree_rss(std::process::id(), None)
             .is_some_and(|bytes| bytes > 0));
         assert_eq!(super::current_process_tree_rss(0, None), None);
+    }
+
+    #[test]
+    fn nvidia_compute_rows_and_gpu_device_nodes_are_parsed_strictly() {
+        assert_eq!(
+            super::nvidia_compute_apps("1234, 5120\n99, [N/A]\nbad\n77, 1\n"),
+            [(1234, 5120 << 20), (77, 1 << 20)]
+        );
+        assert!(super::nvidia_gpu_device("/dev/nvidia0"));
+        assert!(super::nvidia_gpu_device("/dev/nvidia12"));
+        for path in [
+            "/dev/nvidiactl",
+            "/dev/nvidia-uvm",
+            "/dev/nvidia",
+            "/dev/dri/renderD128",
+        ] {
+            assert!(!super::nvidia_gpu_device(path), "{path}");
+        }
+    }
+
+    #[test]
+    fn drm_fdinfo_counts_device_local_memory_once_per_client() {
+        let amdgpu = "pos:\t0\ndrm-driver:\tamdgpu\ndrm-client-id:\t42\n\
+            drm-memory-vram:\t2097152 KiB\ndrm-memory-gtt:\t4096 KiB\n\
+            drm-resident-vram:\t2097152 KiB\ndrm-total-vram:\t2097152 KiB\n";
+        assert_eq!(super::drm_client_vram(amdgpu), Some((42, Some(2 << 30))));
+        let legacy = "drm-driver:\tamdgpu\ndrm-client-id:\t7\ndrm-memory-vram:\t1024 KiB\n";
+        assert_eq!(super::drm_client_vram(legacy), Some((7, Some(1 << 20))));
+        let xe = "drm-driver:\txe\ndrm-client-id:\t9\ndrm-total-vram0:\t8 MiB\n\
+            drm-resident-vram0:\t6 MiB\ndrm-resident-gtt:\t1 MiB\n";
+        assert_eq!(super::drm_client_vram(xe), Some((9, Some(6 << 20))));
+        let integrated = "drm-driver:\ti915\ndrm-client-id:\t3\n\
+            drm-total-system0:\t512 MiB\ndrm-resident-system0:\t512 MiB\n";
+        assert_eq!(super::drm_client_vram(integrated), Some((3, Some(0))));
+        let silent = "drm-driver:\tamdgpu\ndrm-client-id:\t5\n";
+        assert_eq!(super::drm_client_vram(silent), Some((5, None)));
+        let malformed = "drm-driver:\tamdgpu\ndrm-client-id:\t6\ndrm-resident-vram:\tlots\n";
+        assert_eq!(super::drm_client_vram(malformed), Some((6, None)));
+        assert_eq!(super::drm_client_vram("pos:\t0\nflags:\t02\n"), None);
     }
 
     #[cfg(any(windows, target_os = "linux", target_os = "macos"))]

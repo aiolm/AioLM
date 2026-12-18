@@ -43,7 +43,7 @@ describe('public benchmark boundary', () => {
     record.result.engine_args_error = 'private-engine-capture-error';
     const result = toPublicBenchmark(record, submissionId);
     expect(result.schema_version).toBe(4);
-    expect(result.method.version).toBe(5);
+    expect(result.method.version).toBe(6);
     expect(result.runtime).toEqual(record.result.provenance!.runtime);
     expect(result.model.format).toBe(format);
     expect(JSON.stringify(result)).not.toContain('private');
@@ -167,10 +167,15 @@ describe('public benchmark boundary', () => {
       'input_bytes', 'max_output_tokens', 'concurrency', 'repetition', 'input_sha256_by_request',
       'first_output_ms', 'e2e_ms', 'output_bytes', 'reported_prompt_tokens', 'reported_completion_tokens',
       'prefill_tokens_per_second', 'decode_tokens_per_second', 'tpot_ms', 'usage_status', 'finish_reasons',
+      'first_output_ms_by_request', 'last_output_ms_by_request', 'completion_tokens_by_request',
       'peak_memory_bytes', 'timing_source', 'failed',
     ].sort());
     expect(published.input_sha256_by_request).not.toBe(row.input_sha256_by_request);
     expect(published.finish_reasons).not.toBe(row.finish_reasons);
+    expect(published.first_output_ms_by_request).toEqual(row.first_output_ms_by_request);
+    expect(published.first_output_ms_by_request).not.toBe(row.first_output_ms_by_request);
+    expect(published.last_output_ms_by_request).not.toBe(row.last_output_ms_by_request);
+    expect(published.completion_tokens_by_request).not.toBe(row.completion_tokens_by_request);
     expect(record).toEqual(before);
   });
 
@@ -209,7 +214,7 @@ describe('public benchmark boundary', () => {
     const row = defined(result.measurements.rows[0]);
     expect(summarizeServingPoints([row])[0]).toMatchObject({
       samples: 1, first_output_ms: { median: 20, min: 20, max: 20, samples: 1 },
-      output_bytes_per_second: { median: 60, min: 60, max: 60, samples: 1 },
+      e2e_ms: { median: 200, min: 200, max: 200, samples: 1 },
     });
   });
 });

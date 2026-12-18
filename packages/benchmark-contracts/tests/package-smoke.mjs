@@ -20,9 +20,10 @@ const servingRow = { input_bytes: 4096, max_output_tokens: 128, concurrency: 1, 
   input_sha256_by_request: ['a'.repeat(64)], first_output_ms: 50, e2e_ms: 200, output_bytes: 12,
   reported_prompt_tokens: null, reported_completion_tokens: null,
   prefill_tokens_per_second: null, decode_tokens_per_second: null, tpot_ms: null,
-  usage_status: 'missing', finish_reasons: ['stop'], peak_memory_bytes: null, timing_source: 'client', failed: false };
+  usage_status: 'missing', first_output_ms_by_request: [50], last_output_ms_by_request: [150], completion_tokens_by_request: [null],
+  finish_reasons: ['stop'], peak_memory_bytes: null, timing_source: 'client', failed: false };
 const serving = { schema_version: 4, submission_id: '00000000-0000-4000-8000-000000000001', app_version: null,
-  method: { id: 'openai-chat-serving', version: 5 },
+  method: { id: 'openai-chat-serving', version: 6 },
   workload: { corpus: 'novel_en', corpus_version: 2, inputs: [{ bytes: 4096, sha256: 'a'.repeat(64) }],
     max_output_tokens: 128, concurrencies: [1], repetitions: 1, warmup: false, request_usage: false,
     cache_policy: 'cold_prompt', prompt_nonce: '0123456789abcdef0123456789abcdef' },
@@ -76,7 +77,7 @@ try {
 
   writeFileSync(join(consumer, 'node-smoke.mjs'), `
     import assert from 'node:assert/strict';
-    import { validatePublicBenchmark, validateBenchmarkConfiguration, validateBenchmarkReceipt, servingMetricValues, summarizeServingPoints, SERVING_METRIC_KEYS, publicBenchmarkSchema, validatePublicationRequest, normalizePublicationInput, parsePublicationSnapshot, serializePublicationRequest, validateDescriptionMd, DESCRIPTION_MAX_CODEPOINTS, PUBLICATION_MAX_UTF8_BYTES, PUBLICATION_MAX_ROWS, countCodePoints, utf8ByteLength, encodeRecoveryCode, decodeRecoveryCode, RECOVERY_FIXTURE, base64UrlEncode, base64UrlDecode, normalizeServiceOrigin, parseServiceError, normalizeBaseUrl, benchmarkRunsUrl, assertIsoTimestamp, publicationSchema, formatRuntimeVersionLabel, MAX_SERVING_OUTPUT_TOKENS } from '@aiolm/benchmark-contracts';
+    import { validatePublicBenchmark, validateBenchmarkConfiguration, validateBenchmarkReceipt, servingMetricValues, summarizeServingPoints, servingOverlap, servingDecodeSpeedup, SERVING_METRIC_KEYS, publicBenchmarkSchema, validatePublicationRequest, normalizePublicationInput, parsePublicationSnapshot, serializePublicationRequest, validateDescriptionMd, DESCRIPTION_MAX_CODEPOINTS, PUBLICATION_MAX_UTF8_BYTES, PUBLICATION_MAX_ROWS, countCodePoints, utf8ByteLength, encodeRecoveryCode, decodeRecoveryCode, RECOVERY_FIXTURE, base64UrlEncode, base64UrlDecode, normalizeServiceOrigin, parseServiceError, normalizeBaseUrl, benchmarkRunsUrl, assertIsoTimestamp, publicationSchema, formatRuntimeVersionLabel, MAX_SERVING_OUTPUT_TOKENS } from '@aiolm/benchmark-contracts';
     const serving = ${JSON.stringify(serving)};
     const observed = serving.measurements.rows[0];
     assert.equal(validatePublicBenchmark(serving), serving);
@@ -86,7 +87,7 @@ try {
       mutate(candidate);
       assert.throws(() => validatePublicBenchmark(candidate), expected);
     };
-    for (const version of [1, 2, 3, 4]) rejectServing(value => { value.method.version = version; });
+    for (const version of [1, 2, 3, 4, 5]) rejectServing(value => { value.method.version = version; });
     for (const version of [1, 2, 3]) rejectServing(value => { value.schema_version = version; });
     for (const cap of [1, 128]) {
       const candidate = structuredClone(serving);
@@ -182,6 +183,17 @@ try {
       value => { value.execution.settings.pop(); },
       value => { value.workload.request_usage = true; },
       value => { value.execution.settings[0].raw = 'private'; },
+      value => { delete value.measurements.rows[0].first_output_ms_by_request; },
+      value => { value.measurements.rows[0].first_output_ms_by_request = [50, 60]; },
+      value => { value.measurements.rows[0].last_output_ms_by_request = []; },
+      value => { value.measurements.rows[0].completion_tokens_by_request = [null, null]; },
+      value => { value.measurements.rows[0].first_output_ms_by_request = [-1]; },
+      value => { value.measurements.rows[0].first_output_ms_by_request = [160]; },
+      value => { value.measurements.rows[0].last_output_ms_by_request = [201]; },
+      value => { value.measurements.rows[0].last_output_ms_by_request = [null]; },
+      value => { value.measurements.rows[0].first_output_ms_by_request = [null]; value.measurements.rows[0].last_output_ms_by_request = [null]; },
+      value => { value.measurements.rows[0].completion_tokens_by_request = [3]; },
+      value => { value.measurements.rows[0].completion_tokens_by_request = [0.5]; },
     ]) rejectServing(mutate);
     for (const name of ['ignore_eos', 'min_tokens', 'stream_options.include_usage']) {
       rejectServing(value => { value.execution.settings.push({ target: 'request', scope: [], name, value: true, unit: null, role: null }); });
@@ -211,13 +223,22 @@ try {
       { usage_status: 'invalid', reported_prompt_tokens: null, reported_completion_tokens: null },
     ]) {
       const candidate = structuredClone(usageRequested);
-      Object.assign(candidate.measurements.rows[0], counters);
+      Object.assign(candidate.measurements.rows[0], counters, { completion_tokens_by_request: [counters.reported_completion_tokens] });
       assert.equal(validatePublicBenchmark(candidate), candidate, 'A request cap is not proof of engine compliance.');
     }
     const usage = structuredClone(usageRequested);
-    Object.assign(usage.measurements.rows[0], { reported_prompt_tokens: 55, reported_completion_tokens: 128,
+    Object.assign(usage.measurements.rows[0], { reported_prompt_tokens: 55, reported_completion_tokens: 128, completion_tokens_by_request: [128],
       prefill_tokens_per_second: 1100, decode_tokens_per_second: 100, tpot_ms: 10, usage_status: 'complete' });
     assert.equal(validatePublicBenchmark(usage), usage);
+    for (const mutate of [
+      row => { row.completion_tokens_by_request = [127]; },
+      row => { row.completion_tokens_by_request = [null]; },
+      row => { row.usage_status = 'invalid'; row.reported_prompt_tokens = null; row.reported_completion_tokens = null; row.prefill_tokens_per_second = null; row.decode_tokens_per_second = null; row.tpot_ms = null; },
+    ]) {
+      const candidate = structuredClone(usage);
+      mutate(candidate.measurements.rows[0]);
+      assert.throws(() => validatePublicBenchmark(candidate), /Serving per-request evidence must match the row\\./);
+    }
     for (const field of ['prefill_tokens_per_second', 'decode_tokens_per_second', 'tpot_ms']) {
       rejectServing(value => { value.measurements.rows[0][field] = 1; }, /Serving rates must match their usage evidence\\./);
       for (const invalid of [-1, NaN, Infinity, -Infinity]) {
@@ -262,7 +283,8 @@ try {
       const rows = workload.inputs.flatMap(input => workload.concurrencies.flatMap(concurrency =>
         Array.from({ length: workload.repetitions }, (_, index) => ({ ...observed, input_bytes: input.bytes,
           max_output_tokens: workload.max_output_tokens, concurrency, repetition: index + 1,
-          finish_reasons: Array(concurrency).fill('stop'),
+          finish_reasons: Array(concurrency).fill('stop'), first_output_ms_by_request: Array(concurrency).fill(50),
+          last_output_ms_by_request: Array(concurrency).fill(150), completion_tokens_by_request: Array(concurrency).fill(null),
           input_sha256_by_request: Array.from({ length: concurrency }, () => (++nextHash).toString(16).padStart(64, '0')) }))));
       const inputs = workload.inputs.map(input => ({ ...input,
         sha256: rows.find(row => row.input_bytes === input.bytes).input_sha256_by_request[0] }));
@@ -295,7 +317,8 @@ try {
     const tooManyPoints = withGrid({ ...maxPoints.workload, concurrencies: [1, 2] });
     assert.throws(() => validatePublicBenchmark(tooManyPoints));
     const emptyOutput = structuredClone(serving);
-    Object.assign(emptyOutput.measurements.rows[0], { output_bytes: 0, first_output_ms: null, e2e_ms: 0 });
+    Object.assign(emptyOutput.measurements.rows[0], { output_bytes: 0, first_output_ms: null, e2e_ms: 0,
+      first_output_ms_by_request: [null], last_output_ms_by_request: [null] });
     assert.equal(validatePublicBenchmark(emptyOutput), emptyOutput);
     emptyOutput.measurements.rows[0].first_output_ms = 0;
     assert.throws(() => validatePublicBenchmark(emptyOutput));
@@ -353,45 +376,66 @@ try {
     for (const topology of ['attached', 'unknown']) assert.throws(() => validateBenchmarkConfiguration({
       ...configuration, execution: { ...configuration.execution, topology, memory_scope: 'owned_process_tree' } }));
 
-    const metricKeys = ['first_output_ms', 'prefill_tokens_per_second', 'decode_tokens_per_second', 'decode_tokens_per_second_total', 'tpot_ms',
-      'reported_tokens_per_second', 'output_bytes_per_second', 'e2e_ms', 'peak_memory_bytes'];
+    const metricKeys = ['first_output_ms', 'prefill_tokens_per_second', 'prefill_tokens_per_second_total', 'decode_tokens_per_second',
+      'decode_tokens_per_second_total', 'tpot_ms',
+      'reported_tokens_per_second', 'e2e_ms', 'peak_memory_bytes'];
     assert.deepEqual(SERVING_METRIC_KEYS, metricKeys);
     assert.deepEqual(Object.keys(servingMetricValues(observed)).sort(), [...metricKeys].sort());
-    assert.equal(servingMetricValues(observed).output_bytes_per_second, 60);
     assert.equal(servingMetricValues(observed).reported_tokens_per_second, null);
     assert.equal(servingMetricValues(observed).decode_tokens_per_second_total, null);
     assert.equal(servingMetricValues(usage.measurements.rows[0]).prefill_tokens_per_second, 1100);
     assert.equal(servingMetricValues(usage.measurements.rows[0]).decode_tokens_per_second, 100);
-    assert.equal(servingMetricValues(usage.measurements.rows[0]).decode_tokens_per_second_total, 100 * usage.measurements.rows[0].concurrency);
+    // A single request's share is the whole batch rate.
+    assert.equal(servingMetricValues(usage.measurements.rows[0]).decode_tokens_per_second_total, 100);
+    assert.equal(servingMetricValues(usage.measurements.rows[0]).prefill_tokens_per_second_total, 1100);
     assert.equal(servingMetricValues(usage.measurements.rows[0]).tpot_ms, 10);
-    const concurrentUsageRow = { ...usage.measurements.rows[0], concurrency: 2, finish_reasons: ['stop', 'stop'], input_sha256_by_request: ['a'.repeat(64), 'b'.repeat(64)] };
-    assert.equal(servingMetricValues(concurrentUsageRow).decode_tokens_per_second, 100);
-    assert.equal(servingMetricValues(concurrentUsageRow).decode_tokens_per_second_total, 200);
-    assert.equal(servingMetricValues({ ...observed, concurrency: 2 }).decode_tokens_per_second_total, null);
-    for (const badConcurrency of [0, -2, 1.5, NaN, Infinity]) {
-      assert.equal(servingMetricValues({ ...usage.measurements.rows[0], concurrency: badConcurrency }).decode_tokens_per_second_total, null);
+    // Per-request rates are equal shares of the batch rate, so they add up to the total exactly.
+    const shared = servingMetricValues({ ...usage.measurements.rows[0], concurrency: 4, decode_tokens_per_second: 36.25, prefill_tokens_per_second: 400 });
+    assert.equal(shared.decode_tokens_per_second_total, 145);
+    assert.equal(shared.prefill_tokens_per_second_total, 1600);
+    for (const concurrency of [0, 1.5, Number.NaN]) {
+      assert.equal(servingMetricValues({ ...usage.measurements.rows[0], concurrency }).decode_tokens_per_second_total, null);
     }
-    assert.deepEqual(summarizeServingPoints([concurrentUsageRow])[0].decode_tokens_per_second_total, { median: 200, min: 200, max: 200, samples: 1 });
+    const timed = (firsts, lasts, completions, prompt = 400) => ({ ...usage.measurements.rows[0], concurrency: firsts.length,
+      finish_reasons: firsts.map(() => 'stop'), input_sha256_by_request: firsts.map((_, index) => String(index).padStart(64, '0')),
+      first_output_ms_by_request: firsts, last_output_ms_by_request: lasts, completion_tokens_by_request: completions,
+      reported_prompt_tokens: prompt, reported_completion_tokens: completions.every(value => value !== null) ? completions.reduce((a, b) => a + b, 0) : null,
+      e2e_ms: 1000 });
+    // Sequential: a queued server finishes one request before the next produces output.
+    assert.deepEqual(servingOverlap(timed([100, 300], [200, 400], [101, 101])), { overlapped: 1, concurrency: 2 });
+    // Fully parallel: identical intervals.
+    assert.deepEqual(servingOverlap(timed([100, 100, 100], [200, 200, 200], [101, 101, 101])), { overlapped: 3, concurrency: 3 });
+    // A two-slot server runs four requests in two waves.
+    assert.deepEqual(servingOverlap(timed([100, 100, 300, 300], [200, 200, 400, 400], [101, 101, 101, 101])), { overlapped: 2, concurrency: 4 });
+    // Prompt processing staggers starts, but every request still generates together.
+    assert.deepEqual(servingOverlap(timed([100, 200], [300, 300], [201, 101])), { overlapped: 2, concurrency: 2 });
+    assert.equal(servingOverlap(timed([100, null], [200, null], [101, 101])), null);
+    // Speedup compares a point's combined generation with one request at the same input size.
+    const pointRow = (concurrency, decode) => ({ ...usage.measurements.rows[0], concurrency, decode_tokens_per_second: decode });
+    const speedPoints = summarizeServingPoints([pointRow(1, 100), pointRow(4, 36.75)]);
+    assert.equal(servingDecodeSpeedup(speedPoints[0], speedPoints), 1);
+    assert.equal(servingDecodeSpeedup(speedPoints[1], speedPoints), 1.47);
+    const withoutSingle = summarizeServingPoints([pointRow(4, 36.75)]);
+    assert.equal(servingDecodeSpeedup(withoutSingle[0], withoutSingle), null);
+    const unknownSingle = summarizeServingPoints([pointRow(1, null), pointRow(4, 36.75)]);
+    assert.equal(servingDecodeSpeedup(unknownSingle[1], unknownSingle), null);
     const point = summarizeServingPoints([10, null, 30].map(first_output_ms => ({ ...observed, first_output_ms })))[0];
     assert.deepEqual(Object.keys(point).sort(), ['input_bytes', 'concurrency', 'max_output_tokens', 'samples', ...metricKeys].sort());
     assert.deepEqual(point.first_output_ms, { median: 20, min: 10, max: 30, samples: 2 });
     assert.equal(point.samples, 3);
     const throughputRows = [1, 2].map(repetition => ({ ...usage.measurements.rows[0], repetition,
-      output_bytes: 600, reported_completion_tokens: 128, e2e_ms: 2000, tpot_ms: 10 }));
+      reported_completion_tokens: 128, e2e_ms: 2000, tpot_ms: 10 }));
     const throughput = summarizeServingPoints(throughputRows)[0];
-    assert.equal(throughput.output_bytes_per_second.median, 300);
     assert.equal(throughput.reported_tokens_per_second.median, 64);
     assert.equal(throughput.tpot_ms.median, 10);
     const clean = summarizeServingPoints([observed, { ...observed, failed: true }, { ...observed, error: 'private failure' },
       { ...observed, input_bytes: 8192, failed: true }, { ...observed, input_bytes: 16384, error: 'private failure' }]);
     assert.equal(clean.length, 1);
     assert.equal(clean[0].samples, 1);
-    assert.equal(servingMetricValues({ ...observed, output_bytes: 0 }).output_bytes_per_second, 0);
     for (const e2e_ms of [0, 1e-320]) {
-      const extreme = { ...observed, output_bytes: 1, e2e_ms };
-      assert.equal(servingMetricValues(extreme).output_bytes_per_second, null);
-      assert.equal(summarizeServingPoints([extreme])[0].output_bytes_per_second, null);
+      const extreme = { ...observed, output_bytes: 1, e2e_ms, first_output_ms_by_request: [0], last_output_ms_by_request: [0] };
       assert.equal(servingMetricValues({ ...extreme, reported_completion_tokens: 1 }).reported_tokens_per_second, null);
+      assert.equal(summarizeServingPoints([{ ...extreme, reported_completion_tokens: 1 }])[0].reported_tokens_per_second, null);
       assert.equal(validatePublicBenchmark({ ...serving, measurements: { status: 'complete', rows: [extreme] } }).measurements.rows[0], extreme);
     }
     assert.equal(servingMetricValues({ ...observed, reported_completion_tokens: 2 }).reported_tokens_per_second, 10);
@@ -468,8 +512,8 @@ try {
     assert.throws(() => validateDescriptionMd(unicodeDescription + '😀'), /Publication description exceeds 4000 characters\\./);
 
     assert.equal(PUBLICATION_MAX_ROWS, 10000);
-    // A complete 64-point, 100-repetition grid is the largest supported method workload.
-    const maximumGrid = withGrid({ ...maxPoints.workload, concurrencies: [2], repetitions: 100 });
+    // A complete 64-point, 100-repetition single-request grid fits the publication limit.
+    const maximumGrid = withGrid({ ...maxPoints.workload, concurrencies: [1], repetitions: 100 });
     assert.equal(validatePublicationRequest({ benchmark: maximumGrid, description_md: '' }).benchmark.measurements.rows.length, 6400);
     assert.throws(() => validatePublicationRequest({
       benchmark: { ...maximumGrid, measurements: { status: 'complete', rows: Array(PUBLICATION_MAX_ROWS + 1).fill(observed) } },
@@ -481,7 +525,9 @@ try {
       first_output_ms: Number.MAX_VALUE, e2e_ms: Number.MAX_VALUE, output_bytes: Number.MAX_SAFE_INTEGER,
       reported_prompt_tokens: Number.MAX_SAFE_INTEGER, reported_completion_tokens: Number.MAX_SAFE_INTEGER,
       prefill_tokens_per_second: Number.MAX_VALUE, decode_tokens_per_second: Number.MAX_VALUE, tpot_ms: Number.MAX_VALUE,
-      usage_status: 'complete', finish_reasons: Array(row.concurrency).fill('not_reported'), peak_memory_bytes: Number.MAX_SAFE_INTEGER }));
+      usage_status: 'complete', finish_reasons: Array(row.concurrency).fill('not_reported'), peak_memory_bytes: Number.MAX_SAFE_INTEGER,
+      first_output_ms_by_request: Array(row.concurrency).fill(Number.MAX_VALUE), last_output_ms_by_request: Array(row.concurrency).fill(Number.MAX_VALUE),
+      completion_tokens_by_request: Array.from({ length: row.concurrency }, (_, slot) => slot === 0 ? Number.MAX_SAFE_INTEGER : 0) }));
     const requestForLargeRowCount = largeRowCount => ({
       benchmark: { ...maximumGrid, execution: { ...maximumGrid.execution, topology: 'owned', memory_scope: 'owned_process_tree' },
         measurements: { status: 'complete', rows: maximumGrid.measurements.rows.map((row, index) => index < largeRowCount ? largeRows[index] : row) } },
@@ -568,8 +614,8 @@ try {
   assert.equal(browser.namespace.validatePublicBenchmark(serving), serving);
   const browserSnapshot = browser.namespace.serializePublicationRequest({ benchmark: serving, description_md: '' });
   assert.deepEqual(JSON.parse(browserSnapshot).benchmark.measurements.rows[0].input_sha256_by_request, ['a'.repeat(64)]);
-  assert.equal(browser.namespace.parsePublicationSnapshot(browserSnapshot).benchmark.method.version, 5);
-  assert.equal(browser.namespace.servingMetricValues(servingRow).output_bytes_per_second, 60);
+  assert.equal(browser.namespace.parsePublicationSnapshot(browserSnapshot).benchmark.method.version, 6);
+  assert.equal(browser.namespace.servingMetricValues(servingRow).e2e_ms, 200);
   assert.equal(browser.namespace.validateBenchmarkConfiguration({ runtime: serving.runtime, execution: serving.execution }).runtime, serving.runtime);
   const browserPoint = browser.namespace.summarizeServingPoints([servingRow])[0];
   assert.equal(browserPoint.first_output_ms.median, 50);
@@ -580,7 +626,7 @@ try {
   assert.deepEqual(JSON.parse(JSON.stringify(browser.namespace.publicBenchmarkSchema)), publicSchema);
   const openapi = JSON.parse(readFileSync(consumerRequire.resolve('@aiolm/benchmark-contracts/openapi'), 'utf8'));
   assert.equal(openapi.info.version, '3.0.0');
-  assert.equal(JSON.parse(readFileSync(consumerRequire.resolve('@aiolm/benchmark-contracts/package.json'), 'utf8')).version, '0.16.0');
+  assert.equal(JSON.parse(readFileSync(consumerRequire.resolve('@aiolm/benchmark-contracts/package.json'), 'utf8')).version, '0.17.0');
   assert(publicSchema.$defs.servingRuntime && publicSchema.$defs.servingExecution);
   const requestSchema = openapi.paths['/v1/benchmark-runs'].post.requestBody.content['application/json'].schema;
   assert.deepEqual(requestSchema, { $ref: './publication.schema.json' });
@@ -613,7 +659,7 @@ try {
       inputs: [servingInput], max_output_tokens: 128, concurrencies: [1], repetitions: 1, warmup: false, request_usage: false,
       cache_policy: 'cold_prompt', prompt_nonce: '0123456789abcdef0123456789abcdef' };
     const servingRow: import('@aiolm/benchmark-contracts').ServingBenchmarkRow = ${JSON.stringify(servingRow)};
-    const servingMethod: import('@aiolm/benchmark-contracts').ServingPublicBenchmarkSubmission['method'] = { id: 'openai-chat-serving', version: 5 };
+    const servingMethod: import('@aiolm/benchmark-contracts').ServingPublicBenchmarkSubmission['method'] = { id: 'openai-chat-serving', version: 6 };
     export { servingInput, servingWorkload, servingMethod, servingRow };
     export { schemaVersion, servingPoints, metricValues, environment, configuration, receipt, publication, runtimeLabel, metalIdentity };
   `);

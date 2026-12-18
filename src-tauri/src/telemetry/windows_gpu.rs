@@ -41,6 +41,30 @@ pub(crate) fn parse_pdh_engine_key(instance: &str) -> Option<(u32, u32, u32, u32
     Some((high, low, phys?, eng?))
 }
 
+/// The process ID of a `GPU Process Memory` instance
+/// (`pid_<pid>_luid_<high>_<low>_phys_<n>`).
+pub(crate) fn parse_pdh_pid(instance: &str) -> Option<u32> {
+    let mut tokens = instance.split('_');
+    tokens
+        .next()
+        .filter(|token| token.eq_ignore_ascii_case("pid"))?;
+    tokens.next()?.parse().ok()
+}
+
+/// Per-process memory summed over every adapter and segment instance the
+/// process holds.
+pub(crate) fn aggregate_pdh_process_memory(samples: &[(String, u64)]) -> HashMap<u32, u64> {
+    let mut out = HashMap::new();
+    for (instance, bytes) in samples {
+        let Some(pid) = parse_pdh_pid(instance) else {
+            continue;
+        };
+        let entry = out.entry(pid).or_insert(0_u64);
+        *entry = entry.saturating_add(*bytes);
+    }
+    out
+}
+
 pub(crate) fn aggregate_pdh_memory(samples: &[(&str, u64)]) -> HashMap<(u32, u32), u64> {
     let mut out = HashMap::new();
     for &(instance, bytes) in samples {
@@ -1655,10 +1679,62 @@ mod win {
             gpus
         }
     }
+
+    /// Dedicated GPU memory each process holds, from the WDDM per-process
+    /// counters every GPU vendor's driver publishes. Shared GPU memory is
+    /// system RAM and is left out so pinned host buffers that are also in a
+    /// process's working set are not counted twice.
+    pub(crate) struct ProcessGpuMemoryMonitor {
+        query: PDH_HQUERY,
+        dedicated: Option<PDH_HCOUNTER>,
+    }
+
+    // SAFETY: the PDH handles belong exclusively to this struct, which one
+    // sampling thread owns at a time.
+    unsafe impl Send for ProcessGpuMemoryMonitor {}
+
+    impl Drop for ProcessGpuMemoryMonitor {
+        fn drop(&mut self) {
+            // SAFETY: `self.query` came from a successful `PdhOpenQueryW`.
+            unsafe {
+                PdhCloseQuery(self.query);
+            }
+        }
+    }
+
+    impl ProcessGpuMemoryMonitor {
+        pub(crate) fn new() -> Option<Self> {
+            let mut query: PDH_HQUERY = std::ptr::null_mut();
+            // SAFETY: opening a live real-time PDH query.
+            if unsafe { PdhOpenQueryW(std::ptr::null(), 0, &mut query) } != 0 || query.is_null() {
+                return None;
+            }
+            // A system without the counter set has no WDDM GPU memory to read.
+            let dedicated = add_counter(query, r"\GPU Process Memory(*)\Dedicated Usage");
+            Some(Self { query, dedicated })
+        }
+
+        /// Dedicated bytes by process ID; `None` when collection fails.
+        pub(crate) fn sample(&mut self) -> Option<HashMap<u32, u64>> {
+            if self.dedicated.is_none() {
+                return Some(HashMap::new());
+            }
+            // SAFETY: valid open PDH query handle.
+            if unsafe { PdhCollectQueryData(self.query) } != 0 {
+                return None;
+            }
+            let samples = read_counter_samples(self.dedicated, PDH_FMT_LARGE, |item| {
+                // SAFETY: requested `PDH_FMT_LARGE`.
+                let value = unsafe { item.FmtValue.Anonymous.largeValue };
+                u64::try_from(value).ok()
+            });
+            Some(aggregate_pdh_process_memory(&samples))
+        }
+    }
 }
 
 #[cfg(windows)]
-pub(crate) use win::{WindowsCpuClockMonitor, WindowsGpuMonitor};
+pub(crate) use win::{ProcessGpuMemoryMonitor, WindowsCpuClockMonitor, WindowsGpuMonitor};
 
 #[cfg(test)]
 mod tests {
@@ -1728,6 +1804,25 @@ mod tests {
             ),
             Some((0, 0x1062d, 0, 10))
         );
+    }
+
+    #[test]
+    fn sums_dedicated_process_memory_by_pid_across_adapters() {
+        assert_eq!(
+            parse_pdh_pid("pid_10748_luid_0x00000000_0x0001062d_phys_0"),
+            Some(10748)
+        );
+        assert_eq!(parse_pdh_pid("luid_0x00000000_0x0001062d_phys_0"), None);
+        assert_eq!(parse_pdh_pid("pid_x_luid_0x0_0x1_phys_0"), None);
+        let memory = aggregate_pdh_process_memory(&[
+            ("pid_100_luid_0x00000000_0x0001062d_phys_0".into(), 4096),
+            ("pid_100_luid_0x00000000_0x00012ebf_phys_0".into(), 1024),
+            ("pid_200_luid_0x00000000_0x0001062d_phys_0".into(), 0),
+            ("luid_0x00000000_0x0001062d_phys_0".into(), 99),
+        ]);
+        assert_eq!(memory.get(&100), Some(&5120));
+        assert_eq!(memory.get(&200), Some(&0));
+        assert_eq!(memory.len(), 2);
     }
 
     #[test]

@@ -31,7 +31,8 @@ describe('performance history and export', () => {
     saved.request.request_usage = true;
     saved.request.concurrencies = saved.result.provenance!.workload.concurrencies = [1, 2];
     saved.result.rows.push({ ...defined(saved.result.rows[0]), id: 'parallel', concurrency: 2,
-      finish_reasons: ['stop', 'stop'], input_sha256_by_request: ['b'.repeat(64), 'c'.repeat(64)] });
+      finish_reasons: ['stop', 'stop'], input_sha256_by_request: ['b'.repeat(64), 'c'.repeat(64)],
+      first_output_ms_by_request: [20, 30], last_output_ms_by_request: [180, 190], completion_tokens_by_request: [null, null] });
     expect(savePerformanceRecord(saved)).toEqual([saved]);
     expect(readPerformanceHistory()).toEqual([saved]);
     const mutations: Array<(record: ServingPerformanceBenchmarkRecord) => void> = [
@@ -76,16 +77,16 @@ describe('performance history and export', () => {
     }
   });
 
-  it('accepts only local schema 3 and method 5, including for unfinished records', () => {
+  it('accepts only local schema 4 and method 6, including for unfinished records', () => {
     for (const status of ['complete', 'partial', 'cancelled', 'failed'] as const) {
       const saved = servingBenchmark();
       saved.result.status = status;
       expect(isPerformanceRecord(saved)).toBe(true);
-      for (const version of [1, 2, 4]) {
+      for (const version of [1, 2, 3, 5]) {
         expect(isPerformanceRecord({ ...saved, schemaVersion: version })).toBe(false);
       }
-      Object.assign(saved.request.method, { version: 4 });
-      Object.assign(saved.result.provenance!.method, { version: 4 });
+      Object.assign(saved.request.method, { version: 5 });
+      Object.assign(saved.result.provenance!.method, { version: 5 });
       expect(isPerformanceRecord(saved)).toBe(false);
     }
   });
@@ -99,10 +100,9 @@ describe('performance history and export', () => {
     const report = benchmarkReport(readPerformanceHistory());
     const values = defined(report.rows[0]);
     const value = (key: string) => values[report.columns.findIndex(column => column.key === key)];
-    expect(value('method')).toBe('openai-chat-serving@5');
-    expect(value('output_bytes_per_second.median')).toBe(60);
+    expect(value('method')).toBe('openai-chat-serving@6');
     expect(value('e2e_ms.median')).toBe(200);
-    for (const key of ['prefill_tokens_per_second', 'decode_tokens_per_second', 'decode_tokens_per_second_total', 'tpot_ms', 'reported_tokens_per_second']) {
+    for (const key of ['prefill_tokens_per_second', 'prefill_tokens_per_second_total', 'decode_tokens_per_second', 'decode_tokens_per_second_total', 'tpot_ms', 'reported_tokens_per_second']) {
       expect(value(`${key}.median`)).toBeNull();
     }
   });
@@ -162,9 +162,14 @@ describe('performance history and export', () => {
       target: 'request', scope: [], name: 'stream_options.include_usage', value: true, unit: null, role: null,
     });
     Object.assign(defined(valid.result.rows[0]), { usage_status: 'complete', reported_prompt_tokens: 10,
-      reported_completion_tokens: 3, prefill_tokens_per_second: 500, decode_tokens_per_second: 10, tpot_ms: 100 });
+      reported_completion_tokens: 3, completion_tokens_by_request: [3], prefill_tokens_per_second: 500, decode_tokens_per_second: 10, tpot_ms: 100 });
     expect(isPerformanceRecord(valid)).toBe(true);
     const mutations: Partial<PerformanceBenchmarkRow>[] = [
+      { first_output_ms_by_request: [20, 20] }, { completion_tokens_by_request: [] },
+      { first_output_ms_by_request: [190] }, { last_output_ms_by_request: [201] },
+      { last_output_ms_by_request: [null] }, { completion_tokens_by_request: [2] }, { completion_tokens_by_request: [null] },
+      { usage_status: 'invalid', reported_prompt_tokens: null, reported_completion_tokens: null,
+        prefill_tokens_per_second: null, decode_tokens_per_second: null, tpot_ms: null },
       { first_output_ms: null }, { reported_prompt_tokens: null, usage_status: 'partial' },
       { reported_completion_tokens: null, usage_status: 'partial' },
       { usage_status: 'missing' }, { usage_status: 'invalid' }, { usage_status: 'partial' },
@@ -189,7 +194,9 @@ describe('performance history and export', () => {
 
   it.each(['missing', 'invalid', 'partial'] as const)('retains nullable %s usage for a zero-byte completion', usage_status => {
     const saved = servingBenchmark();
-    Object.assign(defined(saved.result.rows[0]), { first_output_ms: null, output_bytes: 0, usage_status });
+    Object.assign(defined(saved.result.rows[0]), { first_output_ms: null, output_bytes: 0, usage_status,
+      first_output_ms_by_request: [null], last_output_ms_by_request: [null] });
+    expect(isPerformanceRecord(saved)).toBe(true);
     expect(savePerformanceRecord(saved)).toEqual([saved]);
     expect(readPerformanceHistory()).toEqual([saved]);
   });
@@ -236,7 +243,7 @@ describe('performance history and export', () => {
 
   it('updates only a matching valid run and preserves rejected and future-schema entries on subsequent saves', () => {
     const future = { schemaVersion: 99, id: 'serving', recovery: { original: 'retained' } };
-    const damaged = { schemaVersion: 3, id: 'damaged', result: { rows: 'unreadable' } };
+    const damaged = { schemaVersion: 4, id: 'damaged', result: { rows: 'unreadable' } };
     const cancelled = record({ id: 'cancelled', request: { ...record().request, run_id: 'cancelled' },
       result: { ...record().result, run_id: 'cancelled', status: 'cancelled', rows: [] } });
     localStorage.setItem(PERFORMANCE_HISTORY_KEY, JSON.stringify([record(), future, damaged, cancelled]));

@@ -248,7 +248,8 @@ pub(crate) async fn run_performance_bench_with_progress(
     let journal = Arc::new(benchmark::store::RunJournal::begin(
         &root,
         json!({
-            "schemaVersion": 3, "id": request.run_id, "createdAt": created,
+            "schemaVersion": benchmark::store::RECORD_SCHEMA_VERSION,
+            "id": request.run_id, "createdAt": created,
             "model": cfg.active_model,
             "request": request, "result": initial,
         }),

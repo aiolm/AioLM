@@ -19,6 +19,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
 const MAX_JOURNAL_BYTES: u64 = 16 * 1024 * 1024;
+/// Local record envelope of `openai-chat-serving@6` journals. Older envelopes
+/// stay untouched on disk and are hidden from history.
+pub(crate) const RECORD_SCHEMA_VERSION: u64 = 4;
 static ACTIVE_RUNS: LazyLock<Mutex<HashSet<PathBuf>>> =
     LazyLock::new(|| Mutex::new(HashSet::new()));
 
@@ -266,7 +269,7 @@ fn files_unsorted(root: &Path) -> Result<Vec<PathBuf>, AppError> {
 }
 
 fn validate_record(record: &Value) -> Result<(), String> {
-    if record.get("schemaVersion").and_then(Value::as_u64) != Some(3) {
+    if record.get("schemaVersion").and_then(Value::as_u64) != Some(RECORD_SCHEMA_VERSION) {
         return Err("unsupported benchmark record".into());
     }
     validate_serving_record(record)
@@ -491,7 +494,7 @@ fn supported_journal(path: &Path) -> Result<bool, AppError> {
     Ok(start
         .pointer("/record/schemaVersion")
         .and_then(Value::as_u64)
-        == Some(3))
+        == Some(RECORD_SCHEMA_VERSION))
 }
 
 fn require_supported_journal(path: &Path) -> Result<(), AppError> {
@@ -706,6 +709,8 @@ mod tests {
         serde_json::from_value(json!({"id":"synthetic-trial", "input_bytes":256,
             "max_output_tokens":128,"concurrency":1,"repetition":1,
             "input_sha256_by_request":["a".repeat(64)],
+            "first_output_ms_by_request":[1.0],"last_output_ms_by_request":[1.0],
+            "completion_tokens_by_request":[null],
             "first_output_ms":1.0,"e2e_ms":8.0,"output_bytes":2,
             "reported_prompt_tokens":null,"reported_completion_tokens":null,
             "prefill_tokens_per_second":null,"decode_tokens_per_second":null,"tpot_ms":null,
@@ -761,8 +766,8 @@ mod tests {
     }
 
     pub(super) fn serving_record(id: &str, created: u64) -> Value {
-        json!({"schemaVersion":3,"id":id,"createdAt":created,"model":"synthetic.model",
-            "request":{"run_id":id,"method":{"id":"openai-chat-serving","version":5},
+        json!({"schemaVersion":RECORD_SCHEMA_VERSION,"id":id,"createdAt":created,"model":"synthetic.model",
+            "request":{"run_id":id,"method":{"id":"openai-chat-serving","version":crate::performance_bench::METHOD_VERSION},
                 "context_profile":"novel_en","prompt_bytes":[256],"max_output_tokens":128,
                 "concurrencies":[1],"repetitions":1,"warmup":false,"request_usage":true},
             "result":serving_result(id)})
@@ -832,7 +837,8 @@ mod tests {
         }
         let runs = root.join("runs");
         let mut unsupported = Vec::new();
-        for version in [1, 2] {
+        // Envelope 3 is the openai-chat-serving@5 cutover; it is hidden like older ones.
+        for version in [1, 2, 3] {
             let mut old = serving_record(&format!("unsupported-{version}"), 100 + version);
             old["schemaVersion"] = json!(version);
             let path = runs.join(format!("{:016}-{}", 100 + version, record_digest(&old)));
@@ -1387,6 +1393,10 @@ mod serving_validation_tests {
             ("max_output_tokens", json!(64)),
             ("peak_memory_bytes", json!(1)),
             ("finish_reasons", json!([])),
+            ("first_output_ms_by_request", json!([])),
+            ("first_output_ms_by_request", json!([null])),
+            ("last_output_ms_by_request", json!([9.0])),
+            ("completion_tokens_by_request", json!([2])),
         ] {
             let mut invalid = complete.clone();
             invalid["result"]["rows"][0][mutation.0] = mutation.1;
@@ -1425,6 +1435,9 @@ mod serving_validation_tests {
             row["repetition"] = json!(repetition);
             row["finish_reasons"] = json!(vec!["stop"; concurrency]);
             row["input_sha256_by_request"] = json!(hashes);
+            row["first_output_ms_by_request"] = json!(vec![1.0; concurrency]);
+            row["last_output_ms_by_request"] = json!(vec![1.0; concurrency]);
+            row["completion_tokens_by_request"] = json!(vec![Value::Null; concurrency]);
             row
         })
         .collect::<Vec<_>>());

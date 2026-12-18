@@ -23,7 +23,7 @@ export interface BenchmarkModelIdentity {
 /** The single Cold Prompt streaming-chat measurement method. */
 export interface PerformanceBenchmarkRequest {
   run_id: string;
-  method: { id: "openai-chat-serving"; version: 5 };
+  method: { id: "openai-chat-serving"; version: 6 };
   context_profile: BenchmarkContextProfile;
   prompt_bytes: number[];
   max_output_tokens: number;
@@ -47,7 +47,7 @@ export interface PerformanceBenchmarkRow extends ServingBenchmarkRow {
 export interface PerformanceBenchmarkProvenance {
   schema_version: 3;
   app_version: string;
-  method: { id: "openai-chat-serving"; version: 5 };
+  method: { id: "openai-chat-serving"; version: 6 };
   workload: ServingWorkload;
   runtime: ServingRuntimeIdentity;
   model: BenchmarkModelIdentity;

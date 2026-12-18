@@ -38,7 +38,7 @@ describe('benchmark CSV delivery', () => {
       headers = defined(rows[0]);
       values = defined(rows[1]);
       expect(values[headers.indexOf('Total token throughput (tok/s) · median')]).toBe('');
-      expect(values[headers.indexOf('Observed output (B/s) · median')]).toBe('60');
+      expect(values[headers.indexOf('Batch duration (E2E, ms) · median')]).toBe('200');
     } else {
       const workbook = new Workbook();
       await workbook.xlsx.load(new Uint8Array(args!.contents as number[]).buffer);
@@ -46,9 +46,9 @@ describe('benchmark CSV delivery', () => {
       headers = sheet.getRow(1).values as unknown[];
       values = sheet.getRow(2).values as unknown[];
       expect(sheet.getCell(2, headers.indexOf('Total token throughput (tok/s) · median')).value).toBeNull();
-      expect(sheet.getCell(2, headers.indexOf('Observed output (B/s) · median')).value).toBe(60);
+      expect(sheet.getCell(2, headers.indexOf('Batch duration (E2E, ms) · median')).value).toBe(200);
     }
-    expect(values[headers.indexOf('Method')]).toBe('openai-chat-serving@5');
+    expect(values[headers.indexOf('Method')]).toBe('openai-chat-serving@6');
     expect(JSON.stringify(values)).not.toMatch(/PRIVATE|synthetic|private|diagnostic/);
   });
 

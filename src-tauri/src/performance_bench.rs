@@ -1,8 +1,13 @@
 //! Client-observed OpenAI chat serving measurements on an isolated adapter launch.
 //!
-//! Cold Prompt `openai-chat-serving@5` uses one normal isolated launch, then
-//! distinct run/point/slot user prompts without workload warmup. Early completion
-//! and missing token usage are valid observations.
+//! Cold Prompt `openai-chat-serving@6` uses one normal isolated launch and one
+//! unmeasured warm-up request at the largest selected input size, whose input is
+//! unrelated to every measured prompt; measured points then send distinct
+//! run/point/slot user prompts without measured-workload warmup. Rows keep each
+//! request's first/last output time and completion count, so combined rates come
+//! from the time requests actually generated together rather than from a
+//! per-request rate multiplied by concurrency. Early completion and missing token
+//! usage are valid observations.
 //! Requests use a five-minute, 8 MiB budget and runs have a 30-minute limit.
 //! Output is counted while streaming and never retained or preallocated.
 mod corpus;
@@ -28,8 +33,9 @@ use std::time::{Duration, Instant};
 const RUN_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 
-/// Fresh user-prompt inputs without measured-workload warmup.
-pub const METHOD_VERSION: u32 = 5;
+/// Fresh user-prompt inputs, an unmeasured unrelated-input warm-up and
+/// per-request output spans; no measured-workload warmup.
+pub const METHOD_VERSION: u32 = 6;
 pub const MAX_SERVING_OUTPUT_TOKENS: u32 = 128;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -74,6 +80,12 @@ pub struct PerformanceBenchRow {
     pub first_output_ms: Option<f64>,
     /// Digests of the actual user prompts, in launch-slot order.
     pub input_sha256_by_request: Vec<String>,
+    /// Batch start to each request's first nonempty output, in launch-slot order.
+    pub first_output_ms_by_request: Vec<Option<f64>>,
+    /// Batch start to each request's last nonempty output, in launch-slot order.
+    pub last_output_ms_by_request: Vec<Option<f64>>,
+    /// Each request's reported completion count; all unknown for invalid usage.
+    pub completion_tokens_by_request: Vec<Option<u64>>,
     pub e2e_ms: f64,
     pub output_bytes: u64,
     pub reported_prompt_tokens: Option<u64>,
@@ -139,6 +151,7 @@ impl PerformanceBenchRow {
                 "missing" | "invalid" => known.iter().all(Option::is_none),
                 _ => false,
             }
+            && self.valid_request_evidence()
             && self.finish_reasons.len() == self.concurrency as usize
             && self.finish_reasons.iter().all(|v| {
                 [
@@ -155,6 +168,43 @@ impl PerformanceBenchRow {
             && self.timing_source == "client"
             && !self.failed
             && self.error.is_none()
+    }
+
+    /// Per-request spans lie inside the batch, exist exactly for requests with
+    /// output, and per-request counts add up to the reported batch total.
+    fn valid_request_evidence(&self) -> bool {
+        let slots = self.concurrency as usize;
+        let firsts = &self.first_output_ms_by_request;
+        let lasts = &self.last_output_ms_by_request;
+        let completions = &self.completion_tokens_by_request;
+        let spans = firsts.len() == slots
+            && lasts.len() == slots
+            && firsts.iter().zip(lasts).all(|span| match span {
+                (None, None) => true,
+                (Some(first), Some(last)) => {
+                    first.is_finite() && *first >= 0.0 && first <= last && *last <= self.e2e_ms
+                }
+                _ => false,
+            })
+            && self.first_output_ms.is_some() == firsts.iter().all(Option::is_some)
+            && (self.output_bytes != 0 || firsts.iter().all(Option::is_none));
+        let counts = completions.len() == slots
+            && completions
+                .iter()
+                .all(|count| count.is_none_or(|n| n <= MAX_SAFE_INTEGER))
+            && match self.usage_status.as_str() {
+                "missing" | "invalid" => completions.iter().all(Option::is_none),
+                _ => match self.reported_completion_tokens {
+                    Some(total) => {
+                        completions
+                            .iter()
+                            .try_fold(0u64, |sum, count| count.and_then(|n| sum.checked_add(n)))
+                            == Some(total)
+                    }
+                    None => completions.iter().any(Option::is_none),
+                },
+            };
+        spans && counts
     }
 }
 
@@ -556,45 +606,37 @@ fn aggregate(
     } else {
         "partial"
     };
-    let (prefill_tokens_per_second, decode_tokens_per_second, tpot_ms) = if invalid {
-        (None, None, None)
-    } else {
-        let mut prefill_total = Some(0.0);
-        let mut decode_total = Some(0.0);
-        let mut tpot_total = Some(0.0);
-        for measurement in measurements {
-            let first = measurement.first_output_ms;
-            let prefill = measurement
-                .reported_prompt_tokens
-                .filter(|tokens| *tokens > 0)
-                .zip(first.filter(|ms| *ms > 0.0))
-                .map(|(tokens, ms)| 1000.0 * tokens as f64 / ms);
-            let tpot = measurement
-                .reported_completion_tokens
-                .filter(|tokens| *tokens >= 2)
-                .zip(first)
-                .filter(|(_, ms)| measurement.e2e_ms > *ms)
-                .map(|(tokens, ms)| (measurement.e2e_ms - ms) / (tokens - 1) as f64)
-                .filter(|value| value.is_finite() && *value > 0.0);
-            prefill_total = prefill_total.zip(prefill).map(|(sum, value)| sum + value);
-            decode_total = decode_total
-                .zip(tpot)
-                .map(|(sum, value)| sum + 1000.0 / value);
-            tpot_total = tpot_total.zip(tpot).map(|(sum, value)| sum + value);
-        }
-        let mean = |total: Option<f64>| {
-            total
-                .filter(|_| !measurements.is_empty())
-                .map(|sum| sum / measurements.len() as f64)
-                .filter(|value| value.is_finite())
-        };
-        (mean(prefill_total), mean(decode_total), mean(tpot_total))
-    };
     let finished = measurements
         .iter()
         .map(|m| m.finished)
         .max()
         .unwrap_or(started);
+    let since_start =
+        |at: Option<Instant>| at.map(|at| at.duration_since(started).as_secs_f64() * 1000.0);
+    let firsts: Vec<Option<f64>> = measurements
+        .iter()
+        .map(|m| since_start(m.first_output))
+        .collect();
+    let lasts: Vec<Option<f64>> = measurements
+        .iter()
+        .map(|m| since_start(m.last_output))
+        .collect();
+    let completions: Vec<Option<u64>> = measurements
+        .iter()
+        .map(|m| m.reported_completion_tokens.filter(|_| !invalid))
+        .collect();
+    let (prefill_tokens_per_second, decode_tokens_per_second) = if invalid {
+        (None, None)
+    } else {
+        (
+            prefill_per_request(reported_prompt_tokens, &firsts),
+            decode_per_request(&firsts, &lasts, &completions),
+        )
+    };
+    // One request's share of the batch generation, expressed per token.
+    let tpot_ms = decode_tokens_per_second
+        .map(|rate| 1000.0 / rate)
+        .filter(|value| value.is_finite() && *value > 0.0);
     PerformanceBenchRow {
         id: format!(
             "{}-b{input_bytes}-o{}-c{concurrency}-r{repetition}",
@@ -605,6 +647,9 @@ fn aggregate(
         concurrency,
         repetition,
         input_sha256_by_request: Vec::new(),
+        first_output_ms_by_request: firsts,
+        last_output_ms_by_request: lasts,
+        completion_tokens_by_request: completions,
         first_output_ms: channel_mean(measurements, |m| m.first_output_ms),
         e2e_ms: finished.duration_since(started).as_secs_f64() * 1000.0,
         output_bytes: measurements.iter().map(|m| m.output_bytes).sum(),
@@ -623,6 +668,60 @@ fn aggregate(
         failed: false,
         error: None,
     }
+}
+
+/// Batch prompt tokens over the time until every request produced output,
+/// shared equally across requests: the per-request value times concurrency is
+/// the batch rate, as in oMLX's batch prompt processing per request.
+fn prefill_per_request(prompt: Option<u64>, firsts: &[Option<f64>]) -> Option<f64> {
+    let latest = firsts.iter().try_fold(0.0_f64, |latest, first| {
+        first.map(|first| latest.max(first))
+    })?;
+    prompt
+        .filter(|tokens| *tokens > 0 && latest > 0.0)
+        .map(|tokens| 1000.0 * tokens as f64 / latest / firsts.len() as f64)
+        .filter(|rate| rate.is_finite())
+}
+
+/// Batch generation over the window in which every request has started
+/// generating (latest first output to latest last output), shared equally
+/// across requests, as in oMLX's batch generation throughput. Usage reports a
+/// count, not per-token times, so each request's tokens after its first are
+/// spread evenly over its first-to-last output span and only the part inside
+/// the window counts; a request that finished before the window adds nothing.
+/// Decode ends at the last output, not at [DONE]: trailing usage and
+/// terminator events carry no generated tokens.
+fn decode_per_request(
+    firsts: &[Option<f64>],
+    lasts: &[Option<f64>],
+    completions: &[Option<u64>],
+) -> Option<f64> {
+    let mut start = 0.0_f64;
+    let mut end = 0.0_f64;
+    for (first, last) in firsts.iter().zip(lasts) {
+        start = start.max((*first)?);
+        end = end.max((*last)?);
+    }
+    let window = end - start;
+    if window <= 0.0 {
+        return None;
+    }
+    let mut tokens = 0.0;
+    for ((first, last), completion) in firsts.iter().zip(lasts).zip(completions) {
+        let (first, last) = ((*first)?, (*last)?);
+        let generated = completion.filter(|count| *count >= 1)? - 1;
+        let span = last - first;
+        let inside = if span > 0.0 {
+            ((last - first.max(start)) / span).clamp(0.0, 1.0)
+        } else if last >= start {
+            1.0
+        } else {
+            0.0
+        };
+        tokens += generated as f64 * inside;
+    }
+    Some(1000.0 * tokens / window / firsts.len() as f64)
+        .filter(|rate| rate.is_finite() && *rate > 0.0)
 }
 
 enum BatchOutcome {
@@ -676,6 +775,24 @@ async fn batch(
             .map(|m| m.expect("all launch slots completed"))
             .collect(),
     ))
+}
+
+/// The warm-up is not measured: a failure becomes a warning because every
+/// measured point still reports its own errors. Only cancellation stops the run.
+async fn warm_up(
+    client: &reqwest::Client,
+    request: &reqwest::Request,
+    cancel: &AtomicBool,
+    budget: protocol::Budget,
+) -> Result<Option<String>, AppError> {
+    match protocol::request_outcome(client, request, cancel, budget, false).await {
+        Ok(_) => Ok(None),
+        Err(error) if error.kind == crate::error::ErrorKind::Cancelled => Err(error),
+        Err(error) => Ok(Some(format!(
+            "The warm-up request failed; measurement continues: {}",
+            error.message
+        ))),
+    }
 }
 
 /// Serialize a slot once, sharing its buffered body only for an all-rejected usage retry.
@@ -1125,6 +1242,16 @@ pub async fn run(
         let mut workload = BufferedWorkload {
             request: effective, slots: Vec::new(), input_hashes: None, usage_undecided,
         };
+        // One unmeasured request at the largest input size finishes first-inference
+        // and largest-context setup before any measured batch. It never negotiates
+        // usage, so the first measured batch still decides stream_options.
+        emit(&progress, &workload.request, "warmup", 0, None, None);
+        let largest = input_texts.iter().max_by_key(|text| text.len()).ok_or("benchmark has no input sizes")?;
+        let warmup_body = PerformanceBenchRequest { request_usage: false, ..workload.request.clone() };
+        let warmup = point_request(&client, &url, &key, &ready_engine, corpus::warmup_text(largest, &nonce), &warmup_body)?;
+        if let Some(warning) = warm_up(&client, &warmup, &cancel, request_budget).await? {
+            emit(&progress, &workload.request, "warmup", 0, None, Some(warning));
+        }
         for concurrency_index in 0..workload.request.concurrencies.len() {
             let concurrency = workload.request.concurrencies[concurrency_index];
             for (input, base) in input_texts.iter().enumerate() {

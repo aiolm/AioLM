@@ -20,7 +20,7 @@ fn request() -> PerformanceBenchRequest {
         run_id: "serving-journal".into(),
         method: ServingMethod {
             id: "openai-chat-serving".into(),
-            version: 5,
+            version: METHOD_VERSION,
         },
         context_profile: "novel_ko".into(),
         prompt_bytes: vec![256],
@@ -159,7 +159,7 @@ fn cold_prompt_inputs_are_exact_unique_slot_prompts_with_first_point_descriptors
 
 #[test]
 fn serving_accepts_only_the_current_method_and_caps_between_one_and_128_tokens() {
-    assert_eq!(ServingMethod::default().version, 5);
+    assert_eq!(ServingMethod::default().version, 6);
     for target in [1, 128] {
         for request_usage in [false, true] {
             let mut valid = PerformanceBenchRequest {
@@ -177,9 +177,11 @@ fn serving_accepts_only_the_current_method_and_caps_between_one_and_128_tokens()
         };
         assert!(validate_request(&mut invalid).is_err());
     }
-    let mut unsupported = request();
-    unsupported.method.version = 4;
-    assert!(validate_request(&mut unsupported).is_err());
+    for version in [4, 5] {
+        let mut unsupported = request();
+        unsupported.method.version = version;
+        assert!(validate_request(&mut unsupported).is_err());
+    }
     let mut warmup = PerformanceBenchRequest {
         warmup: true,
         ..request()
@@ -427,7 +429,7 @@ fn journaled(
         crate::benchmark::store::RunJournal::begin(
             &root,
             json!({
-                "schemaVersion":3,"id":request.run_id,"createdAt":1,"model":"synthetic.model",
+                "schemaVersion":4,"id":request.run_id,"createdAt":1,"model":"synthetic.model",
                 "request":request,"result":result
             }),
         )
@@ -897,8 +899,8 @@ async fn serving_trials_checkpoint_but_eof_errors_and_cancel_discard_whole_batch
     drop(journal);
     let page = crate::benchmark::store::list(&directory.0, 0, 10).unwrap();
     assert!(page.warnings.is_empty(), "{:?}", page.warnings);
-    assert_eq!(page.records[0]["schemaVersion"], 3);
-    assert_eq!(page.records[0]["request"]["method"]["version"], 5);
+    assert_eq!(page.records[0]["schemaVersion"], 4);
+    assert_eq!(page.records[0]["request"]["method"]["version"], 6);
     assert_eq!(page.records[0]["result"]["rows"], kept);
     assert_eq!(
         page.records[0]["result"]["provenance"]["workload"]["inputs"][0]["bytes"],
@@ -957,6 +959,9 @@ async fn done_only_completion_is_a_zero_byte_checkpoint_with_unknown_token_count
     assert_eq!(row.tpot_ms, None);
     assert_eq!(row.peak_memory_bytes, None);
     assert_eq!(row.finish_reasons, ["not_reported"]);
+    assert_eq!(row.first_output_ms_by_request, [None]);
+    assert_eq!(row.last_output_ms_by_request, [None]);
+    assert_eq!(row.completion_tokens_by_request, [None]);
     assert!(row.validate());
     assert_eq!(events.lock().unwrap().len(), 1);
     result.status = "partial";
@@ -1052,7 +1057,15 @@ async fn optional_usage_aggregates_only_known_safe_counters_without_losing_outpu
             assert_eq!(row.prefill_tokens_per_second, None);
             assert_eq!(row.decode_tokens_per_second, None);
             assert_eq!(row.tpot_ms, None);
+            assert_eq!(row.completion_tokens_by_request, [None, None]);
         }
+        assert!(
+            row.first_output_ms_by_request
+                .iter()
+                .zip(&row.last_output_ms_by_request)
+                .all(|(first, last)| first
+                    .is_some_and(|first| last.is_some_and(|last| first <= last)))
+        );
         assert!(row.validate());
     }
 }
@@ -1262,7 +1275,7 @@ async fn native_benchmark_rejection_preserves_history_and_measurement_permits_on
     let journal = store::RunJournal::begin(
         &root,
         json!({
-            "schemaVersion":3, "id":existing_request.run_id, "createdAt":1,
+            "schemaVersion":4, "id":existing_request.run_id, "createdAt":1,
             "model":"synthetic.model", "request":existing_request, "result":existing_result
         }),
     )
@@ -1332,28 +1345,39 @@ async fn native_benchmark_rejection_preserves_history_and_measurement_permits_on
 #[test]
 fn aggregation_preserves_launch_slot_order_nullable_first_output_and_sampled_memory() {
     let started = Instant::now();
-    let measurement = |finished, reason: &str, output, latency| protocol::Measurement {
-        output_bytes: output,
-        first_output_ms: latency,
-        e2e_ms: finished as f64,
-        reported_prompt_tokens: None,
-        reported_completion_tokens: None,
-        usage_status: "missing".into(),
-        finish_reason: reason.into(),
-        finished: started + Duration::from_millis(finished),
+    let at = |ms: u64| started + Duration::from_millis(ms);
+    let measurement = |finished, reason: &str, output, first: Option<u64>, last: Option<u64>| {
+        protocol::Measurement {
+            output_bytes: output,
+            first_output_ms: first.map(|ms| ms as f64),
+            reported_prompt_tokens: None,
+            reported_completion_tokens: None,
+            usage_status: "missing".into(),
+            finish_reason: reason.into(),
+            first_output: first.map(at),
+            last_output: last.map(at),
+            finished: at(finished),
+        }
     };
     let mut measurements = [
-        measurement(200, "length", 12, Some(50.0)),
-        measurement(100, "stop", 6, Some(50.0)),
+        measurement(200, "length", 12, Some(50), Some(180)),
+        measurement(100, "stop", 6, Some(50), Some(90)),
     ];
     let row = aggregate(&request(), (256, 2, 1), started, &measurements, Some(4096));
     assert_eq!(row.finish_reasons, ["length", "stop"]);
+    assert_eq!(row.first_output_ms_by_request, [Some(50.0), Some(50.0)]);
+    assert_eq!(row.last_output_ms_by_request, [Some(180.0), Some(90.0)]);
+    assert_eq!(row.completion_tokens_by_request, [None, None]);
     assert_eq!(row.e2e_ms, 200.0);
     assert_eq!(row.first_output_ms, Some(50.0));
     assert_eq!(row.output_bytes, 18);
     assert_eq!(row.peak_memory_bytes, Some(4096));
     measurements[1].first_output_ms = None;
+    measurements[1].first_output = None;
+    measurements[1].last_output = None;
     let row = aggregate(&request(), (256, 2, 1), started, &measurements, None);
+    assert_eq!(row.first_output_ms_by_request, [Some(50.0), None]);
+    assert_eq!(row.last_output_ms_by_request, [Some(180.0), None]);
     assert_eq!(row.first_output_ms, None);
     assert_eq!(row.prefill_tokens_per_second, None);
     assert_eq!(row.decode_tokens_per_second, None);
@@ -1362,34 +1386,224 @@ fn aggregation_preserves_launch_slot_order_nullable_first_output_and_sampled_mem
 }
 
 #[test]
-fn aggregation_averages_per_request_rates_and_requires_two_output_tokens_for_decode() {
+fn aggregation_shares_batch_rates_measured_while_every_request_generates() {
     let started = Instant::now();
-    let measurement = |first, elapsed, prompt, completion| protocol::Measurement {
+    let at = |ms: u64| started + Duration::from_millis(ms);
+    let measurement =
+        |first: u64, last: u64, done: u64, prompt, completion| protocol::Measurement {
+            output_bytes: 12,
+            first_output_ms: Some(first as f64),
+            reported_prompt_tokens: Some(prompt),
+            reported_completion_tokens: Some(completion),
+            usage_status: "complete".into(),
+            finish_reason: "stop".into(),
+            first_output: Some(at(first)),
+            last_output: Some(at(last)),
+            finished: at(done),
+        };
+    let close = |value: Option<f64>, expected: f64| {
+        value.is_some_and(|value| (value - expected).abs() < 1e-9)
+    };
+    // Requests that generate together: each request's share times two is
+    // the batch rate. Usage and [DONE] after the last output add no time.
+    let aligned = [
+        measurement(100, 1100, 1500, 50, 11),
+        measurement(100, 1100, 1500, 150, 11),
+    ];
+    let mut row = aggregate(&request(), (256, 2, 1), started, &aligned, None);
+    // 200 prompt tokens until every request produced output at 100 ms.
+    assert!(close(row.prefill_tokens_per_second, 1000.0));
+    // 20 tokens after the first ones over 100–1100 ms, shared by two requests.
+    assert!(close(row.decode_tokens_per_second, 10.0));
+    assert!(close(row.tpot_ms, 100.0));
+    assert_eq!(row.first_output_ms, Some(100.0));
+    assert_eq!(row.e2e_ms, 1500.0);
+    assert_eq!(row.first_output_ms_by_request, [Some(100.0), Some(100.0)]);
+    assert_eq!(row.last_output_ms_by_request, [Some(1100.0), Some(1100.0)]);
+    assert_eq!(row.completion_tokens_by_request, [Some(11), Some(11)]);
+    row.input_sha256_by_request = vec!["a".repeat(64), "b".repeat(64)];
+    assert!(row.validate());
+
+    // Prompt processing staggers the second start to 600 ms. Only 600–1100 ms
+    // has both requests generating: half of the first request's evenly spread
+    // tokens and all of the second's, 10 tokens over 500 ms.
+    let staggered = [
+        measurement(100, 1100, 1500, 50, 11),
+        measurement(600, 1100, 1500, 150, 6),
+    ];
+    let row = aggregate(&request(), (256, 2, 1), started, &staggered, None);
+    assert!(close(row.decode_tokens_per_second, 10.0));
+    assert!(close(
+        row.prefill_tokens_per_second,
+        1000.0 * 200.0 / 600.0 / 2.0
+    ));
+
+    // A server that ran the requests one after another: only the second
+    // generates in the window, so the batch is no faster than one request.
+    let queued = [
+        measurement(100, 1100, 1100, 50, 11),
+        measurement(1200, 2200, 2200, 150, 11),
+    ];
+    let row = aggregate(&request(), (256, 2, 1), started, &queued, None);
+    assert!(close(row.decode_tokens_per_second, 5.0));
+    assert!(close(row.tpot_ms, 200.0));
+
+    // A request that reports one token adds nothing after its first token.
+    let early = [
+        measurement(100, 1100, 1500, 50, 1),
+        measurement(100, 1100, 1500, 150, 11),
+    ];
+    let row = aggregate(&request(), (256, 2, 1), started, &early, None);
+    assert!(close(row.decode_tokens_per_second, 5.0));
+    assert_eq!(row.completion_tokens_by_request, [Some(1), Some(11)]);
+
+    // One output chunk has no generation window even when it reports many tokens.
+    let burst = [measurement(100, 100, 200, 50, 11)];
+    let row = aggregate(&request(), (256, 1, 1), started, &burst, None);
+    assert_eq!(row.decode_tokens_per_second, None);
+    assert_eq!(row.tpot_ms, None);
+    assert!(close(row.prefill_tokens_per_second, 500.0));
+}
+
+#[test]
+fn row_validation_requires_consistent_per_request_spans_and_counts() {
+    let started = Instant::now();
+    let at = |ms: u64| started + Duration::from_millis(ms);
+    let measurement = |first: u64, last: u64, done: u64, completion| protocol::Measurement {
         output_bytes: 12,
-        first_output_ms: Some(first),
-        e2e_ms: elapsed,
-        reported_prompt_tokens: Some(prompt),
+        first_output_ms: Some(first as f64),
+        reported_prompt_tokens: Some(10),
         reported_completion_tokens: Some(completion),
         usage_status: "complete".into(),
         finish_reason: "stop".into(),
-        finished: started + Duration::from_secs_f64(elapsed / 1000.0),
+        first_output: Some(at(first)),
+        last_output: Some(at(last)),
+        finished: at(done),
     };
-    let mut measurements = [
-        measurement(100.0, 1100.0, 50, 11),
-        measurement(300.0, 2300.0, 150, 21),
+    let measurements = [measurement(10, 90, 100, 5), measurement(20, 150, 160, 7)];
+    let mut valid = aggregate(&request(), (256, 2, 1), started, &measurements, None);
+    valid.input_sha256_by_request = vec!["a".repeat(64), "b".repeat(64)];
+    assert!(valid.validate());
+    type Corruption = (&'static str, fn(&mut PerformanceBenchRow));
+    let cases: [Corruption; 9] = [
+        ("span count", |row| {
+            row.first_output_ms_by_request.pop();
+        }),
+        ("first without last", |row| {
+            row.last_output_ms_by_request[0] = None
+        }),
+        ("first after last", |row| {
+            row.first_output_ms_by_request[0] = Some(95.0)
+        }),
+        ("last after batch end", |row| {
+            row.last_output_ms_by_request[1] = Some(row.e2e_ms + 1.0)
+        }),
+        ("negative first", |row| {
+            row.first_output_ms_by_request[0] = Some(-1.0)
+        }),
+        ("non-finite first", |row| {
+            row.first_output_ms_by_request[0] = Some(f64::NAN)
+        }),
+        ("mean without every slot", |row| {
+            row.first_output_ms_by_request[1] = None;
+            row.last_output_ms_by_request[1] = None;
+        }),
+        ("count total", |row| {
+            row.completion_tokens_by_request[0] = Some(6)
+        }),
+        ("missing count with a total", |row| {
+            row.completion_tokens_by_request[0] = None
+        }),
     ];
-    let row = aggregate(&request(), (256, 2, 1), started, &measurements, None);
-    assert_eq!(row.prefill_tokens_per_second, Some(500.0));
-    assert_eq!(row.tpot_ms, Some(100.0));
-    assert_eq!(row.decode_tokens_per_second, Some(10.0));
-    assert_eq!(row.first_output_ms, Some(200.0));
-    assert_eq!(row.e2e_ms, 2300.0);
+    for (label, corrupt) in cases {
+        let mut row = valid.clone();
+        corrupt(&mut row);
+        assert!(!row.validate(), "{label}");
+    }
+    // Invalid usage clears every derived rate and every per-request count.
+    let mut invalid = valid.clone();
+    invalid.usage_status = "invalid".into();
+    invalid.reported_prompt_tokens = None;
+    invalid.reported_completion_tokens = None;
+    invalid.prefill_tokens_per_second = None;
+    invalid.decode_tokens_per_second = None;
+    invalid.tpot_ms = None;
+    assert!(!invalid.validate(), "invalid usage cannot keep counts");
+    invalid.completion_tokens_by_request = vec![None, None];
+    assert!(invalid.validate());
+}
 
-    measurements[0].reported_completion_tokens = Some(1);
-    let row = aggregate(&request(), (256, 2, 1), started, &measurements, None);
-    assert_eq!(row.prefill_tokens_per_second, Some(500.0));
-    assert_eq!(row.tpot_ms, None);
-    assert_eq!(row.decode_tokens_per_second, None);
+#[tokio::test]
+async fn warm_up_failures_only_warn_and_cancellation_stops_the_run() {
+    let (client, warmup, owner) = fixture(vec![Reply::done(Value::Null, Some("stop"))]).await;
+    assert_eq!(
+        warm_up(
+            &client,
+            &warmup,
+            &AtomicBool::new(false),
+            protocol::Budget::default()
+        )
+        .await
+        .unwrap(),
+        None
+    );
+    assert_eq!(owner.receipts.lock().unwrap().len(), 1);
+    let (client, warmup, _owner) = fixture(vec![Reply::rejected(500)]).await;
+    let warning = warm_up(
+        &client,
+        &warmup,
+        &AtomicBool::new(false),
+        protocol::Budget::default(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(
+        warning
+            .starts_with("The warm-up request failed; measurement continues: benchmark HTTP 500"),
+        "{warning}"
+    );
+    let (client, warmup, _owner) = fixture(Vec::new()).await;
+    let cancelled = warm_up(
+        &client,
+        &warmup,
+        &AtomicBool::new(true),
+        protocol::Budget::default(),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(cancelled.kind, crate::error::ErrorKind::Cancelled);
+}
+
+#[test]
+fn warm_up_input_has_the_largest_size_and_no_measured_leading_byte() {
+    let mut request = PerformanceBenchRequest {
+        method: Default::default(),
+        prompt_bytes: vec![256, 4096],
+        concurrencies: vec![1, 8],
+        ..request()
+    };
+    validate_execution_request(&mut request).unwrap();
+    let (workload, bases) = prepare_inputs(&request);
+    let nonce = workload.prompt_nonce.unwrap();
+    let largest = bases.iter().max_by_key(|base| base.len()).unwrap();
+    let warmup = corpus::warmup_text(largest, &nonce);
+    assert_eq!(warmup.len(), 4096);
+    assert_eq!(warmup.as_bytes()[0], b'~');
+    assert_eq!(warmup.as_bytes()[65], b'\n');
+    assert_eq!(&warmup[corpus::COLD_PREFIX_BYTES..], largest.as_str());
+    for (base, bytes) in bases.iter().zip([256, 4096]) {
+        for concurrency in [1, 8] {
+            for repetition in 1..=request.repetitions {
+                for slot in 0..concurrency as usize {
+                    let measured =
+                        corpus::cold_text(base, &nonce, (bytes, concurrency, repetition), slot);
+                    assert_ne!(measured.as_bytes()[0], b'~');
+                }
+            }
+        }
+    }
+    assert_ne!(corpus::warmup_text(largest, &"0".repeat(32)), warmup);
 }
 
 #[test]
