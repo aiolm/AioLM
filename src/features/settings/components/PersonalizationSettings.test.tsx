@@ -186,7 +186,7 @@ describe("personalization settings", () => {
     expect(toggle).toHaveAttribute("aria-checked", "false");
     expect(toggle.closest("fieldset")).toHaveAccessibleDescription(/only skills you pick with \/skills apply/);
     fireEvent.click(toggle);
-    expect(update).toHaveBeenCalledWith({ personalization: { instructionSources: { agents: true, aiolm: true }, autoSkills: true } });
+    expect(update).toHaveBeenCalledWith({ personalization: { instructionSources: { agents: false, aiolm: false }, autoSkills: true } });
   });
 
   it("explains that editing needs the desktop app in the browser preview", () => {

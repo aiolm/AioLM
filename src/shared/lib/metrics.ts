@@ -28,8 +28,12 @@ export interface ResponseMetrics {
   requests?: ResponseMetrics[];
 }
 
-/** A reply is capped at 25 tool rounds; this bounds what a stored history may carry. */
-const MAX_STORED_REQUESTS = 64;
+/**
+ * Bounds what a stored history may carry. A reply that pauses at the default
+ * 100 tool rounds and is continued once makes 201 requests. Kept as a literal
+ * so lowering the default never drops breakdowns already saved.
+ */
+const MAX_STORED_REQUESTS = 256;
 
 interface ObservedMetrics {
   preparationMs?: number;

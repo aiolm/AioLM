@@ -227,7 +227,10 @@ describe("reply metrics across tool-call requests", () => {
     const { requests: _requests, ...totals } = stored!;
     expect(sanitizeResponseMetrics({ ...stored, requests: [toolRequest, "broken"] })).toEqual(totals);
     expect(sanitizeResponseMetrics({ ...stored, requests: [toolRequest] })).toEqual(totals);
-    expect(sanitizeResponseMetrics({ ...stored, requests: Array.from({ length: 65 }, () => toolRequest) })).toEqual(totals);
+    // A reply paused at the default 100 tool rounds and continued once.
+    const continued = Array.from({ length: 201 }, () => toolRequest);
+    expect(sanitizeResponseMetrics({ ...stored, requests: continued })?.requests).toEqual(continued);
+    expect(sanitizeResponseMetrics({ ...stored, requests: Array.from({ length: 257 }, () => toolRequest) })).toEqual(totals);
     expect(sanitizeResponseMetrics({ ...stored, requests: [{ ...toolRequest, requests: [answerRequest] }, answerRequest] })?.requests)
       .toEqual([toolRequest, answerRequest]);
   });

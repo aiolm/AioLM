@@ -92,7 +92,7 @@ describe("sendTestNotification", () => {
     { locale: "ja", title: "AioLMのテスト通知", body: "AioLMからのテスト通知です。" },
     { locale: "zh", title: "AioLM 测试通知", body: "这是来自 AioLM 的测试通知。" },
   ] as const)("submits a sample without claiming future alerts while every category is off in $locale", async (copy) => {
-    savePrefs({}, copy.locale);
+    savePrefs({ chat: false, downloads: false, benchmark: false }, copy.locale);
     const sent = plugin(true);
     await expect(sendTestNotification()).resolves.toBe(true);
     expect(sent).toEqual([{ title: copy.title, body: copy.body }]);
@@ -111,17 +111,16 @@ describe("sendTestNotification", () => {
 });
 
 describe("notifyCompletion", () => {
-  it("stays silent with default settings", async () => {
+  it("announces every kind with default settings once permission is granted", async () => {
     const sent = plugin(true);
     await notifyCompletion("chat");
     await notifyCompletion("download");
     await notifyCompletion("benchmark");
-    expect(sent).toEqual([]);
-    expect(invokeMock).not.toHaveBeenCalled();
+    expect(sent.map((item) => item.title)).toEqual(["Response ready", "Download complete", "Benchmark complete"]);
   });
 
   it("gates each kind on its own category", async () => {
-    savePrefs({ downloads: true });
+    savePrefs({ chat: false, downloads: true, benchmark: false });
     const sent = plugin(true);
     await notifyCompletion("chat");
     await notifyCompletion("benchmark");

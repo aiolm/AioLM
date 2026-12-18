@@ -266,9 +266,9 @@ describe("built-in tool calls", () => {
       streamsCalls([{ id: `call-${round}`, name: "aiolm_list_directory", arguments: JSON.stringify({ path: `dir-${round}` }) }]);
       toolMock.mockResolvedValueOnce(done(`listing ${round}`));
     }
-    streamsCalls([{ id: "call-25", name: "aiolm_list_directory", arguments: JSON.stringify({ path: "dir-25" }) }]);
-    toolMock.mockResolvedValueOnce(done("listing 25"));
-    streamMock.mockResolvedValueOnce("Finished all 26 steps.");
+    streamsCalls([{ id: `call-${MAX_TOOL_ROUNDS}`, name: "aiolm_list_directory", arguments: JSON.stringify({ path: `dir-${MAX_TOOL_ROUNDS}` }) }]);
+    toolMock.mockResolvedValueOnce(done(`listing ${MAX_TOOL_ROUNDS}`));
+    streamMock.mockResolvedValueOnce(`Finished all ${MAX_TOOL_ROUNDS + 1} steps.`);
 
     const { result } = setup();
     await act(async () => { await result.current.send(); });
@@ -293,7 +293,7 @@ describe("built-in tool calls", () => {
     expect(result.current.error).toBeNull();
     expect(result.current.msgs.at(-1)).toMatchObject({
       role: "assistant",
-      content: "Finished all 26 steps.",
+      content: `Finished all ${MAX_TOOL_ROUNDS + 1} steps.`,
     });
     expect(result.current.msgs.at(-1)?.tools).toHaveLength(MAX_TOOL_ROUNDS + 1);
   });
@@ -303,7 +303,7 @@ describe("built-in tool calls", () => {
       streamsCalls([{ id: `call-${round}`, name: "aiolm_list_directory", arguments: JSON.stringify({ path: `dir-${round}` }) }]);
       toolMock.mockResolvedValueOnce(done(`listing ${round}`));
     }
-    streamMock.mockResolvedValueOnce("Final summary after 25 tool rounds.");
+    streamMock.mockResolvedValueOnce(`Final summary after ${MAX_TOOL_ROUNDS} tool rounds.`);
 
     const { result } = setup();
     await act(async () => { await result.current.send(); });
@@ -318,7 +318,7 @@ describe("built-in tool calls", () => {
     expect(result.current.error).toBeNull();
     expect(result.current.msgs.at(-1)).toMatchObject({
       role: "assistant",
-      content: "Final summary after 25 tool rounds.",
+      content: `Final summary after ${MAX_TOOL_ROUNDS} tool rounds.`,
     });
     expect(result.current.msgs.at(-1)?.toolRound).toBeUndefined();
     expect(result.current.msgs.at(-1)?.tools).toHaveLength(MAX_TOOL_ROUNDS);
@@ -362,19 +362,19 @@ describe("built-in tool calls", () => {
     expect(historySent.some((msg) => typeof msg.content === "string" && msg.content.includes("[Tool activity from this unfinished reply:"))).toBe(true);
   });
 
-  it("honors higher configured toolRoundLimit values and unlimited (0) without pausing at 25", async () => {
+  it("honors unlimited (0) without pausing at the default round limit", async () => {
     for (let round = 0; round < MAX_TOOL_ROUNDS + 2; round += 1) {
       streamsCalls([{ id: `call-${round}`, name: "aiolm_list_directory", arguments: JSON.stringify({ path: `dir-${round}` }) }]);
       toolMock.mockResolvedValueOnce(done(`listing ${round}`));
     }
-    streamMock.mockResolvedValueOnce("Completed 27 rounds without pausing.");
+    streamMock.mockResolvedValueOnce(`Completed ${MAX_TOOL_ROUNDS + 2} rounds without pausing.`);
 
     const { result } = setup({ toolRoundLimit: 0 });
     await act(async () => { await result.current.send(); });
 
     expect(result.current.toolCheckpoint).toBeNull();
     expect(toolMock).toHaveBeenCalledTimes(MAX_TOOL_ROUNDS + 2);
-    expect(result.current.msgs.at(-1)?.content).toBe("Completed 27 rounds without pausing.");
+    expect(result.current.msgs.at(-1)?.content).toBe(`Completed ${MAX_TOOL_ROUNDS + 2} rounds without pausing.`);
   });
 
   it("pauses early on repeated identical failing calls and lets Wrap up explain cleanly", async () => {

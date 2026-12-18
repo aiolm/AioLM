@@ -10,7 +10,7 @@ export type AppFontFamily = "default" | "system" | "serif";
  */
 export type ChatToolRoundLimit = 25 | 50 | 100 | 0;
 export const CHAT_TOOL_ROUND_LIMITS: readonly ChatToolRoundLimit[] = [25, 50, 100, 0];
-export const DEFAULT_CHAT_TOOL_ROUND_LIMIT: ChatToolRoundLimit = 25;
+export const DEFAULT_CHAT_TOOL_ROUND_LIMIT: ChatToolRoundLimit = 100;
 /**
  * What submitting a message does while a reply is still running or awaiting
  * MCP approval: wait in the queue, or stop that reply and send at once.
@@ -47,9 +47,10 @@ export const defaultPreferences = (): AppPreferences => ({
   server: { autoStart: false },
   // "default" keeps the bundled typography the app shipped with.
   appearance: { reduceMotion: false, density: "comfortable", fontFamily: "default" },
-  // Off until the user opts in, so an upgrade never starts raising OS alerts.
-  notifications: { chat: false, downloads: false, benchmark: false },
-  personalization: { instructionSources: { agents: true, aiolm: true }, autoSkills: false },
+  // Every category starts on; an alert still needs the system's permission.
+  notifications: { chat: true, downloads: true, benchmark: true },
+  // Personal instruction files apply only after the user selects them.
+  personalization: { instructionSources: { agents: false, aiolm: false }, autoSkills: false },
 });
 
 const isLocale = (v: unknown): v is Locale => v === "ko" || v === "en" || v === "ja" || v === "zh";

@@ -51,9 +51,9 @@ describe("preferences persistence", () => {
 describe("personalization instruction source preferences", () => {
   beforeEach(() => localStorage.clear());
 
-  it("enables both instruction sources and disables automatic skills for clean installs and existing version 1 settings", () => {
-    expect(defaultPreferences().personalization).toEqual({ instructionSources: { agents: true, aiolm: true }, autoSkills: false });
-    expect(loadPreferences().personalization).toEqual({ instructionSources: { agents: true, aiolm: true }, autoSkills: false });
+  it("disables both instruction sources and automatic skills for clean installs and existing version 1 settings", () => {
+    expect(defaultPreferences().personalization).toEqual({ instructionSources: { agents: false, aiolm: false }, autoSkills: false });
+    expect(loadPreferences().personalization).toEqual({ instructionSources: { agents: false, aiolm: false }, autoSkills: false });
 
     localStorage.setItem("aiolm-preferences", JSON.stringify({ version: 1, values: {
       locale: "ja", theme: "dark",
@@ -62,7 +62,7 @@ describe("personalization instruction source preferences", () => {
     expect(loadPreferences()).toMatchObject({
       locale: "ja", theme: "dark",
       chat: { enterToSend: false, lineSpacing: "relaxed" },
-      personalization: { instructionSources: { agents: true, aiolm: true }, autoSkills: false },
+      personalization: { instructionSources: { agents: false, aiolm: false }, autoSkills: false },
     });
   });
 
@@ -79,27 +79,27 @@ describe("personalization instruction source preferences", () => {
   });
 
   it("restores default personalization choices when resetting preferences", () => {
-    savePreferences({ ...defaultPreferences(), personalization: { instructionSources: { agents: false, aiolm: false }, autoSkills: true } });
-    expect(resetPreferences().personalization).toEqual({ instructionSources: { agents: true, aiolm: true }, autoSkills: false });
-    expect(loadPreferences().personalization).toEqual({ instructionSources: { agents: true, aiolm: true }, autoSkills: false });
+    savePreferences({ ...defaultPreferences(), personalization: { instructionSources: { agents: true, aiolm: true }, autoSkills: true } });
+    expect(resetPreferences().personalization).toEqual({ instructionSources: { agents: false, aiolm: false }, autoSkills: false });
+    expect(loadPreferences().personalization).toEqual({ instructionSources: { agents: false, aiolm: false }, autoSkills: false });
   });
 
   it.each([
-    { name: "absent group", personalization: undefined, expected: { agents: true, aiolm: true } },
-    { name: "null group", personalization: null, expected: { agents: true, aiolm: true } },
-    { name: "string group", personalization: "disabled", expected: { agents: true, aiolm: true } },
-    { name: "missing sources", personalization: {}, expected: { agents: true, aiolm: true } },
-    { name: "null sources", personalization: { instructionSources: null }, expected: { agents: true, aiolm: true } },
-    { name: "boolean sources", personalization: { instructionSources: false }, expected: { agents: true, aiolm: true } },
-    { name: "missing aiolm", personalization: { instructionSources: { agents: false } }, expected: { agents: false, aiolm: true } },
-    { name: "missing agents", personalization: { instructionSources: { aiolm: false } }, expected: { agents: true, aiolm: false } },
-    { name: "string agents", personalization: { instructionSources: { agents: "false", aiolm: false } }, expected: { agents: true, aiolm: false } },
-    { name: "string aiolm", personalization: { instructionSources: { agents: false, aiolm: "false" } }, expected: { agents: false, aiolm: true } },
-    { name: "numeric agents", personalization: { instructionSources: { agents: 0, aiolm: false } }, expected: { agents: true, aiolm: false } },
-    { name: "numeric aiolm", personalization: { instructionSources: { agents: false, aiolm: 0 } }, expected: { agents: false, aiolm: true } },
-    { name: "null fields", personalization: { instructionSources: { agents: null, aiolm: null } }, expected: { agents: true, aiolm: true } },
-    { name: "object fields", personalization: { instructionSources: { agents: {}, aiolm: [] } }, expected: { agents: true, aiolm: true } },
-  ])("defaults malformed $name without replacing valid false selections", ({ personalization, expected }) => {
+    { name: "absent group", personalization: undefined, expected: { agents: false, aiolm: false } },
+    { name: "null group", personalization: null, expected: { agents: false, aiolm: false } },
+    { name: "string group", personalization: "enabled", expected: { agents: false, aiolm: false } },
+    { name: "missing sources", personalization: {}, expected: { agents: false, aiolm: false } },
+    { name: "null sources", personalization: { instructionSources: null }, expected: { agents: false, aiolm: false } },
+    { name: "boolean sources", personalization: { instructionSources: true }, expected: { agents: false, aiolm: false } },
+    { name: "missing aiolm", personalization: { instructionSources: { agents: true } }, expected: { agents: true, aiolm: false } },
+    { name: "missing agents", personalization: { instructionSources: { aiolm: true } }, expected: { agents: false, aiolm: true } },
+    { name: "string agents", personalization: { instructionSources: { agents: "true", aiolm: true } }, expected: { agents: false, aiolm: true } },
+    { name: "string aiolm", personalization: { instructionSources: { agents: true, aiolm: "true" } }, expected: { agents: true, aiolm: false } },
+    { name: "numeric agents", personalization: { instructionSources: { agents: 1, aiolm: true } }, expected: { agents: false, aiolm: true } },
+    { name: "numeric aiolm", personalization: { instructionSources: { agents: true, aiolm: 1 } }, expected: { agents: true, aiolm: false } },
+    { name: "null fields", personalization: { instructionSources: { agents: null, aiolm: null } }, expected: { agents: false, aiolm: false } },
+    { name: "object fields", personalization: { instructionSources: { agents: {}, aiolm: [] } }, expected: { agents: false, aiolm: false } },
+  ])("defaults malformed $name to off without replacing valid true selections", ({ personalization, expected }) => {
     const values = { personalization } as unknown as AppPreferences;
     expect(validatePreferences(values).personalization).toEqual({ instructionSources: expected, autoSkills: false });
 
@@ -136,11 +136,11 @@ describe("personalization instruction source preferences", () => {
 describe("typography and notification preferences", () => {
   beforeEach(() => localStorage.clear());
 
-  it("starts with the shipped typography and every notification category off", () => {
+  it("starts with the shipped typography, a 100-round tool pause and every notification category on", () => {
     expect(loadPreferences()).toMatchObject({
-      chat: { lineSpacing: "normal", autoTitle: true, toolRoundLimit: 25 },
+      chat: { lineSpacing: "normal", autoTitle: true, toolRoundLimit: 100 },
       appearance: { fontFamily: "default" },
-      notifications: { chat: false, downloads: false, benchmark: false },
+      notifications: { chat: true, downloads: true, benchmark: true },
     });
   });
 
@@ -153,9 +153,9 @@ describe("typography and notification preferences", () => {
     expect(loadPreferences()).toMatchObject({
       locale: "ja", theme: "dark",
       // Saved before the busy-submit choice existed: queueing never interrupts a reply.
-      chat: { enterToSend: false, lineSpacing: "normal", busySubmit: "queue", expandReasoning: false, autoCompact: true, autoTitle: true, toolRoundLimit: 25 },
+      chat: { enterToSend: false, lineSpacing: "normal", busySubmit: "queue", expandReasoning: false, autoCompact: true, autoTitle: true, toolRoundLimit: 100 },
       appearance: { reduceMotion: true, density: "compact", fontFamily: "default" },
-      notifications: { chat: false, downloads: false, benchmark: false },
+      notifications: { chat: true, downloads: true, benchmark: true },
     });
   });
 
@@ -165,26 +165,26 @@ describe("typography and notification preferences", () => {
       ...d,
       chat: { ...d.chat, lineSpacing: "double", busySubmit: "interrupt", expandReasoning: "yes", autoCompact: "no", autoTitle: "no", toolRoundLimit: "25" },
       appearance: { ...d.appearance, fontFamily: "Comic Sans MS" },
-      notifications: { chat: "true", downloads: 1, benchmark: true },
+      notifications: { chat: "false", downloads: 0, benchmark: false },
     } as unknown as AppPreferences);
     expect(parsed.chat.lineSpacing).toBe("normal");
     expect(parsed.chat.busySubmit).toBe("queue");
     expect(parsed.chat.expandReasoning).toBe(false);
     expect(parsed.chat.autoCompact).toBe(true);
     expect(parsed.chat.autoTitle).toBe(true);
-    expect(parsed.chat.toolRoundLimit).toBe(25);
-    expect(validatePreferences({ ...d, chat: { ...d.chat, toolRoundLimit: -1 as never } }).chat.toolRoundLimit).toBe(25);
-    expect(validatePreferences({ ...d, chat: { ...d.chat, toolRoundLimit: 15 as never } }).chat.toolRoundLimit).toBe(25);
-    expect(validatePreferences({ ...d, chat: { ...d.chat, toolRoundLimit: Number.NaN as never } }).chat.toolRoundLimit).toBe(25);
+    expect(parsed.chat.toolRoundLimit).toBe(100);
+    expect(validatePreferences({ ...d, chat: { ...d.chat, toolRoundLimit: -1 as never } }).chat.toolRoundLimit).toBe(100);
+    expect(validatePreferences({ ...d, chat: { ...d.chat, toolRoundLimit: 15 as never } }).chat.toolRoundLimit).toBe(100);
+    expect(validatePreferences({ ...d, chat: { ...d.chat, toolRoundLimit: Number.NaN as never } }).chat.toolRoundLimit).toBe(100);
     expect(parsed.appearance).toMatchObject({ fontFamily: "default" });
-    expect(parsed.notifications).toEqual({ chat: false, downloads: false, benchmark: true });
+    expect(parsed.notifications).toEqual({ chat: true, downloads: true, benchmark: false });
     expect(validatePreferences({ notifications: "all" } as unknown as AppPreferences).notifications).toEqual(d.notifications);
     expect(validatePreferences({ notifications: null } as unknown as AppPreferences).notifications).toEqual(d.notifications);
   });
 
   it("persists and resets the new settings", () => {
     const d = defaultPreferences();
-    for (const toolRoundLimit of [50, 100, 0] as const) {
+    for (const toolRoundLimit of [25, 50, 0] as const) {
       const values: AppPreferences = {
         ...d,
         chat: { ...d.chat, lineSpacing: "relaxed", busySubmit: "steer", expandReasoning: true, autoCompact: false, autoTitle: false, toolRoundLimit },

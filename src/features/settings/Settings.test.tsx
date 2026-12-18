@@ -220,7 +220,7 @@ describe("desktop settings", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Chat" }));
 
     const select = screen.getByRole("combobox", { name: "Tool rounds before pausing" });
-    expect(select).toHaveTextContent("25 rounds");
+    expect(select).toHaveTextContent("100 rounds");
 
     fireEvent.click(select);
     fireEvent.click(screen.getByRole("option", { name: "50 rounds" }));

@@ -101,16 +101,25 @@ struct StoredProject {
     instructions: bool,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 struct StoredAccess {
-    #[serde(default)]
     threads: HashMap<String, StoredThread>,
-    #[serde(default)]
     projects: Vec<StoredProject>,
     /// The default mode a project added from now on starts with; never `full`.
-    #[serde(default)]
     new_project_mode: AccessMode,
+}
+
+/// A new installation, or a file saved before the user chose otherwise, lets
+/// new projects run everything inside their folder; anything outside still asks.
+impl Default for StoredAccess {
+    fn default() -> Self {
+        Self {
+            threads: HashMap::new(),
+            projects: Vec::new(),
+            new_project_mode: AccessMode::Workspace,
+        }
+    }
 }
 
 /// A project as the sidebar lists it.
@@ -777,7 +786,7 @@ mod tests {
         let api = store.add_project(&folder(&home, "api")).unwrap();
         let info = store.start_in_project("a", &site.id).unwrap();
         assert_eq!(info.project_id, site.id);
-        assert_eq!(info.mode, AccessMode::Ask);
+        assert_eq!(info.mode, AccessMode::Workspace);
         assert!(
             store.start_in_project("a", &site.id).is_ok(),
             "starting again is harmless"
@@ -828,28 +837,42 @@ mod tests {
         let home = home();
         let store = AccessStore::open(home.clone());
         let earlier = store.add_project(&folder(&home, "earlier")).unwrap();
-        assert_eq!(store.new_project_mode(), AccessMode::Ask);
+        assert_eq!(store.new_project_mode(), AccessMode::Workspace);
+        assert_eq!(earlier.default_mode, AccessMode::Workspace);
         assert!(store.raises_new_project_mode(AccessMode::Full).is_err());
         assert!(store.set_new_project_mode(AccessMode::Full).is_err());
+        assert!(!store.raises_new_project_mode(AccessMode::Ask).unwrap());
+
+        store.set_new_project_mode(AccessMode::Ask).unwrap();
         assert!(store
             .raises_new_project_mode(AccessMode::Workspace)
             .unwrap());
-
-        store.set_new_project_mode(AccessMode::Workspace).unwrap();
-        assert!(!store.raises_new_project_mode(AccessMode::Ask).unwrap());
         let later = store.add_project(&folder(&home, "later")).unwrap();
-        assert_eq!(later.default_mode, AccessMode::Workspace);
+        assert_eq!(later.default_mode, AccessMode::Ask);
         assert_eq!(
             store.project_default_mode(&earlier.id).unwrap(),
-            AccessMode::Ask
+            AccessMode::Workspace
         );
         assert_eq!(
             store.start_in_project("a", &later.id).unwrap().mode,
-            AccessMode::Workspace
+            AccessMode::Ask
         );
 
         let reopened = AccessStore::open(home.clone());
-        assert_eq!(reopened.new_project_mode(), AccessMode::Workspace);
+        assert_eq!(
+            reopened.new_project_mode(),
+            AccessMode::Ask,
+            "a saved choice outlasts the default"
+        );
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn a_file_saved_without_a_new_project_choice_lets_new_projects_work_in_their_folder() {
+        let home = home();
+        std::fs::write(home.join(ACCESS_FILE), br#"{"threads":{},"projects":[]}"#).unwrap();
+        let store = AccessStore::open(home.clone());
+        assert_eq!(store.new_project_mode(), AccessMode::Workspace);
         std::fs::remove_dir_all(home).unwrap();
     }
 

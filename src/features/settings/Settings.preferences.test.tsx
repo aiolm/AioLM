@@ -181,7 +181,7 @@ describe("notification preferences", () => {
     expect(notifications.sendTestNotification).toHaveBeenCalledTimes(1);
     expect(notifications.requestNotificationPermission).not.toHaveBeenCalled();
     expect(screen.getAllByRole("switch")).toHaveLength(3);
-    for (const category of screen.getAllByRole("switch")) expect(category).toHaveAttribute("aria-checked", "false");
+    for (const category of screen.getAllByRole("switch")) expect(category).toHaveAttribute("aria-checked", "true");
     expect(update).not.toHaveBeenCalled();
   });
 
@@ -221,14 +221,14 @@ describe("notification preferences", () => {
     expect(screen.queryByRole("button", { name: "Allow notifications" })).not.toBeInTheDocument();
 
     const chat = screen.getByRole("switch", { name: "Chat responses" });
-    expect(chat).toHaveAttribute("aria-checked", "false");
+    expect(chat).toHaveAttribute("aria-checked", "true");
     expect(chat).toBeEnabled();
     fireEvent.click(chat);
-    expect(update).toHaveBeenLastCalledWith({ notifications: { chat: true, downloads: false, benchmark: false } });
+    expect(update).toHaveBeenLastCalledWith({ notifications: { chat: false, downloads: true, benchmark: true } });
     fireEvent.click(screen.getByRole("switch", { name: "Downloads" }));
-    expect(update).toHaveBeenLastCalledWith({ notifications: { chat: false, downloads: true, benchmark: false } });
+    expect(update).toHaveBeenLastCalledWith({ notifications: { chat: true, downloads: false, benchmark: true } });
     fireEvent.click(screen.getByRole("switch", { name: "Benchmarks" }));
-    expect(update).toHaveBeenLastCalledWith({ notifications: { chat: false, downloads: false, benchmark: true } });
+    expect(update).toHaveBeenLastCalledWith({ notifications: { chat: true, downloads: true, benchmark: false } });
   });
 
   it("is localized", async () => {

@@ -3,8 +3,8 @@
 In **Settings → Personalization → Instruction files to apply**, select the shared
 `~/.agents/AGENTS.md`, the AioLM-specific `~/.aiolm/AGENTS.md`, both, or neither.
 The choices are saved automatically and apply to the next new chat turn. Both
-start enabled on a new installation and when upgrading settings without these
-choices, preserving the previous behavior.
+start disabled on a new installation and when upgrading settings without these
+choices; select a file to apply it.
 
 Only selected instruction files are read for a new turn. When both are enabled,
 the shared file is applied first and the AioLM-specific file takes precedence
@@ -33,7 +33,7 @@ the file after it was loaded, saving fails and keeps the draft so the external
 edit is not overwritten.
 
 The source application choices are included in preference backups. Resetting all
-app preferences enables both sources again. Neither backup nor reset changes the
+app preferences disables both sources again. Neither backup nor reset changes the
 instruction files themselves. The browser preview can change application choices
 but cannot edit the computer's files; use the desktop app for file editing.
 

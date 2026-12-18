@@ -530,6 +530,8 @@ mod tests {
             let folder = home.join("project");
             std::fs::create_dir_all(&folder).unwrap();
             let store = access::AccessStore::open(home.clone());
+            // These tests start from ask mode; workspace mode is set where a test needs it.
+            store.set_new_project_mode(access::AccessMode::Ask).unwrap();
             let project = store.add_project(&folder).unwrap();
             store.start_in_project("t", &project.id).unwrap();
             let checkpoints = Box::leak(Box::new(checkpoints::Checkpoints::open(&home)));
