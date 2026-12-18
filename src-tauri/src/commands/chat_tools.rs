@@ -72,6 +72,33 @@ pub(crate) async fn chat_project_set_default_mode(
     blocking_task(move || store.set_project_default_mode(&project_id, mode)).await
 }
 
+/// The default mode a project added from now on starts with.
+#[tauri::command]
+pub(crate) async fn chat_new_project_mode() -> Result<AccessMode, AppError> {
+    let store = access::store()?;
+    blocking_task(move || Ok(store.new_project_mode())).await
+}
+
+/// Set the default mode projects added from now on start with; projects
+/// already added keep theirs. Raising it asks natively first; `full` is never
+/// a default.
+#[tauri::command]
+pub(crate) async fn chat_set_new_project_mode(mode: AccessMode) -> Result<AccessMode, AppError> {
+    let store = access::store()?;
+    if store.raises_new_project_mode(mode)? {
+        let approved = crate::native_confirm::confirm(
+            "Change chat tool access",
+            "Let projects you add from now on start their new conversations with work folder access?\n\nIn those conversations the model will write files and run commands in the project folder without asking. Commands can still change files outside the folder. Calls that name paths outside it will still ask.\n\nProjects you already added keep their own setting.",
+        )
+        .await
+        .map_err(AppError::unavailable)?;
+        if !approved {
+            return Err(AppError::denied("the access change was declined"));
+        }
+    }
+    blocking_task(move || store.set_new_project_mode(mode)).await
+}
+
 /// Let the project's conversations follow the folder's own `AGENTS.md` and
 /// `.agents/skills`, or stop. Turning it on asks natively first, because a
 /// folder's files can tell the model what to do.

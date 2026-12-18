@@ -44,6 +44,26 @@ export const launchAtLoginText = {
   },
 } as const;
 
+/** The approval mode projects added from now on hand their new chats. */
+export const newProjectModeText = {
+  en: {
+    label: "Approvals for new projects",
+    description: "Whether the model asks before it edits files or runs commands in chats of projects you add from now on. Projects you already added keep theirs; change them in the project's menu. Full access is only turned on per chat, under the message box.",
+  },
+  ko: {
+    label: "새 프로젝트의 파일 작업 승인",
+    description: "앞으로 추가하는 프로젝트의 채팅에서 모델이 파일을 고치거나 명령을 실행하기 전에 물어볼지 정합니다. 이미 추가한 프로젝트는 바뀌지 않으며 프로젝트 메뉴에서 따로 바꿀 수 있습니다. 전체 허용은 채팅마다 입력창 아래에서만 켤 수 있습니다.",
+  },
+  ja: {
+    label: "新しいプロジェクトのファイル操作の承認",
+    description: "これから追加するプロジェクトのチャットで、モデルがファイルを変更したりコマンドを実行したりする前に確認するかを決めます。追加済みのプロジェクトは変わらず、プロジェクトのメニューで個別に変更できます。フルアクセスはチャットごとに入力欄の下でのみオンにできます。",
+  },
+  zh: {
+    label: "新项目的文件操作审批",
+    description: "决定今后添加的项目中的聊天里，模型修改文件或运行命令前是否先询问。已添加的项目不受影响，可在项目菜单中单独更改。完全访问只能在每个聊天的输入框下方开启。",
+  },
+} as const;
+
 export const startApiOnLaunchText = {
   en: {
     label: "Start API server on app launch",
@@ -74,19 +94,19 @@ export const startApiOnLaunchText = {
  */
 export const resetText = {
   en: {
-    description: "Returns language, theme, display, chat, personalization choices, notifications, and \"Load model on app launch\" to their defaults. Engine profiles, the startup setup, conversations and their instructions, personal instruction files, and the login, API server, and tray settings are kept.",
+    description: "Returns language, theme, display, chat, personalization choices, notifications, and \"Load model on app launch\" to their defaults. Engine profiles, the startup setup, conversations and their instructions, personal instruction files, and the login, API server, tray, and new project approval settings are kept.",
     confirmTitle: "Reset app preferences?",
   },
   ko: {
-    description: "언어, 테마, 화면, 채팅, 개인화 선택, 알림과 '앱 시작 시 모델 로드'를 기본값으로 되돌립니다. 엔진 프로필, 시작 구성, 대화와 대화 지침, 개인화 지침 파일, 컴퓨터 시작·API 서버·트레이 설정은 유지합니다.",
+    description: "언어, 테마, 화면, 채팅, 개인화 선택, 알림과 '앱 시작 시 모델 로드'를 기본값으로 되돌립니다. 엔진 프로필, 시작 구성, 대화와 대화 지침, 개인화 지침 파일, 컴퓨터 시작·API 서버·트레이·새 프로젝트 승인 설정은 유지합니다.",
     confirmTitle: "앱 환경설정을 초기화할까요?",
   },
   ja: {
-    description: "言語、テーマ、画面、チャット、個人設定の選択、通知、「起動時にモデルを読み込む」を既定値に戻します。エンジンプロファイル、起動構成、会話と会話指示、個人設定の指示ファイル、自動起動・APIサーバー・トレイの設定は保持します。",
+    description: "言語、テーマ、画面、チャット、個人設定の選択、通知、「起動時にモデルを読み込む」を既定値に戻します。エンジンプロファイル、起動構成、会話と会話指示、個人設定の指示ファイル、自動起動・APIサーバー・トレイ・新しいプロジェクトの承認の設定は保持します。",
     confirmTitle: "アプリ環境設定をリセットしますか？",
   },
   zh: {
-    description: "将语言、主题、显示、聊天、个性化选择、通知和“应用启动时加载模型”恢复为默认值。引擎配置、启动配置、对话及对话指令、个性化指令文件，以及开机启动、API服务器和托盘设置均会保留。",
+    description: "将语言、主题、显示、聊天、个性化选择、通知和“应用启动时加载模型”恢复为默认值。引擎配置、启动配置、对话及对话指令、个性化指令文件，以及开机启动、API服务器、托盘和新项目审批设置均会保留。",
     confirmTitle: "重置应用偏好？",
   },
 } as const;

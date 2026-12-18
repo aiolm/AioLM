@@ -5,10 +5,10 @@
 //! picker; conversations started in it work there, as a coding agent opens a
 //! repository. The webview only names projects and conversations by id, so it
 //! can neither add a folder nor point a conversation at one by path. Raising
-//! the access mode asks natively first. Projects, each conversation's project
-//! and the `workspace` mode persist in `chat-tool-access.json`; `full` lasts
-//! until the app quits. Conversations themselves are saved with the chat
-//! history, never inside the folder.
+//! the access mode asks natively first. Projects, each conversation's project,
+//! the default mode new projects start with and the `workspace` mode persist
+//! in `chat-tool-access.json`; `full` lasts until the app quits. Conversations
+//! themselves are saved with the chat history, never inside the folder.
 use crate::error::AppError;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -53,6 +53,16 @@ pub(crate) enum Access {
     Execute,
 }
 
+/// A mode a project may hand its new conversations: anything but `full`.
+fn project_default(mode: AccessMode) -> Result<AccessMode, AppError> {
+    if mode == AccessMode::Full {
+        return Err(AppError::validation(
+            "full access cannot be a project default",
+        ));
+    }
+    Ok(mode)
+}
+
 /// Whether a call needs the user's approval before it runs.
 pub(crate) fn needs_approval(mode: AccessMode, access: Access, inside: bool) -> bool {
     match (mode, inside) {
@@ -92,11 +102,15 @@ struct StoredProject {
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct StoredAccess {
     #[serde(default)]
     threads: HashMap<String, StoredThread>,
     #[serde(default)]
     projects: Vec<StoredProject>,
+    /// The default mode a project added from now on starts with; never `full`.
+    #[serde(default)]
+    new_project_mode: AccessMode,
 }
 
 /// A project as the sidebar lists it.
@@ -200,6 +214,9 @@ impl AccessStore {
                     .projects
                     .retain(|project| valid_thread_id(&project.id) && project.path.is_absolute());
                 stored.projects.truncate(MAX_PROJECTS);
+                if stored.new_project_mode == AccessMode::Full {
+                    stored.new_project_mode = AccessMode::Ask;
+                }
                 for project in &mut stored.projects {
                     if project.default_mode == AccessMode::Full {
                         project.default_mode = AccessMode::Ask;
@@ -295,7 +312,7 @@ impl AccessStore {
             name: folder_name(&canonical),
             path: canonical,
             added: now_secs(),
-            default_mode: AccessMode::Ask,
+            default_mode: state.new_project_mode,
             instructions: false,
         };
         let info = project_info(&project);
@@ -363,15 +380,32 @@ impl AccessStore {
         id: &str,
         mode: AccessMode,
     ) -> Result<ProjectInfo, AppError> {
-        if mode == AccessMode::Full {
-            return Err(AppError::validation(
-                "full access cannot be a project default",
-            ));
-        }
+        let mode = project_default(mode)?;
         self.with_project(id, |project| {
             project.default_mode = mode;
             Ok(())
         })
+    }
+
+    /// The default mode a project added from now on starts with.
+    pub(crate) fn new_project_mode(&self) -> AccessMode {
+        self.lock().new_project_mode
+    }
+
+    /// Whether `mode` raises the default for new projects; `full` is refused.
+    pub(crate) fn raises_new_project_mode(&self, mode: AccessMode) -> Result<bool, AppError> {
+        Ok(project_default(mode)?.rank() > self.new_project_mode().rank())
+    }
+
+    /// Set the default mode projects added from now on start with; projects
+    /// already added keep theirs. Raising it is the caller's to confirm
+    /// natively first.
+    pub(crate) fn set_new_project_mode(&self, mode: AccessMode) -> Result<AccessMode, AppError> {
+        let mode = project_default(mode)?;
+        let mut state = self.lock();
+        state.new_project_mode = mode;
+        self.save(&state)?;
+        Ok(mode)
     }
 
     pub(crate) fn project_instructions(&self, id: &str) -> Result<bool, AppError> {
@@ -790,6 +824,36 @@ mod tests {
     }
 
     #[test]
+    fn a_project_added_later_takes_the_new_project_default_and_earlier_ones_keep_theirs() {
+        let home = home();
+        let store = AccessStore::open(home.clone());
+        let earlier = store.add_project(&folder(&home, "earlier")).unwrap();
+        assert_eq!(store.new_project_mode(), AccessMode::Ask);
+        assert!(store.raises_new_project_mode(AccessMode::Full).is_err());
+        assert!(store.set_new_project_mode(AccessMode::Full).is_err());
+        assert!(store
+            .raises_new_project_mode(AccessMode::Workspace)
+            .unwrap());
+
+        store.set_new_project_mode(AccessMode::Workspace).unwrap();
+        assert!(!store.raises_new_project_mode(AccessMode::Ask).unwrap());
+        let later = store.add_project(&folder(&home, "later")).unwrap();
+        assert_eq!(later.default_mode, AccessMode::Workspace);
+        assert_eq!(
+            store.project_default_mode(&earlier.id).unwrap(),
+            AccessMode::Ask
+        );
+        assert_eq!(
+            store.start_in_project("a", &later.id).unwrap().mode,
+            AccessMode::Workspace
+        );
+
+        let reopened = AccessStore::open(home.clone());
+        assert_eq!(reopened.new_project_mode(), AccessMode::Workspace);
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
     fn renaming_changes_only_the_name_shown() {
         let home = home();
         let store = AccessStore::open(home.clone());
@@ -901,11 +965,12 @@ mod tests {
         let home = home();
         std::fs::write(
             home.join(ACCESS_FILE),
-            br#"{"threads":{"t":{"mode":"full","project":"missing"},"bad id":{"mode":"workspace"}},"projects":[{"id":"p","path":"relative","name":"x"}]}"#,
+            br#"{"threads":{"t":{"mode":"full","project":"missing"},"bad id":{"mode":"workspace"}},"projects":[{"id":"p","path":"relative","name":"x"}],"newProjectMode":"full"}"#,
         )
         .unwrap();
         let store = AccessStore::open(home.clone());
         assert_eq!(store.mode("t").unwrap(), AccessMode::Ask);
+        assert_eq!(store.new_project_mode(), AccessMode::Ask);
         assert!(store.workspace("t").unwrap().is_none());
         assert!(
             store.projects().is_empty(),

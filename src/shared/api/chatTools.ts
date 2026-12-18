@@ -65,6 +65,11 @@ export const chatProjectRename = (projectId: string, name: string) => invoke<Cha
 /** Raising the default asks natively first and rejects as `denied` when declined. */
 export const chatProjectSetDefaultMode = (projectId: string, mode: ChatToolAccessMode) =>
   invoke<ChatProject>("chat_project_set_default_mode", { projectId, mode });
+/** The mode a project added from now on gives its new conversations; never `full`. */
+export const chatNewProjectMode = () => invoke<ChatToolAccessMode>("chat_new_project_mode");
+/** Projects already added keep theirs. Raising it asks natively first and rejects as `denied` when declined. */
+export const chatSetNewProjectMode = (mode: ChatToolAccessMode) =>
+  invoke<ChatToolAccessMode>("chat_set_new_project_mode", { mode });
 /**
  * Lets the project's conversations follow the folder's AGENTS.md (or CLAUDE.md)
  * and `.agents/skills`. Turning it on asks natively first and rejects as

@@ -29,7 +29,10 @@ import PersonalizationSettings, { usePersonalizationEditor } from "./components/
 import { personalizationText } from "@/shared/i18n/copy/personalizationCopy";
 import { useFlashMessage } from "@/shared/hooks/useFlashMessage";
 import { useInitialSurfaceReady } from "@/shared/components/feedback/InitialSurface";
-import { autoStartTargetText, closeToTrayText, launchAtLoginText, resetText, startApiOnLaunchText } from "./copy/settingsCopy";
+import { chatNewProjectMode, chatSetNewProjectMode, type ChatToolAccessMode } from "@/shared/api/chatTools";
+import { isIpcErrorKind } from "@/shared/api/ipcError";
+import { chatToolCopy, fillToolCopy } from "@/features/chat/copy/chatToolCopy";
+import { autoStartTargetText, closeToTrayText, launchAtLoginText, newProjectModeText, resetText, startApiOnLaunchText } from "./copy/settingsCopy";
 
 export type SettingsSection = "general" | "appearance" | "chat" | "personalization" | "notifications" | "startup" | "advanced";
 export type SettingsNavigationRequest = { section: SettingsSection; focusId?: string; revision: number };
@@ -107,6 +110,45 @@ function LaunchAtLoginRow({ onSaved }: { onSaved: () => void }) {
   return <Row id="settings-launch-at-login" label={copy.label} description={copy.description}>
     <div className="settings-control-stack">
       <Switch id="settings-launch-at-login" {...settingAria("settings-launch-at-login")} checked={enabled === true} disabled={enabled === null || saving} onChange={(value) => { void save(value); }} />
+      {error && <FeedbackBanner tone="error">{normalizeDisplayText(error)}</FeedbackBanner>}
+    </div>
+  </Row>;
+}
+
+/**
+ * The approval mode projects added from now on give their new chats. It is
+ * kept natively with the projects, so raising it asks natively first; full
+ * access is never a default.
+ */
+function NewProjectModeRow({ onSaved }: { onSaved: () => void }) {
+  const { locale } = useI18n();
+  const copy = newProjectModeText[locale];
+  const toolCopy = chatToolCopy[locale];
+  const [mode, setMode] = useState<ChatToolAccessMode | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let current = true;
+    chatNewProjectMode().then(value => { if (current) setMode(value); }, (reason: unknown) => {
+      if (current) setError(reason instanceof Error ? reason.message : String(reason));
+    });
+    return () => { current = false; };
+  }, []);
+  const save = async (next: ChatToolAccessMode) => {
+    setSaving(true); setError(null);
+    try {
+      setMode(await chatSetNewProjectMode(next));
+      onSaved();
+    } catch (reason) {
+      setError(isIpcErrorKind(reason, "denied") ? toolCopy.modeDeclined
+        : fillToolCopy(toolCopy.folderFailed, { error: reason instanceof Error ? reason.message : String(reason) }));
+    } finally { setSaving(false); }
+  };
+  return <Row id="settings-new-project-mode" label={copy.label} description={copy.description}>
+    <div className="settings-control-stack">
+      <CustomSelect<ChatToolAccessMode> id="settings-new-project-mode" {...settingAria("settings-new-project-mode")} value={mode ?? "ask"} disabled={mode === null || saving}
+        options={[{ value: "ask", label: toolCopy.modes.ask }, { value: "workspace", label: toolCopy.modes.workspace }]}
+        onChange={(next) => { if (next !== mode) void save(next); }} triggerClassName="settings-select" />
       {error && <FeedbackBanner tone="error">{normalizeDisplayText(error)}</FeedbackBanner>}
     </div>
   </Row>;
@@ -483,6 +525,7 @@ export default function SettingsPanel({ preferences, update, reset, store, updat
           {!normalizedQuery && <figure className="settings-preview" aria-label={prefCopy.lineSpacingPreview}>
             <p style={{ lineHeight: chatLineHeights[preferences.chat.lineSpacing].prose }}>{prefCopy.lineSpacingPreviewText}</p>
           </figure>}
+          {isNativeRuntimeAvailable() && <NewProjectModeRow onSaved={() => showSaved("saved")} />}
         </Group>}
         {(normalizedQuery || section === "personalization") && <Group id="personalization" title={personalizationCopy.title}>
           <PersonalizationSettings editor={personalization} query={normalizedQuery} instructionSources={preferences.personalization.instructionSources}

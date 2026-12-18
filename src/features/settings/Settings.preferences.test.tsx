@@ -1,11 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { I18nProvider } from "@/shared/i18n/i18n";
 import { defaultPreferences, type AppPreferences } from "@/shared/config/preferences";
 import * as notifications from "@/shared/lib/notifications";
+import * as chatTools from "@/shared/api/chatTools";
+import { IpcError } from "@/shared/api/ipcError";
 import SettingsPanel from "./Settings";
 
 vi.mock("@/shared/api/index", () => ({ isNativeRuntimeAvailable: () => true }));
+vi.mock("@/shared/api/chatTools", () => ({
+  chatNewProjectMode: vi.fn(async () => "ask"),
+  chatSetNewProjectMode: vi.fn(),
+}));
 vi.mock("@/shared/lib/notifications", () => ({
   getNotificationPermission: vi.fn(),
   requestNotificationPermission: vi.fn(),
@@ -31,7 +37,7 @@ describe("resetting preferences", () => {
     const dialog = screen.getByRole('dialog', { name: 'Reset app preferences?' });
     expect(within(dialog).queryByRole('radio')).not.toBeInTheDocument();
     // Settings held by the backend or the operating system are named as kept.
-    expect(dialog).toHaveTextContent(/the login, API server, and tray settings are kept/);
+    expect(dialog).toHaveTextContent(/the login, API server, tray, and new project approval settings are kept/);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(reset).not.toHaveBeenCalled();
 
@@ -93,6 +99,31 @@ describe("typography preferences", () => {
     expect(screen.getByRole("combobox", { name: "While a reply is running" })).toHaveTextContent("Queue the message");
     choose("While a reply is running", "Stop the reply and send now");
     expect(update).toHaveBeenLastCalledWith({ chat: { ...defaultPreferences().chat, busySubmit: "steer" } });
+  });
+
+  it("keeps the new-project approval default when the native prompt is declined and saves it once allowed", async () => {
+    vi.mocked(chatTools.chatSetNewProjectMode)
+      .mockRejectedValueOnce(new IpcError("denied", "the access change was declined"))
+      .mockResolvedValueOnce("workspace");
+    const update = mount();
+    fireEvent.click(screen.getByRole("tab", { name: "Chat" }));
+    const select = screen.getByRole("combobox", { name: "Approvals for new projects" });
+    await waitFor(() => expect(select).toBeEnabled());
+    expect(select).toHaveTextContent("Ask");
+    fireEvent.click(select);
+    // Full access stays a per-chat choice.
+    expect(screen.queryByRole("option", { name: /Full access/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("option", { name: "Work folder" }));
+    expect(await screen.findByText("The access change was declined.")).toBeInTheDocument();
+    expect(select).toHaveTextContent("Ask");
+
+    choose("Approvals for new projects", "Work folder");
+    await waitFor(() => expect(select).toHaveTextContent("Work folder"));
+    expect(chatTools.chatSetNewProjectMode).toHaveBeenLastCalledWith("workspace");
+    expect(screen.queryByText("The access change was declined.")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Saved");
+    // The default lives natively, not in the app preferences.
+    expect(update).not.toHaveBeenCalled();
   });
 
   it("leaves streaming and message spacing out of the chat settings", () => {
