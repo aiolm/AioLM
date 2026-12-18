@@ -229,7 +229,7 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     resultTooLarge: '도구 결과({tokens} 토큰)가 컨텍스트 예산({budget} 토큰)을 넘습니다.',
     accessLabel: '파일 작업 승인',
     accessHint: '이 채팅에서 모델이 파일을 고치거나 명령을 실행하기 전에 물어볼지 정합니다',
-    modes: { ask: '매번 묻기', workspace: '작업 폴더 자동', full: '전체 허용' },
+    modes: { ask: '매번 묻기', workspace: '작업 폴더 내 허용', full: '전체 허용(위험)' },
     modeHints: {
       ask: '작업 폴더 안 읽기는 바로 실행하고, 쓰기·명령·폴더 밖 접근은 먼저 묻습니다.',
       workspace: '작업 폴더 안에서는 모두 바로 실행하고, 폴더 밖 접근은 먼저 묻습니다.',
