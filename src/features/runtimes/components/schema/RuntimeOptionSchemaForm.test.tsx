@@ -53,7 +53,7 @@ beforeEach(() => {
 });
 
 describe('generic runtime option renderer', () => {
-  it('locks request values and spellings but allows explicit clearing unless globally busy', () => {
+  it('locks request values but allows explicit clearing unless globally busy', () => {
     const current = schema([
       textOption('launch'),
       textOption('request', { target: 'request', spellings: [{ flag: '--request' }, { flag: '--request-alias' }] }),
@@ -63,8 +63,9 @@ describe('generic runtime option renderer', () => {
     const view = (disabled: boolean) => <I18nProvider initialLocale="en"><RuntimeOptionSchemaForm compact schema={current}
       values={values} scope={[]} disabled={disabled} onChange={onChange} readOnlyForOption={option => option.target === 'request'} /></I18nProvider>;
     const rendered = render(view(false));
-    expect(screen.getByRole('textbox', { name: /^--request/ })).toBeDisabled();
-    expect(screen.getByRole('combobox', { name: '--request Spelling' })).toBeDisabled();
+    // Aliases name one option: listed together, never offered as a choice.
+    expect(screen.getByRole('textbox', { name: '--request, --request-alias' })).toBeDisabled();
+    expect(screen.queryByRole('combobox', { name: /^--request/ })).not.toBeInTheDocument();
     expect(screen.getByLabelText(/^--launch/)).toBeEnabled();
     fireEvent.click(screen.getByRole('button', { name: runtimeOptionsCopy.en.useDefault }));
     expect(onChange).toHaveBeenLastCalledWith({ launch: 'keep' });
@@ -470,13 +471,10 @@ describe('editing keeps every saved occurrence, alias and explicit value', () =>
     expect(onChange).toHaveBeenLastCalledWith({ pair: { spelling: '-P', occurrences: [['x', 'y']] } });
   });
 
-  it('keeps an explicit empty string distinct from the runtime default', () => {
+  it('keeps an imported explicit empty string distinct from the runtime default', () => {
     const onChange = vi.fn();
     const label = textOption('label');
-    const view = render(<I18nProvider initialLocale="en"><RuntimeOptionSchemaForm schema={schema([label])} values={{}} scope={[]} onChange={onChange} /></I18nProvider>);
-    fireEvent.click(screen.getByRole('button', { name: 'Pass an empty value' }));
-    expect(onChange).toHaveBeenLastCalledWith({ label: '' });
-    view.rerender(<I18nProvider initialLocale="en"><RuntimeOptionSchemaForm schema={schema([label])} values={{ label: '' }} scope={[]} onChange={onChange} /></I18nProvider>);
+    render(<I18nProvider initialLocale="en"><RuntimeOptionSchemaForm schema={schema([label])} values={{ label: '' }} scope={[]} onChange={onChange} /></I18nProvider>);
     expect(screen.getByText('An explicit empty string is passed.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Use runtime default' }));
     expect(onChange).toHaveBeenLastCalledWith({});
@@ -549,17 +547,6 @@ describe('saved command-line order and confirmed syntax in the form', () => {
     '@option_order': { version: 1, occurrences: [{ key: 'alpha' }, { key: 'beta' }, { key: 'alpha', spelling: '-a' }] },
   };
 
-  it('gives one occurrence of a saved order its own alias without reorder buttons', () => {
-    const onChange = vi.fn();
-    render(<I18nProvider initialLocale="en"><RuntimeOptionSchemaForm schema={schema([alpha(), textOption('beta')])} values={ordered} scope={[]} onChange={onChange} /></I18nProvider>);
-    expect(screen.queryByRole('button', { name: /^Move (up|down)/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('combobox', { name: '--alpha Occurrence 2 Spelling' })).toHaveTextContent('-a');
-    fireEvent.click(screen.getByRole('combobox', { name: '--alpha Occurrence 2 Spelling' }));
-    fireEvent.click(screen.getByRole('option', { name: '--alpha' }));
-    expect(onChange).toHaveBeenLastCalledWith({ alpha: { spelling: null, occurrences: [['1'], ['3']] }, beta: '2',
-      '@option_order': { version: 1, occurrences: [{ key: 'alpha' }, { key: 'beta' }, { key: 'alpha' }] } });
-  });
-
   it('keeps distinct occurrence aliases when editing only one saved value', () => {
     const pair = textOption('pair', {
       spellings: [{ flag: '--pair' }, { flag: '-P' }],
@@ -579,8 +566,6 @@ describe('saved command-line order and confirmed syntax in the form', () => {
     }
 
     render(<I18nProvider initialLocale="en"><ControlledForm /></I18nProvider>);
-    expect(screen.getByRole('combobox', { name: '--pair Occurrence 1 Spelling' })).toHaveTextContent('-P');
-    expect(screen.getByRole('combobox', { name: '--pair Occurrence 2 Spelling' })).toHaveTextContent('--pair');
 
     fireEvent.change(screen.getByLabelText('--pair Occurrence 2 Value 1'), { target: { value: 'edited' } });
 
@@ -589,8 +574,6 @@ describe('saved command-line order and confirmed syntax in the form', () => {
       token: 'middle',
       '@option_order': { version: 1, occurrences: [{ key: 'pair', spelling: '-P' }, { key: 'token' }, { key: 'pair' }] },
     });
-    expect(screen.getByRole('combobox', { name: '--pair Occurrence 1 Spelling' })).toHaveTextContent('-P');
-    expect(screen.getByRole('combobox', { name: '--pair Occurrence 2 Spelling' })).toHaveTextContent('--pair');
     expect(screen.getByLabelText('--pair Occurrence 1 Value 1')).toHaveValue('first');
     expect(screen.getByLabelText('--pair Occurrence 2 Value 1')).toHaveValue('edited');
   });

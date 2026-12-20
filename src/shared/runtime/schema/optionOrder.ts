@@ -236,19 +236,6 @@ export function editOption(schema: OptionSchema, values: Record<string, unknown>
   return writePlan(schema, values, result);
 }
 
-/** Give one occurrence its own alias, creating an order record when the
- * grouped values cannot express it. */
-export function setOccurrenceSpelling(schema: OptionSchema, values: Record<string, unknown>, key: string, row: number, spelling: string): Record<string, unknown> {
-  const state = readOrder(values);
-  if (!state.ok) return values;
-  const plan = expandPlan(schema, values, state.order);
-  let seen = 0;
-  return writePlan(schema, values, plan.map(item => {
-    if (item.key !== key) return item;
-    return seen++ === row ? { ...item, spelling } : item;
-  }));
-}
-
 /** The native integer can exceed the exact range of the editor's numbers. */
 export class ImportedIntegerPrecisionError extends Error {
   constructor() { super(runtimeOptionsCopy.en.importIntegerPrecision); }

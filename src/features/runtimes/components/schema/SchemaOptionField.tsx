@@ -25,15 +25,12 @@ export interface SchemaOptionFieldProps {
   /** `origins[i]` is the saved occurrence a new row came from (null: new). */
   onStore: (next: unknown, origins?: Array<number | null>) => void;
   onInvalid?: (key: string, invalid: boolean) => void;
-  /** Each saved occurrence's own alias, when a saved order records it. */
-  rowSpellings?: Array<string | null>;
-  onRowSpelling?: (row: number, flag: string) => void;
   /** Offered for reviewed help options whose help left syntax unknown. */
   onConfirmSyntax?: (syntax: ConfirmedSyntax) => void;
 }
 
 /** One schema option: the same editor for catalog, manifest and help options. */
-export const SchemaOptionField = memo(function SchemaOptionField({ option, stored, disabled, readOnly = false, applicable = true, inheritLabel, hint, validationDescription, onStore, onInvalid, rowSpellings, onRowSpelling, onConfirmSyntax }: SchemaOptionFieldProps) {
+export const SchemaOptionField = memo(function SchemaOptionField({ option, stored, disabled, readOnly = false, applicable = true, inheritLabel, hint, validationDescription, onStore, onInvalid, onConfirmSyntax }: SchemaOptionFieldProps) {
   const { locale } = useI18n();
   const copy = runtimeOptionsCopy[locale];
   const id = useId();
@@ -60,7 +57,6 @@ export const SchemaOptionField = memo(function SchemaOptionField({ option, store
   const repeatable = supported(option.repeatable) === true;
   const locked = disabled || readOnly || !applicable || !!option.managed;
   const spellings = option.spellings.filter(spelling => spelling.polarity === undefined || spelling.polarity === null);
-  const [firstSpelling] = spellings;
   const invalidCells = useRef(new Set<string>());
   const report = (cell: string, invalid: boolean) => {
     if (invalid) invalidCells.current.add(cell); else invalidCells.current.delete(cell);
@@ -80,7 +76,9 @@ export const SchemaOptionField = memo(function SchemaOptionField({ option, store
   if (supported(option.restart_required) === true) facts.push({ text: copy.restartRequired, warn: true });
   if (supported(option.sensitive) === true) facts.push({ text: copy.secretValue, warn: true });
   if (option.arity.certainty === 'unknown' && option.target === 'launch') facts.push({ text: copy.unconfirmedArity, warn: true });
-  const header = <code id={`${id}-name`} className="schema-option__name">{name}</code>;
+  // Aliases are one option and launch the same way, so they are listed
+  // together instead of offered as a choice; an imported alias stays saved.
+  const header = <code id={`${id}-name`} className="schema-option__name">{spellings.length > 1 ? spellings.map(spelling => spelling.flag).join(', ') : name}</code>;
   const metadata = facts.length > 0 ? (
     <ul className="schema-option__facts-list">
       {facts.map((fact, index) => (
@@ -113,15 +111,6 @@ export const SchemaOptionField = memo(function SchemaOptionField({ option, store
       </div>
     );
   }
-  const aliasSelect = firstSpelling && spellings.length > 1 && (
-    <CustomSelect
-      ariaLabel={`${name} ${copy.spelling}`}
-      value={current?.spelling ?? firstSpelling.flag}
-      disabled={locked || !current}
-      options={spellings.map(spelling => ({ value: spelling.flag, label: spelling.flag }))}
-      onChange={flag => current && store(current.rows, flag === firstSpelling.flag ? null : flag)}
-    />
-  );
   if (isSwitch(option)) {
     // False is offered only when the runtime documents how to say it: a
     // negative spelling, or a sourced false default that omission expresses.
@@ -179,10 +168,6 @@ export const SchemaOptionField = memo(function SchemaOptionField({ option, store
               onValue={next => onStore(next === undefined ? undefined : writeStored([[next]], current?.spelling ?? null))}
               onInvalid={invalid => report('single', invalid)} />
           )}
-          {!explicitEmpty && value === undefined && textual(option) && !supported(option.choices) && (
-            <button type="button" className="app-button app-button--secondary" disabled={locked} onClick={() => onStore('')}>{copy.useEmpty}</button>
-          )}
-          {aliasSelect}
         </div>
       </div>
     );
@@ -216,16 +201,6 @@ export const SchemaOptionField = memo(function SchemaOptionField({ option, store
             <button type="button" className="app-button app-button--secondary" disabled={locked}
               onClick={() => store(rows.map((r, i) => (i === rowIndex ? [...r, ''] : r)))}>{copy.addValue}</button>
           )}
-          {onRowSpelling && firstSpelling && spellings.length > 1 && (
-            <CustomSelect
-              ariaLabel={`${name} ${copy.occurrence} ${rowIndex + 1} ${copy.spelling}`}
-              // A null order spelling means this option's default, not the shared alias.
-              value={(rowSpellings?.[rowIndex] === null ? firstSpelling.flag : rowSpellings?.[rowIndex]) ?? current?.spelling ?? firstSpelling.flag}
-              disabled={locked}
-              options={spellings.map(spelling => ({ value: spelling.flag, label: spelling.flag }))}
-              onChange={flag => onRowSpelling(rowIndex, flag)}
-            />
-          )}
           <button type="button" className="app-button app-button--secondary" disabled={locked}
             onClick={() => store(rows.filter((_, i) => i !== rowIndex), undefined, rows.flatMap((_, i) => (i === rowIndex ? [] : [i])))}>{copy.removeOccurrence}</button>
         </div>
@@ -237,7 +212,6 @@ export const SchemaOptionField = memo(function SchemaOptionField({ option, store
       {!readOnly && rows.length > 0 && (
         <button type="button" className="app-button app-button--secondary" disabled={locked} onClick={() => { invalidCells.current.clear(); onInvalid?.(`schema:${option.key}`, false); onStore(undefined); }}>{copy.useDefault}</button>
       )}
-      {aliasSelect}
       {help}
     </fieldset>
   );

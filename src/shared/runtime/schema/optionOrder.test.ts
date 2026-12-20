@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { OptionSchema, OptionSchemaDefinition } from '../../api/runtimeHelp';
 import { defined } from '@/testing/assertDefined';
-import { applyPlan, editOption, expandPlan, ORDER_KEY, readOrder, setOccurrenceSpelling } from './optionOrder';
+import { applyPlan, editOption, expandPlan, ORDER_KEY, readOrder } from './optionOrder';
 
 const unknown = { value: null, certainty: 'unknown' as const };
 const known = <T,>(value: T) => ({ value, certainty: 'verified' as const, source: { kind: 'adapter', id: 't', revision: 'r' } });
@@ -82,12 +82,16 @@ describe('saved command-line order', () => {
     ] });
     expect(keys(values)).toEqual(['alpha=three', 'beta=2', 'beta=4']);
     expect(values[ORDER_KEY]).toBeUndefined();
-    // One occurrence's own alias needs a record; the shared alias does not.
-    values = setOccurrenceSpelling(schema, values, 'alpha', 0, '-a');
+    // A shared alias needs no record; one occurrence's own alias does.
+    values = editOption(schema, values, 'alpha', { spelling: '-a', occurrences: [['three']] });
     expect(values.alpha).toEqual({ spelling: '-a', occurrences: [['three']] });
     expect(values[ORDER_KEY]).toBeUndefined();
-    values = editOption(schema, values, 'alpha', { spelling: '-a', occurrences: [['three'], ['five']] });
-    values = setOccurrenceSpelling(schema, values, 'alpha', 1, '--alpha');
+    values = applyPlan(schema, values, { plan: [
+      { key: 'alpha', spelling: '-a', values: ['three'] },
+      { key: 'alpha', spelling: '--alpha', values: ['five'] },
+      { key: 'beta', spelling: null, values: ['2'] },
+      { key: 'beta', spelling: null, values: ['4'] },
+    ] });
     expect(keys(values)).toEqual(['-a=three', 'alpha=five', 'beta=2', 'beta=4']);
     expect(values[ORDER_KEY]).toEqual({ version: 1, occurrences: [{ key: 'alpha', spelling: '-a' }, { key: 'alpha' }, { key: 'beta' }, { key: 'beta' }] });
     // Clearing an option drops its positions.
@@ -139,7 +143,6 @@ describe('saved command-line order', () => {
       // operations leave the values alone and imports are refused.
       expect(editOption(schema, values, 'beta', '5')[ORDER_KEY]).toBe(record);
       expect(editOption(schema, values, 'alpha', undefined)[ORDER_KEY]).toBe(record);
-      expect(setOccurrenceSpelling(schema, values, 'alpha', 0, '-a')).toBe(values);
       expect(() => applyPlan(schema, values, { plan: [] })).toThrow('review');
     }
   });
@@ -261,9 +264,6 @@ describe('expanded saved occurrences', () => {
       { key: 'gone', spelling: '--gone', values: [{ literal: true }] },
       { key: 'alpha', spelling: null, values: ['A3'] },
     ]);
-    // This is the form's rowSpellings projection, including every empty row.
-    expect(plan.filter(item => item.key === 'alpha').map(item => item.spelling ?? null))
-      .toEqual(['-a', '--alpha', null]);
     expect(new Set(plan.map(item => item.values)).size).toBe(plan.length);
     expect(values).toEqual(before);
   });

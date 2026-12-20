@@ -1,7 +1,7 @@
 import { useId, useMemo } from 'react';
 import { useI18n } from '@/shared/i18n/i18n';
 import { runtimeOptionsCopy } from '@/shared/i18n/copy/runtimeOptionsCopy';
-import { editOption, expandPlan, ORDER_KEY, readOrder } from '@/shared/runtime/schema/optionOrder';
+import { editOption, ORDER_KEY } from '@/shared/runtime/schema/optionOrder';
 import type { RuntimeOptionSchemaFormProps } from '../components/schema/RuntimeOptionSchemaForm';
 import { useOptionArgvPreview } from './useOptionArgvPreview';
 import { useOptionCommandImport } from './useOptionCommandImport';
@@ -20,17 +20,6 @@ export function useRuntimeOptionSchemaForm(props: RuntimeOptionSchemaFormProps) 
   // Field edits keep a saved order record consistent: occurrence positions
   // and per-occurrence aliases follow the edited rows.
   const update = (key: string, next: unknown, origins?: Array<number | null>) => onChange(editOption(schema, values, key, next, origins));
-  const order = useMemo(() => readOrder(values), [values]);
-  const rowSpellings = useMemo(() => {
-    const byKey = new Map<string, Array<string | null>>();
-    if (!order.ok || !order.order) return byKey;
-    for (const item of expandPlan(schema, values, order.order)) {
-      const spellings = byKey.get(item.key);
-      if (spellings) spellings.push(item.spelling ?? null);
-      else byKey.set(item.key, [item.spelling ?? null]);
-    }
-    return byKey;
-  }, [order, schema, values]);
   const unknownKeys = useMemo(() => Object.keys(values).filter(key => key !== ORDER_KEY && !schemaKeys.has(key)), [schemaKeys, values]);
 
   const issueDescriptions = useMemo(() => {
@@ -44,6 +33,6 @@ export function useRuntimeOptionSchemaForm(props: RuntimeOptionSchemaFormProps) 
     disabled, compact, showAll, showNoMatch,
     ...pagination,
     copy, formId, issues, error, masked, commandImport,
-    order, rowSpellings, unknownKeys, issueDescriptions, update,
+    unknownKeys, issueDescriptions, update,
   };
 }

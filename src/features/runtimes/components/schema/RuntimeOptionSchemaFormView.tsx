@@ -10,7 +10,6 @@ import { useI18n } from '@/shared/i18n/i18n';
 import { optionRelevanceCopy } from '@/shared/i18n/copy/optionRelevanceCopy';
 import { SchemaOptionField } from './SchemaOptionField';
 import { needsWideCard } from './SchemaOptionValueInput';
-import { setOccurrenceSpelling } from '@/shared/runtime/schema/optionOrder';
 import type { useRuntimeOptionSchemaForm } from '../../hooks/useRuntimeOptionSchemaForm';
 
 type Controller = ReturnType<typeof useRuntimeOptionSchemaForm>;
@@ -26,10 +25,10 @@ const deferredStyle: CSSProperties = { contentVisibility: 'auto', containIntrins
 export function RuntimeOptionSchemaFormView({ controller }: { controller: Controller }) {
   const { locale } = useI18n();
   const relevanceCopy = optionRelevanceCopy[locale];
-  const { schema, values, scope, disabled, onChange, compact, showAll, showNoMatch,
+  const { values, scope, disabled, onChange, compact, showAll, showNoMatch,
     inactive, readOnlyForOption, inheritLabel, hint, onInvalid, onConfirmSyntax, confirmSyntaxFor,
     copy, formId, search, group, groups, limit, visible, showInactive, inactiveCount, changeSearch, changeGroup, toggleShowInactive, showMore,
-    issues, error, masked, order, rowSpellings, unknownKeys, issueDescriptions, update } = controller;
+    issues, error, masked, unknownKeys, issueDescriptions, update } = controller;
 
   const optionHint = (option: OptionSchemaDefinition) => {
     const primary = hint?.(option);
@@ -47,8 +46,6 @@ export function RuntimeOptionSchemaFormView({ controller }: { controller: Contro
     <div key={option.key} className={needsWideCard(option) ? 'schema-option-grid__wide' : undefined} style={index >= DEFERRED_FROM ? deferredStyle : undefined}>
       <SchemaOptionField option={option} stored={values[option.key]} disabled={disabled} readOnly={readOnlyForOption?.(option)} applicable={isApplicable(option, scope)}
         inheritLabel={inheritLabel?.(option)} hint={optionHint(option)} validationDescription={issueDescriptions.get(option.key)} onStore={(next, origins) => update(option.key, next, origins)} onInvalid={onInvalid}
-        rowSpellings={rowSpellings.get(option.key)}
-        onRowSpelling={order.ok ? (row, flag) => onChange(setOccurrenceSpelling(schema, values, option.key, row, flag)) : undefined}
         onConfirmSyntax={onConfirmSyntax && (!confirmSyntaxFor || confirmSyntaxFor(option)) ? syntax => onConfirmSyntax(option, syntax) : undefined} />
     </div>
   ));
