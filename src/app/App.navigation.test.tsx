@@ -283,7 +283,7 @@ describe("Workspace navigation", () => {
     expect(store.updateConfig).not.toHaveBeenCalled();
   });
 
-  it('names the default execution controls and opens runtime settings within that group', async () => {
+  it('names the default execution controls and opens model settings at the options step within that group', async () => {
     store = createTestStore({ active_model: 'models/next.gguf' });
     store.status = { state: 'running', model: 'models/loaded.gguf' };
     mount();
@@ -296,7 +296,7 @@ describe("Workspace navigation", () => {
     expect(runtimeButton).toHaveTextContent('llama.cpp · cpu · b123');
     fireEvent.click(runtimeButton);
     const settings = await screen.findByRole('dialog', { name: 'Model settings editor' });
-    expect(settings).toHaveTextContent('runtime');
+    expect(settings).toHaveTextContent('tuning');
     expect(store.start).not.toHaveBeenCalled();
     expect(store.updateConfig).not.toHaveBeenCalled();
   });
@@ -689,7 +689,7 @@ describe("Workspace navigation", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Model settings" }));
     const editor = await screen.findByRole("dialog", { name: "Model settings editor" });
-    expect(editor).toHaveTextContent("runtime");
+    expect(editor).toHaveTextContent("tuning");
     expect(screen.getByLabelText("Editor model")).toHaveValue("models/coder.gguf");
     fireEvent.click(screen.getByRole("button", { name: "Close editor" }));
 

@@ -442,7 +442,9 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
     : Boolean(store.cfg) && !isStoppingOrBusy);
   const headerCopy = headerSessionsCopy[locale];
   // A live named session that was never saved is described from its summary, as the model library does.
-  const openHeaderSessionSettings = (session: HeaderSession, section: "model" | "runtime") => {
+  // The header Model settings button opens the shown session at its options;
+  // the editor still falls back to runtime selection when no runtime is set.
+  const openHeaderSessionSettings = (session: HeaderSession, section: "model" | "tuning") => {
     if (session.isDefault) { modelSettings.open({ target: { kind: "default" }, section }); return; }
     const cfg = store.getConfig();
     const definition = session.definition ?? (cfg && session.summary ? sessionDefinitionFromStatus(session.summary, cfg) : undefined);
@@ -520,7 +522,7 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
         canControlServer={canControlHeader}
         onOpenModels={openModels}
         onOpenSessionSettings={session => openHeaderSessionSettings(session, "model")}
-        onOpenRuntimeSettings={() => openHeaderSessionSettings(focusedSession, "runtime")}
+        onOpenRuntimeSettings={() => openHeaderSessionSettings(focusedSession, "tuning")}
         onToggleServer={() => void (headerTargetsSession
           ? focusedRetry ? headerSessions.startSession(focusedSession.id) : headerSessions.stopSession(focusedSession.id)
           : isStopAction ? stopDefaultSession() : startDefaultSession())}
