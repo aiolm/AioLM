@@ -565,6 +565,26 @@ it("ignores a cancelled start settling after a new start begins", async () => {
   expect(result.current.busy).toBe(false);
 });
 
+it("names the model it loads while starting and reads the outcome while the window is hidden", async () => {
+  const ready = deferred<string>();
+  vi.mocked(api.startServer).mockReturnValueOnce(ready.promise);
+  const { result } = renderHook(() => useAppStore({ pollIntervalMs: 60_000 }));
+  await waitFor(() => expect(result.current.bootState).toBe("ready"));
+  let launch!: Promise<string>;
+  act(() => { launch = result.current.start({ ...result.current.cfg!, active_model: "next.gguf" }, false, { persist: false }); });
+  expect(result.current.status).toEqual({ state: "starting", model: "next.gguf" });
+  // Closed to the tray: polls pause, but the tray still shows this status.
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  try {
+    vi.mocked(api.serverStatus).mockResolvedValue({ state: "running", url: "http://localhost:8080/v1", model: "next.gguf" });
+    await act(async () => { ready.resolve("http://localhost:8080/v1"); await launch; });
+    expect(result.current.status).toEqual({ state: "running", url: "http://localhost:8080/v1", model: "next.gguf" });
+    expect(result.current.busy).toBe(false);
+  } finally {
+    visibility.mockRestore();
+  }
+});
+
 // The backend owns the start deadline; a large model can load for minutes.
 const PAST_FORMER_UI_START_TIMEOUT_MS = 180_000;
 

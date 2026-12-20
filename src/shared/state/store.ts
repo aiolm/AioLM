@@ -134,8 +134,10 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
     return pending;
   }, [publishConfigSnapshot]);
 
-  const refreshStatus = useCallback(async () => {
-    if (!api.isNativeRuntimeAvailable() || pollInFlight.current || operationInFlight.current || !shouldPoll(typeof document === "undefined" ? "unknown" : document.visibilityState)) return;
+  // Polls skip a hidden window; a finished load reads its outcome even then,
+  // since the tray menu shows this status while the window is hidden.
+  const readStatus = useCallback(async (whenHidden: boolean) => {
+    if (!api.isNativeRuntimeAvailable() || pollInFlight.current || operationInFlight.current || (!whenHidden && !shouldPoll(typeof document === "undefined" ? "unknown" : document.visibilityState))) return;
     pollInFlight.current = true;
     const generation = statusGeneration.current;
     try {
@@ -155,6 +157,7 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
       pollInFlight.current = false;
     }
   }, []);
+  const refreshStatus = useCallback(() => readStatus(false), [readStatus]);
 
   const saveConfigWithRecovery = useCallback(async (patch: ConfigPatch<api.AppConfig>, options?: ConfigSaveOptions) => {
     const reportFailure = (error: unknown) => setActionError(`Configuration was not saved: ${errorMessage(error)}`);
@@ -228,7 +231,9 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
     }
     const current = cfgOverride ?? cfgRef.current;
     if (!current) throw new Error("Configuration is still loading.");
-    setBusy(true); setActionError(null); setStatus({ state: "starting" }); operationInFlight.current = true; statusGeneration.current += 1;
+    // Polls pause while this load runs, so its status names the model it loads.
+    const launchModel = current.active_model.trim();
+    setBusy(true); setActionError(null); setStatus(launchModel ? { state: "starting", model: launchModel } : { state: "starting" }); operationInFlight.current = true; statusGeneration.current += 1;
     const generation = statusGeneration.current;
     const operationId = options?.operationId ?? crypto.randomUUID();
     const operation = (async () => {
@@ -237,7 +242,6 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
         // failure while a large model is still loading; Stop cancels a hung start.
         const url = await api.startServer(current, { ...options, operationId });
         if (generation !== statusGeneration.current) throw new IpcError("cancelled", "server start cancelled");
-        await refreshStatus();
         return url;
       } catch (error) {
         if (generation !== statusGeneration.current) throw error;
@@ -252,7 +256,7 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
       } finally {
         if (generation === statusGeneration.current) {
           operationInFlight.current = false;
-          await refreshStatus();
+          await readStatus(true);
           if (generation === statusGeneration.current) setBusy(false);
         }
         if (startOperation.current?.generation === generation) startOperation.current = null;
@@ -260,7 +264,7 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
     })();
     startOperation.current = { config: current, promise: operation, generation, operationId };
     return operation;
-  }, [refreshStatus]);
+  }, [readStatus]);
 
   const stop = useCallback(async (operationId?: string) => {
     if (!api.isNativeRuntimeAvailable()) {
