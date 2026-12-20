@@ -366,11 +366,13 @@ function mergeSessionStats(sessions: readonly SessionTelemetry[]): ThroughputSta
 export function buildModelThroughputRows(snapshot: DashboardSnapshot | null): ModelThroughputRow[] {
   if (!snapshot) return [];
 
+  // Loaded models only: a session that is still loading reports the model it
+  // is about to serve, while its figures still belong to the model it
+  // replaces, so it neither adds a row nor marks one as loaded.
   const sessionMeta = new Map<
     string,
     {
       order: number;
-      loaded: boolean;
       inferring: boolean;
       activeRequests: number;
       sessions: SessionTelemetry[];
@@ -380,21 +382,19 @@ export function buildModelThroughputRows(snapshot: DashboardSnapshot | null): Mo
   let orderCounter = 0;
 
   for (const session of snapshot.sessions) {
+    if (session.state !== "running") continue;
     const key = normalizeModelKey(session.model);
     if (!key) continue;
     sessionIdToModel.set(session.id, key);
-    const isLoaded = session.state === "running" || session.state === "starting";
     const isInferring = session.activeRequests > 0;
     const existing = sessionMeta.get(key);
     if (existing) {
-      existing.loaded = existing.loaded || isLoaded;
       existing.inferring = existing.inferring || isInferring;
       existing.activeRequests += session.activeRequests;
       existing.sessions.push(session);
     } else {
       sessionMeta.set(key, {
         order: orderCounter,
-        loaded: isLoaded,
         inferring: isInferring,
         activeRequests: session.activeRequests,
         sessions: [session],
@@ -421,7 +421,7 @@ export function buildModelThroughputRows(snapshot: DashboardSnapshot | null): Mo
       const meta = sessionMeta.get(key);
       rowsByModel.set(key, {
         model: key,
-        loaded: meta?.loaded ?? false,
+        loaded: meta !== undefined,
         inferring: meta?.inferring ?? false,
         activeRequests: meta?.activeRequests ?? 0,
         throughput: entry.throughput,
@@ -438,7 +438,7 @@ export function buildModelThroughputRows(snapshot: DashboardSnapshot | null): Mo
       const useMerged = merged.completedRequests > 0 || !fromPoints;
       rowsByModel.set(key, {
         model: key,
-        loaded: meta.loaded,
+        loaded: true,
         inferring: meta.inferring,
         activeRequests: meta.activeRequests,
         throughput: useMerged ? merged : fromPoints.throughput,
@@ -465,7 +465,7 @@ export function buildModelThroughputRows(snapshot: DashboardSnapshot | null): Mo
             });
       rowsByModel.set(key, {
         model: key,
-        loaded: meta.loaded,
+        loaded: true,
         inferring: meta.inferring,
         activeRequests: meta.activeRequests,
         throughput,

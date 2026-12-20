@@ -186,6 +186,26 @@ describe("dashboard formatting helpers", () => {
         totalDecodeTokens: 0,
       },
     });
+    // A session loading a new model still carries the figures of the model it
+    // replaced; neither its model nor those figures belong in the table yet.
+    const loading = session({
+      id: "extra-2",
+      model: "Loading-Model.gguf",
+      state: "starting",
+      url: null,
+      pid: null,
+      throughput: {
+        livePpTps: null,
+        liveTgTps: null,
+        lastPpTps: 300,
+        lastTgTps: 25,
+        avgPpTps: 300,
+        avgTgTps: 25,
+        completedRequests: 7,
+        totalPromptTokens: 700,
+        totalDecodeTokens: 70,
+      },
+    });
 
     const snapshot: DashboardSnapshot = {
       timestampMs: 1000,
@@ -270,7 +290,7 @@ describe("dashboard formatting helpers", () => {
           tgTps: 25,
         },
       ],
-      sessions: [s1, s2],
+      sessions: [s1, s2, loading],
       events: [],
     };
 
@@ -278,11 +298,19 @@ describe("dashboard formatting helpers", () => {
     expect(rows.map((r) => r.model)).toEqual([
       "Synthetic-Model-7B.gguf",
       "Historical-32B.gguf",
-      "Idle-Model.gguf",
     ]);
     expect(rows[0]).toMatchObject({ loaded: true, inferring: true, activeRequests: 1 });
     expect(rows[1]).toMatchObject({ loaded: false, lastPpEstimated: true });
-    expect(rows[2]).toMatchObject({ loaded: false, throughput: { completedRequests: 0 } });
+
+    // A model reloading into a session keeps its history row, not yet marked loaded.
+    const reloading = buildModelThroughputRows({
+      ...snapshot,
+      sessions: [s1, { ...loading, model: "Historical-32B.gguf" }],
+    });
+    expect(reloading.find((r) => r.model === "Historical-32B.gguf")).toMatchObject({
+      loaded: false,
+      throughput: { completedRequests: 1 },
+    });
 
     // Legacy / partial snapshots without `modelThroughput` still derive per-model stats.
     const { modelThroughput: _omitted, ...legacySnapshot } = snapshot;
@@ -290,7 +318,6 @@ describe("dashboard formatting helpers", () => {
     expect(derivedRows.map((r) => r.model)).toEqual([
       "Synthetic-Model-7B.gguf",
       "Historical-32B.gguf",
-      "Idle-Model.gguf",
     ]);
     expect(derivedRows[1]!.throughput.avgTgTps).toBe(25);
     expect(derivedRows[1]!.lastPpEstimated).toBe(true);
