@@ -245,6 +245,11 @@ pub(super) async fn start_on_target(
         gpu: resolved_gpu,
         capabilities,
     } = prepared;
+    let draft_model = if tuning_defaults::speculative_enabled(&saved) {
+        saved.spec_draft_model.clone()
+    } else {
+        String::new()
+    };
     let (launch_generation, worker_cfg, teardown) = {
         let mut server = target
             .lock()
@@ -270,9 +275,12 @@ pub(super) async fn start_on_target(
         server.url.clear();
         server.api_key.clear();
         server.redaction_secret.clear();
-        server.model.clear();
-        server.mmproj.clear();
-        server.draft_model.clear();
+        // The target names the files this launch loads from here on, so status
+        // views keep naming the model while the previous process stops and
+        // the new one spawns, instead of reporting a load without a model.
+        server.model.clone_from(&saved.active_model);
+        server.mmproj.clone_from(&saved.mmproj);
+        server.draft_model.clone_from(&draft_model);
         let teardown = server.take_child_clearing(err);
         (generation, worker_cfg, teardown)
     };
@@ -282,6 +290,16 @@ pub(super) async fn start_on_target(
     };
     drop(teardown);
     server::wait_teardowns(target).await;
+    // A load cancelled while the replaced process stopped leaves the session's
+    // terminal, speed figures and event log as that process left them.
+    {
+        let server = target
+            .lock()
+            .map_err(|_| "server state lock was poisoned".to_string())?;
+        if !server.is_current_launch(launch_generation) || launch_cancel.load(Ordering::Acquire) {
+            return Err(AppError::cancelled("server start cancelled"));
+        }
+    }
     err.clear();
     err.clear_secret();
     state.telemetry.reset_session_throughput(session_id);
@@ -298,20 +316,25 @@ pub(super) async fn start_on_target(
         format!("Starting model session ({display_model})"),
     );
 
-    {
-        let server = target
-            .lock()
-            .map_err(|_| "server state lock was poisoned".to_string())?;
-        if !server.is_current_launch(launch_generation) || launch_cancel.load(Ordering::Acquire) {
-            return Err(AppError::cancelled("server start cancelled"));
-        }
-    }
     let api_key = format!("lb-{}", Uuid::new_v4().simple());
-    let engine = crate::providers::execution::probed_info_with_capabilities(
+    let engine = match crate::providers::execution::probed_info_with_capabilities(
         &worker_cfg,
         capabilities.as_ref(),
     )
-    .await?;
+    .await
+    {
+        Ok(engine) => engine,
+        Err(error) => {
+            return Err(fail_launch(
+                state,
+                session_id,
+                target,
+                launch_generation,
+                error.into(),
+                "Failed to inspect the model runtime",
+            ))
+        }
+    };
     ensure_launch_allowed(state, launch_cancel, &saved)?;
     let server::SpawnedServer {
         child,
@@ -321,25 +344,14 @@ pub(super) async fn start_on_target(
     } = match server::spawn(&worker_cfg, &api_key, err, &resolved_gpu, None) {
         Ok(value) => value,
         Err(error) => {
-            let mut server = target
-                .lock()
-                .map_err(|_| "server state lock was poisoned".to_string())?;
-            if !server.is_current_launch(launch_generation) {
-                return Err(AppError::cancelled("server start cancelled"));
-            }
-            server.lifecycle = if state.exiting.load(Ordering::Acquire) {
-                server::Lifecycle::Stopped
-            } else {
-                server::Lifecycle::Failed
-            };
-            server.last_error = Some(error.to_string());
-            state.telemetry.record_event(
-                "error",
-                "session",
-                Some(session_id),
-                format!("Failed to start model process: {error}"),
-            );
-            return Err(error);
+            return Err(fail_launch(
+                state,
+                session_id,
+                target,
+                launch_generation,
+                error,
+                "Failed to start model process",
+            ))
         }
     };
 
@@ -382,11 +394,7 @@ pub(super) async fn start_on_target(
                     api_key.clone(),
                     saved.active_model.clone(),
                     saved.mmproj.clone(),
-                    if tuning_defaults::speculative_enabled(&saved) {
-                        saved.spec_draft_model.clone()
-                    } else {
-                        String::new()
-                    },
+                    draft_model,
                 );
                 server.engine = Some(engine);
             }
@@ -487,6 +495,41 @@ pub(super) async fn start_on_target(
     server::wait_teardowns(target).await;
     server::cleanup_api_key_file(api_key_file.as_deref());
     result
+}
+
+/// A launch that fails after it replaced its target's model leaves the target
+/// failed with the error, as a load that fails before ready does: it keeps
+/// naming its model, and only an exiting app reports it stopped instead.
+fn fail_launch(
+    state: &AppState,
+    session_id: &str,
+    target: &Mutex<server::ServerState>,
+    generation: u64,
+    error: AppError,
+    event: &str,
+) -> AppError {
+    let Ok(mut server) = target.lock() else {
+        return AppError::internal("server state lock was poisoned");
+    };
+    if !server.is_current_launch(generation) {
+        return AppError::cancelled("server start cancelled");
+    }
+    server.mmproj.clear();
+    server.draft_model.clear();
+    server.lifecycle = if state.exiting.load(Ordering::Acquire) {
+        server.model.clear();
+        server::Lifecycle::Stopped
+    } else {
+        server::Lifecycle::Failed
+    };
+    server.last_error = Some(error.to_string());
+    state.telemetry.record_event(
+        "error",
+        "session",
+        Some(session_id),
+        format!("{event}: {error}"),
+    );
+    error
 }
 
 fn private_worker_config(saved: &config::AppConfig) -> Result<config::AppConfig, AppError> {
@@ -619,7 +662,7 @@ pub(super) fn cancel_launch_operation(
         Some(entry) => (&entry.state, &entry.err),
         None => (&state.server, &state.err),
     };
-    let teardown = {
+    let (stopped, teardown) = {
         let mut model = target
             .lock()
             .map_err(|_| "server state lock was poisoned")?;
@@ -632,12 +675,17 @@ pub(super) fn cancel_launch_operation(
             // Launch cancellation must still spare an already-ready model serving a response;
             // explicit manual unload/stop uses stop_session_by_id to cancel active requests.
             ensure_can_unload(&model)?;
-            stop_target(&mut model, err)
+            (true, stop_target(&mut model, err))
         } else {
-            None
+            (false, None)
         }
     };
     drop(teardown);
+    if stopped {
+        state
+            .telemetry
+            .record_event("info", "session", Some(id), "Model load cancelled");
+    }
     Ok(())
 }
 
@@ -953,9 +1001,11 @@ fn server_status_response(state: &AppState) -> Result<serde_json::Value, AppErro
     if let Some(child) = server.child.as_ref().filter(|_| pending.is_none()) {
         response.insert("pid".into(), child.id().into());
     }
-    let log_tail = state.err.tail();
-    if pending.is_none() && !log_tail.trim().is_empty() {
-        response.insert("log_tail".into(), log_tail.into());
+    if pending.is_none() && server.reports_process_log() {
+        let log_tail = state.err.tail();
+        if !log_tail.trim().is_empty() {
+            response.insert("log_tail".into(), log_tail.into());
+        }
     }
     if let Some(error) = server.last_error.as_ref().filter(|_| pending.is_none()) {
         response.insert(
@@ -1371,6 +1421,78 @@ mod tests {
             .unwrap();
         assert!(!replacement.state.lock().unwrap().retired);
         assert!(!Arc::ptr_eq(&original, &replacement));
+    }
+
+    #[tokio::test]
+    async fn a_launch_names_its_model_while_the_previous_process_stops() {
+        let state = AppState::default();
+        let previous = if cfg!(windows) {
+            std::process::Command::new("cmd")
+                .args(["/C", "ping -n 30 127.0.0.1 >NUL"])
+                .spawn()
+                .unwrap()
+        } else {
+            std::process::Command::new("sh")
+                .args(["-c", "sleep 30"])
+                .spawn()
+                .unwrap()
+        };
+        // The replaced process is still stopping until this teardown drops,
+        // and its last request was long ago.
+        let stopping = {
+            let mut model = state.server.lock().unwrap();
+            model.last_activity_at = std::time::Instant::now() - Duration::from_secs(60);
+            model.queue_child(previous.into())
+        };
+        state.err.push(b"previous model shutting down\n");
+        let prepared = PreparedLaunch {
+            cfg: config::AppConfig {
+                active_model: "models/next.gguf".into(),
+                ..Default::default()
+            },
+            gpu: gpu::ResolvedGpu::default(),
+            capabilities: None,
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let start = start_on_target(
+            &state,
+            session::DEFAULT_SESSION_ID,
+            &state.server,
+            &state.err,
+            prepared,
+            &cancel,
+            None,
+        );
+        tokio::pin!(start);
+        park(start.as_mut()).await;
+
+        let status = server_status_response(&state).unwrap();
+        assert_eq!(status["state"], "starting");
+        assert_eq!(status["model"], "models/next.gguf");
+        // The replaced process's output is not this load's diagnostics.
+        assert!(status.get("log_tail").is_none());
+        let snapshot = crate::telemetry::build_dashboard_snapshot(&state);
+        let default = snapshot
+            .sessions
+            .iter()
+            .find(|session| session.id == session::DEFAULT_SESSION_ID)
+            .unwrap();
+        assert_eq!(default.state, "starting");
+        assert_eq!(
+            default.model.as_deref(),
+            Some(crate::model_names::resolve_display_name("models/next.gguf").as_str())
+        );
+        assert!(default.idle_seconds < 60);
+
+        cancel.store(true, Ordering::Release);
+        drop(stopping);
+        assert_eq!(
+            start.await.unwrap_err().kind,
+            crate::error::ErrorKind::Cancelled
+        );
+        let model = state.server.lock().unwrap();
+        assert_eq!(model.lifecycle, server::Lifecycle::Stopped);
+        assert!(model.model.is_empty());
     }
 
     #[cfg(windows)]

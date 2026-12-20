@@ -713,7 +713,10 @@ pub fn build_status(
     err: &Arc<ErrBuf>,
 ) -> (SessionStatus, Option<server::Teardown>) {
     let (summary, teardown) = build_summary(id, name, state, err);
-    let log_tail = err.tail();
+    let log_tail = state
+        .reports_process_log()
+        .then(|| err.tail())
+        .filter(|tail| !tail.trim().is_empty());
     (
         SessionStatus {
             engine: state.engine.clone(),
@@ -729,7 +732,7 @@ pub fn build_status(
             pid: summary.pid,
             active_requests: summary.active_requests,
             idle_seconds: summary.idle_seconds,
-            log_tail: (!log_tail.trim().is_empty()).then_some(log_tail),
+            log_tail,
             error: state
                 .last_error
                 .as_ref()

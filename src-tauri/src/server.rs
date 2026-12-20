@@ -577,6 +577,9 @@ impl ServerState {
         self.launch_generation = self.launch_generation.wrapping_add(1);
         self.lifecycle = Lifecycle::Starting;
         self.ready_since = None;
+        // Idle time restarts with the launch, not from the replaced model's
+        // last request.
+        self.touch_activity();
         self.launch_generation
     }
 
@@ -602,6 +605,13 @@ impl ServerState {
             .map(|execution| execution.active_model.trim())
             .filter(|model| !model.is_empty())
             .unwrap_or_else(|| self.model.trim())
+    }
+
+    /// Whether the session's process output describes this target. Until a
+    /// launch attaches its own process, that output is the replaced process's,
+    /// which keeps writing to it while it stops.
+    pub fn reports_process_log(&self) -> bool {
+        self.lifecycle != Lifecycle::Starting || self.child.is_some()
     }
 
     pub(crate) fn uptime_seconds(&self) -> Option<u64> {
