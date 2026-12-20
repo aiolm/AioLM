@@ -10,7 +10,9 @@ import type { ConfirmedSyntax, EffectiveSchema, OptionSchemaDefinition } from '@
 import { optionRelevanceCopy } from '@/shared/i18n/copy/optionRelevanceCopy';
 import RuntimeOptionSchemaForm from '@/features/runtimes/components/schema/RuntimeOptionSchemaForm';
 import { OccurrenceOrder } from '@/features/runtimes/components/schema/OccurrenceOrder';
-import { SchemaOptionField } from '@/features/runtimes/components/schema/SchemaOptionField';
+import { managedNote } from '@/features/runtimes/components/schema/SchemaOptionField';
+import { optionLabel } from '@/features/runtimes/components/schema/SchemaOptionValueInput';
+import { runtimeOptionsCopy } from '@/shared/i18n/copy/runtimeOptionsCopy';
 import RuntimeHelpReview from '@/features/runtimes/components/schema/RuntimeHelpReview';
 import RuntimeFactDifferences from '@/features/runtimes/components/schema/RuntimeFactDifferences';
 import ConfirmedSyntaxReview from '@/features/runtimes/components/schema/ConfirmedSyntaxReview';
@@ -283,8 +285,12 @@ export function ProviderOptions({
             runtimeFlags.includes(option.flag) ||
             values[option.key] !== undefined),
       );
+  // App-managed arguments are listed once below instead of as locked
+  // editors; an unmapped positional stays here because it needs a role.
+  const appManaged = (option: OptionSchemaDefinition) =>
+    !!option.managed && !(option.managed === 'discovery' && option.position != null);
   const schemaFilter = (option: OptionSchemaDefinition) =>
-    (!collapseTools || !option.managed || option.managed === 'discovery') &&
+    !appManaged(option) &&
     inGroupSection(option.group) &&
     (option.target === 'request' ||
       !runtimeFlags ||
@@ -356,9 +362,7 @@ export function ProviderOptions({
   };
   const adapters = !section || section === 'adapters';
   const advanced = !section || section === 'advanced';
-  const managedOptions = collapseTools
-    ? effective?.schema.options.filter((option) => option.managed && option.managed !== 'discovery') ?? []
-    : [];
+  const managedOptions = effective?.schema.options.filter(appManaged) ?? [];
 
   const commandTools = (
     <ProviderCommandTools
@@ -545,15 +549,14 @@ export function ProviderOptions({
           {managedOptions.length > 0 && (
             <section aria-label={modelSettingsCopy[locale].managedArguments}>
               <h4>{modelSettingsCopy[locale].managedArguments}</h4>
-              {managedOptions.map((option) => (
-                <SchemaOptionField
-                  key={option.key}
-                  option={option}
-                  stored={values[option.key]}
-                  disabled
-                  onStore={(value) => update(option.key, value)}
-                />
-              ))}
+              <dl className="model-settings-managed-arguments">
+                {managedOptions.map((option) => (
+                  <div key={option.key}>
+                    <dt><code>{optionLabel(option)}</code></dt>
+                    <dd>{managedNote(option, runtimeOptionsCopy[locale])}</dd>
+                  </div>
+                ))}
+              </dl>
             </section>
           )}
           {provider !== 'llama.cpp' && !api.isExternalProvider(provider) && (

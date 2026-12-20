@@ -5,10 +5,23 @@ import { useI18n } from '@/shared/i18n/i18n';
 import { runtimeOptionsCopy } from '@/shared/i18n/copy/runtimeOptionsCopy';
 import { readStored, writeStored } from '@/shared/runtime/schema/optionOrder';
 import { display, supported } from '@/shared/runtime/schema/optionPresentation';
-import { isSwitch, optionName, textual, ValueInput } from './SchemaOptionValueInput';
+import { isSwitch, optionLabel, optionName, textual, ValueInput } from './SchemaOptionValueInput';
 import { TYPE_BOUND_FROM } from '@/shared/config/tuning/acceptedRange';
 
 type Copy = (typeof runtimeOptionsCopy)['en'];
+
+/** Who sets an app-managed option's value, in place of an editor. */
+export function managedNote(option: OptionSchemaDefinition, copy: Copy): string {
+  switch (option.managed) {
+    case 'model': return copy.managedModel;
+    case 'host': return copy.managedHost;
+    case 'port': return copy.managedPort;
+    case 'authentication': return copy.managedAuthentication;
+    case 'entry_point': return copy.managedEntryPoint;
+    case 'reserved': return copy.managedReserved;
+    default: return option.position === null || option.position === undefined ? copy.managedLaunch : copy.managedPositional;
+  }
+}
 
 export interface SchemaOptionFieldProps {
   option: OptionSchemaDefinition;
@@ -56,7 +69,6 @@ export const SchemaOptionField = memo(function SchemaOptionField({ option, store
   const arity = supported(option.arity);
   const repeatable = supported(option.repeatable) === true;
   const locked = disabled || readOnly || !applicable || !!option.managed;
-  const spellings = option.spellings.filter(spelling => spelling.polarity === undefined || spelling.polarity === null);
   const invalidCells = useRef(new Set<string>());
   const report = (cell: string, invalid: boolean) => {
     if (invalid) invalidCells.current.add(cell); else invalidCells.current.delete(cell);
@@ -76,9 +88,9 @@ export const SchemaOptionField = memo(function SchemaOptionField({ option, store
   if (supported(option.restart_required) === true) facts.push({ text: copy.restartRequired, warn: true });
   if (supported(option.sensitive) === true) facts.push({ text: copy.secretValue, warn: true });
   if (option.arity.certainty === 'unknown' && option.target === 'launch') facts.push({ text: copy.unconfirmedArity, warn: true });
-  // Aliases are one option and launch the same way, so they are listed
-  // together instead of offered as a choice; an imported alias stays saved.
-  const header = <code id={`${id}-name`} className="schema-option__name">{spellings.length > 1 ? spellings.map(spelling => spelling.flag).join(', ') : name}</code>;
+  // Aliases are listed together instead of offered as a choice; an imported
+  // alias stays saved.
+  const header = <code id={`${id}-name`} className="schema-option__name">{optionLabel(option)}</code>;
   const metadata = facts.length > 0 ? (
     <ul className="schema-option__facts-list">
       {facts.map((fact, index) => (
@@ -104,8 +116,7 @@ export const SchemaOptionField = memo(function SchemaOptionField({ option, store
     return (
       <div className="schema-option">
         {header}
-        <p className="schema-option__facts">{option.managed === 'entry_point' ? copy.managedEntryPoint : option.managed === 'reserved' ? copy.managedReserved
-          : option.managed === 'discovery' && option.position !== null && option.position !== undefined ? copy.managedPositional : copy.managed}</p>
+        <p className="schema-option__facts">{managedNote(option, copy)}</p>
         {description}
         {help}
       </div>

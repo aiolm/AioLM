@@ -43,6 +43,13 @@ export function optionName(option: OptionSchemaDefinition) {
   return option.spellings[0]?.flag ?? option.key;
 }
 
+/** Aliases are one option and launch the same way, so they are listed
+ * together; paired negative spellings are not aliases. */
+export function optionLabel(option: OptionSchemaDefinition) {
+  const spellings = option.spellings.filter(spelling => spelling.polarity === undefined || spelling.polarity === null);
+  return spellings.length > 1 ? spellings.map(spelling => spelling.flag).join(', ') : optionName(option);
+}
+
 /** Compound editors keep their values and row actions together at full width. */
 export function needsWideCard(option: OptionSchemaDefinition): boolean {
   const kind = kindOf(option);

@@ -939,6 +939,32 @@
   margin-bottom: 12px;
 }
 
+.model-settings-managed-arguments {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--ui-text-support);
+}
+
+.model-settings-managed-arguments > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  min-width: 0;
+}
+
+.model-settings-managed-arguments dt {
+  color: var(--ui-ink);
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.model-settings-managed-arguments dd {
+  margin: 0;
+  color: var(--ui-muted);
+}
+
 .model-settings-provider-option {
   display: grid;
   gap: 6px;

@@ -104,6 +104,9 @@ Simple option controls use responsive columns; JSON, token lists, local paths,
 repeated and multi-value editors retain full width. Use these controls or
 **Import command** for documented options. Command import, preview, order,
 syntax and help tools are grouped under **Command and help tools**.
+Arguments AioLM sets itself, such as the model, address, port and API key,
+are not shown as locked controls among the options; **App-managed arguments**
+lists each once with what sets its value.
 **Additional launch arguments** remains directly available below the controls
 and accepts undocumented options as individual literal tokens, including paths with spaces. It does not evaluate
 shell syntax. Duplicate flags, documented options and app-owned model,

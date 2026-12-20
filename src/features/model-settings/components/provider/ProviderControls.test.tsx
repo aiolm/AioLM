@@ -620,6 +620,28 @@ describe('registered engine options from accepted help (G04)', () => {
     confirm.mockRestore();
   });
 
+  it('lists app-managed arguments once with what sets each, apart from the editable options', async () => {
+    const managed = (key: string, flags: string[], binding: NonNullable<api.OptionSchemaDefinition['managed']>): api.OptionSchemaDefinition =>
+      ({ ...schemaOption({ key, target: 'launch', group: 'options', kind: { type: 'text' } }), spellings: flags.map(flag => ({ flag })), managed: binding });
+    const output: api.OptionSchemaDefinition = { ...schemaOption({ key: 'output', target: 'launch', group: 'options', kind: { type: 'text' } }), position: 0, managed: 'discovery' };
+    vi.mocked(api.providerOptionSchema).mockResolvedValueOnce(effectiveSchema([], [
+      managed('port', ['--port', '-p'], 'port'),
+      managed('help', ['--help'], 'discovery'),
+      output,
+      schemaOption({ key: 'threads', flag: '--threads', target: 'launch', group: 'options', kind: { type: 'integer' } }),
+    ]));
+    render(<I18nProvider initialLocale="en"><ProviderOptions cfg={config} disabled={false} onChange={vi.fn()} onInvalid={vi.fn()} /></I18nProvider>);
+    const list = await screen.findByRole('region', { name: 'App-managed arguments' });
+    expect(within(list).getByText('--port, -p').closest('div')).toHaveTextContent(runtimeOptionsCopy.en.managedPort);
+    expect(within(list).getByText('--help').closest('div')).toHaveTextContent(runtimeOptionsCopy.en.managedLaunch);
+    expect(screen.getAllByText('--port, -p')).toHaveLength(1);
+    expect(screen.getAllByText('--help')).toHaveLength(1);
+    expect(screen.getByLabelText(/^--threads/)).toBeEnabled();
+    // An unmapped positional still needs a role, so it stays with the options.
+    expect(within(list).queryByText('output')).toBeNull();
+    expect(screen.getByText(runtimeOptionsCopy.en.managedPositional)).toBeVisible();
+  });
+
   it('discards an import result after the quoting rules change', async () => {
     let finish!: (value: api.ImportedPlan) => void;
     const imported = vi.spyOn(api, 'runtimeHelpImport').mockReturnValue(new Promise(resolve => { finish = resolve; }));
