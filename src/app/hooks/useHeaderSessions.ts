@@ -274,16 +274,16 @@ export function useHeaderSessions({ store, active, startDefault, stopDefault }: 
     }
   };
 
+  /** Starts a listed session, or a saved session the live list does not include, from its saved definition. */
   const startSession = async (id: string) => {
     const session = sessions.find(item => item.id === id);
-    if (!session) return;
     setError(null);
-    if (session.isDefault) {
+    if (session?.isDefault) {
       setBusy(id, true);
       try { await startDefault(); } finally { setBusy(id, false); }
       return;
     }
-    const definition = session.definition;
+    const definition = session?.definition ?? (store.getConfig?.() ?? store.cfg)?.sessions?.find(item => item.id === id);
     if (!definition) return;
     setBusy(id, true);
     try {

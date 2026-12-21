@@ -477,6 +477,8 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
     openModels,
     openModelSettingsSection,
     openSessionSettings,
+    liveSessionIds: new Set(headerSessions.liveSessions.map(session => session.id)),
+    loadSavedSession: headerSessions.startSession,
     openSetting,
     openChatThread,
     openRuntimeEngine,

@@ -139,6 +139,35 @@ describe("CommandPalette", () => {
     );
   });
 
+  it("finds commands however the query is spaced", async () => {
+    const onLoad = vi.fn();
+    renderPalette({ items: [
+      ...makeItems(),
+      { id: "session-load:work", label: "세션 로드: 작업용", group: "actions", subtitle: "llama.cpp · Mini-Chat", searchOnly: true, onSelect: onLoad },
+    ] });
+    const search = await screen.findByRole("searchbox");
+    for (const query of ["세션로드", "세션 로드", "세 션로드 작업"]) {
+      fireEvent.change(search, { target: { value: query } });
+      expect(screen.getByRole("button", { name: /세션 로드: 작업용/ })).toBeInTheDocument();
+    }
+    fireEvent.change(search, { target: { value: "newchat" } });
+    expect(screen.getByRole("button", { name: /New chat/ })).toBeInTheDocument();
+    // The label and its subtitle are separate fields; joining their edges is not a match.
+    fireEvent.change(search, { target: { value: "작업용llama" } });
+    expect(screen.queryByRole("button", { name: /세션 로드: 작업용/ })).not.toBeInTheDocument();
+  });
+
+  it("does not select a command while an input method is confirming Enter", async () => {
+    const onSelect = vi.fn();
+    const { onClose } = renderPalette({ items: makeItems({ chat: onSelect }) });
+    const search = await screen.findByRole("searchbox");
+    fireEvent.keyDown(search, { key: "Enter", keyCode: 229, isComposing: true });
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.keyDown(search, { key: "Enter", keyCode: 13 });
+    expect(onSelect).toHaveBeenCalledOnce();
+  });
+
   it("moves active selection with ArrowDown and ArrowUp and wraps across groups", async () => {
     const onNewChat = vi.fn();
     renderPalette({

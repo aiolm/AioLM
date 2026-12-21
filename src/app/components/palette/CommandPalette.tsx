@@ -82,21 +82,30 @@ function hasWordPrefix(text: string, needle: string): boolean {
   return /[\s·:/_-]/.test(text[index - 1] ?? "");
 }
 
+/**
+ * Spacing is not part of what is searched, so "세션로드" finds "세션 로드" and
+ * "new chat" finds "Newchat". Each field is compacted on its own, so a query
+ * never matches across the end of one field and the start of the next.
+ */
+const compact = (text: string) => text.replace(/\s+/g, "");
+
 function scoreCommandPaletteItem(item: CommandPaletteItem, normalizedQuery: string, tokens: string[]): number {
-  const label = item.label.toLocaleLowerCase();
-  const subtitle = (item.subtitle ?? "").toLocaleLowerCase();
-  const keywords = (item.keywords ?? "").toLocaleLowerCase();
-  const combined = `${label} ${subtitle} ${keywords}`;
+  const spacedLabel = item.label.toLocaleLowerCase();
+  const label = compact(spacedLabel);
+  const subtitle = compact((item.subtitle ?? "").toLocaleLowerCase());
+  const keywords = compact((item.keywords ?? "").toLocaleLowerCase());
+  const query = compact(normalizedQuery);
+  const combined = `${label}\n${subtitle}\n${keywords}`;
   if (!tokens.every((token) => combined.includes(token))) return -1;
 
-  if (label === normalizedQuery) return 1000;
-  if (label.startsWith(normalizedQuery)) return 850;
-  if (hasWordPrefix(label, normalizedQuery)) return 750;
-  if (label.includes(normalizedQuery)) return 650;
+  if (label === query) return 1000;
+  if (label.startsWith(query)) return 850;
+  if (hasWordPrefix(spacedLabel, normalizedQuery)) return 750;
+  if (label.includes(query)) return 650;
   if (tokens.length > 1 && tokens.every((token) => label.includes(token))) return 550;
   if (tokens.some((token) => label.includes(token))) return 400;
-  if (subtitle.includes(normalizedQuery) || tokens.every((token) => subtitle.includes(token))) return 300;
-  if (keywords.includes(normalizedQuery) || tokens.every((token) => keywords.includes(token))) return 220;
+  if (subtitle.includes(query) || tokens.every((token) => subtitle.includes(token))) return 300;
+  if (keywords.includes(query) || tokens.every((token) => keywords.includes(token))) return 220;
   return 150;
 }
 
@@ -276,7 +285,7 @@ export default function CommandPalette({ open, items, onClose }: CommandPaletteP
                 } else if (event.key === "ArrowUp") {
                   event.preventDefault();
                   moveSelection(-1);
-                } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                } else if (event.key === "Enter" && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
                   event.preventDefault();
                   selectItem(orderedItems[resolvedActiveIndex]);
                 }

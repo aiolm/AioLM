@@ -1,12 +1,16 @@
 import type { SettingsNavigationRequest } from "@/features/settings/Settings";
 import { displayChatTitle } from "@/features/chat/lib/history/chatThreadTitle";
-import { PROVIDERS, providerDisplayName, type ProviderId } from "@/shared/api/providers";
+import { PROVIDERS, isExternalProvider, providerDisplayName, providerOf, type ProviderId } from "@/shared/api/providers";
 import type { AppConfig } from "@/shared/api/types";
 import type { AppPreferences } from "@/shared/config/preferences";
 import type { CommandPaletteCopy } from "../copy/commandPaletteCopy";
 import type { Locale, TranslateFn } from "@/shared/i18n/i18n";
 import { modelSettingsCopy } from "@/shared/i18n/copy/modelSettingsCopy";
-import { modelPathIdentity } from "@/shared/lib/displayPaths";
+import { modelDisplayName, modelPathIdentity } from "@/shared/lib/displayPaths";
+import { isRedundantSessionName, sessionConfig } from "@/shared/runtime/sessionUtils";
+import { profileTargetKey } from "@/shared/config/profiles/settingsProfiles";
+import { sameJsonValue } from "@/shared/lib/equality";
+import type { SessionDefinition } from "@/shared/api/types/sessions";
 import { formatMebibytes } from "@/shared/lib/units";
 import type { CommandPaletteItem } from "../components/palette/CommandPalette";
 import { buildSettingsPaletteItems } from "./commandPaletteSettings";
@@ -47,6 +51,10 @@ export interface BuildCommandPaletteItemsOptions {
   openModels: () => void;
   openModelSettingsSection: (section: "runtime" | "tuning" | "sampling" | "reasoning" | "adapters" | "advanced" | "profiles") => void;
   openSessionSettings: (sessionId: string) => void;
+  /** Saved sessions that are already loading or loaded; they are not offered to load again. */
+  liveSessionIds: ReadonlySet<string>;
+  /** Loads a saved session with the engine, runtime and settings it was saved with. */
+  loadSavedSession: (sessionId: string) => Promise<void>;
   openSetting: (request: Omit<SettingsNavigationRequest, "revision">) => void;
   openChatThread: (threadId: string) => void;
   openRuntimeEngine: (provider: ProviderId) => void;
@@ -75,6 +83,8 @@ export function buildCommandPaletteItems({
   openModels,
   openModelSettingsSection,
   openSessionSettings,
+  liveSessionIds,
+  loadSavedSession,
   openSetting,
   openChatThread,
   openRuntimeEngine,
@@ -124,7 +134,7 @@ export function buildCommandPaletteItems({
       id: "action:toggle-server",
       label: serverActionLabel,
       group: "actions",
-      keywords: "server start stop model run unload 서버 시작 중지 언로드",
+      keywords: "server start stop model run load unload last launch 서버 시작 중지 로드 언로드 마지막 실행",
       disabled: !canControlServer,
       onSelect: () => { void (isStopAction ? stopDefaultSession() : startDefaultSession()); },
     },
@@ -288,6 +298,54 @@ export function buildCommandPaletteItems({
     onSelect: () => openMcpServer(server.id),
   }));
 
+  /**
+   * How a saved session reads in the palette, as the library's saved sessions
+   * list shows it: its own name unless that only repeats the model, then the
+   * engine and the model it loads. Two sessions on the same model stay apart
+   * by name, and a name left from an earlier model still shows the real one.
+   */
+  const describeSession = (session: SessionDefinition) => {
+    const model = session.models.primary_model.trim();
+    const modelName = model ? modelDisplayName(model) : "";
+    const name = isRedundantSessionName(session.name, model, modelName) ? (modelName || session.name || session.id) : session.name;
+    const provider = session.execution?.active_provider ?? cfg?.active_provider ?? "llama.cpp";
+    const described = data.engines.find((entry) => entry.id === provider);
+    // A connected engine is named by its own registration; until that is read, no id stands in for it.
+    const engine = described || !isExternalProvider(provider) ? providerDisplayName(provider, described) : "";
+    const subtitle = [engine, model ? (modelName === name ? "" : modelName) : t("ui.sessionNoModel")].filter(Boolean).join(" · ");
+    const keywords = `session ${session.name} ${modelName} ${model} ${engine} 세션`;
+    return { name, subtitle, keywords };
+  };
+
+  // Keep one command for sessions with the same saved definition and profile
+  // assignment. A live member suppresses the load action for the whole group.
+  const sessionGroups: Array<{ session: SessionDefinition; identity: unknown; live: boolean }> = [];
+  if (cfg && (cfg.sessions?.length ?? 0) > 0) {
+    for (const session of cfg.sessions ?? []) {
+      if (session.id === "default") continue;
+      const target = sessionConfig(cfg, session);
+      const application = cfg.settings_profiles?.applied[profileTargetKey(target.active_model, session.id, providerOf(target))];
+      const identity = {
+        definition: {
+          ...session,
+          id: "",
+          execution: session.execution ?? {},
+          model_profile_id: session.model_profile_id ?? null,
+        },
+        application: application ? {
+          provider: application.provider ?? null,
+          model: application.model,
+          profile_id: application.profile_id ?? null,
+          system_prompt: application.system_prompt,
+          settings: application.settings ?? {},
+        } : null,
+      };
+      const group = sessionGroups.find(item => sameJsonValue(item.identity, identity));
+      if (group) group.live = group.live || liveSessionIds.has(session.id);
+      else sessionGroups.push({ session, identity, live: liveSessionIds.has(session.id) });
+    }
+  }
+
   const profileItems: CommandPaletteItem[] = [
     ...(cfg?.settings_profiles?.entries ?? []).map((entry) => ({
       id: `profile:${entry.id}`,
@@ -302,18 +360,37 @@ export function buildCommandPaletteItems({
       disabled: !cfg,
       onSelect: () => openModelSettingsSection("profiles"),
     })),
-    ...(cfg?.sessions ?? [])
-      .filter((session) => session.id !== "default")
-      .map((session) => ({
+    ...sessionGroups.map(({ session }) => {
+      const described = describeSession(session);
+      return {
         id: `session:${session.id}`,
-        label: session.name,
+        label: paletteCopy.actionSessionSettings.replace("{name}", described.name),
         group: "profiles" as const,
-        subtitle: [paletteCopy.sessionLabel, session.models.primary_model || undefined].filter(Boolean).join(" · "),
-        keywords: `session multi-session ${session.models.primary_model} 세션`,
+        subtitle: described.subtitle,
+        keywords: `${described.keywords} settings multi-session 설정`,
         searchOnly: true,
         onSelect: () => openSessionSettings(session.id),
-      })),
+      };
+    }),
   ];
+
+  // A saved session already names its engine, runtime and settings, so it
+  // loads as saved, whichever engine that is. One without a model cannot load.
+  const sessionLoadItems: CommandPaletteItem[] = sessionGroups
+    .filter(({ live }) => !live)
+    .map(({ session }) => {
+      const described = describeSession(session);
+      return {
+        id: `session-load:${session.id}`,
+        label: paletteCopy.actionLoadSession.replace("{name}", described.name),
+        group: "actions" as const,
+        subtitle: described.subtitle,
+        keywords: `${described.keywords} load start run 로드 시작 실행`,
+        searchOnly: true,
+        disabled: !isNative || !session.models.primary_model.trim(),
+        onSelect: () => { void loadSavedSession(session.id); },
+      };
+    });
 
   const settingItems = buildSettingsPaletteItems({
     locale,
@@ -328,6 +405,7 @@ export function buildCommandPaletteItems({
   return [
     ...viewItems,
     ...actionItems,
+    ...sessionLoadItems,
     ...chatItems,
     ...engineItems,
     ...modelItems,

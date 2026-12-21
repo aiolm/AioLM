@@ -23,7 +23,8 @@ export interface CommandPaletteCopy {
   stateDisabled: string;
   messagesCount: string;
   activeLabel: string;
-  sessionLabel: string;
+  actionLoadSession: string;
+  actionSessionSettings: string;
 }
 
 const en: CommandPaletteCopy = {
@@ -49,7 +50,8 @@ const en: CommandPaletteCopy = {
   stateDisabled: 'Disabled',
   messagesCount: '{count} messages',
   activeLabel: 'Active',
-  sessionLabel: 'Session',
+  actionLoadSession: 'Load session: {name}',
+  actionSessionSettings: 'Session settings: {name}',
 };
 
 const ko: CommandPaletteCopy = {
@@ -75,7 +77,8 @@ const ko: CommandPaletteCopy = {
   stateDisabled: '비활성화됨',
   messagesCount: '메시지 {count}개',
   activeLabel: '사용 중',
-  sessionLabel: '세션',
+  actionLoadSession: '세션 로드: {name}',
+  actionSessionSettings: '세션 설정: {name}',
 };
 
 const ja: CommandPaletteCopy = {
@@ -101,7 +104,8 @@ const ja: CommandPaletteCopy = {
   stateDisabled: '無効',
   messagesCount: '{count}件のメッセージ',
   activeLabel: '使用中',
-  sessionLabel: 'セッション',
+  actionLoadSession: 'セッションを読み込む: {name}',
+  actionSessionSettings: 'セッション設定: {name}',
 };
 
 const zh: CommandPaletteCopy = {
@@ -127,7 +131,8 @@ const zh: CommandPaletteCopy = {
   stateDisabled: '已禁用',
   messagesCount: '{count} 条消息',
   activeLabel: '当前',
-  sessionLabel: '会话',
+  actionLoadSession: '加载会话：{name}',
+  actionSessionSettings: '会话设置：{name}',
 };
 
 export const commandPaletteCopy: Record<Locale, CommandPaletteCopy> = { en, ko, ja, zh };
