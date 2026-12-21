@@ -2,9 +2,10 @@
 
 A conversation started in a project works in that project's folder. Its file
 and command tools run there, under the access mode shown below the composer.
-This page covers what else a project adds, how to undo a reply's file changes,
-what happens when a conversation no longer fits the model's context window,
-and how conversations get their titles.
+This page covers what else a project adds, how to decline a tool call with an
+instruction, how to undo a reply's file changes, what happens when a
+conversation no longer fits the model's context window, how conversations get
+their titles, and how archived and unread conversations appear in the sidebar.
 
 ## Folder instructions and skills
 
@@ -34,6 +35,24 @@ While they are on, every new turn in the project's conversations reads them:
 A folder without `AGENTS.md`, `CLAUDE.md` or `.agents/skills` adds nothing
 and shows no warning. An unreadable or oversized file is reported like a
 personal one.
+
+## Declining a tool call with an instruction
+
+A tool call that waits for approval can be declined in three ways:
+
+- **Reject** ends the reply. A reply none of whose tools ran is removed.
+- **Reject and instruct** on the approval card opens a field for what the
+  model should do instead. **Reject and send**, or Enter when **Enter to send**
+  is on, declines the call and sends that text as your next message at once.
+  Escape closes the field and keeps the call waiting.
+- **Send now** below the composer does the same with the composer's draft.
+
+When a message is sent this way, the declined call stays in the conversation
+marked *Rejected*, and the model receives it, described as declined by the
+user, right before your message. An instruction such as "list the files first
+instead" therefore refers to a call the model can see. Both actions are
+available whenever the conversation's model can answer, whichever inference
+engine serves it.
 
 ## Undoing file changes
 
@@ -150,3 +169,18 @@ conversation, delete it together with its project, use **Clear all**, or unload
 the model. A failed automatic request passes silently and keeps the current
 title; a failed **Regenerate title** reports that the title could not be
 generated.
+
+## Archived and unread conversations
+
+**Archive**, in a conversation's sidebar row menu and header menu, moves it
+out of Pinned, its project and Chats into a closed **Archived** section at the
+end of the sidebar. Archiving changes nothing else: the conversation keeps its
+messages, project and pin, still opens and answers, and sidebar search finds it
+with the section open. **Restore from archive** puts it back where it was.
+
+A reply that finishes while another conversation is on screen marks its
+conversation unread: an accent dot and a bold title in the sidebar, which
+screen readers announce as unread. Opening the conversation clears it. **Mark
+as unread** and **Mark as read** in the row menu set it by hand; a
+conversation marked unread while open stays unread until you leave it and
+return.

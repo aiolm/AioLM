@@ -199,6 +199,24 @@ pub async fn download(
     if let Some(files) = &companions {
         pending_files.extend(snapshots::pending_gguf_companions(directory, files)?);
     }
+    // Model files and companions are staged and activated in `directory`;
+    // what is already complete or resumable there is not needed again.
+    let digests = plan
+        .iter()
+        .map(|file| file.oid.as_deref())
+        .chain(companions.iter().flatten().map(|file| file.oid.as_deref()));
+    let files_to_check = pending_files
+        .iter()
+        .zip(digests)
+        .map(|(file, oid)| {
+            (
+                PathBuf::from(&file.path),
+                file.size,
+                oid.map(str::to_owned),
+            )
+        })
+        .collect::<Vec<_>>();
+    resume::ensure_room("model download", directory, files_to_check, cancel.as_ref()).await?;
     // Both plans are known before any transfer, including flattened companions.
     let pending = pending::PendingDownload::new(
         (repo_id, &revision),

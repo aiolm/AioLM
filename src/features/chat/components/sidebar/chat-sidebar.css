@@ -248,6 +248,46 @@
   color: var(--ui-faint);
 }
 
+/* Unread: an accent dot and a heavier title, so it reads without colour too. */
+.chat-side-unread {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ui-accent);
+}
+
+.chat-side-thread.is-unread .chat-side-title {
+  color: var(--ui-ink);
+  font-weight: 600;
+}
+
+.chat-side-section > .chat-side-heading--toggle { padding-inline: 0; }
+
+.chat-side-heading-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.chat-side-heading-toggle:hover:not(:disabled) { color: var(--ui-ink); background: var(--ui-nav-hover); }
+
+.chat-side-heading-toggle:disabled { cursor: default; }
+
+.chat-side-heading-caret { transition: transform var(--ui-duration-fast, 120ms) var(--ui-ease, ease); }
+
+.chat-side-heading-toggle[aria-expanded="true"] .chat-side-heading-caret { transform: rotate(90deg); }
+
 .chat-side-live {
   display: inline-flex;
   flex: none;

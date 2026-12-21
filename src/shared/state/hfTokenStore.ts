@@ -83,6 +83,15 @@ export async function clearHfToken(): Promise<api.HfTokenStatus> {
   return status;
 }
 
+/** Asks Hugging Face whether the saved token is accepted. Changes no stored state. */
+export async function checkHfToken(): Promise<api.HfTokenCheck> {
+  const checkToken = readApiMethod("hfCheckToken");
+  if (typeof checkToken !== "function") {
+    throw new Error("Hugging Face token management is unavailable.");
+  }
+  return checkToken();
+}
+
 export function resetHfTokenStoreForTests(): void {
   generation += 1;
   snapshot = { configured: false };

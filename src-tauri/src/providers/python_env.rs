@@ -1386,7 +1386,23 @@ fn validate_installed_probe(
 /// it. Build at the permanent location: venv scripts embed absolute paths.
 /// Publish the manifest only after a successful probe; every install gets a
 /// unique identity so an existing environment is never replaced in use.
+///
+/// How much the packages need is not known until the installer resolves
+/// them, so there is no check before it starts; a disk that fills up on the
+/// way is reported in the same words as the free-space checks elsewhere.
 pub async fn install_managed(
+    provider: ProviderId,
+    base_python: Option<PathBuf>,
+    version: Option<String>,
+    cancel: Arc<AtomicBool>,
+    progress: impl FnMut(InstallProgress) + Send,
+) -> Result<PythonRuntimeManifest, AppError> {
+    install_managed_unclassified(provider, base_python, version, cancel, progress)
+        .await
+        .map_err(|error| crate::runtime::disk_full_error("runtime installation", error))
+}
+
+async fn install_managed_unclassified(
     provider: ProviderId,
     base_python: Option<PathBuf>,
     version: Option<String>,

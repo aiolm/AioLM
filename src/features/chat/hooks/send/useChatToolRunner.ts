@@ -552,8 +552,12 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
     }
   };
 
-  /** Ends the turn. A reply whose tools already did something keeps its rows. */
-  const rejectBatch = (kind: "builtin" | "mcp", rowId?: string) => {
+  /**
+   * Ends the turn. A reply whose tools already did something keeps its rows,
+   * and so does one declined to steer: the next message's instruction refers to
+   * the call, so the model must still see what it asked for and that it was declined.
+   */
+  const rejectBatch = (kind: "builtin" | "mcp", rowId?: string, keepRecord = false) => {
     batchRef.current = null;
     checkpointRef.current = null;
     setToolCheckpoint(null);
@@ -566,7 +570,7 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
     setMsgs((current) => {
       const last = current.at(-1);
       if (last?.role !== "assistant") return current;
-      const acted = last.tools?.some((row) => row.id !== rowId && (row.status === "done" || row.status === "failed"));
+      const acted = keepRecord || last.tools?.some((row) => row.id !== rowId && (row.status === "done" || row.status === "failed"));
       if (!acted) return current.slice(0, -1);
       const tools = last.tools?.map((row) => row.id === rowId || row.status === "waiting" || row.status === "running" ? { ...row, status: "rejected" as const } : row);
       const { retry: _retry, ...rest } = last;
@@ -576,9 +580,10 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
     setPhase("idle");
   };
 
-  const rejectPendingTool = () => {
+  /** `keepRecord` keeps the declined call in the conversation for a message that steers past it. */
+  const rejectPendingTool = (keepRecord = false) => {
     const batch = batchRef.current;
-    rejectBatch(pendingToolCall?.kind === "builtin" ? "builtin" : "mcp", batch ? batch.activityIds[batch.next] : undefined);
+    rejectBatch(pendingToolCall?.kind === "builtin" ? "builtin" : "mcp", batch ? batch.activityIds[batch.next] : undefined, keepRecord);
   };
 
   /** Continues past a paused checkpoint while keeping full accumulated tool context. */

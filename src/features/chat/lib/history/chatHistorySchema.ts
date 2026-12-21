@@ -215,6 +215,8 @@ export function normalizeThread(value: unknown): ChatThread | null {
     ...(sessionId ? { sessionId } : {}),
     ...(validProjectId(thread.projectId) ? { projectId: thread.projectId } : {}),
     ...(thread.pinned === true ? { pinned: true } : {}),
+    ...(thread.archived === true ? { archived: true } : {}),
+    ...(thread.unread === true ? { unread: true } : {}),
     createdAt: typeof thread.createdAt === "number" ? thread.createdAt : Date.now(),
     updatedAt: typeof thread.updatedAt === "number" ? thread.updatedAt : Date.now(),
     // Tool rows, undo records and summaries are extras: an unreadable one is
@@ -337,6 +339,7 @@ export function isPristineThread(thread: ChatThread): boolean {
     && thread.mediaBeforeText !== true
     && thread.autoSkills === undefined
     && thread.pinned !== true
+    && thread.archived !== true
     && thread.title === "New conversation";
 }
 

@@ -260,6 +260,13 @@ pub(crate) async fn hf_clear_token() -> Result<discover::HfTokenStatus, AppError
         .map_err(AppError::from)?
 }
 
+/// Asks Hugging Face whether the saved token is accepted. Only an explicit
+/// user request reaches the network; saving the token does not.
+#[tauri::command]
+pub(crate) async fn hf_check_token() -> Result<discover::HfTokenCheck, AppError> {
+    discover::check_token().await
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn hf_download_model(

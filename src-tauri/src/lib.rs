@@ -344,6 +344,7 @@ pub fn run() {
             commands::discover::hf_token_status,
             commands::discover::hf_set_token,
             commands::discover::hf_clear_token,
+            commands::discover::hf_check_token,
             commands::discover::hf_open_model_card,
             commands::discover::hf_download_model,
             commands::discover::hf_download_snapshot,

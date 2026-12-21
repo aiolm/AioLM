@@ -28,6 +28,7 @@ mod build;
 mod bundles;
 mod cleanup;
 mod dependencies;
+mod disk_space;
 mod download;
 mod environment;
 mod github;
@@ -41,6 +42,7 @@ use build::*;
 use bundles::*;
 use cleanup::*;
 use dependencies::*;
+use disk_space::*;
 use download::*;
 use environment::*;
 use github::*;
@@ -55,6 +57,10 @@ pub use bundles::import_bundle;
 pub use cleanup::sweep_orphaned_work;
 pub use dependencies::annotate_backend_prerequisites;
 pub use dependencies::repair_runtime_dependencies;
+pub(crate) use disk_space::{
+    available_bytes, disk_full_error, ensure_free_space, free_space_error,
+    remaining_transfer_bytes, zip_declared_bytes,
+};
 pub use environment::child_environment;
 pub use environment::child_environment_for_runtime;
 pub use environment::is_host_passthrough;
@@ -416,6 +422,10 @@ pub struct LatestInfo {
     pub file_name: String,
     pub url: String,
     pub digest: Option<String>,
+    /// Published archive size, 0 when the release did not state one. Sizes
+    /// the free-space check before an install; not part of the IPC shape.
+    #[serde(skip)]
+    pub bytes: u64,
 }
 
 #[derive(Serialize, Clone, Debug)]

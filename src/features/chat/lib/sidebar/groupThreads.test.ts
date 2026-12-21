@@ -26,6 +26,19 @@ describe("groupThreads", () => {
     expect(groups.plain.map((item) => item.id)).toEqual(["c", "d"]);
   });
 
+  it("lists an archived conversation only under Archived, even when it is pinned or in a project", () => {
+    const groups = groupThreads([
+      thread("kept", 60, { projectId: "p-site" }),
+      thread("old-pinned", 50, { pinned: true, archived: true }),
+      thread("old-project", 40, { projectId: "p-site", archived: true }),
+      thread("old-plain", 30, { archived: true }),
+    ], [site]);
+    expect(groups.archived.map((item) => item.id)).toEqual(["old-pinned", "old-project", "old-plain"]);
+    expect(groups.pinned).toEqual([]);
+    expect(groups.projects.map((group) => group.threads.map((item) => item.id))).toEqual([["kept"]]);
+    expect(groups.plain).toEqual([]);
+  });
+
   it("keeps projects in the order the user arranged, whatever was used last", () => {
     const docs = project("p-docs", "docs");
     const groups = groupThreads([thread("x", 90, { projectId: "p-api" })], [site, docs, api]);

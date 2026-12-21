@@ -7,6 +7,7 @@ interface ChatQueueCopy {
   queueUntilLoadedTitle: string;
   steer: string;
   steerTitle: string;
+  steerRejectTitle: string;
   queued: string;
   next: string;
   sendNow: string;
@@ -29,6 +30,7 @@ export const chatQueueCopy: Record<Locale, ChatQueueCopy> = {
     queueUntilLoadedTitle: 'Send this message as soon as the model finishes loading',
     steer: 'Send now',
     steerTitle: 'Stop the current reply and send this message right away',
+    steerRejectTitle: 'Reject the tool call waiting for approval and send this message right away',
     queued: 'Queued messages ({count})',
     next: 'Sending next',
     sendNow: 'Send now',
@@ -48,6 +50,7 @@ export const chatQueueCopy: Record<Locale, ChatQueueCopy> = {
     queueUntilLoadedTitle: '모델 로드가 끝나면 이 메시지를 바로 보냅니다',
     steer: '즉시 전송',
     steerTitle: '현재 응답을 중지하고 이 메시지를 바로 보냅니다',
+    steerRejectTitle: '승인을 기다리는 도구 호출을 거부하고 이 메시지를 바로 보냅니다',
     queued: '대기 중인 메시지 ({count})',
     next: '다음 전송',
     sendNow: '즉시 전송',
@@ -67,6 +70,7 @@ export const chatQueueCopy: Record<Locale, ChatQueueCopy> = {
     queueUntilLoadedTitle: 'モデルの読み込みが終わったらすぐにこのメッセージを送信します',
     steer: '今すぐ送信',
     steerTitle: '現在の応答を停止して、このメッセージをすぐに送信します',
+    steerRejectTitle: '承認待ちのツール呼び出しを拒否して、このメッセージをすぐに送信します',
     queued: '待機中のメッセージ（{count}）',
     next: '次に送信',
     sendNow: '今すぐ送信',
@@ -86,6 +90,7 @@ export const chatQueueCopy: Record<Locale, ChatQueueCopy> = {
     queueUntilLoadedTitle: '模型加载完成后立即发送此消息',
     steer: '立即发送',
     steerTitle: '停止当前回复并立即发送此消息',
+    steerRejectTitle: '拒绝等待批准的工具调用并立即发送此消息',
     queued: '排队中的消息（{count}）',
     next: '下一条发送',
     sendNow: '立即发送',

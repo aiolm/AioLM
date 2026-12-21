@@ -60,10 +60,11 @@ async function renderSaved(thread: ChatThread = { ...createChatThread(1, 'saved-
   return { thread, log: within(screen.getByRole('log', { name: 'Conversation' })) };
 }
 
-function requestsTool() {
+function requestsTool(content = '') {
   streamMock.mockImplementationOnce(async (_url, _key, _model, _messages, _sampling, onDelta) => {
+    if (content) onDelta({ content });
     onDelta({ tool_calls: [{ index: 0, id: 'call-retry', name: functionName, arguments: '{"key":"synthetic-key"}' }], finish_reason: 'tool_calls' });
-    return '';
+    return content;
   });
 }
 
@@ -115,6 +116,29 @@ it('after a restart, offers to reload the tools a saved tool turn used instead o
   expect(await log.findByText('The archive answered amber-0000.')).toBeInTheDocument();
   expect(api.mcpCallTool).toHaveBeenCalledExactlyOnceWith('fixture', 'slow_lookup', { key: 'synthetic-key' }, expect.any(String));
   expect(defined(streamMock.mock.calls[1])[3].at(-1)).toEqual({ role: 'tool', tool_call_id: 'call-retry', name: functionName, content: '{"text":"synthetic-key: amber-0000"}' });
+});
+
+it('rejects a waiting call with an instruction that reaches the model right after the declined call', async () => {
+  const { log } = await renderSaved();
+  fireEvent.click(await log.findByRole('button', { name: 'Reload MCP tools for Retry' }));
+  requestsTool('I will check the archive.');
+  fireEvent.click(await log.findByRole('button', { name: 'Retry last message' }));
+  await screen.findByRole('button', { name: 'Approve once' });
+
+  answers('Answered without the lookup.');
+  fireEvent.click(screen.getByRole('button', { name: 'Reject and instruct' }));
+  fireEvent.change(screen.getByRole('textbox', { name: 'What to do instead' }), { target: { value: 'Answer without the lookup tool' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Reject and send' }));
+
+  expect(await log.findByText('Answered without the lookup.')).toBeInTheDocument();
+  expect(log.getByText('Answer without the lookup tool')).toBeInTheDocument();
+  expect(api.mcpCallTool).not.toHaveBeenCalled();
+  const sent = defined(streamMock.mock.calls[1])[3];
+  expect(sent.at(-1)).toMatchObject({ role: 'user', content: 'Answer without the lookup tool' });
+  const declined = defined(sent.at(-2));
+  expect(declined.role).toBe('assistant');
+  expect(declined.content).toContain('I will check the archive.');
+  expect(declined.content).toContain('declined by the user');
 });
 
 it.each(['approve', 'reject'] as const)('keeps a pending tool turn with its conversation while another one is used, then lets the owner %s it', async decision => {

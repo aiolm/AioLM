@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ChatThread } from "@/shared/api/types/conversations";
 import type { Locale } from "@/shared/i18n/i18nCatalog";
 import { chatSidebarCopy, fillSidebarCopy } from "../../copy/chatSidebarCopy";
@@ -11,6 +11,8 @@ export interface ThreadRowActions {
   onRename: (thread: ChatThread, title: string) => void;
   onRegenerateTitle?: (thread: ChatThread) => void;
   onTogglePin: (thread: ChatThread) => void;
+  onToggleArchive: (thread: ChatThread) => void;
+  onToggleUnread: (thread: ChatThread) => void;
   onCopyMarkdown: (thread: ChatThread) => void;
   onExportMarkdown: (thread: ChatThread) => void;
   onDelete: (thread: ChatThread) => void;
@@ -67,9 +69,13 @@ export default function ThreadRow({ thread, locale, fallbackTitle, selected, act
   const liveState = live.states.get(thread.id) ?? null;
   const isNaming = live.naming?.has(thread.id) === true;
   const empty = thread.messages.length === 0 && !live.buffered.has(thread.id);
+  const unread = thread.unread === true;
+  // The row keeps its title as its name, so it is found the same way read or
+  // unread; the unread state is its description.
+  const unreadId = useId();
 
   return (
-    <li className={`chat-side-row chat-side-thread${selected ? " is-selected" : ""}`}
+    <li className={`chat-side-row chat-side-thread${selected ? " is-selected" : ""}${unread ? " is-unread" : ""}`}
       onContextMenu={(event) => {
         if (renaming) return;
         event.preventDefault();
@@ -83,9 +89,11 @@ export default function ThreadRow({ thread, locale, fallbackTitle, selected, act
         }} />
       ) : (
         <button type="button" className={`chat-side-main${projectName ? " has-meta" : ""}`} aria-current={selected ? "true" : undefined}
-          title={title} aria-label={title} onClick={() => actions.onSelect(thread)}>
+          title={title} aria-label={title} aria-describedby={unread ? unreadId : undefined} onClick={() => actions.onSelect(thread)}>
           <span className="chat-side-main-top">
-            {thread.pinned && <svg className="chat-side-pin" width="11" height="11" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M12.5 2.5 17.5 7.5l-2.6.9-3.3 3.3.5 3.8-1.6 1.6-3.2-3.2-3.9 3.9-.9-.9 3.9-3.9-3.2-3.2L4.8 8.2l3.8.5 3.3-3.3z" /></svg>}
+            {unread && <span className="chat-side-unread" aria-hidden="true" />}
+            {unread && <span id={unreadId} className="sr-only">{copy.unread}</span>}
+            {thread.pinned && !thread.archived && <svg className="chat-side-pin" width="11" height="11" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M12.5 2.5 17.5 7.5l-2.6.9-3.3 3.3.5 3.8-1.6 1.6-3.2-3.2-3.9 3.9-.9-.9 3.9-3.9-3.2-3.2L4.8 8.2l3.8.5 3.3-3.3z" /></svg>}
             {isNaming && <span className="chat-thread-live-dot is-naming-dot is-pulsing" aria-hidden="true" />}
             <span className={`chat-side-title${isNaming ? " is-naming" : ""}`}>{chatTitlePreview(title)}</span>
             {!projectName && (liveState
@@ -121,7 +129,9 @@ export default function ThreadRow({ thread, locale, fallbackTitle, selected, act
             onSelect: () => actions.onRegenerateTitle?.(thread),
             disabled: empty || liveState !== null || isNaming || live.canRegenerateTitle === false,
           }] : []),
-          { id: "pin", label: thread.pinned ? copy.unpin : copy.pin, onSelect: () => actions.onTogglePin(thread) },
+          { id: "pin", label: thread.pinned ? copy.unpin : copy.pin, onSelect: () => actions.onTogglePin(thread), disabled: thread.archived === true },
+          { id: "unread", label: unread ? copy.markRead : copy.markUnread, onSelect: () => actions.onToggleUnread(thread), disabled: empty },
+          { id: "archive", label: thread.archived ? copy.unarchive : copy.archive, onSelect: () => actions.onToggleArchive(thread), disabled: empty && !thread.archived },
           { kind: "separator", id: "s1" },
           { id: "copy", label: copy.copyMarkdown, onSelect: () => actions.onCopyMarkdown(thread), disabled: empty },
           { id: "export", label: copy.exportMarkdown, onSelect: () => actions.onExportMarkdown(thread), disabled: empty },

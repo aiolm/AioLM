@@ -269,6 +269,11 @@ pub(super) fn read_archive_files(
     if zip.len() > MAX_PORTABLE_ENTRIES {
         return Err(fail("portable bundle contains too many entries"));
     }
+    // The wheels are unpacked into private staging under `home`; refuse a
+    // volume that cannot hold their declared size before writing any.
+    if let Some(bytes) = crate::runtime::zip_declared_bytes(&mut zip) {
+        crate::runtime::ensure_free_space("runtime installation", home, bytes)?;
+    }
     let mut seen = HashSet::new();
     let mut manifest_bytes: Option<Vec<u8>> = None;
     let staging = create_staging(home, "import")?;

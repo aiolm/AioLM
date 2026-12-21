@@ -32,6 +32,12 @@ interface ChatSidebarCopy {
   removeProject: string;
   pin: string;
   unpin: string;
+  archive: string;
+  unarchive: string;
+  archivedCount: string;
+  markUnread: string;
+  markRead: string;
+  unread: string;
   copyMarkdown: string;
   exportMarkdown: string;
   delete: string;
@@ -84,6 +90,12 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     removeProject: 'Remove project',
     pin: 'Pin',
     unpin: 'Unpin',
+    archive: 'Archive',
+    unarchive: 'Restore from archive',
+    archivedCount: 'Archived ({count})',
+    markUnread: 'Mark as unread',
+    markRead: 'Mark as read',
+    unread: 'Unread',
     copyMarkdown: 'Copy as Markdown',
     exportMarkdown: 'Save as Markdown…',
     delete: 'Delete',
@@ -133,6 +145,12 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     removeProject: '프로젝트 제거',
     pin: '고정',
     unpin: '고정 해제',
+    archive: '보관',
+    unarchive: '보관 해제',
+    archivedCount: '보관됨 ({count})',
+    markUnread: '읽지 않음으로 표시',
+    markRead: '읽음으로 표시',
+    unread: '읽지 않음',
     copyMarkdown: '마크다운으로 복사',
     exportMarkdown: '마크다운 파일로 저장…',
     delete: '삭제',
@@ -182,6 +200,12 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     removeProject: 'プロジェクトを削除',
     pin: 'ピン留め',
     unpin: 'ピン留めを外す',
+    archive: 'アーカイブ',
+    unarchive: 'アーカイブから戻す',
+    archivedCount: 'アーカイブ済み（{count}）',
+    markUnread: '未読にする',
+    markRead: '既読にする',
+    unread: '未読',
     copyMarkdown: 'Markdown としてコピー',
     exportMarkdown: 'Markdown ファイルとして保存…',
     delete: '削除',
@@ -231,6 +255,12 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     removeProject: '移除项目',
     pin: '置顶',
     unpin: '取消置顶',
+    archive: '归档',
+    unarchive: '取消归档',
+    archivedCount: '已归档（{count}）',
+    markUnread: '标为未读',
+    markRead: '标为已读',
+    unread: '未读',
     copyMarkdown: '复制为 Markdown',
     exportMarkdown: '保存为 Markdown 文件…',
     delete: '删除',

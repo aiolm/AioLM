@@ -24,7 +24,7 @@ function renderSidebar(threads: ChatThread[], projects: ChatProject[] | null = [
     onNewChat: vi.fn(), onOpenFolder: vi.fn(), onCopyPath: vi.fn(), onRename: vi.fn(), onSetDefaultMode: vi.fn(), onSetInstructions: vi.fn(), onRemove: vi.fn(),
   };
   const threadActions: ThreadRowActions = {
-    onSelect: vi.fn(), onRename: vi.fn(), onTogglePin: vi.fn(), onCopyMarkdown: vi.fn(), onExportMarkdown: vi.fn(), onDelete: vi.fn(),
+    onSelect: vi.fn(), onRename: vi.fn(), onTogglePin: vi.fn(), onToggleArchive: vi.fn(), onToggleUnread: vi.fn(), onCopyMarkdown: vi.fn(), onExportMarkdown: vi.fn(), onDelete: vi.fn(),
   };
   const onAddProject = vi.fn();
   const onNewPlainChat = vi.fn();
@@ -137,6 +137,44 @@ describe("ChatSidebar", () => {
     expect(screen.getByRole("menuitem", { name: "Save as Markdown…" })).toHaveAttribute("aria-disabled", "true");
   });
 
+  it("keeps archived conversations in a closed Archived section that search opens", () => {
+    const threads = [
+      ...threadsIn(1),
+      { ...createChatThread(500, "old", "Old plan"), archived: true, pinned: true },
+      { ...createChatThread(400, "old-site", "Old site work"), archived: true, projectId: "p-site" },
+    ];
+    renderSidebar(threads);
+    expect(screen.queryByRole("button", { name: "Old plan" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Pinned" })).toBeNull();
+    const toggle = screen.getByRole("button", { name: "Archived (2)" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: "Old plan" })).toBeInTheDocument();
+    expect(within(screen.getByRole("button", { name: "Old site work" })).getByText("site")).toBeInTheDocument();
+  });
+
+  it("shows an archived match while searching, and restores it from its menu", () => {
+    const old = { ...createChatThread(500, "old", "Old plan"), messages: [{ role: "user" as const, content: "Plan the move" }], archived: true };
+    const { threadActions } = renderSidebar([old], [site], vi.fn(), "old");
+    expect(screen.getByRole("button", { name: "Archived (1)" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "More for Old plan" }));
+    expect(screen.getByRole("menuitem", { name: "Pin" })).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Restore from archive" }));
+    expect(threadActions.onToggleArchive).toHaveBeenCalledWith(expect.objectContaining({ id: "old" }));
+  });
+
+  it("describes an unread conversation as unread under its own title and toggles it from the menu", () => {
+    const unread = { ...createChatThread(500, "fresh", "Fresh reply"), messages: [{ role: "assistant" as const, content: "Done" }], unread: true };
+    const { threadActions } = renderSidebar([unread, ...threadsIn(1)], [site]);
+    const row = screen.getByRole("button", { name: "Fresh reply" });
+    expect(row).toHaveAccessibleDescription("Unread");
+    expect(screen.getByRole("button", { name: "Plain chat 1" })).not.toHaveAccessibleDescription("Unread");
+    fireEvent.click(screen.getByRole("button", { name: "More for Fresh reply" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Mark as read" }));
+    expect(threadActions.onToggleUnread).toHaveBeenCalledWith(unread);
+  });
+
   it("lists a pinned conversation under Pinned with its project", () => {
     renderSidebar([{ ...threadsIn(1, "p-site")[0]!, pinned: true }]);
     const pinned = screen.getByRole("region", { name: "Pinned" });
@@ -205,7 +243,7 @@ describe("ChatSidebar", () => {
       onNewChat: vi.fn(), onOpenFolder: vi.fn(), onCopyPath: vi.fn(), onRename: vi.fn(), onSetDefaultMode: vi.fn(), onSetInstructions: vi.fn(), onRemove: vi.fn(),
     };
     const threadActions: ThreadRowActions = {
-      onSelect: vi.fn(), onRename: vi.fn(), onRegenerateTitle, onTogglePin: vi.fn(), onCopyMarkdown: vi.fn(), onExportMarkdown: vi.fn(), onDelete: vi.fn(),
+      onSelect: vi.fn(), onRename: vi.fn(), onRegenerateTitle, onTogglePin: vi.fn(), onToggleArchive: vi.fn(), onToggleUnread: vi.fn(), onCopyMarkdown: vi.fn(), onExportMarkdown: vi.fn(), onDelete: vi.fn(),
     };
     function Harness({ naming = new Set<string>(), canRegenerateTitle = true }: { naming?: ReadonlySet<string>; canRegenerateTitle?: boolean }) {
       const layout = useSidebarState();

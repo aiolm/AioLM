@@ -55,6 +55,10 @@ export interface HfTokenStatus { configured: boolean }
 export const hfTokenStatus = () => invoke<HfTokenStatus>("hf_token_status");
 export const hfSetToken = (token: string) => invoke<HfTokenStatus>("hf_set_token", { token });
 export const hfClearToken = () => invoke<HfTokenStatus>("hf_clear_token");
+/** Hugging Face's answer for the saved token: `account` is the name it reported, when it reported one. */
+export interface HfTokenCheck { valid: boolean; account: string | null }
+/** Sends the saved token to huggingface.co once to ask whether it is accepted. */
+export const hfCheckToken = () => invoke<HfTokenCheck>("hf_check_token");
 export const hfOpenModelCard = (repoId: string) => invoke<void>("hf_open_model_card", { repoId });
 /** A split GGUF downloads all parts from one revision and returns its first entrypoint. */
 export const hfDownloadModel = (

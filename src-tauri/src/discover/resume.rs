@@ -83,6 +83,75 @@ pub(super) fn staged_parts(target: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// Bytes already on disk toward `target` of `total` bytes: all of them when a
+/// file is in place (it is reused or verified, never fetched again), otherwise
+/// the staged prefix [`fetch`] would continue. A complete staged file counts
+/// only after its digest has been verified. A staged file without a published
+/// digest always starts over, so it counts for nothing.
+pub(super) async fn bytes_on_disk(
+    target: &Path,
+    total: u64,
+    oid: Option<&str>,
+    cancel: &AtomicBool,
+) -> Result<u64, AppError> {
+    if tokio::fs::symlink_metadata(target)
+        .await
+        .is_ok_and(|metadata| metadata.is_file())
+    {
+        return Ok(total);
+    }
+    let Some(oid) = oid.filter(|oid| digests::valid_oid(Some(oid))) else {
+        return Ok(0);
+    };
+    let Ok(part) = part_path(target, total, Some(oid)) else {
+        return Ok(0);
+    };
+    let Ok(metadata) = tokio::fs::symlink_metadata(&part).await else {
+        return Ok(0);
+    };
+    if !metadata.is_file() || metadata.len() > total {
+        return Ok(0);
+    }
+    let length = metadata.len();
+    if length < total {
+        return Ok(length);
+    }
+    let mut progress = |_: &'static str, _: u64, _: u64| {};
+    let (offset, digest) = staged_prefix(&part, total, Some(oid), cancel, &mut progress).await?;
+    if offset == total && digest.is_some_and(FileDigest::matches) {
+        Ok(total)
+    } else {
+        Ok(0)
+    }
+}
+
+/// Bytes a model transfer still has to write. `files` are destinations with
+/// their declared size and published digest.
+pub(super) async fn remaining_bytes(
+    files: Vec<(PathBuf, u64, Option<String>)>,
+    cancel: &AtomicBool,
+) -> Result<u64, AppError> {
+    let mut remaining = 0_u64;
+    for (target, size, oid) in files {
+        let on_disk = bytes_on_disk(&target, size, oid.as_deref(), cancel).await?;
+        remaining = remaining.saturating_add(size.saturating_sub(on_disk));
+    }
+    Ok(remaining)
+}
+
+/// Refuse a model transfer when the volume holding `directory` - where the
+/// files are staged and then activated in place - has less free space than
+/// the bytes still to be written.
+pub(super) async fn ensure_room(
+    label: &str,
+    directory: &Path,
+    files: Vec<(PathBuf, u64, Option<String>)>,
+    cancel: &AtomicBool,
+) -> Result<(), AppError> {
+    let remaining = remaining_bytes(files, cancel).await?;
+    crate::runtime::ensure_free_space(label, directory, remaining)
+}
+
 async fn remove_part(part: &Path) -> Result<(), AppError> {
     match tokio::fs::remove_file(part).await {
         Ok(()) => Ok(()),
@@ -587,6 +656,98 @@ mod tests {
         );
         // Cancelling while reading keeps the staged bytes.
         assert_eq!(std::fs::read(&part).unwrap(), b"hel");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn completed_files_and_resumable_prefixes_are_subtracted_from_what_remains() {
+        let root = std::env::temp_dir().join(format!("aiolm-room-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        let cancel = AtomicBool::new(false);
+        // Git blob identity of "hello\n".
+        let oid = "ce013625030ba8dba906f756967f9e9ca394464a";
+        let done = root.join("done.gguf");
+        std::fs::write(&done, b"hello\n").unwrap();
+        let resumed = root.join("resumed.gguf");
+        std::fs::write(part_path(&resumed, 6, Some(oid)).unwrap(), b"hel").unwrap();
+        let unverifiable = root.join("unverifiable.gguf");
+        std::fs::write(part_path(&unverifiable, 6, None).unwrap(), b"hel").unwrap();
+        let oversized = root.join("oversized.gguf");
+        std::fs::write(part_path(&oversized, 2, Some(oid)).unwrap(), b"hel").unwrap();
+        let complete = root.join("complete.gguf");
+        let complete_part = part_path(&complete, 6, Some(oid)).unwrap();
+        std::fs::write(&complete_part, b"hello\n").unwrap();
+        let fresh = root.join("fresh.gguf");
+
+        assert_eq!(bytes_on_disk(&done, 6, Some(oid), &cancel).await.unwrap(), 6);
+        assert_eq!(bytes_on_disk(&resumed, 6, Some(oid), &cancel).await.unwrap(), 3);
+        // Only bytes the next transfer actually continues count.
+        assert_eq!(bytes_on_disk(&unverifiable, 6, None, &cancel).await.unwrap(), 0);
+        assert_eq!(bytes_on_disk(&oversized, 2, Some(oid), &cancel).await.unwrap(), 0);
+        // A digest-verified complete staged file needs no further download.
+        assert_eq!(bytes_on_disk(&complete, 6, Some(oid), &cancel).await.unwrap(), 6);
+        assert_eq!(
+            remaining_bytes(
+                vec![(complete.clone(), 6, Some(oid.to_string()))],
+                &cancel,
+            )
+            .await
+            .unwrap(),
+            0
+        );
+        // A corrupt complete staged file still requires the full download.
+        std::fs::write(&complete_part, b"xxxxx\n").unwrap();
+        assert_eq!(bytes_on_disk(&complete, 6, Some(oid), &cancel).await.unwrap(), 0);
+        assert_eq!(
+            remaining_bytes(
+                vec![(complete.clone(), 6, Some(oid.to_string()))],
+                &cancel,
+            )
+            .await
+            .unwrap(),
+            6
+        );
+        assert_eq!(bytes_on_disk(&fresh, 6, Some(oid), &cancel).await.unwrap(), 0);
+        // Staged bytes for a different expected identity are not this file's.
+        assert_eq!(bytes_on_disk(&resumed, 7, Some(oid), &cancel).await.unwrap(), 0);
+
+        let remaining = remaining_bytes(
+            vec![
+                (done.clone(), 6, Some(oid.to_string())),
+                (resumed.clone(), 6, Some(oid.to_string())),
+                (fresh.clone(), 6, Some(oid.to_string())),
+            ],
+            &cancel,
+        )
+        .await
+        .unwrap();
+        assert_eq!(remaining, 3 + 6);
+        // Nothing left to write fits on any volume, however full.
+        assert!(ensure_room(
+            "model download",
+            &root,
+            vec![(done.clone(), 6, Some(oid.to_string()))],
+            &cancel,
+        )
+        .await
+        .is_ok());
+        // No volume holds 8 EiB; the refusal names the work, not an engine.
+        if crate::runtime::available_bytes(&root).is_some() {
+            let refused = ensure_room(
+                "model download",
+                &root,
+                vec![(fresh.clone(), u64::MAX / 2, Some(oid.to_string()))],
+                &cancel,
+            )
+            .await
+            .unwrap_err();
+            assert!(
+                refused
+                    .message
+                    .starts_with("not enough free disk space for the model download:"),
+                "{refused}"
+            );
+        }
         std::fs::remove_dir_all(root).unwrap();
     }
 }

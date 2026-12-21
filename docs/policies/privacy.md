@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: 2026-11-01
+Last updated: 2026-12-21
 
 AioLM is a local-first desktop application for Windows, macOS and Linux. It checks public GitHub release metadata at desktop startup to notify users of application updates. Other network operations occur when using the corresponding features described below.
 
@@ -16,6 +16,7 @@ The following network requests can occur:
 
 - GitHub API, GitHub release assets, and commit archives for runtime discovery, release metadata, and explicitly requested pull-request builds.
 - Hugging Face API and model files when the user searches Discover or downloads a selected model/projector.
+- One account check request to `huggingface.co` with the saved Hugging Face access token when the user presses **Check** for the token in Settings. Saving a token sends no request.
 - A local or remote LLM endpoint selected by the user for chat, embeddings, model lists, or compatible API features. The endpoint receives the request data required to perform that operation.
 - Chat requests include available user AGENTS.md instructions and the text of skills selected by the user or read by the model. These files remain on the user's computer; their loaded text is sent to the selected chat endpoint as request context. See [chat personalization](../reference/personalization.md).
 - User-configured MCP servers and developer gateways. These are third-party programs or endpoints and should be trusted and reviewed by the user.

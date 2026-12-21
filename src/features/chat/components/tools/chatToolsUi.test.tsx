@@ -116,6 +116,43 @@ describe("ChatToolApprovalCard", () => {
     expect(onApprove.mock.calls).toEqual([[true], []]);
   });
 
+  it("rejects with an instruction typed on the card, sent by Enter but never mid-composition", () => {
+    const onReject = vi.fn();
+    const onRejectWithInstruction = vi.fn();
+    render(<ChatToolApprovalCard pending={builtin("aiolm_run_command", { command: "rm -rf build" })} locale="en" ct={ct}
+      onApprove={() => {}} onReject={onReject} onRejectWithInstruction={onRejectWithInstruction} />);
+    fireEvent.click(screen.getByRole("button", { name: "Reject and instruct" }));
+    const field = screen.getByRole("textbox", { name: "What to do instead" });
+    expect(field).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Reject and send" })).toBeDisabled();
+
+    fireEvent.change(field, { target: { value: "List the files first" } });
+    const press = (init: { keyCode?: number; isComposing?: boolean; shiftKey?: boolean } = {}) => {
+      fireEvent.keyDown(field, { key: "Enter", ...init });
+      fireEvent.keyUp(field, { key: "Enter" });
+    };
+    press({ keyCode: 229 });
+    press({ isComposing: true });
+    press({ shiftKey: true });
+    expect(onRejectWithInstruction).not.toHaveBeenCalled();
+
+    press();
+    expect(onRejectWithInstruction).toHaveBeenCalledWith("List the files first");
+    expect(onReject).not.toHaveBeenCalled();
+  });
+
+  it("closes the instruction on Escape and offers it only when a message can be sent", () => {
+    const { rerender } = render(<ChatToolApprovalCard pending={builtin("aiolm_run_command", { command: "npm test" })} locale="en" ct={ct}
+      onApprove={() => {}} onReject={() => {}} onRejectWithInstruction={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Reject and instruct" }));
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "What to do instead" }), { key: "Escape" });
+    expect(screen.queryByRole("textbox", { name: "What to do instead" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reject and instruct" })).toBeInTheDocument();
+
+    rerender(<ChatToolApprovalCard pending={builtin("aiolm_run_command", { command: "npm test" })} locale="en" ct={ct} onApprove={() => {}} onReject={() => {}} />);
+    expect(screen.queryByRole("button", { name: "Reject and instruct" })).not.toBeInTheDocument();
+  });
+
   it("offers no keep button when nothing can be kept", () => {
     render(<ChatToolApprovalCard pending={builtin("aiolm_write_file", { path: "a.txt", content: "x" })} locale="ko" ct={ct} onApprove={() => {}} onReject={() => {}} />);
     expect(screen.queryByRole("button", { name: "이 대화에서 계속 허용" })).toBeNull();

@@ -969,6 +969,67 @@ async fn download_without_checksum_still_verifies_size() {
 }
 
 #[test]
+fn token_check_reports_the_account_name_of_an_accepted_token() {
+    let check = classify_token_check(
+        reqwest::StatusCode::OK,
+        br#"{"type":"user","name":"synthetic-user"}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        check,
+        HfTokenCheck {
+            valid: true,
+            account: Some("synthetic-user".into())
+        }
+    );
+}
+
+#[test]
+fn token_check_accepts_a_token_the_hub_names_no_account_for() {
+    for body in [&br#"{"type":"user"}"#[..], br#"{"name":"  "}"#, b"not json"] {
+        assert_eq!(
+            classify_token_check(reqwest::StatusCode::OK, body).unwrap(),
+            HfTokenCheck {
+                valid: true,
+                account: None
+            }
+        );
+    }
+}
+
+#[test]
+fn token_check_rejects_on_unauthorized_and_forbidden() {
+    for status in [
+        reqwest::StatusCode::UNAUTHORIZED,
+        reqwest::StatusCode::FORBIDDEN,
+    ] {
+        assert_eq!(
+            classify_token_check(status, br#"{"error":"Invalid credentials"}"#).unwrap(),
+            HfTokenCheck {
+                valid: false,
+                account: None
+            }
+        );
+    }
+}
+
+#[test]
+fn token_check_reports_other_statuses_as_errors_not_verdicts() {
+    for (status, kind) in [
+        (reqwest::StatusCode::TOO_MANY_REQUESTS, ErrorKind::Busy),
+        (
+            reqwest::StatusCode::INTERNAL_SERVER_ERROR,
+            ErrorKind::Unavailable,
+        ),
+        (reqwest::StatusCode::NOT_FOUND, ErrorKind::NotFound),
+        (reqwest::StatusCode::NO_CONTENT, ErrorKind::Unavailable),
+    ] {
+        let error = classify_token_check(status, b"").unwrap_err();
+        assert_eq!(error.kind, kind, "{status}");
+    }
+}
+
+#[test]
 fn hf_token_persistence_validates_bounds_and_auth_host_scope() {
     let dir = std::env::temp_dir().join(format!("aiolm-hf-token-{}", Uuid::new_v4()));
     fs::create_dir_all(&dir).unwrap();

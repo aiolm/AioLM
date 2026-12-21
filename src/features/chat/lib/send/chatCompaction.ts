@@ -99,8 +99,11 @@ function formatCompactionMessage(message: ChatHistoryMessage): string {
   ].filter(Boolean);
   const parts: string[] = [];
   if (attachments.length > 0) parts.push(`[Attachments: ${attachments.join(", ")}]`);
+  const hasRejectedTool = message.role === "assistant"
+    && message.tools?.some((row) => row.status === "rejected") === true;
   if (message.content.trim()) parts.push(message.content.trim());
-  else if (message.role === "assistant" && message.tools?.length) {
+  if (message.role === "assistant" && message.tools?.length
+    && (!message.content.trim() || hasRejectedTool)) {
     const digest = formatToolWorkDigest(message.tools);
     if (digest) parts.push(digest);
   }

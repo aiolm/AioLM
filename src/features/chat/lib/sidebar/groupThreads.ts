@@ -11,12 +11,15 @@ export interface ThreadGroups {
   projects: ProjectThreads[];
   /** Plain chats, and conversations whose project was removed. */
   plain: ChatThread[];
+  /** Archived conversations, whether pinned or in a project; listed only here. */
+  archived: ChatThread[];
 }
 
 /**
  * Lay the sidebar out: pinned conversations first, then each project with its
- * own conversations, then plain chats. `threads` arrive filtered and sorted,
- * newest first. A pinned conversation is listed only once, under Pinned.
+ * own conversations, then plain chats, then archived ones. `threads` arrive
+ * filtered and sorted, newest first. A pinned conversation is listed only
+ * once, under Pinned; an archived one only under Archived.
  * Projects keep the order the user arranged them in. While searching, a
  * project shows when its name or one of its conversations matches; otherwise
  * every project shows, an empty one included.
@@ -25,8 +28,10 @@ export function groupThreads(threads: ChatThread[], projects: ChatProject[], que
   const byProject = new Map(projects.map((project) => [project.id, [] as ChatThread[]]));
   const pinned: ChatThread[] = [];
   const plain: ChatThread[] = [];
+  const archived: ChatThread[] = [];
   for (const thread of threads) {
-    if (thread.pinned) pinned.push(thread);
+    if (thread.archived) archived.push(thread);
+    else if (thread.pinned) pinned.push(thread);
     else if (thread.projectId && byProject.has(thread.projectId)) byProject.get(thread.projectId)!.push(thread);
     else plain.push(thread);
   }
@@ -34,7 +39,7 @@ export function groupThreads(threads: ChatThread[], projects: ChatProject[], que
   const grouped = projects
     .map((project) => ({ project, threads: byProject.get(project.id) ?? [] }))
     .filter((group) => !needle || group.threads.length > 0 || group.project.name.toLowerCase().includes(needle));
-  return { pinned, projects: grouped, plain };
+  return { pinned, projects: grouped, plain, archived };
 }
 
 /** "2 hours ago", "yesterday": short enough for a sidebar row. */

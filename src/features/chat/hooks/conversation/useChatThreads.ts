@@ -24,7 +24,7 @@ export interface ChatThreadLive {
   messages: Msg[] | null;
 }
 
-export type ChatThreadPatch = Partial<Pick<ChatThread, "title" | "titleSource" | "pinned" | "systemPrompt" | "useDefaultSystemPrompt" | "mediaBeforeText" | "autoSkills" | "sessionId">>;
+export type ChatThreadPatch = Partial<Pick<ChatThread, "title" | "titleSource" | "pinned" | "archived" | "unread" | "systemPrompt" | "useDefaultSystemPrompt" | "mediaBeforeText" | "autoSkills" | "sessionId">>;
 
 interface UseChatThreadsOptions {
   defaultThreadTitle?: string;
@@ -155,15 +155,34 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
     return () => { cancelled = true; };
   }, [workspace, saveAttempt]);
 
-  /** Writes a settled turn back into its own conversation, wherever the reader is. */
+  /**
+   * Writes a settled turn back into its own conversation, wherever the reader
+   * is. A reply that settles while another conversation is on screen marks
+   * its own unread.
+   */
   const commitMessages = useCallback((threadId: string, messages: Msg[]) => {
     if (isChatWorkspaceClearing()) return;
     setWorkspace((current) => {
       const thread = current.threads.find((item) => item.id === threadId);
       if (!thread || thread.messages === messages) return current;
-      return { ...current, threads: current.threads.map((item) => item.id === threadId ? withMessages(item, messages, currentRef.current.titleFromFirstMessage) : item) };
+      const last = messages.at(-1);
+      const unseen = threadId !== current.activeThreadId && last?.role === "assistant" && last !== thread.messages.at(-1);
+      const next = withMessages(thread, messages, currentRef.current.titleFromFirstMessage);
+      return { ...current, threads: current.threads.map((item) => item.id === threadId ? (unseen ? { ...next, unread: true } : next) : item) };
     });
   }, []);
+
+  // Opening a conversation reads it, however it came on screen. Keyed on the
+  // id alone, so marking the open conversation unread holds until it is left.
+  useEffect(() => {
+    const id = workspace.activeThreadId;
+    setWorkspace((current) => {
+      const target = current.threads.find((thread) => thread.id === id);
+      if (!target?.unread) return current;
+      const { unread: _read, ...rest } = target;
+      return { ...current, threads: current.threads.map((thread) => thread.id === id ? rest : thread) };
+    });
+  }, [workspace.activeThreadId]);
 
   // A search scans every message and attached document, so it must not rerun on
   // each composer keystroke or streaming tick, which leave the threads unchanged.
@@ -260,6 +279,8 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
       if (!target) return current;
       const next = { ...target, ...patch, ...(touch ? { updatedAt: Date.now() } : {}) };
       if (patch.pinned === false) delete next.pinned;
+      if (patch.archived === false) delete next.archived;
+      if (patch.unread === false) delete next.unread;
       if ("autoSkills" in patch && patch.autoSkills === undefined) delete next.autoSkills;
       if ("titleSource" in patch && patch.titleSource === undefined) delete next.titleSource;
       return { ...current, threads: current.threads.map((thread) => thread.id === id ? next : thread) };

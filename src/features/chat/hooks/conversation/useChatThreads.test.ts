@@ -52,6 +52,26 @@ describe("useChatThreads", () => {
     expect(result.current.workspace.threads.find(item => item.id === "newer")?.messages).toEqual(defined(workspace.threads[1]).messages);
   });
 
+  it("marks a reply that settles off screen unread until its conversation is opened", async () => {
+    const { result } = renderHook(() => useChatThreads());
+    await act(async () => { await Promise.resolve(); });
+    act(() => result.current.selectThread(defined(workspace.threads[1])));
+    act(() => result.current.commitMessages("older", [...defined(workspace.threads[0]).messages, { role: "assistant", content: "Background answer" }]));
+    // The conversation on screen settles read.
+    act(() => result.current.commitMessages("newer", [...defined(workspace.threads[1]).messages, { role: "assistant", content: "Answer on screen" }]));
+    expect(result.current.workspace.threads.find(item => item.id === "older")?.unread).toBe(true);
+    expect(result.current.workspace.threads.find(item => item.id === "newer")?.unread).toBeUndefined();
+
+    act(() => result.current.selectThread(defined(result.current.workspace.threads.find(item => item.id === "older"))));
+    expect(result.current.workspace.threads.find(item => item.id === "older")?.unread).toBeUndefined();
+
+    // Marked unread by hand while open, it stays so until the reader leaves and returns.
+    act(() => result.current.updateThread("older", { unread: true }));
+    expect(result.current.workspace.threads.find(item => item.id === "older")?.unread).toBe(true);
+    act(() => result.current.updateThread("older", { unread: false }));
+    expect(result.current.workspace.threads.find(item => item.id === "older")).not.toHaveProperty("unread");
+  });
+
   it("names an automatically titled conversation after its first message when its turn is written back", async () => {
     const fresh = createChatThread(3, "fresh");
     vi.mocked(loadChatWorkspaceAsync).mockResolvedValue({ activeThreadId: fresh.id, threads: [fresh] });

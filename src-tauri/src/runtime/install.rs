@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::HashSet;
 
 pub async fn install(
     app: AppHandle,
@@ -66,6 +67,7 @@ pub async fn install_with(
         url: info.url.clone(),
         digest: expected,
     }];
+    let mut archive_bytes = vec![info.bytes];
     for companion in &companions {
         validate_asset_file_name(&companion.name)?;
         let digest = normalize_digest(companion.digest.as_deref().ok_or_else(|| {
@@ -80,7 +82,42 @@ pub async fn install_with(
             url: companion.browser_download_url.clone(),
             digest,
         });
+        archive_bytes.push(companion.size);
     }
+    let root = runtimes_root();
+    let download_root = crate::home::aiolm_home().join("downloads");
+    // Refuse a volume that cannot hold what is still to come before the
+    // resume entry exists, so a refused install leaves nothing listed.
+    let partials = archives
+        .iter()
+        .zip(archive_bytes)
+        .map(|(archive, bytes)| {
+            (
+                pending::partial_path(&download_root, backend, build, &archive.name),
+                bytes,
+            )
+        })
+        .collect::<Vec<_>>();
+    let mut verified_archives = HashSet::new();
+    for (archive, (path, bytes)) in archives.iter().zip(&partials) {
+        let complete = tokio::fs::symlink_metadata(path)
+            .await
+            .is_ok_and(|metadata| metadata.is_file() && metadata.len() == *bytes);
+        if complete && partial_matches_digest(path, &archive.digest).await {
+            verified_archives.insert(path.clone());
+        }
+    }
+    tokio::task::spawn_blocking({
+        let root = root.clone();
+        let download_root = download_root.clone();
+        move || {
+            fs::create_dir_all(&root).map_err(|error| AppError::from_io(&error))?;
+            fs::create_dir_all(&download_root).map_err(|error| AppError::from_io(&error))?;
+            ensure_release_space(&download_root, &root, &partials, &verified_archives)
+        }
+    })
+    .await
+    .map_err(|error| format!("runtime directory task failed: {error}"))??;
     // The resume entry exists from the moment the plan is known: cancelling,
     // failing, or quitting at any point after this leaves a listing that
     // says which archives were interrupted and where their bytes are.
@@ -102,18 +139,6 @@ pub async fn install_with(
     let pending_id = entry.id.clone();
     pending::remember(entry);
 
-    let root = runtimes_root();
-    let download_root = crate::home::aiolm_home().join("downloads");
-    tokio::task::spawn_blocking({
-        let root = root.clone();
-        let download_root = download_root.clone();
-        move || {
-            fs::create_dir_all(root).map_err(|error| AppError::from_io(&error))?;
-            fs::create_dir_all(download_root).map_err(|error| AppError::from_io(&error))
-        }
-    })
-    .await
-    .map_err(|error| format!("runtime directory task failed: {error}"))??;
     let nonce = short_nonce();
     // Archive partials carry the transfer identity in their names rather
     // than a per-attempt nonce, so the next install of this runtime finds
@@ -293,7 +318,55 @@ pub async fn install_with(
         }
     }
     cleanup.finish().await;
-    result
+    map_runtime_install_error(result)
+}
+
+/// Archive bytes a release install still has to fetch: each archive's
+/// published size less the partial bytes an interrupted install left at its
+/// deterministic partial path, which the next transfer continues from.
+/// Only a strict partial prefix or a digest-verified complete file is
+/// subtracted. Complete or oversized files without that proof are counted in
+/// full; links are not followed.
+pub(super) fn release_download_bytes(
+    partials: &[(PathBuf, u64)],
+    verified: &HashSet<PathBuf>,
+) -> u64 {
+    remaining_transfer_bytes(partials.iter().map(|(partial, bytes)| {
+        let staged = fs::symlink_metadata(partial)
+            .ok()
+            .filter(fs::Metadata::is_file)
+            .map(|metadata| metadata.len())
+            .unwrap_or(0);
+        let reusable = if staged > 0
+            && (staged < *bytes || (staged == *bytes && verified.contains(partial)))
+        {
+            staged
+        } else {
+            0
+        };
+        (*bytes, reusable)
+    }))
+}
+
+/// The archives land in `download_root` and the extracted runtime in `root`;
+/// each volume is checked for its share, or for both when they are one disk.
+pub(super) fn ensure_release_space(
+    download_root: &Path,
+    root: &Path,
+    partials: &[(PathBuf, u64)],
+    verified: &HashSet<PathBuf>,
+) -> Result<(), AppError> {
+    for (path, bytes) in volume_requirements(
+        (download_root, release_download_bytes(partials, verified)),
+        (root, INSTALLED_RUNTIME_BYTES),
+        same_volume(download_root, root),
+    ) {
+        if bytes == 0 {
+            continue;
+        }
+        ensure_free_space("runtime installation", path, bytes)?;
+    }
+    Ok(())
 }
 
 /// Build a pull request locally with the user's installed CMake/toolchain and
@@ -327,18 +400,19 @@ async fn install_pr_artifact_with(
     let build = format!("pr{}", source.pull_request);
     let root = runtimes_root();
     let download_root = crate::home::aiolm_home().join("downloads");
-    let required_bytes = artifact.bytes.saturating_add(INSTALLED_RUNTIME_BYTES);
+    let archive_path = pending::partial_path(&download_root, backend, &build, &artifact.name);
+    let mut verified_archives = HashSet::new();
+    let complete = tokio::fs::symlink_metadata(&archive_path)
+        .await
+        .is_ok_and(|metadata| metadata.is_file() && metadata.len() == artifact.bytes);
+    if complete && partial_matches_digest(&archive_path, &artifact.sha256).await {
+        verified_archives.insert(archive_path.clone());
+    }
+    let partials = [(archive_path.clone(), artifact.bytes)];
     let download_root = tokio::task::spawn_blocking(move || {
-        fs::create_dir_all(root).map_err(|error| AppError::from_io(&error))?;
+        fs::create_dir_all(&root).map_err(|error| AppError::from_io(&error))?;
         fs::create_dir_all(&download_root).map_err(|error| AppError::from_io(&error))?;
-        if let Some(error) = free_space_error(
-            "prebuilt PR runtime",
-            &download_root,
-            required_bytes,
-            available_bytes(&download_root),
-        ) {
-            return Err(error.into());
-        }
+        ensure_release_space(&download_root, &root, &partials, &verified_archives)?;
         Ok::<_, AppError>(download_root)
     })
     .await
@@ -348,7 +422,6 @@ async fn install_pr_artifact_with(
     // a transient failure and dropped on success or an integrity failure.
     // The artifact's published digest is what makes leftover bytes
     // trustworthy again, exactly as for a release archive.
-    let archive_path = pending::partial_path(&download_root, backend, &build, &artifact.name);
     let entry = PendingRuntimeDownload::new(
         "pr",
         backend,
@@ -426,7 +499,7 @@ async fn install_pr_artifact_with(
         .await;
         pending::forget(&pending_id);
     }
-    result
+    map_runtime_install_error(result)
 }
 
 /// Whether a leftover partial archive is already exactly the bytes this
@@ -536,6 +609,12 @@ pub(super) fn confirm_pull_request_head(
         )));
     }
     Ok(())
+}
+
+pub(super) fn map_runtime_install_error<T>(result: Result<T, AppError>) -> Result<T, AppError> {
+    result.map_err(|error| {
+        disk_full_error("runtime installation", error)
+    })
 }
 
 pub async fn install_pr_with(
@@ -793,7 +872,7 @@ pub async fn install_pr_with(
     // handoff keeps the removal off the runtime and off the next install.
     progress("cleaning up", 0.0, 0.0);
     cleanup.finish().await;
-    result
+    map_runtime_install_error(result)
 }
 
 /// A runtime requires llama-server. Optional tools such as llama-bench may be

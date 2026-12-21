@@ -1067,5 +1067,6 @@ pub async fn latest_for(backend: &str) -> Result<LatestInfo, AppError> {
         file_name: asset.name.clone(),
         url: asset.browser_download_url.clone(),
         digest: asset.digest.clone(),
+        bytes: asset.size,
     })
 }

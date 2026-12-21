@@ -10,8 +10,8 @@ describe("replies whose file changes were undone", () => {
   });
 });
 
-describe("tool work digest for unfinished tool-only replies", () => {
-  it("attaches a tool digest only when an assistant reply has empty content and completed tools", () => {
+describe("tool work digest for unfinished tool replies", () => {
+  it("attaches a tool digest only for empty replies or rejected calls", () => {
     const tools: ChatToolActivity[] = [
       { id: "1", name: "aiolm_read_file", source: "builtin", summary: "src/app.ts", status: "done", files: ["src/app.ts"] },
       { id: "2", name: "aiolm_run_command", source: "builtin", summary: "npm test", status: "failed", exitCode: 1, error: "exit status 1" },
@@ -24,6 +24,38 @@ describe("tool work digest for unfinished tool-only replies", () => {
     // Completed replies with their own text stay untouched.
     const answeredReply = toChatMessage({ role: "assistant", content: "Tests failed.", tools });
     expect(answeredReply.content).toBe("Tests failed.");
+  });
+
+  it("keeps a rejected call visible when the assistant has text", () => {
+    const tools: ChatToolActivity[] = [
+      { id: "3", name: "aiolm_run_command", source: "builtin", summary: "rm -rf build", status: "rejected", note: "Pre-tool note" },
+    ];
+    const reply = toChatMessage({ role: "assistant", content: "I will check the archive.", tools });
+    expect(reply.content).toContain("I will check the archive.");
+    expect(reply.content).toContain("Pre-tool note");
+    expect(reply.content).toContain("rm -rf build");
+    expect(reply.content).toContain("declined by the user");
+  });
+
+  it("keeps rejected rows when earlier tool text is long", () => {
+    const tools: ChatToolActivity[] = [
+      { id: "long", name: "aiolm_read_file", source: "builtin", summary: "x".repeat(1900), status: "done" },
+      { id: "rejected", name: "aiolm_run_command", source: "builtin", summary: "rm -rf build", status: "rejected" },
+    ];
+    const digest = formatToolWorkDigest(tools);
+    expect(digest).toContain("rm -rf build");
+    expect(digest).toContain("declined by the user");
+    expect(digest.length).toBeLessThanOrEqual(2100);
+  });
+
+  it("keeps the rejected command and status when its note is long", () => {
+    const tools: ChatToolActivity[] = [
+      { id: "rejected", name: "aiolm_run_command", source: "builtin", summary: "rm -rf build", status: "rejected", note: "n".repeat(2400) },
+    ];
+    const digest = formatToolWorkDigest(tools);
+    expect(digest).toContain("rm -rf build");
+    expect(digest).toContain("declined by the user");
+    expect(digest.length).toBeLessThanOrEqual(2100);
   });
 
   it("caps both step count and digest character length", () => {

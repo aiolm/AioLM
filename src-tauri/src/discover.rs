@@ -440,6 +440,68 @@ pub fn clear_token() -> Result<HfTokenStatus, AppError> {
     Ok(HfTokenStatus { configured: false })
 }
 
+/// What Hugging Face answered when asked who the saved token belongs to.
+/// `account` is the name the Hub reported; it stays empty when the Hub accepted
+/// the token without naming an account.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+pub struct HfTokenCheck {
+    pub valid: bool,
+    pub account: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct WhoAmI {
+    #[serde(default)]
+    name: Option<String>,
+}
+
+/// Reads Hugging Face's answer to a `whoami-v2` request. 401 and 403 are the
+/// Hub's verdict on the token itself; any other failure says nothing about the
+/// token and is reported as an error instead of a rejection.
+fn classify_token_check(
+    status: reqwest::StatusCode,
+    body: &[u8],
+) -> Result<HfTokenCheck, AppError> {
+    match status {
+        reqwest::StatusCode::OK => Ok(HfTokenCheck {
+            valid: true,
+            account: serde_json::from_slice::<WhoAmI>(body)
+                .ok()
+                .and_then(|who| who.name)
+                .map(|name| name.trim().to_owned())
+                .filter(|name| !name.is_empty()),
+        }),
+        reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN => Ok(HfTokenCheck {
+            valid: false,
+            account: None,
+        }),
+        _ => Err(http_error(
+            status,
+            format!("Hugging Face token check failed (HTTP {status})"),
+        )),
+    }
+}
+
+/// Asks Hugging Face once whether the saved token is accepted. Runs only when
+/// the user requests it; saving a token never contacts the Hub.
+pub async fn check_token() -> Result<HfTokenCheck, AppError> {
+    let token = current_hf_token().ok_or_else(|| {
+        AppError::validation("save a Hugging Face access token before checking it")
+    })?;
+    let response = client()?
+        .get(format!("{HF_API}/whoami-v2"))
+        .bearer_auth(token)
+        .send()
+        .await
+        .map_err(|error| {
+            network_error(&error, format!("Hugging Face token check failed: {error}"))
+        })?;
+    validate_response_url(&response)?;
+    let status = response.status();
+    let body = bounded_response_bytes(response, MAX_API_RESPONSE_BYTES).await?;
+    classify_token_check(status, &body)
+}
+
 pub(super) fn current_hf_token() -> Option<String> {
     let path = hf_token_path().ok()?;
     load_hf_token_from(&path).ok().flatten()

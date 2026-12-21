@@ -23,32 +23,75 @@ const DIGEST_STATUSES = new Set<ChatToolActivity["status"]>(["done", "failed", "
 const MAX_DIGEST_ROWS = 20;
 const MAX_DIGEST_BODY_CHARS = 2_000;
 
-/** Concise digest of completed/failed/stopped tool steps for unfinished tool-only replies. */
+/** Concise digest of tool steps for unfinished replies and declined calls. */
 export function formatToolWorkDigest(tools: readonly ChatToolActivity[]): string {
   const relevant = tools.filter((row) => DIGEST_STATUSES.has(row.status));
   if (relevant.length === 0) return "";
-  const skipped = Math.max(0, relevant.length - MAX_DIGEST_ROWS);
-  const shown = skipped > 0 ? relevant.slice(-MAX_DIGEST_ROWS) : relevant;
-  const lines: string[] = [];
-  if (skipped > 0) lines.push(`(${skipped} earlier tool steps omitted)`);
-  for (const row of shown) {
-    const meta: string[] = [row.status];
+  const rejected = relevant.filter((row) => row.status === "rejected");
+  const others = relevant.filter((row) => row.status !== "rejected");
+  const rejectedShown = rejected.slice(Math.max(0, rejected.length - MAX_DIGEST_ROWS));
+  const otherCount = Math.max(0, MAX_DIGEST_ROWS - rejectedShown.length);
+  const otherShown = others.slice(Math.max(0, others.length - otherCount));
+  const shown = [...otherShown, ...rejectedShown];
+  const skipped = relevant.length - shown.length;
+  const includeNotes = rejected.length > 0;
+  const rows = shown.map((row) => {
+    // Only the user declines a call: on the approval card or at the system's own prompt.
+    const meta: string[] = [row.status === "rejected" ? "declined by the user" : row.status];
     if (typeof row.exitCode === "number") meta.push(`exit ${row.exitCode}`);
     if (row.files?.length) meta.push(`files: ${row.files.join(", ")}`);
     if (row.error) meta.push(`error: ${row.error.slice(0, 160)}`);
-    lines.push(`- ${row.name}${row.summary ? ` ${row.summary}` : ""} [${meta.join("; ")}]`);
+    const note = includeNotes ? row.note?.trim() : undefined;
+    return {
+      head: `- ${row.name}${row.summary ? ` ${row.summary}` : ""}`,
+      suffix: ` [${meta.join("; ")}]`,
+      statusSuffix: ` [${row.status === "rejected" ? "declined by the user" : row.status}]`,
+      note: note && note !== row.summary ? ` ${note}` : "",
+    };
+  });
+  const header = "[Tool activity from this unfinished reply:\n";
+  const lineCount = rows.length + (skipped > 0 ? 1 : 0);
+  const perLine = Math.max(1, Math.floor((MAX_DIGEST_BODY_CHARS - header.length - lineCount + 1) / lineCount));
+  const clip = (value: string, maxLength: number) => {
+    if (maxLength <= 0) return "";
+    if (value.length <= maxLength) return value;
+    return `${value.slice(0, Math.max(0, maxLength - 1))}…`;
+  };
+  const lines: string[] = [];
+  if (skipped > 0) lines.push(clip(`(${skipped} earlier tool steps omitted)`, perLine));
+  for (const row of rows) {
+    const main = `${row.head}${row.suffix}`;
+    let fitted = main;
+    if (main.length > perLine) {
+      // Keep the status suffix intact when the command or metadata is too long.
+      const suffix = row.suffix.length < perLine ? row.suffix : row.statusSuffix;
+      if (suffix.length >= perLine) {
+        fitted = clip(suffix, perLine);
+      } else {
+        const headLength = Math.max(0, perLine - suffix.length - 1);
+        fitted = `${row.head.slice(0, headLength)}…${suffix}`;
+      }
+    }
+    // The note is optional detail; never let it displace the command or status.
+    lines.push(`${fitted}${clip(row.note, perLine - fitted.length)}`);
   }
-  const body = lines.join("\n");
-  const clipped = body.length > MAX_DIGEST_BODY_CHARS ? `${body.slice(0, MAX_DIGEST_BODY_CHARS)}\n…` : body;
-  return `[Tool activity from this unfinished reply:\n${clipped}]`;
+  return `${header}${lines.join("\n")}]`;
 }
 
 export function toChatMessage(message: Msg, mediaBeforeText = false): api.ChatMessage {
   const undone = message.role === "assistant" && message.fileChanges?.undone ? UNDONE_FILE_CHANGES_NOTE : "";
-  const toolDigest = message.role === "assistant" && !message.content.trim() && message.tools?.length
+  const hasRejectedTool = message.role === "assistant"
+    && message.tools?.some((row) => row.status === "rejected") === true;
+  const toolDigest = message.role === "assistant" && message.tools?.length
+    && (!message.content.trim() || hasRejectedTool)
     ? formatToolWorkDigest(message.tools)
     : "";
-  const baseContent = message.content.trim() ? message.content : toolDigest || message.content;
+  let baseContent = message.content;
+  if (toolDigest) {
+    baseContent = baseContent.trim()
+      ? `${baseContent}\n${toolDigest}`
+      : toolDigest;
+  }
   const content = `${baseContent}${undone}${buildDocumentContext(message.documents ?? [], 12_000, baseContent)}`;
   return {
     role: message.role,

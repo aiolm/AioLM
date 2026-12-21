@@ -26,6 +26,12 @@ interface ChatToolCopy {
   keepCommandPrefix: string;
   keepCommandExact: string;
   rejected: string;
+  instructOpen: string;
+  instructLabel: string;
+  instructPlaceholder: string;
+  instructHint: string;
+  instructSend: string;
+  instructCancel: string;
   failed: string;
   roundLimit: string;
   checkpointStatus: string;
@@ -116,6 +122,12 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     keepCommandPrefix: '“{prefix} …” commands in the work folder',
     keepCommandExact: 'running exactly “{prefix}” again',
     rejected: 'The tool call was rejected.',
+    instructOpen: 'Reject and instruct',
+    instructLabel: 'What to do instead',
+    instructPlaceholder: 'For example: list the files first instead of deleting them',
+    instructHint: 'Rejects this call and sends your instruction right away. The model sees the call it asked for, that you rejected it, and your instruction.',
+    instructSend: 'Reject and send',
+    instructCancel: 'Cancel',
     failed: 'The tool call failed: {error}',
     roundLimit: 'Stopped after {count} tool rounds in one reply. Send a message to continue.',
     checkpointStatus: 'Tool pause',
@@ -211,6 +223,12 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     keepCommandPrefix: '작업 폴더에서 실행하는 “{prefix} …” 명령',
     keepCommandExact: '“{prefix}” 명령을 그대로 다시 실행',
     rejected: '도구 호출을 거부했습니다.',
+    instructOpen: '거부하고 지시하기',
+    instructLabel: '대신 할 일',
+    instructPlaceholder: '예: 지우지 말고 먼저 파일 목록을 보여 줘',
+    instructHint: '이 호출을 거부하고 지시를 바로 보냅니다. 모델은 요청했던 호출, 그 호출이 거부된 사실, 지시를 함께 받습니다.',
+    instructSend: '거부하고 보내기',
+    instructCancel: '취소',
     failed: '도구 호출이 실패했습니다: {error}',
     roundLimit: '한 응답에서 도구를 {count}번 호출해 멈췄습니다. 계속하려면 메시지를 보내세요.',
     checkpointStatus: '도구 일시 정지',
@@ -306,6 +324,12 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     keepCommandPrefix: '作業フォルダーで実行する「{prefix} …」コマンド',
     keepCommandExact: '「{prefix}」をそのまま再実行',
     rejected: 'ツール呼び出しを拒否しました。',
+    instructOpen: '拒否して指示する',
+    instructLabel: '代わりにしてほしいこと',
+    instructPlaceholder: '例: 削除せずに、まずファイル一覧を表示して',
+    instructHint: 'この呼び出しを拒否し、指示をすぐに送信します。モデルは要求した呼び出し、それが拒否されたこと、指示をまとめて受け取ります。',
+    instructSend: '拒否して送信',
+    instructCancel: 'キャンセル',
     failed: 'ツール呼び出しに失敗しました: {error}',
     roundLimit: '1 つの応答でツールを {count} 回呼び出したため停止しました。続けるにはメッセージを送信してください。',
     checkpointStatus: 'ツール一時停止',
@@ -401,6 +425,12 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     keepCommandPrefix: '在工作文件夹中运行的“{prefix} …”命令',
     keepCommandExact: '原样再次运行“{prefix}”',
     rejected: '已拒绝该工具调用。',
+    instructOpen: '拒绝并给出指示',
+    instructLabel: '改为执行',
+    instructPlaceholder: '例如：先列出文件，不要删除',
+    instructHint: '拒绝此调用并立即发送你的指示。模型会同时看到它请求的调用、该调用已被拒绝以及你的指示。',
+    instructSend: '拒绝并发送',
+    instructCancel: '取消',
     failed: '工具调用失败：{error}',
     roundLimit: '一次回复中已调用工具 {count} 次，已停止。发送消息以继续。',
     checkpointStatus: '工具已暂停',

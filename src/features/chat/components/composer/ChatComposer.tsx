@@ -104,6 +104,8 @@ interface ChatComposerProps {
   /** `keep`: keep allowing calls like this one in the conversation. */
   onApproveTool: (keep?: boolean) => void;
   onRejectTool: () => void;
+  /** Declines the waiting call and sends an instruction in its place; absent while no message can be sent. */
+  onRejectToolWithInstruction?: (text: string) => void;
   onContinueToolCheckpoint?: () => void;
   onWrapUpToolCheckpoint?: () => void;
   onDismissToolCheckpoint?: () => void;
@@ -175,7 +177,7 @@ export default function ChatComposer({
   contextWarning, personalizationWarning = null, onDismissPersonalizationWarning, contextSources,
   mcpCatalog, mcpCatalogLoaded = false, selectedMcpTools, toggleMcpTool,
   loadingMcpTools, refreshMcpTools,
-  mcpDefinitions, pendingToolCall, toolCheckpoint = null, toolCallInProgress, onApproveTool, onRejectTool, onContinueToolCheckpoint, onWrapUpToolCheckpoint, onDismissToolCheckpoint, attachments, onRemoveAttachment, attachmentStatus,
+  mcpDefinitions, pendingToolCall, toolCheckpoint = null, toolCallInProgress, onApproveTool, onRejectTool, onRejectToolWithInstruction, onContinueToolCheckpoint, onWrapUpToolCheckpoint, onDismissToolCheckpoint, attachments, onRemoveAttachment, attachmentStatus,
   documents, onRemoveDocument, input, setInput, onKeyDown, disabled, enterToSend = true, phase, onAddAttachment, onStop,
   aborting, onSend, canSend, msgsLength, contextMeter, responseState, responseFinishReason, responseWithoutOutput = false, ct, locale = 'en', loadingModel = false,
   skills, selectedSkills = [], onRemoveSkill, skillsLocked = false, selectedSkillsLabel, removeSkillLabel,
@@ -1027,7 +1029,7 @@ export default function ChatComposer({
     <div className="chat-composer" ref={composerSurfaceRef}>
 
       <div className="chat-pending-tool-slot">
-        {pendingToolCall && <ChatToolApprovalCard pending={pendingToolCall} locale={locale} ct={ct} onApprove={onApproveTool} onReject={onRejectTool} />}
+        {pendingToolCall && <ChatToolApprovalCard key={pendingToolCall.call.id} pending={pendingToolCall} locale={locale} ct={ct} onApprove={onApproveTool} onReject={onRejectTool} onRejectWithInstruction={onRejectToolWithInstruction} enterToSend={enterToSend} />}
         {!pendingToolCall && toolCheckpoint && onContinueToolCheckpoint && onWrapUpToolCheckpoint && onDismissToolCheckpoint && (
           <ChatToolCheckpointCard
             checkpoint={toolCheckpoint}
@@ -1204,7 +1206,7 @@ export default function ChatComposer({
             {queueModes.map((mode, index) => (
               <button key={mode} type="button" onClick={mode === 'queue' ? onQueue : onSteer}
                 className={"chat-queue-button app-button app-button--sm shrink-0 " + (index === 0 ? "app-button--primary" : "app-button--secondary")}
-                title={mode === 'steer' ? queueCopy.steerTitle : waitsForLoad ? queueCopy.queueUntilLoadedTitle : queueCopy.queueTitle}>{mode === 'steer' ? queueCopy.steer : waitsForLoad ? queueCopy.queueUntilLoaded : queueCopy.queue}</button>
+                title={mode === 'steer' ? (pendingToolCall ? queueCopy.steerRejectTitle : queueCopy.steerTitle) : waitsForLoad ? queueCopy.queueUntilLoadedTitle : queueCopy.queueTitle}>{mode === 'steer' ? queueCopy.steer : waitsForLoad ? queueCopy.queueUntilLoaded : queueCopy.queue}</button>
             ))}
             {phase !== "idle" && <button type="button" onClick={onStop} disabled={aborting} className="chat-send-button app-button app-button--sm app-button--danger shrink-0" data-icon="stop" title={ct("stop")} aria-label={ct("stop")}><span className="chat-send-label"><StableLabel value={aborting ? ct("stopping") : ct("stop")} labels={[ct("stop"), ct("stopping")]} /></span></button>}
           </div>

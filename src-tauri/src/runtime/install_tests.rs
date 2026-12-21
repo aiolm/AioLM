@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::HashSet;
 
 #[test]
 fn archive_extraction_rejects_path_traversal() {
@@ -251,5 +252,68 @@ async fn cpu_preflight_accepts_a_machine_without_accelerators() {
     assert!(preflight_staged_runtime(&root, "rocm", progress, &cancel)
         .await
         .is_ok());
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_release_install_counts_only_archive_bytes_it_still_has_to_fetch() {
+    let root = test_directory("release-space");
+    fs::create_dir_all(&root).expect("create download test root");
+    let main = pending::partial_path(&root, "cpu", "b1234", "llama-b1234-bin.zip");
+    let companion = pending::partial_path(&root, "cpu", "b1234", "cudart-llama-bin.zip");
+    // An interrupted install left 300 bytes of the main archive behind.
+    fs::write(&main, vec![0_u8; 300]).expect("write partial archive");
+    let verified = HashSet::from([main.clone()]);
+    assert_eq!(
+        release_download_bytes(&[(main.clone(), 1_000), (companion.clone(), 500)], &verified),
+        700 + 500
+    );
+    // A complete file is reused only after its digest is verified.
+    assert_eq!(release_download_bytes(&[(main.clone(), 300)], &verified), 0);
+    assert_eq!(release_download_bytes(&[(main.clone(), 300)], &HashSet::new()), 300);
+    // Oversized files and links are never counted as reusable prefixes.
+    assert_eq!(release_download_bytes(&[(main.clone(), 200)], &verified), 200);
+    assert_eq!(release_download_bytes(&[(companion, 500)], &verified), 500);
+    #[cfg(unix)]
+    {
+        let link = root.join("archive-link");
+        std::os::unix::fs::symlink(&main, &link).expect("create archive link");
+        assert_eq!(release_download_bytes(&[(link, 1_000)], &verified), 1_000);
+    }
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
+fn runtime_install_errors_restate_disk_full_failures() {
+    let result: Result<(), AppError> = Err(AppError::unavailable("No space left on device"));
+    let error = map_runtime_install_error(result).expect_err("disk full error");
+    assert!(error
+        .message
+        .starts_with("not enough free disk space for the runtime installation:"));
+}
+
+#[test]
+fn a_release_install_is_refused_before_download_when_no_volume_can_hold_it() {
+    let root = test_directory("release-space-refused");
+    let downloads = root.join("downloads");
+    let runtimes = root.join("runtimes");
+    fs::create_dir_all(&downloads).expect("create download test root");
+    fs::create_dir_all(&runtimes).expect("create runtime test root");
+    let archive = pending::partial_path(&downloads, "cpu", "b1234", "llama-b1234-bin.zip");
+    if available_bytes(&downloads).is_some() {
+        let error = ensure_release_space(
+            &downloads,
+            &runtimes,
+            &[(archive, u64::MAX / 2)],
+            &HashSet::new(),
+        )
+            .expect_err("no volume holds 8 EiB");
+        assert!(
+            error
+                .message
+                .starts_with("not enough free disk space for the runtime installation:"),
+            "{error}"
+        );
+    }
     let _ = fs::remove_dir_all(root);
 }

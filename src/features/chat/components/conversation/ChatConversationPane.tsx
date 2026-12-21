@@ -319,6 +319,7 @@ export default function ChatConversationPane({ thread, visible, project, shared,
         toolCallInProgress={toolCallInProgress}
         onApproveTool={(keep) => { void approvePendingTool(keep); }}
         onRejectTool={() => { rejectPendingTool(); }}
+        onRejectToolWithInstruction={queueState.canInstruct ? queueState.rejectWithInstruction : undefined}
         onContinueToolCheckpoint={() => { void continueToolCheckpoint(); }}
         onWrapUpToolCheckpoint={() => { void wrapUpToolCheckpoint(); }}
         onDismissToolCheckpoint={() => { dismissToolCheckpoint(); }}

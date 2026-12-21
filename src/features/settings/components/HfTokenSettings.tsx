@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { hfTokenCopy } from "@/shared/i18n/copy/hfTokenCopy";
 import { useI18n } from "@/shared/i18n/i18n";
-import { clearHfToken, refreshHfTokenStatus, saveHfToken, useHfTokenStatus } from "@/shared/state/hfTokenStore";
+import { checkHfToken, clearHfToken, refreshHfTokenStatus, saveHfToken, useHfTokenStatus } from "@/shared/state/hfTokenStore";
 import Badge from "@/shared/components/display/Badge";
 import FeedbackBanner from "@/shared/components/feedback/FeedbackBanner";
 import StableLabel from "@/shared/components/display/StableLabel";
@@ -35,10 +35,13 @@ export default function HfTokenSettings({ query = "" }: { query?: string }) {
       copy.notConfigured,
       copy.save,
       copy.clear,
+      copy.check,
       "huggingface",
       "hugging face",
       "token",
       "gated",
+      "check",
+      "verify",
     ]
       .join(" ")
       .toLocaleLowerCase()
@@ -76,6 +79,34 @@ export default function HfTokenSettings({ query = "" }: { query?: string }) {
       await clearHfToken();
       setInput("");
       setFeedback({ tone: "info", message: copy.cleared });
+    } catch (cause) {
+      setFeedback({
+        tone: "error",
+        message: cause instanceof Error ? cause.message : String(cause),
+      });
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+
+  const handleCheck = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const result = await checkHfToken();
+      if (!result.valid) {
+        setFeedback({ tone: "error", message: copy.checkRejected });
+      } else {
+        setFeedback({
+          tone: "info",
+          message: result.account
+            ? copy.checkAcceptedAccount.replace("{name}", result.account)
+            : copy.checkAccepted,
+        });
+      }
     } catch (cause) {
       setFeedback({
         tone: "error",
@@ -142,6 +173,16 @@ export default function HfTokenSettings({ query = "" }: { query?: string }) {
               className="app-button app-button--secondary"
             >
               {copy.clear}
+            </button>
+          )}
+          {configured && (
+            <button
+              type="button"
+              onClick={() => void handleCheck()}
+              disabled={busy}
+              className="app-button app-button--secondary"
+            >
+              {copy.check}
             </button>
           )}
         </div>

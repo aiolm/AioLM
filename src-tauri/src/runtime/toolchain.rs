@@ -690,66 +690,6 @@ async fn cmake_preflight(path: &Path) -> Result<(u32, u32, u32), AppError> {
     Ok(version)
 }
 
-/// Free bytes on the volume holding `path`, or `None` when the platform will
-/// not say. A missing answer never blocks a build - it only means the early
-/// warning cannot be given.
-pub(super) fn available_bytes(path: &Path) -> Option<u64> {
-    // The deepest existing ancestor: the workspace directory itself may not
-    // have been created yet when the check runs.
-    let mut probe = path;
-    loop {
-        if probe.exists() {
-            break;
-        }
-        probe = probe.parent()?;
-    }
-    platform_available_bytes(probe)
-}
-
-#[cfg(windows)]
-fn platform_available_bytes(path: &Path) -> Option<u64> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-
-    let wide: Vec<u16> = path
-        .as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
-    let mut free_for_caller: u64 = 0;
-    let ok = unsafe {
-        GetDiskFreeSpaceExW(
-            wide.as_ptr(),
-            &mut free_for_caller,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        )
-    };
-    (ok != 0).then_some(free_for_caller)
-}
-
-#[cfg(unix)]
-fn platform_available_bytes(path: &Path) -> Option<u64> {
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt;
-
-    let raw = CString::new(path.as_os_str().as_bytes()).ok()?;
-    let mut stats: libc::statvfs = unsafe { std::mem::zeroed() };
-    if unsafe { libc::statvfs(raw.as_ptr(), &mut stats) } != 0 {
-        return None;
-    }
-    // f_bavail is what an unprivileged process may actually use, which is the
-    // number that matters here.
-    (stats.f_bavail as u64).checked_mul(stats.f_frsize as u64)
-}
-
-#[cfg(not(any(windows, unix)))]
-fn platform_available_bytes(_path: &Path) -> Option<u64> {
-    None
-}
-
-pub(super) const GIB: u64 = 1024 * 1024 * 1024;
-
 /// Rough space a source build needs on the volume it runs on: the archive, the
 /// extracted tree, and the object files, which dominate.
 ///
@@ -778,25 +718,6 @@ pub(super) const INSTALLED_RUNTIME_BYTES: u64 = 4 * GIB;
 /// costing 20 fewer characters than a full UUID on every path beneath it.
 pub(super) fn short_nonce() -> String {
     Uuid::new_v4().simple().to_string()[..12].to_string()
-}
-
-pub(super) fn free_space_error(
-    label: &str,
-    path: &Path,
-    required: u64,
-    available: Option<u64>,
-) -> Option<String> {
-    let available = available?;
-    if available >= required {
-        return None;
-    }
-    let gib = |bytes: u64| format!("{:.1} GB", bytes as f64 / GIB as f64);
-    Some(format!(
-        "not enough free disk space for the {label}: it needs about {}, but only {} is free on {}. Free some space, or move the aiolm data directory to a larger drive, then try again.",
-        gib(required),
-        gib(available),
-        path.display()
-    ))
 }
 
 /// Check all local prerequisites before the PR confirmation dialog is shown.

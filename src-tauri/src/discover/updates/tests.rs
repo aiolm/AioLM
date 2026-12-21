@@ -482,6 +482,34 @@ async fn config_only_update_requests_only_config_and_preserves_weight_inode_and_
     );
 }
 
+#[tokio::test]
+async fn update_space_check_demands_only_changed_bytes_not_reused_weights() {
+    let old = snapshot_blobs();
+    let fixture = Fixture::snapshot(&old);
+    let mut next = old.clone();
+    next[0] = Blob::new("config.json", NEW_CONFIG);
+    let cancel = AtomicBool::new(false);
+    let plan = plan_update(
+        fixture.installed(),
+        &remote(&next, 'b'),
+        &cancel,
+        PlanMode::Apply,
+    )
+    .await
+    .unwrap();
+    let changed = NEW_CONFIG.len() as u64;
+    assert_eq!(plan.download_bytes, changed);
+    // Free space for the changed config alone is enough: the reused weights
+    // and tokenizer are never counted again.
+    assert_eq!(update_space_error(&plan, Some(changed)), None);
+    let error = update_space_error(&plan, Some(changed - 1)).expect("one byte short is refused");
+    assert!(
+        error.starts_with("not enough free disk space for the model update:"),
+        "{error}"
+    );
+    assert_eq!(update_space_error(&plan, None), None);
+}
+
 fn selected_weights(value: f32) -> Vec<u8> {
     let mut header = br#"{"weight":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}}"#.to_vec();
     header.resize(header.len().div_ceil(8) * 8, b' ');

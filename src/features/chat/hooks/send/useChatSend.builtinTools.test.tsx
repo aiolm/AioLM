@@ -233,6 +233,27 @@ describe("built-in tool calls", () => {
     expect(streamMock).toHaveBeenCalledOnce();
   });
 
+  it("keeps a call declined to steer, so the next message reaches the model after the declined call", async () => {
+    streamsCalls([{ id: "call-a", name: "aiolm_run_command", arguments: JSON.stringify({ command: "rm -rf build" }) }]);
+    toolMock.mockResolvedValueOnce({ status: "approval_required", request: { access: "execute", path: "C:\\work", outside: false, exists: true, mode: "ask" } });
+    streamMock.mockResolvedValueOnce("Listing instead.");
+    const { result } = setup();
+    await act(async () => { await result.current.send(); });
+    act(() => result.current.rejectPendingTool(true));
+    const declined = defined(result.current.msgs.at(-1));
+    expect(declined.role).toBe("assistant");
+    expect(declined.tools?.map((row) => row.status)).toEqual(["rejected"]);
+    expect(declined.tools?.[0]?.summary).toContain("rm -rf build");
+
+    act(() => result.current.setInput("List the files instead"));
+    await act(async () => { await result.current.send(); });
+    const history = sentMessages(1).slice(-2);
+    expect(history.map((message) => message.role)).toEqual(["assistant", "user"]);
+    expect(history[0]!.content).toContain("rm -rf build");
+    expect(history[0]!.content).toContain("declined by the user");
+    expect(history[1]!.content).toBe("List the files instead");
+  });
+
   it("treats declining the system prompt as a rejection", async () => {
     streamsCalls([{ id: "call-a", name: "aiolm_run_command", arguments: JSON.stringify({ command: "npm test" }) }]);
     toolMock

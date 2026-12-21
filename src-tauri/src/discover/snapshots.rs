@@ -702,6 +702,33 @@ pub async fn download_snapshot(
     let label = file_path
         .map(|file| crate::model_names::selected_snapshot_label(repo, file))
         .unwrap_or_else(|| repo.to_owned());
+    let pending_files = manifest
+        .files
+        .iter()
+        .map(|file| pending::PendingFile {
+            path: file
+                .path
+                .split('/')
+                .fold(snapshot.clone(), |path, part| path.join(part))
+                .to_string_lossy()
+                .into_owned(),
+            size: file.size,
+        })
+        .collect::<Vec<_>>();
+    // Every file is staged and activated inside the snapshot directory; files
+    // already in place and resumable prefixes are not needed again.
+    let files_to_check = pending_files
+        .iter()
+        .zip(&manifest.files)
+        .map(|(pending, file)| {
+            (
+                PathBuf::from(&pending.path),
+                file.size,
+                file.oid.clone(),
+            )
+        })
+        .collect::<Vec<_>>();
+    resume::ensure_room("model download", &snapshot, files_to_check, cancel).await?;
     let pending = pending::PendingDownload::new(
         (repo, &revision),
         file_path,
@@ -709,19 +736,7 @@ pub async fn download_snapshot(
         models_dir,
         false,
         &label,
-        manifest
-            .files
-            .iter()
-            .map(|file| pending::PendingFile {
-                path: file
-                    .path
-                    .split('/')
-                    .fold(snapshot.clone(), |path, part| path.join(part))
-                    .to_string_lossy()
-                    .into_owned(),
-                size: file.size,
-            })
-            .collect(),
+        pending_files,
     );
     let pending_id = pending.id.clone();
     pending::remember(pending);

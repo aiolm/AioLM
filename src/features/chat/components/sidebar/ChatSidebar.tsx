@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { ChatProject } from "@/shared/api/chatTools";
 import type { ChatThread } from "@/shared/api/types/conversations";
 import type { Locale } from "@/shared/i18n/i18nCatalog";
-import { chatSidebarCopy } from "../../copy/chatSidebarCopy";
+import { chatSidebarCopy, fillSidebarCopy } from "../../copy/chatSidebarCopy";
 import { groupThreads } from "../../lib/sidebar/groupThreads";
 import ProjectGroup, { FolderIcon, GroupList, PlusIcon, type ProjectActions } from "./ProjectGroup";
 import type { useSidebarState } from "../../hooks/sidebar/useSidebarState";
@@ -12,6 +12,9 @@ import { moveId, useProjectDrag } from "../../hooks/sidebar/useProjectDrag";
 
 const PLAIN_GROUP = "plain";
 const PINNED_GROUP = "pinned";
+/** The Archived section is closed until opened; its list then previews like the others. */
+const ARCHIVED_SECTION = "archived";
+const ARCHIVED_GROUP = "archived-list";
 
 export interface ChatSidebarProps {
   locale: Locale;
@@ -89,7 +92,8 @@ export default function ChatSidebar({
     <ThreadRow key={thread.id} thread={thread} locale={locale} fallbackTitle={fallbackTitle} selected={thread.id === selectedId}
       actions={select} live={live} projectName={withProject && thread.projectId ? projectName.get(thread.projectId) : undefined} />
   );
-  const nothing = searching && groups.pinned.length === 0 && groups.plain.length === 0 && groups.projects.length === 0;
+  const nothing = searching && groups.pinned.length === 0 && groups.plain.length === 0 && groups.projects.length === 0 && groups.archived.length === 0;
+  const archivedOpen = searching || state.expandedGroups.includes(ARCHIVED_SECTION);
 
   return (
     <aside id="chat-thread-panel" aria-label={label} role={open ? "region" : undefined}
@@ -169,6 +173,18 @@ export default function ChatSidebar({
             ? <p className="chat-side-empty">{copy.noChats}</p>
             : <GroupList threads={groups.plain} expanded={searching || state.expandedGroups.includes(PLAIN_GROUP)}
                 onToggleExpanded={() => toggleExpanded(PLAIN_GROUP)} locale={locale} render={(thread) => row(thread)} />}
+        </section>}
+
+        {groups.archived.length > 0 && <section className="chat-side-section" aria-labelledby="chat-side-archived">
+          <h2 className="chat-side-heading chat-side-heading--toggle">
+            <button type="button" id="chat-side-archived" className="chat-side-heading-toggle" aria-expanded={archivedOpen}
+              disabled={searching} onClick={() => toggleExpanded(ARCHIVED_SECTION)}>
+              <svg className="chat-side-heading-caret" width="8" height="8" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><path d="M3 1.5 7 5 3 8.5z" /></svg>
+              <span>{fillSidebarCopy(copy.archivedCount, { count: groups.archived.length })}</span>
+            </button>
+          </h2>
+          {archivedOpen && <GroupList threads={groups.archived} expanded={searching || state.expandedGroups.includes(ARCHIVED_GROUP)}
+            onToggleExpanded={() => toggleExpanded(ARCHIVED_GROUP)} locale={locale} render={(thread) => row(thread, true)} />}
         </section>}
       </nav>
     </aside>

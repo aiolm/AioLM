@@ -50,6 +50,24 @@ describe("buildCompactionRequest", () => {
     expect(promptText).toContain(`Created config.json.\n${expectedNote}`);
     expect(promptText).not.toContain(`Updated README.md.\n${expectedNote}`);
   });
+
+  it("includes rejected tool calls when the assistant reply has text", () => {
+    const config = createTestStore({ ctx_size: 4096 }).cfg!;
+    const { messages } = buildCompactionRequest({
+      msgs: [{
+        role: "assistant",
+        content: "I will check the archive.",
+        tools: [{ id: "call-1", name: "aiolm_run_command", source: "builtin", summary: "rm -rf build", status: "rejected", note: "Pre-tool note" }],
+      }],
+      config,
+      contextLimit: { size: 4096, source: "config" },
+    });
+    const promptText = messages[1]?.content as string;
+    expect(promptText).toContain("I will check the archive.");
+    expect(promptText).toContain("Pre-tool note");
+    expect(promptText).toContain("rm -rf build");
+    expect(promptText).toContain("declined by the user");
+  });
 });
 
 describe("automatic summaries", () => {

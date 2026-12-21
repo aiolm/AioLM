@@ -1235,6 +1235,11 @@ async fn apply_plan<F: FnMut(&str, u64, u64)>(
             removed_files: 0,
         });
     }
+    if let Some(message) =
+        update_space_error(&plan, crate::runtime::available_bytes(&plan.installed.root))
+    {
+        return Err(AppError::unavailable(message));
+    }
     ensure_download_parent(&plan.installed.root.join("update-staging")).await?;
     let stage_path = plan
         .installed
@@ -1393,6 +1398,18 @@ async fn apply_plan<F: FnMut(&str, u64, u64)>(
         updated_files: plan.changed.len(),
         removed_files: plan.removed.len(),
     })
+}
+
+/// An update stages every changed file inside the model directory before the
+/// old ones are moved aside, so that volume must hold all changed bytes.
+/// Files the plan reuses are already excluded from `download_bytes`.
+fn update_space_error(plan: &Plan, available: Option<u64>) -> Option<String> {
+    crate::runtime::free_space_error(
+        "model update",
+        &plan.installed.root,
+        plan.download_bytes,
+        available,
+    )
 }
 
 pub async fn update_model(

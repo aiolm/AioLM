@@ -1,4 +1,5 @@
-import { useMemo } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useImeEnterGuard } from "@/shared/hooks/useImeEnterGuard";
 import { normalizeDisplayText } from "@/shared/lib/displayPaths";
 import type { Locale } from "@/shared/i18n/i18nCatalog";
 import type { ChatTextKey } from "@/shared/i18n/chatI18n";
@@ -56,18 +57,78 @@ function keepRule(offer: ChatToolKeepOffer, locale: Locale): string {
   return fillToolCopy(offer.exact ? copy.keepCommandExact : copy.keepCommandPrefix, { prefix: normalizeDisplayText(offer.prefix) });
 }
 
+/**
+ * Declines the call with what the model should do instead. The model receives
+ * the declined call together with the instruction as the next message.
+ */
+function InstructionForm({ locale, enterToSend, onSubmit, onCancel }: {
+  locale: Locale;
+  enterToSend: boolean;
+  onSubmit: (text: string) => void;
+  onCancel: () => void;
+}) {
+  const copy = chatToolCopy[locale];
+  const [text, setText] = useState("");
+  const fieldRef = useRef<HTMLTextAreaElement>(null);
+  const id = useId();
+  useEffect(() => { fieldRef.current?.focus(); }, []);
+  const submit = () => { if (text.trim()) onSubmit(text); };
+  const ime = useImeEnterGuard<HTMLTextAreaElement>(text, (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      onCancel();
+      return;
+    }
+    if (event.key !== "Enter" || event.shiftKey || event.altKey) return;
+    if (event.ctrlKey || event.metaKey || enterToSend) {
+      event.preventDefault();
+      submit();
+    }
+  });
+  return (
+    <form className="chat-tool-instruct" onSubmit={(event) => { event.preventDefault(); submit(); }}>
+      <label htmlFor={`${id}-field`} className="ui-color-ink">{copy.instructLabel}</label>
+      <textarea
+        ref={fieldRef}
+        id={`${id}-field`}
+        rows={2}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
+        placeholder={copy.instructPlaceholder}
+        aria-describedby={`${id}-hint`}
+        className="app-input chat-tool-instruct-field"
+        {...ime}
+      />
+      <p id={`${id}-hint`} className="chat-tool-approval-note">{copy.instructHint}</p>
+      <div className="chat-tool-approval-actions">
+        <button type="submit" disabled={!text.trim()} className="app-button app-button--primary app-button--sm">{copy.instructSend}</button>
+        <button type="button" onClick={onCancel} className="app-button app-button--secondary app-button--sm">{copy.instructCancel}</button>
+      </div>
+    </form>
+  );
+}
+
 /** The card a tool call waits on; approving it here still asks the system once more. */
-export default function ChatToolApprovalCard({ pending, locale, ct, onApprove, onReject }: {
+export default function ChatToolApprovalCard({ pending, locale, ct, onApprove, onReject, onRejectWithInstruction, enterToSend = true }: {
   pending: PendingToolCall;
   locale: Locale;
   ct: (key: ChatTextKey) => string;
   onApprove: (keep?: boolean) => void;
   onReject: () => void;
+  /** Absent while no message can be sent, such as when no model is loaded. */
+  onRejectWithInstruction?: (text: string) => void;
+  enterToSend?: boolean;
 }) {
   const copy = chatToolCopy[locale];
   const builtin = pending.kind === "builtin" ? pending : null;
   const keep = builtin?.request.keep;
   const mcp = pending.kind === "builtin" ? null : pending;
+  const [instructing, setInstructing] = useState(false);
+  const openRef = useRef<HTMLButtonElement>(null);
+  const closeInstruction = () => {
+    setInstructing(false);
+    requestAnimationFrame(() => openRef.current?.focus());
+  };
   return (
     <div className="chat-tool-approval app-card app-card--warning app-card--tight text-xs ui-color-warning-ink" role="alert">
       {builtin ? <>
@@ -91,7 +152,9 @@ export default function ChatToolApprovalCard({ pending, locale, ct, onApprove, o
         <button type="button" onClick={() => onApprove()} className="app-button app-button--primary app-button--sm">{ct("approveTool")}</button>
         {keep && <button type="button" onClick={() => onApprove(true)} aria-describedby={`chat-tool-keep-${pending.call.id}`} className="app-button app-button--secondary app-button--sm">{copy.keepAllow}</button>}
         <button type="button" data-icon="close" onClick={onReject} className="app-button app-button--secondary app-button--sm">{ct("rejectTool")}</button>
+        {onRejectWithInstruction && !instructing && <button ref={openRef} type="button" onClick={() => setInstructing(true)} className="app-button app-button--ghost app-button--sm">{copy.instructOpen}</button>}
       </div>
+      {onRejectWithInstruction && instructing && <InstructionForm locale={locale} enterToSend={enterToSend} onSubmit={onRejectWithInstruction} onCancel={closeInstruction} />}
     </div>
   );
 }

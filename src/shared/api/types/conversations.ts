@@ -134,6 +134,10 @@ export interface ChatThread {
   projectId?: string;
   /** Shown in the sidebar's Pinned section. */
   pinned?: boolean;
+  /** Kept out of the sidebar's sections and listed under Archived; search still finds it. */
+  archived?: boolean;
+  /** A reply settled while another conversation was on screen; cleared when this one is opened. */
+  unread?: boolean;
   createdAt: number;
   updatedAt: number;
   messages: ChatHistoryMessage[];

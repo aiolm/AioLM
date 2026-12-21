@@ -34,7 +34,7 @@ export function useChatSidebarActions({ locale, fallbackTitle, threads, liveMess
   projects: ChatProjectsState;
   onSelect: (thread: ChatThread) => void;
   onDelete: (thread: ChatThread) => void;
-  onUpdateThread: (id: string, patch: Partial<Pick<ChatThread, "title" | "titleSource" | "pinned">>) => void;
+  onUpdateThread: (id: string, patch: Partial<Pick<ChatThread, "title" | "titleSource" | "pinned" | "archived" | "unread">>) => void;
   onCancelAutoTitle?: (threadId: string) => void;
   onRegenerateTitle?: (thread: ChatThread) => void;
   canReleaseProject?: (projectId: string) => boolean;
@@ -61,6 +61,8 @@ export function useChatSidebarActions({ locale, fallbackTitle, threads, liveMess
     },
     ...(onRegenerateTitle ? { onRegenerateTitle } : {}),
     onTogglePin: (thread) => onUpdateThread(thread.id, { pinned: !thread.pinned }),
+    onToggleArchive: (thread) => onUpdateThread(thread.id, { archived: !thread.archived }),
+    onToggleUnread: (thread) => onUpdateThread(thread.id, { unread: !thread.unread }),
     onCopyMarkdown: (thread) => {
       void navigator.clipboard.writeText(markdownOf(thread)).then(() => notify(copy.copied), () => fail(copy.copyFailed));
     },

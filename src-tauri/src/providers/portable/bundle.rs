@@ -436,8 +436,21 @@ pub async fn download_wheels(
 /// Import one bundle into a new app-owned isolated environment. Every stage is
 /// cancellable; failure or cancellation removes the new directory and never
 /// publishes a manifest, replaces another runtime, or touches user
-/// interpreters. Installation uses only the vendored wheels, offline.
+/// interpreters. Installation uses only the vendored wheels, offline. The
+/// wheels' declared size is checked against free space before they are
+/// unpacked; what the installed packages add is not known in advance, so a
+/// disk that fills up during installation is reported in the same words.
 pub async fn import_bundle(
+    archive: &Path,
+    cancel: Arc<AtomicBool>,
+    progress: impl FnMut(PortableProgress) + Send,
+) -> Result<python_env::PythonRuntimeManifest, AppError> {
+    import_bundle_unclassified(archive, cancel, progress)
+        .await
+        .map_err(|error| crate::runtime::disk_full_error("runtime installation", error))
+}
+
+async fn import_bundle_unclassified(
     archive: &Path,
     cancel: Arc<AtomicBool>,
     mut progress: impl FnMut(PortableProgress) + Send,

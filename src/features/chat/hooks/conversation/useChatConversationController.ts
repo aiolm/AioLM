@@ -318,8 +318,10 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   const modelUnavailable = !serverOn && !loadingModel;
   // A message can wait for a reply, an approval or a model load, but not for a
   // session that cannot chat at all or for a model nobody is loading: it would
-  // never leave the queue.
-  const canQueue = visible && !clearingWorkspace && composerReady && !chatUnavailable && !modelUnavailable;
+  // never leave the queue. An instruction typed on an approval card steers past
+  // it under the same conditions; only the queue needs a composer draft.
+  const canInstruct = visible && !clearingWorkspace && !chatUnavailable && !modelUnavailable;
+  const canQueue = canInstruct && composerReady;
   const turnBusy = phase !== 'idle' || pendingToolCall !== null || toolCheckpoint !== null;
   const busySubmit: ChatBusySubmit = preferences?.chat.busySubmit ?? 'queue';
   const canEditMessages = visible && phase === 'idle' && !pendingToolCall && !toolCheckpoint && !toolCallInProgress && !aborting;
@@ -458,7 +460,8 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     // An earlier message waiting to steer keeps its place right after this one.
     if (steering) setQueue((current) => [steering, ...current]);
     setSteering(item);
-    if (pendingToolCall) rejectPendingTool();
+    // The declined call stays in the conversation so the message steering past it can refer to it.
+    if (pendingToolCall) rejectPendingTool(true);
     else if (toolCheckpoint) dismissToolCheckpoint();
     else if (phase !== 'idle' && !aborting) stop();
   };
@@ -492,6 +495,14 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     }
     setQueue((current) => [message, ...current]);
     setQueuePaused(true);
+  };
+
+  /** Declines the call waiting on approval and sends `text` as the next message right away. */
+  const rejectWithInstruction = (text: string) => {
+    if (!pendingToolCall || !canInstruct || !text.trim()) return;
+    scroll.followLatest();
+    setUiError(null);
+    steerWith({ id: crypto.randomUUID(), text: text.trim(), images: [], documents: [], skillIds: [] });
   };
 
   const steerQueued = (id: string) => {
@@ -633,9 +644,9 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     enterToSend, onKeyDown, lastMessage, responseState, recoverable,
     context: { ...contextLimit, measured: measuredContextValue },
     queueState: {
-      queue, steering, queuePaused, queuePauseReason, modelUnavailable, canQueue, turnBusy, busySubmit,
+      queue, steering, queuePaused, queuePauseReason, modelUnavailable, canQueue, canInstruct, turnBusy, busySubmit,
       queueMessage: () => submitComposer('queue'), steerMessage: () => submitComposer('steer'),
-      steerQueued, removeQueued, resumeQueue, stopByUser,
+      steerQueued, removeQueued, resumeQueue, stopByUser, rejectWithInstruction,
     },
   };
 }

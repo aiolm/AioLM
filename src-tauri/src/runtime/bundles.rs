@@ -664,7 +664,9 @@ pub async fn import_bundle(
     progress: ProgressSink<'_>,
     cancel: Arc<AtomicBool>,
 ) -> Result<InstalledRuntime, AppError> {
-    import_bundle_with_digest(archive, None, None, None, progress, cancel).await
+    import_bundle_with_digest(archive, None, None, None, progress, cancel)
+        .await
+        .map_err(|error| disk_full_error("runtime installation", error))
 }
 
 pub(super) async fn import_bundle_with_digest(
@@ -736,7 +738,18 @@ pub(super) async fn import_bundle_with_digest(
     let root = runtimes_root();
     tokio::task::spawn_blocking({
         let root = root.clone();
-        move || fs::create_dir_all(root).map_err(|error| AppError::from_io(&error))
+        let archive = archive.clone();
+        move || {
+            fs::create_dir_all(&root).map_err(|error| AppError::from_io(&error))?;
+            // The staged copy is extracted next to the installed runtimes and
+            // activated by rename, so its declared size is what that volume
+            // must hold. An archive that does not declare one is still bounded
+            // by extraction's own limits.
+            match zip_file_declared_bytes(&archive) {
+                Some(bytes) => ensure_free_space("runtime installation", &root, bytes),
+                None => Ok(()),
+            }
+        }
     })
     .await
     .map_err(|error| {

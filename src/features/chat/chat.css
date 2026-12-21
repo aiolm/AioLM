@@ -1126,6 +1126,17 @@ summary.chat-tool-row-head:focus-visible {
   color: var(--ui-muted);
 }
 
+.chat-tool-instruct {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+}
+
+.chat-tool-instruct-field {
+  min-height: 3.5em;
+  resize: vertical;
+}
+
 .chat-tool-outside {
   padding: 0 6px;
   border: 1px solid var(--ui-danger);
