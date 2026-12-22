@@ -21,7 +21,14 @@ fn probe_error(context: &str, error: reqwest::Error) -> AppError {
     } else {
         format!("{context}: {error}")
     };
-    AppError::new(kind, message)
+    let code = if error.is_timeout() {
+        "connection_timeout"
+    } else if error.is_builder() {
+        "connection_config_invalid"
+    } else {
+        "connection_verification_failed"
+    };
+    AppError::new(kind, message).with_code(code)
 }
 
 async fn response_json(mut response: reqwest::Response) -> Result<(u16, Value), AppError> {
@@ -56,6 +63,24 @@ fn not_supported(status: u16, body: &Value) -> bool {
 /// Unknown responses are a verification error, never certified capabilities.
 /// Transport deadlines and invalid task configuration retain their error kinds.
 pub async fn confirm_ready(
+    info: EngineInfo,
+    client: &reqwest::Client,
+    url: &str,
+    key: &str,
+    deadline: std::time::Instant,
+) -> Result<EngineInfo, AppError> {
+    confirm_ready_inner(info, client, url, key, deadline)
+        .await
+        .map_err(|error| {
+            if error.code.is_some() || error.kind == ErrorKind::Validation {
+                error
+            } else {
+                error.with_code("connection_verification_failed")
+            }
+        })
+}
+
+async fn confirm_ready_inner(
     mut info: EngineInfo,
     client: &reqwest::Client,
     url: &str,
@@ -173,6 +198,7 @@ mod tests {
             ))
             .unwrap_err();
         assert_eq!(error.kind, ErrorKind::Timeout);
+        assert_eq!(error.code, Some("connection_timeout"));
         assert!(
             error
                 .message
@@ -199,6 +225,7 @@ mod tests {
             ))
             .unwrap_err();
         assert_eq!(error.kind, ErrorKind::Validation);
+        assert_eq!(error.code, Some("connection_config_invalid"));
         assert!(
             error
                 .message
@@ -228,6 +255,7 @@ mod tests {
             ))
             .unwrap_err();
         assert_eq!(error.kind, ErrorKind::Unavailable);
+        assert_eq!(error.code, Some("connection_verification_failed"));
         assert!(
             error
                 .message

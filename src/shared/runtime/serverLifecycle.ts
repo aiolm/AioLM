@@ -1,30 +1,59 @@
 import type { ServerState } from "../api/types.ts";
-import { isIpcErrorKind } from "../api/ipcError.ts";
+import { ipcErrorCode, isIpcErrorKind } from "../api/ipcError.ts";
+import { HttpError } from "../api/http.ts";
 import { translate, type UnifiedKey } from "../i18n/i18nUnified.ts";
 import type { Locale } from "../i18n/i18nCatalog.ts";
 
-export type LifecycleErrorKind = "active-response" | "busy" | "timeout" | "port" | "executable" | "model" | "memory" | "unknown";
+export type LifecycleErrorKind = "active-response" | "busy" | "timeout" | "port" | "executable" | "runtime" | "model" | "file" | "exit" | "connection" | "memory" | "configuration" | "unknown";
 
-/** The native gate that refuses to change a model while it answers a request. */
-const ACTIVE_RESPONSE = /^finish or stop the active response(?: in session '[^']+')? before (?:loading a model|replacing this model|unloading this model)$/i;
+/** Stable reasons emitted by the native launch/readiness layers. */
+const FAILURE_CODE_KINDS: Record<string, LifecycleErrorKind> = {
+  active_response: "active-response",
+  model_file_missing: "file",
+  model_file_incomplete: "file",
+  model_file_unreadable: "file",
+  model_file_invalid: "file",
+  model_incompatible: "model",
+  runtime_not_installed: "runtime",
+  runtime_executable_missing: "executable",
+  runtime_unsupported: "runtime",
+  runtime_probe_required: "runtime",
+  runtime_dependency_missing: "runtime",
+  rocm_sdk_data_missing: "runtime",
+  rocm_sdk_mismatch: "runtime",
+  windows_rocm_sdk_missing: "runtime",
+  rocm_sdk_missing: "runtime",
+  configuration_invalid: "configuration",
+  gpu_placement_invalid: "configuration",
+  verification_failed: "configuration",
+  unknown_failure: "unknown",
+  engine_exited_before_ready: "exit",
+  engine_crashed: "exit",
+  startup_timeout: "timeout",
+  connection_timeout: "connection",
+  connection_config_invalid: "connection",
+  connection_verification_failed: "connection",
+  port_conflict: "port",
+  memory_exhausted: "memory",
+};
 
-export function classifyLifecycleError(error: unknown): LifecycleErrorKind {
-  // Busy also covers runtime installs and other operations; only the active
-  // response gate asks the user to stop a response.
-  if (isIpcErrorKind(error, "busy")) return error instanceof Error && ACTIVE_RESPONSE.test(error.message) ? "active-response" : "busy";
+export function classifyLifecycleError(error: unknown, code?: string): LifecycleErrorKind {
+  const structuredCode = code ?? ipcErrorCode(error);
+  if (structuredCode) {
+    const kind = FAILURE_CODE_KINDS[structuredCode];
+    if (kind) return kind;
+  }
+  // Native kinds remain useful for older callers, but engine log text is never
+  // used to infer a cause.
+  if (isIpcErrorKind(error, "busy")) return "busy";
   if (isIpcErrorKind(error, "timeout")) return "timeout";
-  const text = (error instanceof Error ? error.message : String(error)).toLowerCase();
-  // Allocation failures often include model-loading frames and startup timeout
-  // wrappers. Their concrete memory diagnosis takes precedence over that text.
-  if (text.includes("out of memory") || /\boom\b|no available memory for (?:the )?cache blocks|(?:larger than|exceeds?) (?:the )?available (?:kv cache )?memory/.test(text)) return "memory";
-  if (text.includes("timeout") || text.includes("timed out")) return "timeout";
-  // Tracebacks contain words such as importing, reuse_port and model even
-  // when the rejected setting is a parser. Require an actual bind diagnosis.
-  if (/\binvalid (?:tool call|reasoning) parser\b/.test(text)) return "unknown";
-  if (/address already in use|\beaddrinuse\b|\bport\b[^\n]{0,80}\b(?:already in use|in use|bind failed)\b|\b(?:failed|unable|cannot) to bind\b/.test(text)) return "port";
-  if (text.includes("not found") || text.includes("no such file") || text.includes("executable")) return "executable";
-  if (text.includes("model") && (text.includes("load") || text.includes("file") || text.includes("invalid"))) return "model";
-  if (text.includes("out of memory") || text.includes("oom") || text.includes("vram") || text.includes("memory")) return "memory";
+  if (error instanceof HttpError) {
+    if (error.code === "timeout") return "timeout";
+    if (error.code === "network" || (error.code === "http" && (
+      error.status === 401 || error.status === 403 || error.status === 408 ||
+      error.status === 429 || (error.status !== undefined && error.status >= 500)
+    ))) return "connection";
+  }
   return "unknown";
 }
 
@@ -34,13 +63,22 @@ const LIFECYCLE_HINT_KEYS: Record<LifecycleErrorKind, UnifiedKey> = {
   timeout: "lifecycle.timeout",
   port: "lifecycle.port",
   executable: "lifecycle.executable",
+  runtime: "lifecycle.runtime",
   model: "lifecycle.model",
+  file: "lifecycle.file",
+  exit: "lifecycle.exit",
+  connection: "lifecycle.connection",
   memory: "lifecycle.memory",
+  configuration: "lifecycle.configuration",
   unknown: "lifecycle.unknown",
 };
 
-export function lifecycleErrorMessage(action: "start" | "stop", error: unknown, locale: Locale): string {
-  const kind = classifyLifecycleError(error);
+export function lifecycleErrorHint(error: unknown, locale: Locale, code?: string): string {
+  return translate(locale, LIFECYCLE_HINT_KEYS[classifyLifecycleError(error, code)]);
+}
+
+export function lifecycleErrorMessage(action: "start" | "stop", error: unknown, locale: Locale, code?: string): string {
+  const kind = classifyLifecycleError(error, code);
   const detail = error instanceof Error ? error.message : String(error);
   const prefix = translate(locale, action === "start" ? "lifecycle.startFailed" : "lifecycle.stopFailed");
   const hint = translate(locale, LIFECYCLE_HINT_KEYS[kind]);

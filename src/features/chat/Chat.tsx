@@ -26,7 +26,7 @@ import type { ChatConversationShared, ChatPanelProps } from './hooks/conversatio
 import { chatToolCopy } from './copy/chatToolCopy';
 import ChatConversationPane from './components/conversation/ChatConversationPane';
 
-export default function ChatPanel({ store, preferences, onPreferencesChange, onOpenModels, onDiscoverModels, active = true, preferredSessionId, threadRequest = null }: ChatPanelProps) {
+export default function ChatPanel({ store, preferences, onPreferencesChange, onOpenModels, onOpenRuntimes, onOpenApi, onDiscoverModels, active = true, preferredSessionId, threadRequest = null }: ChatPanelProps) {
   const { t, locale } = useI18n();
   const ct = useCallback((key: ChatTextKey) => t(`chat.${key}`), [t]);
   // The file and web tools run natively; the browser build never offers them.
@@ -232,7 +232,7 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
   ]} />;
 
   const shared: ChatConversationShared = {
-    store, preferences, onOpenModels, active, preferredSessionId, sessionList, mcp, skillCatalog, webSearch, clearingWorkspace,
+    store, preferences, onOpenModels, onOpenRuntimes, onOpenApi, active, preferredSessionId, sessionList, mcp, skillCatalog, webSearch, clearingWorkspace,
     commitMessages, updateThread, composerTextareaRef, composerNotice, showNotice, onLive, registerRequireIdle,
     autoTitle: sharedAutoTitle,
   };

@@ -51,15 +51,19 @@ pub fn inspect(path: &Path) -> Result<artifacts::ModelArtifact, crate::error::Ap
         return Ok(artifacts::inspect_snapshot(path));
     }
     let metadata = std::fs::metadata(path).map_err(|error| {
-        crate::error::AppError::new(
-            crate::error::AppError::from_io(&error).kind,
-            format!("model is unreadable: {error}"),
-        )
+        let kind = crate::error::AppError::from_io(&error).kind;
+        let code = if error.kind() == std::io::ErrorKind::NotFound {
+            "model_file_missing"
+        } else {
+            "model_file_unreadable"
+        };
+        crate::error::AppError::new(kind, format!("model is unreadable: {error}")).with_code(code)
     })?;
     if !metadata.is_file() {
         return Err(crate::error::AppError::validation(
             "select a model file or snapshot directory",
-        ));
+        )
+        .with_code("model_file_invalid"));
     }
     crate::models::validate_model_shards(path)?;
     Ok(artifacts::inspect_gguf(path, metadata.len(), &[]))
@@ -88,26 +92,34 @@ pub fn compatibility(
         if projector.role != artifacts::ArtifactRole::Projector {
             return Err(crate::error::AppError::validation(
                 "select a multimodal projector for this model",
-            ));
+            )
+            .with_code("model_incompatible"));
         }
         result.modalities.image = projector.modalities.image;
         result.modalities.audio = projector.modalities.audio;
         // Video decoding was added to llama-server independently of image input.
         // Enable it only when the installed runtime reports the video flags.
         result.modalities.video = false;
-        result.readiness.extend(projector.missing.iter().cloned());
+        result
+            .readiness
+            .extend(projector.missing.iter().map(|file| compat::CompatReason {
+                code: "model_file_missing",
+                detail: format!("missing {file}"),
+            }));
     }
     Ok(result)
 }
 
 pub async fn probed_info(cfg: &AppConfig) -> Result<EngineInfo, String> {
-    probed_info_with_capabilities(cfg, None).await
+    probed_info_with_capabilities(cfg, None)
+        .await
+        .map_err(|error| error.message)
 }
 
 pub(crate) async fn probed_info_with_capabilities(
     cfg: &AppConfig,
     capabilities: Option<&crate::runtime::RuntimeCapabilities>,
-) -> Result<EngineInfo, String> {
+) -> Result<EngineInfo, crate::error::AppError> {
     let mut info = info(cfg)?;
     if info.provider != ProviderId::Llama {
         return Ok(info);
@@ -136,9 +148,12 @@ pub(crate) async fn probed_info_with_capabilities(
             info.modalities.video = probe.flags.iter().any(|flag| flag == "--video-fps");
         }
         if mode.is_none() {
-            let mode = llama_mode(&args, Some(&probe.server_help))?.ok_or(
-                "the installed llama-server help could not be read to verify its launch mode",
-            )?;
+            let mode = llama_mode(&args, Some(&probe.server_help))?.ok_or_else(|| {
+                crate::error::AppError::unavailable(
+                    "the installed llama-server help could not be read to verify its launch mode",
+                )
+                .with_code("runtime_unsupported")
+            })?;
             set_llama_mode(&mut info, mode, &cfg.active_model)?;
         }
     }
@@ -158,35 +173,97 @@ pub(crate) async fn probed_info_with_capabilities(
     Ok(info)
 }
 
-pub fn validate(cfg: &AppConfig) -> Result<(), String> {
-    let provider = super::provider_of(cfg);
-    if provider.is_custom() {
-        super::registry::command(cfg, cfg.port, "")?;
-        return Ok(());
+fn validation_error(error: crate::error::AppError) -> crate::error::AppError {
+    let code = error.code;
+    let error = crate::error::AppError::validation(error.message);
+    match code {
+        Some(code) => error.with_code(code),
+        None => error,
     }
+}
+
+fn failure_code(code: &str) -> &'static str {
+    match code {
+        "model_file_missing" => "model_file_missing",
+        "model_file_incomplete" => "model_file_incomplete",
+        "model_file_unreadable" => "model_file_unreadable",
+        "model_file_invalid" => "model_file_invalid",
+        "runtime_not_installed" => "runtime_not_installed",
+        "runtime_executable_missing" => "runtime_executable_missing",
+        "runtime_unsupported" | "runtime_probe_required" | "runtime_dependency_missing" => {
+            "runtime_unsupported"
+        }
+        "rocm_sdk_data_missing"
+        | "rocm_sdk_mismatch"
+        | "windows_rocm_sdk_missing"
+        | "rocm_sdk_missing" => "runtime_unsupported",
+        "configuration_invalid" => "configuration_invalid",
+        "gpu_placement_invalid" => "gpu_placement_invalid",
+        "verification_failed" => "verification_failed",
+        "memory_exhausted" => "memory_exhausted",
+        _ => "unknown_failure",
+    }
+}
+
+/// Validate a launch while retaining the stable reason for the UI. The
+/// string-returning wrapper below keeps settings and CLI callers unchanged.
+pub(crate) fn validate_detailed(cfg: &AppConfig) -> Result<(), crate::error::AppError> {
+    let provider = super::provider_of(cfg);
     let availability = provider.availability();
     if !availability.supported {
-        return Err(availability.detail);
+        return Err(crate::error::AppError::validation(availability.detail)
+            .with_code("runtime_unsupported"));
     }
-    let result = compatibility(cfg)?;
+    if provider.is_custom() {
+        return super::registry::command(cfg, cfg.port, "")
+            .map(|_| ())
+            .map_err(validation_error);
+    }
+    let result = compatibility(cfg).map_err(validation_error)?;
     if !result.loadable() {
-        return Err(result
-            .reasons
-            .iter()
-            .map(|value| value.detail.as_str())
-            .collect::<Vec<_>>()
-            .join("; "));
+        let code = if result.status == compat::CompatStatus::Unsupported {
+            "model_incompatible"
+        } else {
+            "unknown_failure"
+        };
+        return Err(crate::error::AppError::validation(
+            result
+                .reasons
+                .iter()
+                .map(|value| value.detail.as_str())
+                .collect::<Vec<_>>()
+                .join("; "),
+        )
+        .with_code(code));
     }
-    if !result.readiness.is_empty() {
-        return Err(result.readiness.join("; "));
+    if let Some(issue) = result.readiness.first() {
+        return Err(crate::error::AppError::validation(
+            result
+                .readiness
+                .iter()
+                .map(|value| value.detail.as_str())
+                .collect::<Vec<_>>()
+                .join("; "),
+        )
+        .with_code(failure_code(issue.code)));
     }
     if provider != ProviderId::Llama {
-        let runtime = super::selected_python_runtime(cfg)?;
-        launch::engine_command(cfg, &runtime, cfg.port, "")?;
+        let runtime = super::selected_python_runtime(cfg).map_err(validation_error)?;
+        launch::engine_command(cfg, &runtime, cfg.port, "").map_err(|message| {
+            crate::error::AppError::validation(message).with_code("configuration_invalid")
+        })?;
     } else {
-        super::adapter::native_arguments(cfg, "", &crate::gpu::ResolvedGpu::default())?;
+        super::adapter::native_arguments(cfg, "", &crate::gpu::ResolvedGpu::default()).map_err(
+            |message| {
+                crate::error::AppError::validation(message).with_code("configuration_invalid")
+            },
+        )?;
     }
     Ok(())
+}
+
+pub fn validate(cfg: &AppConfig) -> Result<(), String> {
+    validate_detailed(cfg).map_err(|error| error.message)
 }
 
 pub fn info(cfg: &AppConfig) -> Result<EngineInfo, String> {

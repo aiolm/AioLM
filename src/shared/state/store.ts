@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "../api/index";
-import { IpcError, isIpcErrorKind } from "../api/ipcError";
+import { IpcError, ipcErrorCode, isIpcErrorKind } from "../api/ipcError";
 import { createConfigSaveQueue, type ConfigPatch, type ConfigSaveOptions } from "./configSaveQueue";
 import { sameJsonValue } from "../lib/equality";
 import { classifyLifecycleError, isLifecycleCancellation, lifecycleErrorMessage, nextPollDelay, shouldAutoStart, shouldPoll, withTimeout } from "../runtime/serverLifecycle";
@@ -19,6 +19,8 @@ export interface AppStore {
   bootError: string | null;
   bootState: "loading" | "ready" | "native-unavailable" | "error";
   actionError: string | null;
+  /** Original native error for the lifecycle action that produced actionError. */
+  actionErrorCause?: unknown;
   statusPollError: string | null;
   getConfig: () => api.AppConfig | null;
   getConfigRevision: () => number;
@@ -89,7 +91,12 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
   const [busy, setBusy] = useState(false);
   const [bootError, setBootError] = useState<string | null>(null);
   const [bootState, setBootState] = useState<AppStore["bootState"]>("loading");
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, setActionErrorState] = useState<string | null>(null);
+  const [actionErrorCause, setActionErrorCause] = useState<unknown>(null);
+  const setActionError = useCallback((message: string | null, cause?: unknown) => {
+    setActionErrorState(message);
+    setActionErrorCause(cause ?? null);
+  }, []);
   const [statusPollError, setStatusPollError] = useState<string | null>(null);
   const saveConfigQueue = useRef<((patch: ConfigPatch<api.AppConfig>, options?: ConfigSaveOptions) => Promise<api.AppConfig>) | null>(null);
   const saveMutex = useRef<Promise<unknown>>(Promise.resolve());
@@ -199,7 +206,7 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
         throw retryError;
       }
     }
-  }, [publishConfigSnapshot]);
+  }, [publishConfigSnapshot, setActionError]);
 
   const updateConfig = useCallback(async (patch: ConfigPatch<api.AppConfig>, options?: ConfigSaveOptions) => {
     // Serialize whole saves (not just persistence) so a conflict recovery
@@ -249,8 +256,10 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
           setStatus({ state: "stopped" });
           setActionError(null);
         } else {
-          setStatus({ state: "failed", error: lifecycleErrorMessage("start", error, storedLocale()) });
-          setActionError(lifecycleErrorMessage("start", error, storedLocale()));
+          const code = ipcErrorCode(error);
+          const message = lifecycleErrorMessage("start", error, storedLocale(), code);
+          setStatus({ state: "failed", error: message, error_code: code });
+          setActionError(message, error);
         }
         throw error;
       } finally {
@@ -264,7 +273,7 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
     })();
     startOperation.current = { config: current, promise: operation, generation, operationId };
     return operation;
-  }, [readStatus]);
+  }, [readStatus, setActionError]);
 
   const stop = useCallback(async (operationId?: string) => {
     if (!api.isNativeRuntimeAvailable()) {
@@ -276,7 +285,10 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
       const owner = startOperation.current;
       try { await api.cancelLaunch(cancellationId, 'default'); }
       catch (cause) {
-        if (owner?.operationId === cancellationId && startOperation.current === owner) setActionError(lifecycleErrorMessage("stop", cause, storedLocale()));
+        if (owner?.operationId === cancellationId && startOperation.current === owner) {
+          const message = lifecycleErrorMessage("stop", cause, storedLocale(), ipcErrorCode(cause));
+          setActionError(message, cause);
+        }
         throw cause;
       }
       // Native cancellation is generation-scoped. An old task must not release
@@ -303,14 +315,14 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
       if (generation === statusGeneration.current) setStatus({ state: "stopped" });
     } catch (error) {
       if (generation !== statusGeneration.current) throw error;
-      const message = lifecycleErrorMessage("stop", error, storedLocale());
+      const message = lifecycleErrorMessage("stop", error, storedLocale(), ipcErrorCode(error));
       const kind = classifyLifecycleError(error);
       if (kind === "active-response" || kind === "busy") {
         setStatus(previousStatus);
       } else {
         setStatus((current) => ({ ...current, state: "failed", error: message }));
       }
-      setActionError(message);
+      setActionError(message, error);
       throw error;
     } finally {
       if (generation === statusGeneration.current) {
@@ -319,13 +331,13 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
         if (generation === statusGeneration.current) setBusy(false);
       }
     }
-  }, [refreshStatus]);
+  }, [refreshStatus, setActionError]);
 
-  const clearActionError = useCallback(() => setActionError(null), []);
+  const clearActionError = useCallback(() => setActionError(null), [setActionError]);
   const getConfig = useCallback(() => cfgRef.current, []);
   const getConfigRevision = useCallback(() => configRevisionRef.current, []);
   // Runtime failures remain authoritative diagnostics; the shell acknowledges their notice.
-  const clearErrors = useCallback(() => { setBootError(null); setActionError(null); setStatusPollError(null); }, []);
+  const clearErrors = useCallback(() => { setBootError(null); setActionError(null); setStatusPollError(null); }, [setActionError]);
 
   useEffect(() => {
     void loadConfig().catch(() => undefined);
@@ -379,10 +391,10 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
   }, [options.autoStart, cfg, status.state, busy, start, initialStatusLoaded]);
 
   return useMemo(() => ({
-    cfg, status, busy, bootError, bootState, actionError, statusPollError,
+    cfg, status, busy, bootError, bootState, actionError, actionErrorCause, statusPollError,
     getConfig, getConfigRevision, loadConfig, refreshStatus, updateConfig, start, stop, clearActionError, clearErrors,
   }), [
-    cfg, status, busy, bootError, bootState, actionError, statusPollError,
+    cfg, status, busy, bootError, bootState, actionError, actionErrorCause, statusPollError,
     getConfig, getConfigRevision, loadConfig, refreshStatus, updateConfig, start, stop, clearActionError, clearErrors,
   ]);
 }

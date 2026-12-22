@@ -95,7 +95,16 @@ export default {
     "lifecycle.port": "설정된 포트가 이미 사용 중입니다. 다른 포트를 선택하거나 충돌하는 프로세스를 중지하세요.",
     "lifecycle.executable": "런타임 실행 파일을 찾을 수 없습니다. 선택한 런타임 설치를 확인하세요.",
     "lifecycle.model": "선택한 모델을 불러올 수 없습니다. 모델 경로와 파일 무결성을 확인하세요.",
+    "lifecycle.runtime": "선택한 런타임이 설치되지 않았거나 이 플랫폼에서 지원되지 않습니다. 설치나 등록을 확인하세요.",
+    "lifecycle.file": "선택한 모델 파일이 없거나 불완전합니다. 모델 파일을 복원하거나 다운로드한 후 다시 시도하세요.",
+    "lifecycle.exit": "엔진이 준비되기 전에 종료되었습니다. 종료 코드와 런타임 로그를 확인한 후 다시 시도하세요.",
+    "lifecycle.connection": "엔진 연결을 확인할 수 없습니다. 연결과 런타임 설정을 확인한 후 다시 시도하세요.",
+    "lifecycle.openModels": "모델 파일 확인",
+    "lifecycle.openRuntimes": "런타임 설치 확인",
+    "lifecycle.openConnections": "엔진 연결 열기",
+    "lifecycle.openApi": "API 포트 확인",
     "lifecycle.memory": "이 설정에 필요한 메모리 또는 VRAM이 부족합니다.",
+    "lifecycle.configuration": "이 오류와 함께 표시된 실행 설정 또는 검증 세부 정보를 확인한 후 다시 시도하세요.",
     "lifecycle.unknown": "이 오류와 함께 표시된 런타임 로그를 확인하고 문제를 해결한 후 다시 시도하세요."
   },
   ui: {

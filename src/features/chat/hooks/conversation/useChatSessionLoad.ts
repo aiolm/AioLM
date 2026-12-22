@@ -32,9 +32,14 @@ export function useChatSessionLoad({ store, modelSettings, t, selectedSessionId,
     });
     else onOpenModels?.();
   };
-  const startSelectedSession = async () => {
+  const startSelectedSession = async (retry = false) => {
     if (!requireIdle() || startingSession || !targetConfig) return;
-    if (selectedSessionId === 'default') { openModelSettings(); return; }
+    if (selectedSessionId === 'default') {
+      if (!retry) { openModelSettings(); return; }
+      // The store owns and publishes the default launch error.
+      await store.start().catch(() => undefined);
+      return;
+    }
     const latest = store.getConfig?.() ?? store.cfg;
     if (!latest) return;
     if (sessionHasActivity(selectedSessionId)) {

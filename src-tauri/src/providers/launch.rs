@@ -782,7 +782,7 @@ fn validate_metal_model_options(
             .reasons
             .iter()
             .map(|r| r.detail.clone())
-            .chain(verdict.readiness)
+            .chain(verdict.readiness.iter().map(|r| r.detail.clone()))
             .collect::<Vec<_>>()
             .join("; "));
     }

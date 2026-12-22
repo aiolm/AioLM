@@ -52,7 +52,7 @@ pub fn runtime_instances() -> Vec<RuntimeInstance> {
         .map(|r| {
             let mut problems = Vec::new();
             if let Err(e) = check_inventory_files(&r) {
-                problems.push(e);
+                problems.push(e.message);
             }
             if let Some(e) = r.error {
                 problems.push(e);
@@ -140,7 +140,7 @@ pub fn info(cfg: &AppConfig) -> Result<EngineInfo, AppError> {
     let r = read_registration(provider_of(cfg), &cfg.active_runtime)?;
     // Generated helpers follow the app build; engine-side artifacts stay pinned.
     // This read-only path must agree with inventory before launch refreshes them.
-    check_inventory_files(&r).map_err(AppError::validation)?;
+    check_inventory_files(&r)?;
     let (p, model_fingerprint) = match cached_probe(&r, cfg)? {
         Some(cached) => (cached.result?, cached.fingerprint),
         None => {
@@ -153,14 +153,16 @@ pub fn info(cfg: &AppConfig) -> Result<EngineInfo, AppError> {
             if !runtime_auto::is_owned_manifest(&r.manifest)
                 && r.launch_fingerprint != launch_fingerprint(&r.manifest, cfg)
             {
-                return Err(AppError::validation(
-                    "selected model requires a fresh adapter probe",
-                ));
+                return Err(
+                    AppError::validation("selected model requires a fresh adapter probe")
+                        .with_code("connection_verification_failed"),
+                );
             }
             (
-                r.probe
-                    .clone()
-                    .ok_or_else(|| AppError::unavailable("probe this runtime before running it"))?,
+                r.probe.clone().ok_or_else(|| {
+                    AppError::unavailable("probe this runtime before running it")
+                        .with_code("connection_verification_failed")
+                })?,
                 r.model_fingerprint.clone(),
             )
         }
@@ -168,14 +170,16 @@ pub fn info(cfg: &AppConfig) -> Result<EngineInfo, AppError> {
     if !p.model_supported {
         return Err(AppError::validation(
             "The selected model is unsupported by this registered runtime.",
-        ));
+        )
+        .with_code("model_incompatible"));
     }
     if !crate::verbatim_path::same_verbatim_stripped_path(&p.model, &cfg.active_model)
         || model_fingerprint != fingerprint(&cfg.active_model)
     {
-        return Err(AppError::validation(
-            "selected model requires a successful adapter probe",
-        ));
+        return Err(
+            AppError::validation("selected model requires a successful adapter probe")
+                .with_code("connection_verification_failed"),
+        );
     }
     // Validate every saved option without copying launch values that the
     // returned engine metadata does not own.

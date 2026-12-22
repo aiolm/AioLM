@@ -371,6 +371,7 @@ fn readiness_rejects_a_different_process_owning_the_http_listener() {
     assert!(child_reaped);
     let error = result.expect_err("readiness must reject the unrelated HTTP server");
     assert_eq!(error.kind, crate::error::ErrorKind::Timeout);
+    assert_eq!(error.code, Some("port_conflict"));
     assert!(
         error
             .message
@@ -875,6 +876,7 @@ fn readiness_timeout_reaps_the_tracked_child() {
     ));
     let error = result.expect_err("an unresponsive server must time out");
     assert_eq!(error.kind, crate::error::ErrorKind::Timeout);
+    assert_eq!(error.code, Some("startup_timeout"));
     assert!(error.message.contains("server start timed out after 1s"));
     assert!(error.message.contains("loading model tensors"));
     assert!(shared.lock().unwrap().child.is_none());
@@ -931,6 +933,7 @@ fn readiness_reports_process_exit_without_waiting_for_the_start_deadline() {
         .expect("an exited server must fail promptly")
         .expect_err("a failed process must not become ready");
     assert_eq!(error.kind, crate::error::ErrorKind::Unavailable);
+    assert_eq!(error.code, Some("engine_exited_before_ready"));
     assert!(error.message.contains("server exited before ready (7)"));
     assert!(error.message.contains("failed to allocate model buffer"));
     assert!(child_reaped);

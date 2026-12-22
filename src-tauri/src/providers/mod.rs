@@ -453,22 +453,31 @@ pub fn resolve_python_runtime(
     }
     let availability = provider.availability();
     if !availability.supported {
-        return Err(crate::error::AppError::unavailable(availability.detail));
+        return Err(crate::error::AppError::unavailable(availability.detail)
+            .with_code("runtime_unsupported"));
     }
     if cfg.active_runtime.trim().is_empty() {
         return Err(crate::error::AppError::validation(format!(
             "select a {} runtime before starting the server",
             provider.server()
-        )));
+        ))
+        .with_code("runtime_not_installed"));
     }
-    let manifest = python_env::read(provider, &cfg.active_runtime)?;
+    let manifest = python_env::read(provider, &cfg.active_runtime).map_err(|error| {
+        if error.code.is_some() || error.kind != crate::error::ErrorKind::NotFound {
+            error
+        } else {
+            error.with_code("runtime_not_installed")
+        }
+    })?;
     let problems = manifest.problems();
     if !problems.is_empty() {
         return Err(crate::error::AppError::unavailable(format!(
             "the selected {} runtime is not ready: {}",
             provider.server(),
             problems.join("; ")
-        )));
+        ))
+        .with_code("runtime_not_installed"));
     }
     Ok(manifest)
 }
@@ -488,13 +497,15 @@ pub async fn refresh_selected_python_runtime(
     }
     let availability = provider.availability();
     if !availability.supported {
-        return Err(crate::error::AppError::unavailable(availability.detail));
+        return Err(crate::error::AppError::unavailable(availability.detail)
+            .with_code("runtime_unsupported"));
     }
     if cfg.active_runtime.trim().is_empty() {
         return Err(crate::error::AppError::validation(format!(
             "select a {} runtime before starting the server",
             provider.server()
-        )));
+        ))
+        .with_code("runtime_not_installed"));
     }
     python_env::reprobe_cancellable(provider, &cfg.active_runtime, cancel).await?;
     let manifest = resolve_python_runtime(cfg)?;
@@ -522,13 +533,15 @@ pub(crate) async fn prepare_selected_python_runtime(
     }
     let availability = provider.availability();
     if !availability.supported {
-        return Err(crate::error::AppError::unavailable(availability.detail));
+        return Err(crate::error::AppError::unavailable(availability.detail)
+            .with_code("runtime_unsupported"));
     }
     if cfg.active_runtime.trim().is_empty() {
         return Err(crate::error::AppError::validation(format!(
             "select a {} runtime before starting the server",
             provider.server()
-        )));
+        ))
+        .with_code("runtime_not_installed"));
     }
     if python_env::is_launch_probe_fresh(provider, &cfg.active_runtime) {
         if let Ok(manifest) = resolve_python_runtime(cfg) {

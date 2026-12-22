@@ -72,7 +72,8 @@ impl Cache {
                 return Err(AppError::validation(format!(
                     "A previous verification recorded wrong results for this model, runtime and device placement.{measured} {} Select a different runtime build or GPU selection, or approve verification override key {key}.",
                     record.detail
-                )));
+                ))
+                .with_code("verification_failed"));
             }
         }
         Ok(())
@@ -303,6 +304,7 @@ mod tests {
             serde_json::from_value(json!({"deep": {(SAVED_KEY): failure()}})).unwrap();
         assert_eq!(key_for("synthetic-inventory"), SAVED_KEY);
         let refusal = cache.check(&key_for("synthetic-inventory")).unwrap_err();
+        assert_eq!(refusal.code, Some("verification_failed"));
         assert!(refusal
             .message
             .ends_with(&format!("verification override key {SAVED_KEY}.")));

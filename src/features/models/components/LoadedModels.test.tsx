@@ -130,15 +130,16 @@ describe("loaded model and saved session controls", () => {
   });
 
   it("shows a failed launch's error with its full runtime log and retries it from the same row", async () => {
-    mocked.sessionList.mockResolvedValue([{ id: "work", name: "Work session", state: "failed", model: "models/work.gguf", error: "Synthetic startup failure", log_tail: "synthetic loader line 1\nsynthetic loader line 2" }]);
+    mocked.sessionList.mockResolvedValue([{ id: "work", name: "Work session", state: "failed", model: "models/work.gguf", error: "server start timed out", error_code: "startup_timeout", log_tail: "synthetic loader line 1\nsynthetic loader line 2" }]);
     renderPanel();
     const alert = await waitFor(() => savedRow().getByRole("alert"));
-    expect(alert).toHaveTextContent("Synthetic startup failure");
+    expect(alert).toHaveTextContent("server start timed out");
+    expect(alert).toHaveTextContent("The operation timed out.");
     const disclosure = within(alert).getByText("Show full diagnostic");
     expect(within(alert).getByLabelText("Full diagnostic")).not.toBeVisible();
     fireEvent.click(disclosure);
     expect(within(alert).getByLabelText("Full diagnostic")).toHaveTextContent("synthetic loader line 2");
-    fireEvent.click(savedRow().getByRole("button", { name: "Load session" }));
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(mocked.sessionStart).toHaveBeenCalledWith("work", expect.objectContaining({ active_model: definition.models.primary_model })));
   });
 

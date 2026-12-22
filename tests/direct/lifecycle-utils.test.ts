@@ -17,16 +17,16 @@ test("lifecycle utils contracts", async () => {
     assert.equal(isServerBusy(state), false, `isServerBusy("${state}") should be false`);
   }
 
-  assert.equal(classifyLifecycleError(new Error("address already in use")), "port");
-  assert.equal(classifyLifecycleError(new Error("out of memory")), "memory");
-  assert.equal(classifyLifecycleError(new Error("startup timeout")), "timeout");
-  assert.match(lifecycleErrorMessage("start", new Error("port bind failed"), "en"), /port/i);
+  assert.equal(classifyLifecycleError(new IpcError("internal", "address already in use", "port_conflict")), "port");
+  assert.equal(classifyLifecycleError(new IpcError("internal", "out of memory", "memory_exhausted")), "memory");
+  assert.equal(classifyLifecycleError(new IpcError("internal", "startup timeout", "startup_timeout")), "timeout");
+  assert.match(lifecycleErrorMessage("start", new IpcError("internal", "port bind failed", "port_conflict"), "en"), /port/i);
   const parserFailure = "server exited before ready (1). importing.py: Triton not installed. model /synthetic/model. setup_server(args, reuse_port=False)\nKeyError: invalid tool call parser: Hermes (chose from { hermes })";
   assert.equal(classifyLifecycleError(parserFailure), "unknown", "parser rejection must not be mistaken for a conflicting port or invalid model");
   assert.equal(classifyLifecycleError("server exited before ready. importing.py: use_fast deprecated"), "unknown");
   assert.equal(classifyLifecycleError("server exited before ready (1)"), "unknown");
   for (const detail of ["listen EADDRINUSE", "port 8080 is already in use", "unable to bind to 127.0.0.1:8080"]) {
-    assert.equal(classifyLifecycleError(detail), "port", detail);
+    assert.equal(classifyLifecycleError(new IpcError("internal", detail, "port_conflict")), "port", detail);
   }
   for (const [action, detail] of [
     ["start", "finish or stop the active response in session 'default' before loading a model"],
@@ -34,7 +34,7 @@ test("lifecycle utils contracts", async () => {
     ["stop", "finish or stop the active response before unloading this model"],
     ["start", "finish or stop the active response in session 'synthetic-timeout-memory-port' before loading a model"],
   ] as const) {
-    const error = new IpcError("busy", detail);
+    const error = new IpcError("busy", detail, "active_response");
     assert.equal(classifyLifecycleError(error), "active-response", detail);
     const message = lifecycleErrorMessage(action, error, "en");
     assert.ok(message.startsWith(action === "start" ? "Model load failed:" : "Model unload failed:"));
@@ -42,28 +42,31 @@ test("lifecycle utils contracts", async () => {
     assert.ok(message.endsWith(` (${detail})`), "the lifecycle guard must retain its original detail");
     assert.doesNotMatch(message, /model path|file integrity|could not be loaded/i);
   }
-  for (const [detail, kind, hint] of [
-    ["startup timeout", "timeout", "The operation timed out."],
-    ["port bind failed", "port", "The configured port is already in use."],
-    ["runtime executable not found", "executable", "The runtime executable could not be found."],
-    ["invalid model file", "model", "Check the model path and file integrity."],
-    ["out of memory", "memory", "There is not enough available memory or VRAM"],
+  for (const [detail, code, kind, hint] of [
+    ["startup timeout", "startup_timeout", "timeout", "The operation timed out."],
+    ["port bind failed", "port_conflict", "port", "The configured port is already in use."],
+    ["runtime executable not found", "runtime_not_installed", "runtime", "The selected runtime is not installed"],
+    ["invalid model file", "model_incompatible", "model", "Check the model path and file integrity."],
+    ["out of memory", "memory_exhausted", "memory", "There is not enough available memory or VRAM"],
   ] as const) {
-    assert.equal(classifyLifecycleError(detail), kind);
-    assert.ok(lifecycleErrorMessage("start", detail, "en").includes(hint));
+    const error = new IpcError("internal", detail, code);
+    assert.equal(classifyLifecycleError(error), kind);
+    assert.ok(lifecycleErrorMessage("start", error, "en").includes(hint));
   }
   for (const detail of [
     'server exited before ready (1). File "/synthetic/runtime/loader.py": ValueError: To serve at least one request with the model max seq len, 2.0 GiB KV cache is needed, which is larger than the available KV cache memory (1.0 GiB).',
     'Model load failed: CUDA out of memory during startup timeout. File "/synthetic/runtime/model.py"',
     'Model loader: ValueError: No available memory for the cache blocks.',
   ]) {
-    assert.equal(classifyLifecycleError(detail), "memory", "explicit allocation failures take precedence over model/traceback and startup wrapper text");
-    const message = lifecycleErrorMessage("start", detail, "en");
+    assert.equal(classifyLifecycleError(detail), "unknown", "allocation wording alone must not infer a cause");
+    const error = new IpcError("internal", detail, "memory_exhausted");
+    assert.equal(classifyLifecycleError(error), "memory", "structured allocation failures take precedence over model/traceback and startup wrapper text");
+    const message = lifecycleErrorMessage("start", error, "en");
     assert.match(message, /There is not enough available memory or VRAM/);
     assert.doesNotMatch(message, /model path|file integrity/);
     assert.ok(message.endsWith(` (${detail})`), "the runtime allocation failure remains in the reported error");
   }
-  assert.equal(classifyLifecycleError('invalid model file; inspect /synthetic/memory/loader.py'), "model");
+  assert.equal(classifyLifecycleError('invalid model file; inspect /synthetic/memory/loader.py'), "unknown");
   assert.equal(isLifecycleCancellation(new IpcError("cancelled", "server start cancelled")), true);
   assert.equal(isLifecycleCancellation(new IpcError("cancelled", "launch superseded")), true, "cancellation is classified independently of native wording");
   assert.equal(isLifecycleCancellation(new IpcError("internal", "server start cancelled")), false);

@@ -764,7 +764,7 @@ it('uses the saved locale when a pending launch fails without translating the ru
   let launch!: Promise<string>;
   await act(async () => { launch = result.current.start(); });
   localStorage.setItem('aiolm-locale', 'ko');
-  const failure = new Error('CUDA out of memory');
+  const failure = new IpcError('internal', 'CUDA out of memory', 'memory_exhausted');
   const rejected = expect(launch).rejects.toBe(failure);
   await act(async () => { pending.reject(failure); await rejected; });
   expect(result.current.actionError).toBe('모델 로드 실패: 이 설정에 필요한 메모리 또는 VRAM이 부족합니다. (CUDA out of memory)');
@@ -796,7 +796,7 @@ it('keeps the model running when unload is refused by the active-response guard'
   await loadLocale('ko');
   localStorage.setItem('aiolm-locale', 'ko');
   vi.mocked(api.serverStatus).mockResolvedValue({ state: "running", url: "http://localhost:8080/v1", model: "model.gguf" });
-  const blocker = new IpcError("busy", "finish or stop the active response before unloading this model");
+  const blocker = new IpcError("busy", "finish or stop the active response before unloading this model", "active_response");
   vi.mocked(api.stopServer).mockRejectedValueOnce(blocker);
   const { result } = renderHook(() => useAppStore({ pollIntervalMs: 60_000 }));
   await waitFor(() => expect(result.current.status.state).toBe("running"));

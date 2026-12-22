@@ -105,6 +105,10 @@ pub struct PreviewCommand {
     pub launch_blocked: Option<String>,
 }
 
+fn command_validation(error: String) -> AppError {
+    AppError::validation(error).with_code("configuration_invalid")
+}
+
 fn command_with_alias(
     cfg: &AppConfig,
     port: u16,
@@ -118,7 +122,7 @@ fn command_with_alias(
         .iter()
         .map(|a| {
             let expanded =
-                expand(a, cfg, port, key, &upstream_model).map_err(AppError::validation)?;
+                expand(a, cfg, port, key, &upstream_model).map_err(command_validation)?;
             Ok::<_, AppError>(
                 crate::verbatim_path::strip_windows_verbatim_prefix_arg(&expanded).into_owned(),
             )
@@ -144,8 +148,8 @@ fn command_with_alias(
         .filter(|(_, value)| !(key.is_empty() && value.as_str() == "{api_key}"))
         .map(|(k, v)| Ok((k.into(), expand(v, cfg, port, key, &upstream_model)?.into())))
         .collect::<Result<Vec<_>, String>>()
-        .map_err(AppError::validation)?;
-    if let Some((name, value)) = bridge_environment(&m).map_err(AppError::validation)? {
+        .map_err(command_validation)?;
+    if let Some((name, value)) = bridge_environment(&m).map_err(command_validation)? {
         env.push((name.into(), value.into()));
     }
     Ok(EngineCommand {
@@ -230,7 +234,10 @@ pub fn assess(
         modalities: Modalities::default(),
         reasons: vec![],
         limitations: vec!["Model compatibility is unverified. Select a binding and run a fresh model-specific adapter probe; file format alone does not establish support.".into()],
-        readiness: artifact.missing.clone(),
+        readiness: artifact.missing.iter().map(|file| compat::CompatReason {
+            code: "model_file_missing",
+            detail: format!("missing {file}"),
+        }).collect(),
         evidence: "adapter-manifest",
     }
 }

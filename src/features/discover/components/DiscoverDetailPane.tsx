@@ -9,6 +9,7 @@ import { formatModelLabel } from '@/shared/lib/displayPaths';
 import { discoverRecoveryCopy } from '../copy/discoverRecoveryCopy';
 import { InlineActiveTransfer, InlinePausedTransfer } from './DiscoverTransfers';
 import { DiscoverGgufList, DiscoverSafetensorsList } from './DiscoverFileLists';
+import { DeviceMemoryDetails } from './DeviceMemoryDetails';
 import {
   groupHfFiles,
   groupSafetensorsFiles,
@@ -164,6 +165,8 @@ export function DiscoverDetailPane({ controller }: { controller: DiscoverControl
               </div>
             )}
           </div>
+
+          {(totalFileGroups > 0 || snapshotCandidate) && <DeviceMemoryDetails />}
 
           {files?.some((file) => file.companions_available) && (
             <div className="border-b ui-border-color-border px-4 py-3 text-xs ui-color-muted">

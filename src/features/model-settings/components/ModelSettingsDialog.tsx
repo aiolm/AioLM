@@ -136,7 +136,7 @@ export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
               </FeedbackBanner>
             )}{incomplete && <FeedbackBanner tone="error">{selected?.shards ? t('ui.modelShardsMissing', { count: selected.shards.missing.length, total: selected.shards.total }) : providerCopy[locale].files}</FeedbackBanner>}
               {compatibilityBlocked && (() => {
-                const details = [...(compatibility?.reasons.map(reason => reason.detail) ?? []), ...(compatibility?.readiness ?? [])];
+                const details = [...(compatibility?.reasons.map(reason => reason.detail) ?? []), ...(compatibility?.readiness.map(reason => reason.detail) ?? [])];
                 return (
                   <FeedbackBanner tone="error" title={providerCopy[locale].compatibility}>
                     {details.length > 0 ? (

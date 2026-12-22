@@ -408,6 +408,7 @@ pub struct ServerState {
     pub engine: Option<crate::providers::protocol::EngineInfo>,
     pub lifecycle: Lifecycle,
     pub last_error: Option<String>,
+    pub last_error_code: Option<&'static str>,
     pub last_activity_at: Instant,
     ready_since: Option<Instant>,
     pub active_requests: u32,
@@ -547,6 +548,7 @@ impl ServerState {
             engine: None,
             lifecycle: Lifecycle::Stopped,
             last_error: None,
+            last_error_code: None,
             last_activity_at: Instant::now(),
             ready_since: None,
             active_requests: 0,
@@ -661,6 +663,7 @@ impl ServerState {
         self.draft_model = draft_model;
         self.lifecycle = Lifecycle::Starting;
         self.last_error = None;
+        self.last_error_code = None;
         self.last_activity_at = Instant::now();
         self.ready_since = None;
         self.active_requests = 0;
@@ -1033,6 +1036,7 @@ pub fn reap_if_exited(state: &mut ServerState, err: &Arc<ErrBuf>) -> Option<Tear
                 } else {
                     format!("failed to inspect server process: {error}. {}", tail.trim())
                 });
+                state.last_error_code = Some("engine_crashed");
                 return teardown;
             }
         },
@@ -1061,6 +1065,7 @@ pub fn reap_if_exited(state: &mut ServerState, err: &Arc<ErrBuf>) -> Option<Tear
             tail.trim()
         )
     });
+    state.last_error_code = Some("engine_crashed");
     teardown
 }
 

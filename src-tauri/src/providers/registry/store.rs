@@ -210,7 +210,13 @@ pub(super) fn read_registration(
     engine: ProviderId,
     runtime: &str,
 ) -> Result<Registration, AppError> {
-    let registered = read_registration_record(engine, runtime)?;
+    let registered = read_registration_record(engine, runtime).map_err(|error| {
+        if error.code.is_some() || error.kind != crate::error::ErrorKind::NotFound {
+            error
+        } else {
+            error.with_code("runtime_not_installed")
+        }
+    })?;
     validate_manifest(&registered.manifest).map_err(AppError::validation)?;
     Ok(registered)
 }
@@ -335,12 +341,22 @@ pub(crate) fn check_automatic_help_files(manifest: &RuntimeManifest) -> Result<(
 /// itself, so an app update replaces it; the next probe or launch adopts the
 /// running build after rechecking every engine and connection file
 /// (`refresh`). Only those engine-side files can make it unusable here.
-pub(super) fn check_inventory_files(r: &Registration) -> Result<(), String> {
-    if runtime_auto::is_owned_manifest(&r.manifest) {
-        check_artifacts(r).map_err(Into::into)
+pub(super) fn check_inventory_files(r: &Registration) -> Result<(), AppError> {
+    let result = if runtime_auto::is_owned_manifest(&r.manifest) {
+        check_artifacts(r)
     } else {
-        check_files(r).map_err(Into::into)
-    }
+        check_files(r)
+    };
+    result.map_err(|error| {
+        let code = error
+            .code
+            .unwrap_or(if error.kind == crate::error::ErrorKind::Validation {
+                "runtime_unsupported"
+            } else {
+                "runtime_not_installed"
+            });
+        AppError::new(error.kind, error.message).with_code(code)
+    })
 }
 
 pub fn remove(engine: ProviderId, runtime: &str) -> Result<(), AppError> {

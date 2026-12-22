@@ -5,7 +5,8 @@ import "@/styles/app.css";
 
 
 import * as api from "@/shared/api/index";
-import { modelStatusKey } from "@/shared/runtime/serverLifecycle";
+import { ipcErrorCode } from "@/shared/api/ipcError";
+import { lifecycleErrorHint, modelStatusKey } from "@/shared/runtime/serverLifecycle";
 import { useAppStore } from "@/shared/state/store";
 import EmptyState from "@/shared/components/display/EmptyState";
 import FeedbackBanner from "@/shared/components/feedback/FeedbackBanner";
@@ -209,6 +210,13 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   const runtimeError = store.status.error === dismissedRuntimeError ? undefined : store.status.error;
   const errorText = store.bootError || store.actionError || store.statusPollError || runtimeError || "";
   const hasError = Boolean(errorText);
+  const actionFailure = !store.bootError && !store.statusPollError && store.actionError && store.actionErrorCause != null
+    ? store.actionErrorCause : undefined;
+  const statusFailure = !store.bootError && !store.actionError && !store.statusPollError && runtimeError
+    ? store.status.error : undefined;
+  const failureCause = actionFailure ?? statusFailure;
+  const failureCode = actionFailure ? ipcErrorCode(actionFailure) : statusFailure ? store.status.error_code : undefined;
+  const failureHint = statusFailure ? lifecycleErrorHint(statusFailure, locale, failureCode) : undefined;
   // A failed launch keeps its runtime log with the error it explains; boot and
   // status-read failures are not about the model process and carry no log.
   const failureLog = (serverState === "failed" || serverState === "crashed") && !store.bootError && !store.statusPollError ? store.status.log_tail : undefined;
@@ -539,7 +547,12 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
       >
         <PanelFeedback>
           {store.bootState === "native-unavailable" && view !== "chat" && view !== "dashboard" && view !== "logs" && <FeedbackBanner tone="warning" title={t("native.unavailable")}>{t("native.message")}</FeedbackBanner>}
-          {hasError && store.bootState !== "native-unavailable" && <FeedbackBanner tone="error" title={t("error.attention")} onDismiss={dismissErrors}><RuntimeFailureDetails error={errorText} log={failureLog} /></FeedbackBanner>}
+          {hasError && store.bootState !== "native-unavailable" && <FeedbackBanner tone="error" title={t("error.attention")} onDismiss={dismissErrors}><RuntimeFailureDetails error={errorText} log={failureLog} cause={failureCause} code={failureCode} hint={failureHint} recovery={{
+            onOpenModels: openModels,
+            onOpenRuntimes: () => { navigate("runtimes"); },
+            onOpenApi: () => { navigate("api"); },
+            onRetry: () => void startDefaultSession(),
+          }} /></FeedbackBanner>}
         </PanelFeedback>
         <TaskStrip excludeKinds={["model-launch", "model-download"]} />
         <PanelFeedbackOutlet />
@@ -548,7 +561,7 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
         <AppUpdateNotice onOpenSettings={() => { const requestUpdate = () => setSettingsUpdateRequest(current => current + 1); if (navigate("settings", requestUpdate)) requestUpdate(); }} />
         <main id="main-content" className="app-main" tabIndex={-1}>
           {panel("dashboard", store.bootState === "native-unavailable" ? <div className="app-page-scroll app-runtime-empty"><h1 className="sr-only">{labelFor("dashboard")}</h1><EmptyState title={t("native.unavailable")} description={t("native.message")} /></div> : <DashboardPanel store={store} active={view === "dashboard"} onOpenModels={openModels} onNavigate={navigate} />)}
-          {panel("chat", store.bootState === "native-unavailable" ? <div className="app-page-scroll app-runtime-empty"><h1 className="sr-only">{labelFor("chat")}</h1><EmptyState title={t("native.unavailable")} description={t("native.message")} /></div> : <ChatPanel store={store} preferences={preferences} onPreferencesChange={updatePreferences} active={view === "chat"} preferredSessionId={focusedLive ? focusedSession.id : undefined} threadRequest={chatThreadRequest} onOpenModels={openModels} onDiscoverModels={() => { navigate('discover'); }} />)}
+          {panel("chat", store.bootState === "native-unavailable" ? <div className="app-page-scroll app-runtime-empty"><h1 className="sr-only">{labelFor("chat")}</h1><EmptyState title={t("native.unavailable")} description={t("native.message")} /></div> : <ChatPanel store={store} preferences={preferences} onPreferencesChange={updatePreferences} active={view === "chat"} preferredSessionId={focusedLive ? focusedSession.id : undefined} threadRequest={chatThreadRequest} onOpenModels={openModels} onOpenRuntimes={() => { navigate("runtimes"); }} onOpenApi={() => { navigate("api"); }} onDiscoverModels={() => { navigate('discover'); }} />)}
           {panel("models", <ModelWorkspace store={store} active={view === 'models'} section={executionSection} onNavigate={navigate} onSelectModel={selectModel} />)}
           {panel("discover", <DiscoverPanel store={store} active={view === "discover"} onSelectModel={selectModel} onOpenModels={openModels} />)}
           {panel("runtimes", <RuntimesPanel store={store} active={view === "runtimes"} engineRequest={runtimeEngineRequest} onOpenProfiles={openProfiles} />)}

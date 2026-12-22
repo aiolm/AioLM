@@ -196,14 +196,15 @@ impl InferenceRuntimeAdapter for BuiltinAdapter {
             return Ok(super::selected_python_runtime(cfg)?.python);
         }
         if cfg.active_backend.is_empty() || cfg.active_build.is_empty() {
-            return Err(crate::error::AppError::validation("select a runtime installed in AioLM before starting the server; system runtimes outside AioLM are not used"));
+            return Err(crate::error::AppError::validation("select a runtime installed in AioLM before starting the server; system runtimes outside AioLM are not used").with_code("runtime_not_installed"));
         }
         let path = crate::runtime::server_bin_for(&cfg.active_backend, &cfg.active_build)?;
         if !path.is_file() {
             return Err(crate::error::AppError::not_found(format!(
                 "managed runtime is missing llama-server: {}",
                 path.display()
-            )));
+            ))
+            .with_code("runtime_executable_missing"));
         }
         Ok(crate::verbatim_path::strip_windows_verbatim_prefix(path)
             .to_string_lossy()

@@ -55,9 +55,12 @@ fn discovery_scopes_bindings_to_the_selected_installation_without_format_claims(
     fs::remove_file(&deployment).unwrap();
     let missing = model_bindings([selected.clone()], Some((selected.engine_id, "build-1")));
     assert_eq!(missing[0].missing, ["registered model binding is missing"]);
+    let readiness = assess(&missing[0], selected.engine_id).readiness;
+    assert_eq!(readiness.len(), 1);
+    assert_eq!(readiness[0].code, "model_file_missing");
     assert_eq!(
-        assess(&missing[0], selected.engine_id).readiness,
-        missing[0].missing
+        readiness[0].detail,
+        "missing registered model binding is missing"
     );
     fs::remove_dir(&area).unwrap();
 }

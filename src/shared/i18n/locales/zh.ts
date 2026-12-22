@@ -95,7 +95,16 @@ export default {
     "lifecycle.port": "配置的端口已被占用。请选择其他端口或停止冲突的进程。",
     "lifecycle.executable": "找不到运行时可执行文件。请检查所选运行时的安装。",
     "lifecycle.model": "无法加载所选模型。请检查模型路径和文件完整性。",
+    "lifecycle.runtime": "所选运行时未安装或不受此平台支持。请检查其安装或注册。",
+    "lifecycle.file": "所选模型文件缺失或不完整。请恢复或下载模型文件后重试。",
+    "lifecycle.exit": "引擎在准备完成前退出。请检查退出代码和运行时日志后重试。",
+    "lifecycle.connection": "无法验证引擎连接。请检查连接和运行时设置后重试。",
+    "lifecycle.openModels": "检查模型文件",
+    "lifecycle.openRuntimes": "检查运行时安装",
+    "lifecycle.openConnections": "打开引擎连接",
+    "lifecycle.openApi": "检查 API 端口",
     "lifecycle.memory": "可用内存或显存不足以支持此配置。",
+    "lifecycle.configuration": "请检查此错误中显示的执行设置或验证详情，然后重试。",
     "lifecycle.unknown": "请检查此错误附带的运行时日志，修复问题后重试。"
   },
   ui: {

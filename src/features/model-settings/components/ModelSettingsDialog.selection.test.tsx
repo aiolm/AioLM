@@ -514,7 +514,7 @@ describe('model settings editor', { timeout: 45000 }, () => {
       name: 'Saved snapshot', path: 'models/snapshot', size_mb: 1, is_vision: false,
       compatibility: [{ provider: 'vllm', status: selection?.runtime === 'narrow' && failure === 'unsupported' ? 'unsupported' : 'supported',
         tasks: ['generate'], modalities: { text: true, image: false, audio: false, video: false },
-        limitations: [], readiness: selection?.runtime === 'narrow' && failure === 'readiness' ? ['Selected runtime cannot load this snapshot.'] : [], evidence: 'runtime-probe',
+        limitations: [], readiness: selection?.runtime === 'narrow' && failure === 'readiness' ? [{ code: 'runtime_probe_required', detail: 'Selected runtime cannot load this snapshot.' }] : [], evidence: 'runtime-probe',
         reasons: selection?.runtime === 'narrow' && failure === 'unsupported' ? [{ code: 'architecture-not-registered', detail: 'Selected runtime cannot load this snapshot.' }] : [],
       }],
     }], truncated: false });

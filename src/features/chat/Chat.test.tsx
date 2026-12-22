@@ -141,6 +141,15 @@ describe('initial model guidance', () => {
   });
 });
 
+it('retries a failed default session with the store start action', async () => {
+  const base = createTestStore({ active_model: cfg.active_model });
+  base.status = { state: 'failed', error: 'server start timed out', error_code: 'startup_timeout' };
+  const start = vi.spyOn(base, 'start').mockResolvedValue('http://127.0.0.1:8080/v1');
+  renderPanel(base);
+  fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(start).toHaveBeenCalledOnce());
+});
+
 function namedSessionStore() {
   const definition: api.SessionDefinition = { id: "work", name: "Work", enabled: false,
     models: { primary_model: "models/work.gguf", mmproj: "", draft_model: "" },

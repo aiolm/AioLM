@@ -46,6 +46,8 @@ export interface ChatPanelProps {
   /** Saves a preference changed from the chat, such as automatic skills. */
   onPreferencesChange?: (patch: Partial<AppPreferences>) => void;
   onOpenModels?: () => void;
+  onOpenRuntimes?: () => void;
+  onOpenApi?: () => void;
   onDiscoverModels?: () => void;
   active?: boolean;
   preferredSessionId?: string;
@@ -57,6 +59,8 @@ export interface ChatConversationShared {
   store: AppStore;
   preferences?: AppPreferences;
   onOpenModels?: () => void;
+  onOpenRuntimes?: () => void;
+  onOpenApi?: () => void;
   /** The chat page is the one on screen. */
   active: boolean;
   preferredSessionId?: string;

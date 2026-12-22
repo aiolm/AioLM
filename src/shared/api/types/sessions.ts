@@ -47,6 +47,7 @@ export interface SessionStatus {
   idle_seconds?: number;
   log_tail?: string;
   error?: string;
+  error_code?: string;
   gpu?: GpuPlacement;
   execution?: Partial<ExecutionSettings>;
   /** The llama.cpp build the model process runs from, or will run from while it
@@ -62,7 +63,7 @@ export interface SessionListResult {
 }
 
 /** Status for selectors and badges, without diagnostic or request credentials. */
-export type SessionSummary = Omit<SessionStatus, "api_key" | "log_tail" | "error" | "execution">;
+export type SessionSummary = Omit<SessionStatus, "api_key" | "log_tail" | "error" | "error_code" | "execution">;
 
 export type ServerState = "stopped" | "starting" | "running" | "stopping" | "failed" | "crashed";
 
@@ -79,6 +80,7 @@ export interface ServerStatus {
   pid?: number;
   log_tail?: string;
   error?: string;
+  error_code?: string;
   active_requests?: number;
   idle_seconds?: number;
   memory?: MemoryEstimate;

@@ -9,20 +9,27 @@ use std::sync::{
 };
 
 pub(crate) fn validate_start_config(cfg: &mut config::AppConfig) -> Result<(), AppError> {
+    validate_start_config_checks(cfg)?;
+    crate::providers::execution::validate_detailed(cfg)
+}
+
+fn validate_start_config_checks(cfg: &mut config::AppConfig) -> Result<(), AppError> {
     cfg.normalize();
-    cfg.validate().map_err(AppError::validation)?;
+    cfg.validate()
+        .map_err(|message| AppError::validation(message).with_code("configuration_invalid"))?;
     if crate::providers::provider_of(cfg) != crate::providers::ProviderId::Llama {
-        return crate::providers::execution::validate(cfg).map_err(AppError::validation);
+        return Ok(());
     }
     if cfg.active_backend.is_empty() || cfg.active_build.is_empty() {
         return Err(AppError::validation(
             "select a runtime installed in AioLM before starting the server; system runtimes outside AioLM are not used",
-        ));
+        ).with_code("runtime_not_installed"));
     }
     if cfg.active_model.trim().is_empty() {
-        return Err(AppError::validation(
-            "select a GGUF model before starting the server",
-        ));
+        return Err(
+            AppError::validation("select a GGUF model before starting the server")
+                .with_code("model_file_missing"),
+        );
     }
     validate_adapter_file(&cfg.active_model, "model", &["gguf"])?;
     validate_llama_model_role(&cfg.active_model, "model", false)?;
@@ -44,7 +51,7 @@ pub(crate) fn validate_start_config(cfg: &mut config::AppConfig) -> Result<(), A
         if draft_name.contains("dflash") && cfg.spec_type != "draft-dflash" {
             return Err(AppError::validation(
                 "a DFlash draft model requires speculative type 'draft-dflash' and a runtime supporting DFlash",
-            ));
+            ).with_code("model_incompatible"));
         }
     }
     if tuning_defaults::speculative_enabled(cfg)
@@ -53,10 +60,14 @@ pub(crate) fn validate_start_config(cfg: &mut config::AppConfig) -> Result<(), A
     {
         return Err(AppError::validation(
             "DFlash2 requires a draft model. Set the draft model GGUF path in Tuning before starting the server.",
-        ));
+        ).with_code("model_file_missing"));
     }
-    runtime::validate_runtime_identifiers(&cfg.active_backend, &cfg.active_build)
-        .map_err(AppError::validation)?;
+    runtime::validate_runtime_identifiers(&cfg.active_backend, &cfg.active_build).map_err(
+        |error| {
+            let code = error.code.unwrap_or("runtime_unsupported");
+            AppError::validation(error.message).with_code(code)
+        },
+    )?;
     Ok(())
 }
 
@@ -98,13 +109,20 @@ pub(crate) fn retry_after_help_reconfirm(
         Ok(true) => Ok(()),
         Ok(false) => Err(error),
         Err(cause) if cause.kind == crate::error::ErrorKind::Cancelled => Err(cause),
-        Err(cause) => Err(AppError::new(
-            error.kind,
-            format!(
-                "{} Rechecking its help failed: {}.",
-                error.message, cause.message
-            ),
-        )),
+        Err(cause) => {
+            let code = error.code;
+            let wrapped = AppError::new(
+                error.kind,
+                format!(
+                    "{} Rechecking its help failed: {}.",
+                    error.message, cause.message
+                ),
+            );
+            match code {
+                Some(code) => Err(wrapped.with_code(code)),
+                None => Err(wrapped),
+            }
+        }
     }
 }
 
@@ -132,7 +150,8 @@ pub(crate) async fn validate_launch_detailed(
     repair: bool,
 ) -> Result<ValidatedLaunch, AppError> {
     cfg.normalize();
-    cfg.validate().map_err(AppError::validation)?;
+    cfg.validate()
+        .map_err(|message| AppError::validation(message).with_code("configuration_invalid"))?;
     if let Err(error) = prepare_and_validate_start(cfg, cancel).await {
         let (owned, flag) = (cfg.clone(), cancel.cloned());
         tokio::task::spawn_blocking(move || {
@@ -168,7 +187,7 @@ pub(crate) async fn validate_launch_detailed(
         runtime::probe_for_launch(&cfg.active_backend, &cfg.active_build, cancel).await?;
     validate_runtime_adapter_capabilities(cfg, &capabilities)?;
     gpu::validate_safe_auto_placement(&cfg.gpu, &cfg.active_backend, &capabilities.devices)
-        .map_err(AppError::validation)?;
+        .map_err(|message| AppError::validation(message).with_code("gpu_placement_invalid"))?;
     let profile = hardware::detect();
     let resolved = gpu::resolve_with_runtime_devices(
         &cfg.gpu,
@@ -176,7 +195,7 @@ pub(crate) async fn validate_launch_detailed(
         &profile,
         &capabilities.devices,
     )
-    .map_err(AppError::validation)?;
+    .map_err(|message| AppError::validation(message).with_code("gpu_placement_invalid"))?;
     crate::legacy_verification::check_launch(
         cfg,
         &resolved,
@@ -191,15 +210,23 @@ pub(crate) async fn validate_launch_detailed(
 
 fn validate_adapter_file(path: &str, label: &str, extensions: &[&str]) -> Result<(), AppError> {
     let metadata = fs::metadata(path).map_err(|error| {
+        let kind = AppError::io_kind(&error);
+        let code = if kind == crate::error::ErrorKind::NotFound {
+            "model_file_missing"
+        } else {
+            "model_file_unreadable"
+        };
         AppError::new(
-            AppError::io_kind(&error),
+            kind,
             format!("{label} file does not exist or is unreadable: {path} ({error})"),
         )
+        .with_code(code)
     })?;
     if !metadata.is_file() {
-        return Err(AppError::validation(format!(
-            "{label} path is not a regular file: {path}"
-        )));
+        return Err(
+            AppError::validation(format!("{label} path is not a regular file: {path}"))
+                .with_code("model_file_invalid"),
+        );
     }
     let extension = Path::new(path)
         .extension()
@@ -212,7 +239,8 @@ fn validate_adapter_file(path: &str, label: &str, extensions: &[&str]) -> Result
         return Err(AppError::validation(format!(
             "{label} must use one of [{}]: {path}",
             extensions.join(", ")
-        )));
+        ))
+        .with_code("model_file_invalid"));
     }
     crate::models::validate_model_shards(Path::new(path))?;
     Ok(())
@@ -227,13 +255,14 @@ fn validate_llama_model_role(path: &str, label: &str, projector: bool) -> Result
         .and_then(|metadata| metadata.architecture);
     if let Some(architecture) = architecture {
         if (architecture == "clip") != projector {
-            return Err(AppError::validation(if projector {
+            let message = if projector {
                 format!(
                     "{label} must be a multimodal projector, not a {architecture} language model"
                 )
             } else {
                 format!("{label} cannot be a multimodal projector; attach it through mmproj")
-            }));
+            };
+            return Err(AppError::validation(message).with_code("model_incompatible"));
         }
     }
     Ok(())
@@ -268,25 +297,32 @@ fn validate_runtime_adapter_capabilities(
                     &details
                 }
             ),
-        ));
+        )
+        .with_code(if capabilities.state == "not installed" {
+            "runtime_not_installed"
+        } else {
+            "runtime_unsupported"
+        }));
     }
     if tuning_defaults::speculative_enabled(cfg)
         && cfg.spec_type == "draft-dflash"
         && !capabilities.supports_dflash
     {
-        return Err(AppError::validation("the selected runtime does not advertise draft-dflash support. Select a current DFlash-capable release, compatibility build, or PR #27342 runtime."));
+        return Err(AppError::validation("the selected runtime does not advertise draft-dflash support. Select a current DFlash-capable release, compatibility build, or PR #27342 runtime.").with_code("runtime_unsupported"));
     }
     if !cfg.mmproj.trim().is_empty() && !runtime_has_flag(capabilities, &["--mmproj", "-mm"]) {
         return Err(AppError::validation(
             "selected runtime does not expose an mmproj/projector flag",
-        ));
+        )
+        .with_code("runtime_unsupported"));
     }
     if cfg.lora_adapters.iter().any(|adapter| adapter.enabled)
         && !runtime_has_flag(capabilities, &["--lora"])
     {
-        return Err(AppError::validation(
-            "selected runtime does not expose the --lora flag",
-        ));
+        return Err(
+            AppError::validation("selected runtime does not expose the --lora flag")
+                .with_code("runtime_unsupported"),
+        );
     }
     if cfg
         .lora_adapters
@@ -296,7 +332,8 @@ fn validate_runtime_adapter_capabilities(
     {
         return Err(AppError::validation(
             "a scaled LoRA adapter requires the runtime --lora-scaled flag",
-        ));
+        )
+        .with_code("runtime_unsupported"));
     }
     Ok(())
 }
@@ -329,23 +366,24 @@ mod tests {
             mmproj: projector.to_string_lossy().into_owned(),
             ..Default::default()
         };
-        validate_start_config(&mut cfg)
+        validate_start_config_checks(&mut cfg)
             .expect("a language model and projector pass role validation");
         cfg.active_model = projector.to_string_lossy().into_owned();
-        assert!(validate_start_config(&mut cfg)
-            .unwrap_err()
+        let error = validate_start_config_checks(&mut cfg).unwrap_err();
+        assert_eq!(error.code, Some("model_incompatible"));
+        assert!(error
             .message
             .contains("model cannot be a multimodal projector"));
         cfg.active_model = primary.to_string_lossy().into_owned();
         cfg.mmproj = primary.to_string_lossy().into_owned();
-        assert!(validate_start_config(&mut cfg)
+        assert!(validate_start_config_checks(&mut cfg)
             .unwrap_err()
             .message
             .contains("projector must be a multimodal projector"));
         cfg.mmproj.clear();
         cfg.spec_type = "draft".into();
         cfg.spec_draft_model = projector.to_string_lossy().into_owned();
-        assert!(validate_start_config(&mut cfg)
+        assert!(validate_start_config_checks(&mut cfg)
             .unwrap_err()
             .message
             .contains("draft model cannot be a multimodal projector"));
@@ -366,14 +404,13 @@ mod tests {
             active_build: "b123".into(),
             ..Default::default()
         };
-        assert!(validate_start_config(&mut cfg)
-            .unwrap_err()
-            .message
-            .contains("shard is missing"));
+        let error = validate_start_config_checks(&mut cfg).unwrap_err();
+        assert_eq!(error.code, Some("model_file_incomplete"));
+        assert!(error.message.contains("shard is missing"));
         fs::write(&second, b"synthetic shard").unwrap();
-        assert!(validate_start_config(&mut cfg).is_ok());
+        assert!(validate_start_config_checks(&mut cfg).is_ok());
         cfg.active_model = second.to_string_lossy().into_owned();
-        assert!(validate_start_config(&mut cfg)
+        assert!(validate_start_config_checks(&mut cfg)
             .unwrap_err()
             .message
             .contains("first GGUF shard"));
@@ -394,7 +431,7 @@ mod tests {
             active_build: "b123".into(),
             ..config::AppConfig::default()
         };
-        assert!(validate_start_config(&mut invalid_cfg)
+        assert!(validate_start_config_checks(&mut invalid_cfg)
             .unwrap_err()
             .message
             .contains("model must use"));
@@ -408,7 +445,7 @@ mod tests {
                 .into_owned(),
             ..config::AppConfig::default()
         };
-        let error = validate_start_config(&mut cfg).unwrap_err();
+        let error = validate_start_config_checks(&mut cfg).unwrap_err();
         assert_eq!(error.kind, crate::error::ErrorKind::NotFound);
         assert!(error.message.contains("projector"));
         cfg.mmproj.clear();
@@ -420,7 +457,7 @@ mod tests {
             scale: 1.0,
             enabled: true,
         });
-        assert!(validate_start_config(&mut cfg)
+        assert!(validate_start_config_checks(&mut cfg)
             .unwrap_err()
             .message
             .contains("LoRA"));
@@ -431,20 +468,20 @@ mod tests {
             spec_type: "draft-dflash".into(),
             ..config::AppConfig::default()
         };
-        assert!(validate_start_config(&mut dflash_cfg)
+        assert!(validate_start_config_checks(&mut dflash_cfg)
             .unwrap_err()
             .message
             .contains("draft model"));
         dflash_cfg.active_backend = "cpu".into();
         dflash_cfg.active_build = "pr27342".into();
-        assert!(validate_start_config(&mut dflash_cfg)
+        assert!(validate_start_config_checks(&mut dflash_cfg)
             .unwrap_err()
             .message
             .contains("draft model"));
         let draft = root.join("draft.gguf");
         fs::write(&draft, b"draft model fixture").expect("write draft model fixture");
         dflash_cfg.spec_draft_model = draft.to_string_lossy().into_owned();
-        assert!(validate_start_config(&mut dflash_cfg).is_ok());
+        assert!(validate_start_config_checks(&mut dflash_cfg).is_ok());
 
         let mut mismatched_cfg = config::AppConfig {
             active_model: model.to_string_lossy().into_owned(),
@@ -459,10 +496,67 @@ mod tests {
         };
         fs::write(&mismatched_cfg.spec_draft_model, b"draft model fixture")
             .expect("write mismatched draft fixture");
-        let error = validate_start_config(&mut mismatched_cfg)
+        let error = validate_start_config_checks(&mut mismatched_cfg)
             .expect_err("DFlash model cannot be launched as MTP");
+        assert_eq!(error.code, Some("model_incompatible"));
         assert!(error.message.contains("draft-dflash"));
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn start_validation_uses_detailed_native_validation() {
+        use crate::gguf::fixture::{file, Value};
+        let root =
+            std::env::temp_dir().join(format!("aiolm-native-preflight-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let model = root.join("model.gguf");
+        fs::write(
+            &model,
+            file(&[("general.architecture".into(), Value::Str("llama"))], &[]),
+        )
+        .unwrap();
+        let mut cfg = config::AppConfig {
+            active_model: model.to_string_lossy().into_owned(),
+            active_backend: "cpu".into(),
+            active_build: "b123".into(),
+            ..Default::default()
+        };
+        cfg.provider_options.insert(
+            "llama.cpp".into(),
+            serde_json::Map::from_iter([(
+                "ctx_size".into(),
+                serde_json::Value::String("invalid".into()),
+            )]),
+        );
+        assert!(validate_start_config_checks(&mut cfg).is_ok());
+        let error = validate_start_config(&mut cfg).unwrap_err();
+        assert_eq!(error.code, Some("configuration_invalid"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn detailed_validation_marks_unsupported_snapshot_as_model_incompatible() {
+        let root = std::env::temp_dir().join(format!(
+            "aiolm-unsupported-snapshot-{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            root.join("config.json"),
+            br#"{"model_type":"llama","architectures":["LlamaForCausalLM"]}"#,
+        )
+        .unwrap();
+        fs::write(root.join("model.safetensors"), b"synthetic").unwrap();
+        fs::write(root.join("tokenizer.json"), b"{}").unwrap();
+        let cfg = config::AppConfig {
+            active_model: root.to_string_lossy().into_owned(),
+            active_backend: "cpu".into(),
+            active_build: "b123".into(),
+            ..Default::default()
+        };
+        let error = crate::providers::execution::validate_detailed(&cfg).unwrap_err();
+        assert_eq!(error.code, Some("model_incompatible"));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -471,18 +565,16 @@ mod tests {
             active_model: "model.gguf".into(),
             ..config::AppConfig::default()
         };
-        assert!(validate_start_config(&mut cfg)
-            .unwrap_err()
-            .message
-            .contains("installed in AioLM"));
+        let error = validate_start_config_checks(&mut cfg).unwrap_err();
+        assert_eq!(error.code, Some("runtime_not_installed"));
+        assert!(error.message.contains("installed in AioLM"));
         cfg.active_backend = "cpu".into();
-        assert!(validate_start_config(&mut cfg)
-            .unwrap_err()
-            .message
-            .contains("must be selected together"));
+        let error = validate_start_config_checks(&mut cfg).unwrap_err();
+        assert_eq!(error.code, Some("configuration_invalid"));
+        assert!(error.message.contains("must be selected together"));
         cfg.active_build = "b123".into();
         // A complete runtime pair moves past the gate to the model check.
-        assert!(validate_start_config(&mut cfg)
+        assert!(validate_start_config_checks(&mut cfg)
             .unwrap_err()
             .message
             .contains("model file does not exist"));
@@ -512,22 +604,18 @@ mod tests {
             diagnostics: vec![],
             bench_available: true,
         };
-        assert!(validate_runtime_adapter_capabilities(&cfg, &capabilities)
-            .unwrap_err()
-            .message
-            .contains("lora-scaled"));
+        let error = validate_runtime_adapter_capabilities(&cfg, &capabilities).unwrap_err();
+        assert_eq!(error.code, Some("runtime_unsupported"));
+        assert!(error.message.contains("lora-scaled"));
         capabilities.flags.push("--lora-scaled=PATH SCALE".into());
         assert!(validate_runtime_adapter_capabilities(&cfg, &capabilities).is_ok());
         let mut dflash_cfg = config::AppConfig {
             spec_type: "draft-dflash".into(),
             ..Default::default()
         };
-        assert!(
-            validate_runtime_adapter_capabilities(&dflash_cfg, &capabilities)
-                .unwrap_err()
-                .message
-                .contains("draft-dflash")
-        );
+        let error = validate_runtime_adapter_capabilities(&dflash_cfg, &capabilities).unwrap_err();
+        assert_eq!(error.code, Some("runtime_unsupported"));
+        assert!(error.message.contains("draft-dflash"));
         capabilities.supports_dflash = true;
         dflash_cfg.active_build = "local_b10840_nop2p".into();
         assert!(validate_runtime_adapter_capabilities(&dflash_cfg, &capabilities).is_ok());

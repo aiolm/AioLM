@@ -16,6 +16,7 @@ vi.mock('@/shared/state/modelSettingsContext', async (importOriginal) => ({ ...a
 vi.mock('@/shared/api/index', async importOriginal => ({
   ...await importOriginal<typeof api>(),
   hfSearchModels: vi.fn(), hfModelFiles: vi.fn(), hfInstalledFiles: vi.fn(), hfInstalledSnapshots: vi.fn(),
+  deviceProfile: vi.fn(),
   hfDownloadSnapshot: vi.fn(), hfDownloadModel: vi.fn(), hfCancelDownload: vi.fn(async () => undefined),
 }));
 
@@ -36,6 +37,20 @@ const artifact: api.ModelArtifact = {
   file_count: 5, architectures: ['LlamaForCausalLM'], modalities: { text: true, image: false, audio: false, video: false },
   missing: [], incomplete: false, ownership: 'app', notes: [], repository: repo.id,
   selected_file: '4bit/model-00001-of-00002.safetensors',
+};
+
+const reportedDevice: api.DeviceReport = {
+  profile: {
+    schema_version: 1,
+    os: 'test',
+    arch: 'x64',
+    cpu: { name: 'Test CPU', logical_cores: 4, physical_cores: 4 },
+    gpus: [{ stable_id: 'gpu-a', name: 'Example GPU', vendor: 'nvidia', vram_mb: 8192, integrated: false }],
+    detection: 'test',
+    fingerprint: 'test',
+  },
+  backends: [],
+  system_memory_bytes: 32 * 1024 ** 3,
 };
 
 function chooseFormat(name: string) {
@@ -61,6 +76,7 @@ beforeEach(() => {
   vi.mocked(api.hfInstalledFiles).mockResolvedValue([]);
   vi.mocked(api.hfInstalledSnapshots).mockResolvedValue([]);
   vi.mocked(api.hfDownloadSnapshot).mockResolvedValue(artifact);
+  vi.mocked(api.deviceProfile).mockResolvedValue(null as unknown as api.DeviceReport);
 });
 afterEach(() => { resetPendingDownloadsStoreForTests(); for (const task of getTaskSnapshot()) removeTask(task.id); });
 
@@ -79,6 +95,41 @@ describe('selected Safetensors model bundles', () => {
     expect(screen.getByRole('button', { name: 'Download complete model folder' })).toBeVisible();
     expect(!!screen.queryByRole('button', { name: 'Download: model.gguf' })).toBe(format === 'All formats');
     expect(store.updateConfig).not.toHaveBeenCalled();
+  });
+
+  it('shows reported memory facts without changing download availability', async () => {
+    vi.mocked(api.deviceProfile).mockResolvedValue(reportedDevice);
+    render(<I18nProvider initialLocale="en"><DiscoverPanel store={createTestStore()} /></I18nProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: /example\/variants/ }));
+    await screen.findByRole('button', { name: 'Download: variants · 4bit/model.safetensors' });
+    expect(row('4bit/model.safetensors').getByText('3.0 KiB')).toBeVisible();
+    expect(api.deviceProfile).not.toHaveBeenCalled();
+
+    const summary = screen.getByText('Memory information');
+    await act(async () => {
+      fireEvent.click(summary);
+    });
+    const disclosure = summary.closest('details')!;
+    expect(await within(disclosure).findByText('Example GPU')).toBeVisible();
+    expect(within(disclosure).getByText('Example GPU').closest('li')).toHaveTextContent('8.00 GiB');
+    expect(within(disclosure).getByText('32.00 GiB')).toBeVisible();
+    expect(within(disclosure).getByText(/do not indicate engine compatibility/)).toBeVisible();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Download: variants · 4bit/model.safetensors' })).toBeEnabled());
+    expect(api.deviceProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps downloads available when device memory cannot be read', async () => {
+    vi.mocked(api.deviceProfile).mockRejectedValue(new Error('device unavailable'));
+    render(<I18nProvider initialLocale="en"><DiscoverPanel store={createTestStore()} /></I18nProvider>);
+    fireEvent.click(await screen.findByRole('button', { name: /example\/variants/ }));
+    const summary = await screen.findByText('Memory information');
+    await act(async () => {
+      fireEvent.click(summary);
+    });
+    const disclosure = summary.closest('details')!;
+    expect(await within(disclosure).findByText('Device memory information is unavailable.')).toBeVisible();
+    expect(within(disclosure).getByRole('button', { name: 'Retry' })).toBeVisible();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Download: variants · 4bit/model.safetensors' })).toBeEnabled());
   });
 
   it.each([

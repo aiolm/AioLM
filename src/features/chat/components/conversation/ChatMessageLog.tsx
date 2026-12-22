@@ -13,6 +13,7 @@ import FeedbackBanner from "@/shared/components/feedback/FeedbackBanner";
 import RuntimeFailureDetails from "@/shared/components/feedback/RuntimeFailureDetails";
 import type { StreamingDraftStore } from "../../lib/send/streamingDraftStore";
 import { modelActions } from "@/shared/i18n/copy/modelActionsCopy";
+import { lifecycleErrorHint } from "@/shared/runtime/serverLifecycle";
 
 export interface ChatMessageLogRuntime {
   disabled: boolean;
@@ -23,7 +24,10 @@ export interface ChatMessageLogRuntime {
   canGenerate: boolean;
   starting: boolean;
   onStart: () => void;
+  onRetryStart?: () => void;
   onOpenModels?: () => void;
+  onOpenRuntimes?: () => void;
+  onOpenApi?: () => void;
   onDiscoverModels?: () => void;
   modelSettingsLabel?: string;
 }
@@ -118,7 +122,10 @@ function ChatMessageLog({
     canGenerate,
     starting,
     onStart,
+    onRetryStart,
     onOpenModels,
+    onOpenRuntimes,
+    onOpenApi,
     onDiscoverModels,
     modelSettingsLabel,
   } = runtime;
@@ -157,6 +164,13 @@ function ChatMessageLog({
   // empty conversation, otherwise after the retained messages.
   const showsEmptyState = disabled && msgs.length === 0;
   const hasFailureDetails = isFailed && Boolean(status.error?.trim() || status.log_tail?.trim());
+  const failureHint = status.error ? lifecycleErrorHint(status.error, locale, status.error_code) : undefined;
+  const failureRecovery = {
+    onOpenModels,
+    onOpenRuntimes,
+    onOpenApi,
+    onRetry: isFailed && !serverOn && !starting && onRetryStart ? onRetryStart : undefined,
+  };
   const initialGuidance = showsEmptyState && !model && status.state === "stopped" && !starting && !!onDiscoverModels;
   const actions = modelActions(locale);
 
@@ -191,7 +205,7 @@ function ChatMessageLog({
                   {model && !serverOn && !isFailed && !isStarting && <button type="button" className="app-button app-button--primary" onClick={onStart} disabled={starting}><StableLabel value={ct("startServer")} labels={[ct("startingServer"), ct("startServer")]} /></button>}
                 </div>
                 {/* The failed launch's own error and log, read where the failure is shown. */}
-                {hasFailureDetails && <div className="chat-failure-details"><RuntimeFailureDetails error={status.error} log={status.log_tail} /></div>}
+                {hasFailureDetails && <div className="chat-failure-details"><RuntimeFailureDetails error={status.error} log={status.log_tail} code={status.error_code} hint={failureHint} recovery={failureRecovery} /></div>}
               </EmptyState>
               {start}
             </div>
@@ -233,7 +247,7 @@ function ChatMessageLog({
 
           {hasFailureDetails && !showsEmptyState && (
             <FeedbackBanner tone="error" title={ct("requestFailed")}>
-              <RuntimeFailureDetails error={status.error} log={status.log_tail} />
+              <RuntimeFailureDetails error={status.error} log={status.log_tail} code={status.error_code} hint={failureHint} recovery={failureRecovery} />
             </FeedbackBanner>
           )}
 

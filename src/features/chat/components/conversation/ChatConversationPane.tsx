@@ -88,6 +88,9 @@ export default function ChatConversationPane({ thread, visible, project, shared,
   const handleStartSelectedSession = useCallback(() => {
     void startSelectedSession();
   }, [startSelectedSession]);
+  const handleRetryStartSelectedSession = useCallback(() => {
+    void startSelectedSession(true);
+  }, [startSelectedSession]);
   const handleDismissError = useCallback(() => setError(null), [setError]);
   const handleRetry = useCallback(() => {
     if (recoverable && canRetry) void send(true);
@@ -123,7 +126,10 @@ export default function ChatConversationPane({ thread, visible, project, shared,
       canGenerate,
       starting: startingSelectedSession,
       onStart: handleStartSelectedSession,
+      onRetryStart: handleRetryStartSelectedSession,
       onOpenModels: openModelsHandler,
+      onOpenRuntimes: shared.onOpenRuntimes,
+      onOpenApi: shared.onOpenApi,
       onDiscoverModels: discoverModelsHandler,
       modelSettingsLabel: modelSettingsTitle,
     }),
@@ -135,7 +141,10 @@ export default function ChatConversationPane({ thread, visible, project, shared,
       canGenerate,
       startingSelectedSession,
       handleStartSelectedSession,
+      handleRetryStartSelectedSession,
       openModelsHandler,
+      shared.onOpenRuntimes,
+      shared.onOpenApi,
       discoverModelsHandler,
       modelSettingsTitle,
     ],

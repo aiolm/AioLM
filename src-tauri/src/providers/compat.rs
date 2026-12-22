@@ -44,7 +44,7 @@ pub struct ModelCompatibility {
     pub modalities: Modalities,
     pub limitations: Vec<String>,
     /// Problems that block a launch without affecting compatibility.
-    pub readiness: Vec<String>,
+    pub readiness: Vec<CompatReason>,
     /// `runtime-probe`, `pinned-registry` or `artifact-format`.
     pub evidence: &'static str,
 }
@@ -102,13 +102,16 @@ fn unidentified_detail(artifact: &ModelArtifact, fallback: &str) -> String {
     detail
 }
 
-fn readiness(artifact: &ModelArtifact) -> Vec<String> {
+fn readiness(artifact: &ModelArtifact) -> Vec<CompatReason> {
     let mut problems = Vec::new();
     if artifact.incomplete {
-        problems.push("the download did not complete".to_string());
+        problems.push(reason(
+            "model_file_incomplete",
+            "the download did not complete",
+        ));
     }
     for file in &artifact.missing {
-        problems.push(format!("missing {file}"));
+        problems.push(reason("model_file_missing", format!("missing {file}")));
     }
     problems
 }
@@ -367,7 +370,7 @@ fn assess_vllm(
     if architecture == "WhisperForConditionalGeneration"
         && probed.is_none_or(|probe| probe.transcription_scan == 0)
     {
-        result.readiness.push("probe this vLLM runtime again to establish its installed speech task before loading Whisper".into());
+        result.readiness.push(reason("runtime_probe_required", "probe this vLLM runtime again to establish its installed speech task before loading Whisper"));
         result.tasks = vec!["transcription", "translate"];
         result.status = CompatStatus::Partial;
         return;
@@ -479,7 +482,7 @@ fn assess_metal(
                 result.status = CompatStatus::Supported;
                 result.tasks = vec!["generate"];
                 if probe.is_some_and(|probe| !probe.metal_gguf) {
-                    result.readiness.push("the selected Metal runtime lacks gguf>=0.17.0; use AioLM's managed Metal installation or add that dependency to your own compatible external environment".into());
+                    result.readiness.push(reason("runtime_dependency_missing", "the selected Metal runtime lacks gguf>=0.17.0; use AioLM's managed Metal installation or add that dependency to your own compatible external environment"));
                 }
             }
         }
@@ -528,9 +531,9 @@ fn assess_metal(
             return;
         }
         if speech.is_none() {
-            result.readiness.push("probe this Metal runtime again to establish its installed speech registry and dependencies".into());
+            result.readiness.push(reason("runtime_probe_required", "probe this Metal runtime again to establish its installed speech registry and dependencies"));
         } else if speech.is_some_and(|probe| !probe.metal_stt_extras) {
-            result.readiness.push("this Metal environment needs the stt extra (librosa and numba) before speech inference".into());
+            result.readiness.push(reason("runtime_dependency_missing", "this Metal environment needs the stt extra (librosa and numba) before speech inference"));
         }
         let supported_architectures = data::VLLM_METAL_TRANSCRIPTION_ARCHITECTURES
             .iter()

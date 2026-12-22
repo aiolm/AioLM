@@ -49,9 +49,10 @@ pub(crate) fn validate_model_shards(path: &Path) -> Result<(), AppError> {
         return Ok(());
     };
     if parts.index != 1 {
-        return Err(AppError::validation(
-            "select the first GGUF shard before starting the model",
-        ));
+        return Err(
+            AppError::validation("select the first GGUF shard before starting the model")
+                .with_code("model_file_invalid"),
+        );
     }
     let parent = path.parent().unwrap_or(Path::new(""));
     for index in 1..=parts.total {
@@ -60,7 +61,8 @@ pub(crate) fn validate_model_shards(path: &Path) -> Result<(), AppError> {
             return Err(AppError::not_found(format!(
                 "model shard is missing: {}",
                 shard.display()
-            )));
+            ))
+            .with_code("model_file_incomplete"));
         }
     }
     Ok(())

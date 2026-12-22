@@ -362,9 +362,14 @@ pub async fn start_with_telemetry(
     let listener = TcpListener::bind(("127.0.0.1", port))
         .await
         .map_err(|error| {
-            AppError::unavailable(format!(
+            let app_error = AppError::unavailable(format!(
                 "cannot listen on 127.0.0.1:{port}: {error}. Choose another API port in Settings or close the program using it."
-            ))
+            ));
+            if error.kind() == std::io::ErrorKind::AddrInUse {
+                app_error.with_code("port_conflict")
+            } else {
+                app_error
+            }
         })?;
     let port = listener
         .local_addr()

@@ -22,6 +22,7 @@ import { modelDeletionCopy } from "../copy/modelDeletionCopy";
 import { useMissingSessionModels } from "../hooks/useMissingSessionModels";
 import { modelSettingsCopy } from "@/shared/i18n/copy/modelSettingsCopy";
 import RuntimeFailureDetails from '@/shared/components/feedback/RuntimeFailureDetails';
+import { lifecycleErrorHint } from '@/shared/runtime/serverLifecycle';
 import "./loaded-models.css";
 import { useLoadedModelsController, type LoadedModelsProps } from "../hooks/useLoadedModelsController";
 /** One delivery from the library's shared detailed session subscription. */
@@ -59,6 +60,11 @@ export default function LoadedModels(props: LoadedModelsProps) {
     // Opening settings only reads; the apply itself is what has to wait for a
     // transition, and it says so, so a loading or stopping model stays inspectable.
     <button type="button" className="app-button app-button--secondary app-button--sm" disabled={!modelSettings} data-icon="settings" onClick={() => openSettings(definition)}>{modelSettingsCopy[locale].title}</button>;
+  const canRetryDefinition = (definition: api.SessionDefinition, state: api.SessionStatus["state"], rowDefinition: api.SessionDefinition) =>
+    (state === "failed" || state === "crashed")
+    && !sessionBusy(definition.id)
+    && rowDefinition.models.primary_model.trim().length > 0
+    && !missingModels.has(rowDefinition.models.primary_model);
   const lifecycleButton = (definition: api.SessionDefinition, state: api.SessionStatus["state"], rowDefinition: api.SessionDefinition) =>
     (loadingIds.has(definition.id) || state === "starting") && state !== "stopping"
       ? <LocalTaskCancelButton taskId={`session-load-${definition.id}`} className="app-button app-button--secondary app-button--sm" onClick={() => void cancelLoad(definition.id)} disabled={busyIds.has(definition.id)}>{t("common.cancel")}</LocalTaskCancelButton>
@@ -115,6 +121,7 @@ export default function LoadedModels(props: LoadedModelsProps) {
                 const redundantName = Boolean(model.trim()) && isRedundantSessionName(name, model, displayedModel);
                 const primaryLabel = redundantName ? (displayedModel || name) : name;
                 const failed = state === "failed" || state === "crashed";
+                const failureHint = status?.error ? lifecycleErrorHint(status.error, locale, status.error_code) : undefined;
                 return (
                   <article key={definition.id} className={`app-list-row session-entry${expanded ? " is-selected" : ""}`} aria-label={primaryLabel}>
                     <div className="session-entry-main">
@@ -129,7 +136,10 @@ export default function LoadedModels(props: LoadedModelsProps) {
                         {lifecycleButton(definition, state, rowDefinition)}
                       </div>
                     </div>
-                    {(status?.error || failed && status?.log_tail) && <FeedbackBanner tone="error" className="session-entry-error"><RuntimeFailureDetails error={status.error} log={failed ? status.log_tail : undefined} /></FeedbackBanner>}
+                    {(status?.error || failed && status?.log_tail) && <FeedbackBanner tone="error" className="session-entry-error"><RuntimeFailureDetails error={status.error} log={failed ? status.log_tail : undefined} code={status?.error_code} hint={failureHint} recovery={{
+                      ...(modelSettings && cfg ? { onOpenModels: () => openSettings(definition) } : {}),
+                      ...(canRetryDefinition(definition, state, rowDefinition) ? { onRetry: () => void load(rowDefinition) } : {}),
+                    }} /></FeedbackBanner>}
                     {expanded && <div id={`session-details-${definition.id}`} className="session-entry-details">
                       <ModelBadges mode="detail" model={model} localPath={model} />
                       {status && state !== "stopped" && <div className="session-entry-diagnostics text-xs ui-color-muted">

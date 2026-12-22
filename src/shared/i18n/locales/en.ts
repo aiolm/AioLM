@@ -98,7 +98,16 @@ export default {
     "lifecycle.port": "The configured port is already in use. Choose another port or stop the conflicting process.",
     "lifecycle.executable": "The runtime executable could not be found. Check the selected runtime installation.",
     "lifecycle.model": "The selected model could not be loaded. Check the model path and file integrity.",
+    "lifecycle.runtime": "The selected runtime is not installed or is not supported on this platform. Check its installation or registration.",
+    "lifecycle.file": "The selected model file is missing or incomplete. Restore or download the model files, then try again.",
+    "lifecycle.exit": "The engine exited before it became ready. Check the exit code and runtime log, then try again.",
+    "lifecycle.connection": "The engine connection could not be verified. Check the connection and runtime settings, then try again.",
+    "lifecycle.openModels": "Check model files",
+    "lifecycle.openRuntimes": "Check runtime installation",
+    "lifecycle.openConnections": "Open engine connections",
+    "lifecycle.openApi": "Check API port",
     "lifecycle.memory": "There is not enough available memory or VRAM for this configuration.",
+    "lifecycle.configuration": "Check the execution settings or verification details shown with this error, then try again.",
     "lifecycle.unknown": "Check the runtime log shown with this error and retry after correcting the issue."
   },
   "ui": {

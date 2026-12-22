@@ -44,8 +44,8 @@ export interface ModelArtifact {
 }
 export interface ModelCompatibility {
   provider: ProviderId; status: 'supported' | 'partial' | 'unsupported' | 'unknown';
-  tasks: string[]; modalities: Modalities; limitations: string[]; readiness: string[];
-  reasons: Array<{ code: string; detail: string }>; evidence: string;
+  tasks: string[]; modalities: Modalities; limitations: string[];
+  readiness: Array<{ code: string; detail: string }>; reasons: Array<{ code: string; detail: string }>; evidence: string;
 }
 export interface CatalogModel { artifact: ModelArtifact; compatibility: ModelCompatibility[]; shards?: GgufModel['shards'] }
 export interface ModelCatalogSelection { provider: ProviderId; runtime: string; source: 'runtime-bindings' | 'library'; binding_paths: string[] }

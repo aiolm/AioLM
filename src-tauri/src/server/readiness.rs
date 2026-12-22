@@ -270,7 +270,8 @@ pub async fn wait_ready(
                 };
                 return Err(AppError::unavailable(format!(
                     "server exited before ready ({code}). {trimmed}{hint}"
-                )));
+                ))
+                .with_code("engine_exited_before_ready"));
             }
             Ok(None) => {}
             Err(error) => {
@@ -436,5 +437,9 @@ pub async fn wait_ready(
         "server start timed out after {timeout_s}s while waiting for model loading and warmup. {} {}",
         ownership,
         tail.trim()
-    )))
+    )).with_code(if listener_mismatch {
+        "port_conflict"
+    } else {
+        "startup_timeout"
+    }))
 }

@@ -223,7 +223,8 @@ pub(super) fn ensure_no_active_requests(state: &AppState, target_id: &str) -> Re
         if server.lifecycle.blocks_resource_change() && server.active_requests > 0 {
             return Err(AppError::busy(format!(
                 "finish or stop the active response in session '{id}' before loading a model"
-            )));
+            ))
+            .with_code("active_response"));
         }
     }
     Ok(())
@@ -262,7 +263,8 @@ pub(super) async fn start_on_target(
         if server.lifecycle.blocks_resource_change() && server.active_requests > 0 {
             return Err(AppError::busy(
                 "finish or stop the active response before replacing this model",
-            ));
+            )
+            .with_code("active_response"));
         }
         // The saved port belongs to the external API. Internal chat and the
         // API router use this process's live URL, never the configured port.
@@ -272,6 +274,7 @@ pub(super) async fn start_on_target(
             server.bind_launch_operation(operation.operation_id(), generation);
         }
         server.last_error = None;
+        server.last_error_code = None;
         server.url.clear();
         server.api_key.clear();
         server.redaction_secret.clear();
@@ -330,7 +333,7 @@ pub(super) async fn start_on_target(
                 session_id,
                 target,
                 launch_generation,
-                error.into(),
+                error,
                 "Failed to inspect the model runtime",
             ))
         }
@@ -454,6 +457,7 @@ pub(super) async fn start_on_target(
                     server.mark_ready();
                     server.execution = Some(saved);
                     server.last_error = None;
+                    server.last_error_code = None;
                     state.telemetry.record_event(
                         "info",
                         "session",
@@ -480,6 +484,7 @@ pub(super) async fn start_on_target(
                         server.lifecycle = server::Lifecycle::Failed;
                     }
                     server.last_error = Some(error.to_string());
+                    server.last_error_code = error.code;
                     state.telemetry.record_event(
                         "error",
                         "session",
@@ -523,6 +528,7 @@ fn fail_launch(
         server::Lifecycle::Failed
     };
     server.last_error = Some(error.to_string());
+    server.last_error_code = error.code;
     state.telemetry.record_event(
         "error",
         "session",
@@ -612,6 +618,7 @@ fn stop_target(
     server.mmproj.clear();
     server.draft_model.clear();
     server.last_error = None;
+    server.last_error_code = None;
     server.active_requests = 0;
     server.frontend_active_requests = 0;
     server.touch_activity();
@@ -729,7 +736,8 @@ fn ensure_can_unload(server: &server::ServerState) -> Result<(), AppError> {
     if server.lifecycle.blocks_resource_change() && server.active_requests > 0 {
         return Err(AppError::busy(
             "finish or stop the active response before unloading this model",
-        ));
+        )
+        .with_code("active_response"));
     }
     Ok(())
 }
@@ -1012,6 +1020,9 @@ fn server_status_response(state: &AppState) -> Result<serde_json::Value, AppErro
             "error".into(),
             server::redact_text(error, &server.redaction_secret).into(),
         );
+        if let Some(code) = server.last_error_code {
+            response.insert("error_code".into(), code.into());
+        }
     }
     if let Some(cfg) = server
         .execution
@@ -1925,7 +1936,17 @@ mod tests {
         let root = std::env::temp_dir().join(format!("aiolm-handoff-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         let model = root.join("model.gguf");
-        std::fs::write(&model, b"synthetic model").unwrap();
+        std::fs::write(
+            &model,
+            crate::gguf::fixture::file(
+                &[(
+                    "general.architecture".into(),
+                    crate::gguf::fixture::Value::Str("llama"),
+                )],
+                &[],
+            ),
+        )
+        .unwrap();
         let cfg = config::AppConfig {
             active_backend: "vulkan".into(),
             active_build: "b999999".into(),

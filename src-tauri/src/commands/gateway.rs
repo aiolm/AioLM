@@ -444,6 +444,7 @@ mod tests {
         let port = occupied.local_addr().unwrap().port();
         let error = start_api(&state, port).await.unwrap_err();
         assert_eq!(error.kind, crate::error::ErrorKind::Unavailable);
+        assert_eq!(error.code, Some("port_conflict"));
         assert!(
             error.message.contains(&format!("127.0.0.1:{port}")),
             "{error}"

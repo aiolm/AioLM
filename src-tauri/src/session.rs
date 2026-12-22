@@ -288,6 +288,7 @@ impl PendingLaunchView for SessionStatus {
         self.api_key = None;
         self.pid = None;
         self.error = None;
+        self.error_code = None;
         self.log_tail = None;
         self.execution = None;
         self.show_launch_runtime(launch);
@@ -314,6 +315,7 @@ impl PendingLaunchView for SessionStatus {
             idle_seconds: 0,
             log_tail: None,
             error: None,
+            error_code: None,
             execution: None,
             runtime: summary.runtime,
             provider_runtime: summary.provider_runtime,
@@ -624,6 +626,8 @@ pub struct SessionStatus {
     pub idle_seconds: u64,
     pub log_tail: Option<String>,
     pub error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<&'static str>,
     pub execution: Option<crate::config::execution::ExecutionSettings>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub runtime: Option<LlamaRuntime>,
@@ -737,6 +741,7 @@ pub fn build_status(
                 .last_error
                 .as_ref()
                 .map(|error| server::redact_text(error, &state.redaction_secret)),
+            error_code: state.last_error_code,
             execution: state
                 .execution
                 .as_ref()
@@ -759,18 +764,20 @@ mod tests {
         state.model = "models/synthetic.gguf".into();
         state.api_key = "synthetic-test-key".into();
         state.last_error = Some("synthetic diagnostic".into());
+        state.last_error_code = Some("model_file_missing");
         let err = Arc::new(ErrBuf::default());
         let (summary, teardown) = build_summary("test", "Test", &mut state, &err);
         drop(teardown);
         let summary = serde_json::to_value(summary).unwrap();
         assert_eq!(summary["model"], "models/synthetic.gguf");
-        for field in ["api_key", "log_tail", "error", "execution"] {
+        for field in ["api_key", "log_tail", "error", "error_code", "execution"] {
             assert!(summary.get(field).is_none(), "summary must omit {field}");
         }
         let (detail, teardown) = build_status("test", "Test", &mut state, &err);
         drop(teardown);
         assert_eq!(summary["state"], detail.state);
         assert_eq!(summary["active_requests"], detail.active_requests);
+        assert_eq!(detail.error_code, Some("model_file_missing"));
     }
 
     #[test]

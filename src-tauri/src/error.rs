@@ -85,12 +85,20 @@ impl AppError {
 
     /// Classify an I/O failure by its kind; `context` prefixes the message.
     pub fn io(context: &str, error: &std::io::Error) -> Self {
-        Self::new(Self::io_kind(error), format!("{context}: {error}"))
+        let mut result = Self::new(Self::io_kind(error), format!("{context}: {error}"));
+        if error.kind() == std::io::ErrorKind::OutOfMemory {
+            result = result.with_code("memory_exhausted");
+        }
+        result
     }
 
     /// Classify an I/O failure while keeping exactly `error.to_string()`.
     pub fn from_io(error: &std::io::Error) -> Self {
-        Self::new(Self::io_kind(error), error.to_string())
+        let mut result = Self::new(Self::io_kind(error), error.to_string());
+        if error.kind() == std::io::ErrorKind::OutOfMemory {
+            result = result.with_code("memory_exhausted");
+        }
+        result
     }
 
     /// The kind an I/O failure maps to, for callers composing their own text.
@@ -169,6 +177,12 @@ mod tests {
                 "code": "windows_rocm_sdk_missing"
             })
         );
+    }
+
+    #[test]
+    fn io_errors_keep_a_structured_memory_code() {
+        let error = AppError::from_io(&std::io::Error::from(std::io::ErrorKind::OutOfMemory));
+        assert_eq!(error.code, Some("memory_exhausted"));
     }
 
     #[test]
