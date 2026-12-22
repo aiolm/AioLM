@@ -2,7 +2,7 @@ import ModelName from '@/shared/components/model/ModelName';
 import MediaPreview from '../composer/MediaPreview';
 import { memo } from "react";
 import type { ChatHistoryMessage } from "@/shared/api/types/conversations";
-import type { ChatPhase } from "../../lib/send/chatSendTypes";
+import { canContinueChatResponse, type ChatPhase } from "../../lib/send/chatSendTypes";
 import type { ChatTextKey } from "@/shared/i18n/chatI18n";
 import { translate } from "@/shared/i18n/i18nUnified";
 import { normalizeDisplayPath, normalizeDisplayText } from "@/shared/lib/displayPaths";
@@ -18,6 +18,7 @@ import ChatFileChangesCard from "./ChatFileChangesCard";
 import { chatReplyStateCopy } from "../../copy/chatRetryCopy";
 import { formatMessageTime } from "../../lib/message/messageTime";
 import { chatUndoCopy } from "../../copy/chatUndoCopy";
+import { chatSidebarCopy } from "../../copy/chatSidebarCopy";
 
 interface MessageBubbleProps {
   message: ChatHistoryMessage;
@@ -35,6 +36,8 @@ interface MessageBubbleProps {
   onCopy: (index: number, text: string) => void;
   onEditMessage?: (index: number) => void;
   editDisabled?: boolean;
+  onBranchMessage?: (index: number) => void;
+  branchDisabled?: boolean;
   onRegenerate?: () => void;
   onContinue?: () => void;
   regenerateDisabled?: boolean;
@@ -57,7 +60,7 @@ interface MessageBubbleProps {
 // spying on calls — see MessageBubble.perf.test.tsx.
 export function MessageBubble({
   message, index, isLast, stream, phase, inProgress = false, copied, expandReasoning = false, locale, onCopy,
-  onEditMessage, editDisabled = false, onRegenerate, onContinue, regenerateDisabled = false,
+  onEditMessage, editDisabled = false, onBranchMessage, branchDisabled = false, onRegenerate, onContinue, regenerateDisabled = false,
   threadId, onUndoFileChanges, undoDisabled = false,
 }: MessageBubbleProps) {
   const text = (key: ChatTextKey) => translate(locale, `chat.${key}`);
@@ -73,6 +76,10 @@ export function MessageBubble({
   const showLastActions = !isUser && isLast && !stream && phase === 'idle' && !ongoing
     && !message.interrupted && !message.failed && !message.toolRound && message.finishReason !== 'tool_calls';
   const fallbackUndo = !threadId && !!message.fileChanges && !message.fileChanges.undone && !!onUndoFileChanges && !stream && !ongoing;
+  const branchCopy = chatSidebarCopy[locale];
+  const showContinue = !isUser && isLast && !stream && phase === 'idle' && !ongoing
+    && canContinueChatResponse(message) && !!onContinue;
+  const showBranch = !stream && phase === 'idle' && !ongoing && !!onBranchMessage;
   return (
     <div className={`chat-message-row ${!stream && !ongoing ? "chat-message-completed " : ""}flex ${isUser ? "justify-end" : "justify-start"}`}>
       <div className={`chat-message ${isUser ? "chat-message-user" : "chat-message-assistant"}`}>
@@ -124,7 +131,7 @@ export function MessageBubble({
             undoDisabled={undoDisabled}
           />
         )}
-        {isUser && (message.content || onEditMessage || timeLabel) && (
+        {isUser && (message.content || onEditMessage || onBranchMessage || timeLabel) && (
           <div className="chat-message-user-actions">
             {timeLabel}
             {message.content && (
@@ -137,6 +144,16 @@ export function MessageBubble({
                 title={copied ? text("copied") : text("copyMessage")}
               >
                 <StableLabel value={copied ? text("copied") : text("copy")} labels={[text("copy"), text("copied")]} />
+              </button>
+            )}
+            {onBranchMessage && (
+              <button
+                type="button"
+                onClick={() => onBranchMessage(index)}
+                disabled={branchDisabled}
+                className="app-button app-button--ghost app-button--sm"
+              >
+                {branchCopy.branchFromHere}
               </button>
             )}
             {onEditMessage && (
@@ -155,7 +172,7 @@ export function MessageBubble({
         )}
         {/* One closing row for the answer: measurements along the left, actions
             at the right edge. */}
-        {message.role === "assistant" && (message.metrics || message.content || message.fileChanges?.undone || fallbackUndo || (showLastActions && (onRegenerate || (message.finishReason === 'length' && onContinue)))) && <div className="chat-message-footer">
+        {message.role === "assistant" && (message.metrics || message.content || message.fileChanges?.undone || fallbackUndo || (showLastActions && onRegenerate) || showContinue || showBranch) && <div className="chat-message-footer">
           {message.metrics && <ResponseMetrics
             metrics={message.metrics}
             locale={locale}
@@ -168,7 +185,12 @@ export function MessageBubble({
                 {chatUndoCopy[locale].action}
               </button>
             )}
-            {showLastActions && message.finishReason === 'length' && onContinue && (
+            {showBranch && (
+              <button type="button" onClick={() => onBranchMessage?.(index)} disabled={branchDisabled} className="app-button app-button--ghost app-button--sm">
+                {branchCopy.branchFromHere}
+              </button>
+            )}
+            {showContinue && (
               <button type="button" onClick={onContinue} disabled={regenerateDisabled} className="app-button app-button--ghost app-button--sm">
                 {text("continueGenerating")}
               </button>

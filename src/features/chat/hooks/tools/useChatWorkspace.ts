@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
 import { CHAT_PROJECTS_CHANGED_EVENT, chatWorkspaceInfo, chatWorkspaceSetMode, type ChatToolAccessMode, type ChatWorkspaceInfo } from "@/shared/api/chatTools";
+import { errorMessage } from "@/shared/api/errors";
 import { isIpcErrorKind } from "@/shared/api/ipcError";
 import { setProjectInstructions } from "../../lib/context/projectInstructions";
 
 export interface ChatWorkspaceState {
   /** The conversation's project folder; `null` for a plain chat. */
   info: ChatWorkspaceInfo | null;
+  /** False while this conversation's native project folder is still being read. */
+  ready?: boolean;
+  /** Error from reading this conversation's native project folder; null for plain chats or a clean null result. */
+  loadError?: string | null;
   busy: boolean;
   error: "declined" | { message: string } | null;
   setMode: (mode: ChatToolAccessMode) => Promise<void>;
@@ -24,17 +29,34 @@ export function useChatWorkspace(threadId: string | undefined, enabled: boolean,
   const [info, setInfo] = useState<ChatWorkspaceInfo | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ChatWorkspaceState["error"]>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
+  const [resolvedKey, setResolvedKey] = useState<string | null>(null);
+  const loadKey = enabled && threadId && projectId ? `${threadId}\0${projectId}\0${revision}` : null;
+  const ready = loadKey === null || resolvedKey === loadKey;
 
   // A plain chat has no folder to read, so it costs no call at all.
   useEffect(() => {
     setInfo(null);
     setError(null);
-    if (!enabled || !threadId || !projectId) return;
+    setLoadError(null);
+    if (!loadKey || !threadId) return;
     let current = true;
-    void chatWorkspaceInfo(threadId).then((next) => { if (current) setInfo(next); }, () => undefined);
+    void chatWorkspaceInfo(threadId).then(
+      (next) => {
+        if (!current) return;
+        setInfo(next);
+        setLoadError(null);
+        setResolvedKey(loadKey);
+      },
+      (caught: unknown) => {
+        if (!current) return;
+        setLoadError(errorMessage(caught));
+        setResolvedKey(loadKey);
+      },
+    );
     return () => { current = false; };
-  }, [enabled, threadId, projectId, revision]);
+  }, [loadKey, threadId]);
 
   // The project changed elsewhere, e.g. from the sidebar: read it again in place.
   useEffect(() => {
@@ -43,7 +65,11 @@ export function useChatWorkspace(threadId: string | undefined, enabled: boolean,
     const onChanged = (event: Event) => {
       const changed = (event as CustomEvent<{ projectId?: string }>).detail?.projectId;
       if (changed && changed !== projectId) return;
-      void chatWorkspaceInfo(threadId).then((next) => { if (current) setInfo(next); }, () => undefined);
+      void chatWorkspaceInfo(threadId).then((next) => {
+        if (!current) return;
+        setInfo(next);
+        setLoadError(null);
+      }, () => undefined);
     };
     window.addEventListener(CHAT_PROJECTS_CHANGED_EVENT, onChanged);
     return () => { current = false; window.removeEventListener(CHAT_PROJECTS_CHANGED_EVENT, onChanged); };
@@ -77,8 +103,8 @@ export function useChatWorkspace(threadId: string | undefined, enabled: boolean,
   }, [info]);
 
   return {
-    info, busy, error, setMode, setInstructions,
+    info, ready, loadError, busy, error, setMode, setInstructions,
     refresh: () => setRevision((value) => value + 1),
-    clearError: () => setError(null),
+    clearError: () => { setError(null); setLoadError(null); },
   };
 }

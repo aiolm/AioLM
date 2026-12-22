@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CHAT_WORKSPACE_CLEAR_EVENT, isChatWorkspaceClearing, loadChatWorkspace, loadChatWorkspaceAsync, saveChatWorkspaceAsync } from "../../lib/history/chatHistory";
-import { createChatThread, mergeHydratedWorkspace, threadMatchesQuery, titleFromMessage } from "../../lib/history/chatWorkspace";
+import { branchChatThread, createChatThread, mergeHydratedWorkspace, threadMatchesQuery, titleFromMessage } from "../../lib/history/chatWorkspace";
 import { isPristineThread } from "../../lib/history/chatHistorySchema";
 import type { ChatHistoryMessage, ChatThread, ChatWorkspace, ChatWorkspaceClearDetail } from "@/shared/api/types/conversations";
 import { removeDocumentVectorsForPaths } from "../../lib/context/documentIndex";
-import { chatWorkspaceForget } from "@/shared/api/chatTools";
+import { chatWorkspaceForget, chatWorkspaceUse } from "@/shared/api/chatTools";
 import { isNativeRuntimeAvailable } from "@/shared/api/transport";
 import { trackInitialRead } from "@/shared/api/initialLayout";
 import { displayChatTitle, isGeneratedChatTitle } from '../../lib/history/chatThreadTitle';
@@ -86,6 +86,9 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
   const switched = () => setSwitchRevision((revision) => revision + 1);
   const hydratedRef = useRef(false);
   const initialWorkspaceRef = useRef(workspace);
+  const branchingRef = useRef(false);
+  const clearEpochRef = useRef(0);
+  const navEpochRef = useRef(0);
   const currentRef = useRef({ workspace, liveThreads, titleFromFirstMessage });
   currentRef.current = { workspace, liveThreads, titleFromFirstMessage };
   const isLive = (id: string) => liveThreads().get(id)?.keepAlive === true;
@@ -121,10 +124,14 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
       const detail = (event as CustomEvent<ChatWorkspaceClearDetail>).detail;
       if (detail.state === "clearing") {
         hydrationRevision += 1;
+        clearEpochRef.current += 1;
+        navEpochRef.current += 1;
         hydratedRef.current = false;
         setClearingWorkspace(true);
       } else if (detail.state === "cleared") {
         const fresh = detail.workspace;
+        clearEpochRef.current += 1;
+        navEpochRef.current += 1;
         initialWorkspaceRef.current = fresh;
         currentRef.current = { ...currentRef.current, workspace: fresh };
         hydratedRef.current = true;
@@ -209,6 +216,7 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
   const selectThread = (thread: ChatThread) => {
     setThreadPanelOpen(false);
     if (thread.id === workspace.activeThreadId) return;
+    navEpochRef.current += 1;
     const keep = keeping(thread.id);
     forgetDropped(keep);
     setWorkspace((current) => ({ activeThreadId: thread.id, threads: current.threads.filter(keep) }));
@@ -228,7 +236,43 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
     return id;
   };
 
+  /** Branch without dropping or forgetting any existing conversation. */
+  const branchThread = async (source: ChatThread, through?: number): Promise<string | null> => {
+    if (branchingRef.current || isChatWorkspaceClearing() || !requireIdle(source.id)) return null;
+    const clearEpoch = clearEpochRef.current;
+    const navEpoch = navEpochRef.current;
+    const id = nextThreadId();
+    const projectId = isNativeRuntimeAvailable() ? source.projectId : undefined;
+    let linked = false;
+    branchingRef.current = true;
+    try {
+      if (projectId) {
+        await chatWorkspaceUse(id, projectId);
+        linked = true;
+      }
+      if (isChatWorkspaceClearing() || clearEpoch !== clearEpochRef.current || navEpoch !== navEpochRef.current) {
+        if (linked) void chatWorkspaceForget(id).catch(() => undefined);
+        return null;
+      }
+      const branch = branchChatThread(source, id, Date.now(), through);
+      setWorkspace((current) => ({
+        activeThreadId: id,
+        threads: [branch, ...current.threads.filter((item) => item.id !== id)],
+      }));
+      switched();
+      setThreadPanelOpen(false);
+      return id;
+    } catch (caught) {
+      // Only the new id may be cleaned up; the source's links and undo records stay intact.
+      if (linked) void chatWorkspaceForget(id).catch(() => undefined);
+      throw caught;
+    } finally {
+      branchingRef.current = false;
+    }
+  };
+
   const newThread = ({ projectId, id }: { projectId?: string; id?: string } = {}) => {
+    navEpochRef.current += 1;
     // An untouched conversation already is a new one; opening it again beats
     // creating a second copy that is indistinguishable from it.
     const reusable = id ? undefined : reusableThread(projectId);
@@ -256,6 +300,7 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
       return;
     }
     setPendingDelete(null);
+    navEpochRef.current += 1;
     const remaining = workspace.threads.filter((item) => item.id !== thread.id);
     // The embedding cache is shared between conversations, so only drop vectors
     // for documents nothing else references any more.
@@ -300,6 +345,7 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
   const releaseProject = (projectId: string, removeThreads: boolean) => {
     const affected = workspace.threads.filter((thread) => thread.projectId === projectId);
     if (!affected.every((thread) => requireIdle(thread.id))) return false;
+    navEpochRef.current += 1;
     if (!removeThreads) {
       setWorkspace((current) => ({
         ...current,
@@ -333,7 +379,7 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
     saveFailed, retrySave: () => setSaveAttempt(attempt => attempt + 1),
     threadQuery, setThreadQuery, threadPanelOpen, setThreadPanelOpen,
     pendingDelete, setPendingDelete, visibleThreads,
-    selectThread, newThread, reusableThread, nextThreadId, deleteThread, performDeleteThread,
+    selectThread, newThread, branchThread, reusableThread, nextThreadId, deleteThread, performDeleteThread,
     updateThread, canReleaseProject, releaseProject,
   };
 }

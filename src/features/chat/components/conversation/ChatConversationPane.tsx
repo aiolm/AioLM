@@ -73,7 +73,7 @@ export default function ChatConversationPane({ thread, visible, project, shared,
     retry: { retryTools, restoreRetryTools },
     uiError, setUiError, requireIdle, incompatibleMedia, chatSupported, generates,
     chatUnavailable, canSend, canEditMessages, canRegenerate, disabled, loadingModel,
-    copyMessage, editUserMessage, regenerateLast, continueLast, sendMessage, selectChatSession, updateActiveThread,
+    copyMessage, editUserMessage, branchFromMessage, regenerateLast, continueLast, sendMessage, selectChatSession, updateActiveThread,
     settingsOpenRevision, openConversationSettings, composerNotice, copyConversation, compactConversation,
     canRegenerateLast, canContinueLast, canCompact, undo, namingTitle,
     enterToSend, onKeyDown, lastMessage, responseState, recoverable, queueState, context,
@@ -174,14 +174,16 @@ export default function ChatConversationPane({ thread, visible, project, shared,
       onCopy: copyMessage,
       onEditMessage: editUserMessage,
       editDisabled: !canEditMessages,
+      onBranchMessage: branchFromMessage,
+      branchDisabled: !canEditMessages,
       onRegenerate: regenerateLast,
-      onContinue: continueLast,
+      onContinue: canContinueLast ? continueLast : undefined,
       regenerateDisabled: !canRegenerate,
       // The browser build has no files to put back.
       onUndoFileChanges: nativeTools ? undo.open : undefined,
       undoDisabled: !canEditMessages,
     }),
-    [copyMessage, editUserMessage, canEditMessages, regenerateLast, continueLast, canRegenerate, nativeTools, undo.open],
+    [copyMessage, editUserMessage, branchFromMessage, canEditMessages, regenerateLast, continueLast, canRegenerate, canContinueLast, nativeTools, undo.open],
   );
   const logRecovery = useMemo(
     () => ({
@@ -211,6 +213,7 @@ export default function ChatConversationPane({ thread, visible, project, shared,
         namingTitleLabel={sideCopy.namingTitle}
         menu={frame.menu}
         activeThread={thread}
+        branchLabel={sideCopy.branched}
         phase={phase}
         targetBusy={pendingToolCall !== null || toolCheckpoint !== null || startingSession}
         threadFieldsLocked={phase !== 'idle' || pendingToolCall !== null || toolCheckpoint !== null}

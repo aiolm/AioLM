@@ -15,10 +15,10 @@ import { useChatSend } from '../send/useChatSend';
 import type { ChatWebState } from '../tools/useChatWebSettings';
 import { useChatWorkspace } from '../tools/useChatWorkspace';
 import { isNativeRuntimeAvailable } from '@/shared/api/transport';
-import type { ChatPhase, QueuedChatMessage } from '../../lib/send/chatSendTypes';
+import { canContinueChatResponse, type ChatPhase, type QueuedChatMessage } from '../../lib/send/chatSendTypes';
 import type { ChatBusySubmit } from '@/shared/config/preferences';
 import { chatQueueCopy } from '../../copy/chatQueueCopy';
-import { titleFromMessage } from '../../lib/history/chatWorkspace';
+import { titleFromMessage, type ChatBranchAction, type ChatBranchRequest } from '../../lib/history/chatWorkspace';
 import { CHAT_WORKSPACE_CLEAR_EVENT } from '../../lib/history/chatHistory';
 import { unfinishedReply } from '../../lib/send/chatRetrySnapshot';
 import { useChatSkills, type ChatSkillCatalog } from './useChatSkills';
@@ -71,6 +71,9 @@ export interface ChatConversationShared {
   clearingWorkspace: boolean;
   commitMessages: (threadId: string, messages: Msg[]) => void;
   updateThread: (id: string, patch: ChatThreadPatch, touch?: boolean) => void;
+  branchConversation: (source: ChatThread, action: ChatBranchAction) => void;
+  pendingBranchAction: ChatBranchRequest | null;
+  clearPendingBranchAction: () => void;
   /** The composer on screen; only the conversation being read renders one. */
   composerTextareaRef: RefObject<HTMLTextAreaElement | null>;
   composerNotice: string | null;
@@ -97,6 +100,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   const {
     store, preferences, onOpenModels, active, preferredSessionId, mcp, webSearch, clearingWorkspace, commitMessages, updateThread,
     composerTextareaRef, composerNotice, showNotice: showComposerNotice, onLive, registerRequireIdle, autoTitle,
+    branchConversation, pendingBranchAction, clearPendingBranchAction,
   } = shared;
   const { namingIds: autoTitleNamingIds, generateAuto: generateAutoTitle, cancel: cancelAutoTitle } = autoTitle;
   const shown = active && visible;
@@ -125,7 +129,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   const copied = copiedMessage === null ? null : Number(copiedMessage);
   const [settingsOpenRevision, setSettingsOpenRevision] = useState(0);
   const openConversationSettings = useCallback(() => setSettingsOpenRevision((revision) => revision + 1), []);
-  const session = useChatSession({ store, sessionList: shared.sessionList, modelSettings, preferredSessionId, t, locale });
+  const session = useChatSession({ store, sessionList: shared.sessionList, modelSettings, preferredSessionId, initialSessionId: thread.sessionId, t, locale });
   const {
     selectedSessionId, setSelectedSessionId, autoSelectSessionId, resolveThreadSessionId, selectedStatus, embeddingSelection, embeddingChoice,
     mediaOptions, serverOn, modalities, visionReady, baseUrl, apiKey, model, effectiveConfig,
@@ -328,7 +332,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   const canQueue = canInstruct && composerReady;
   const turnBusy = phase !== 'idle' || pendingToolCall !== null || toolCheckpoint !== null;
   const busySubmit: ChatBusySubmit = preferences?.chat.busySubmit ?? 'queue';
-  const canEditMessages = visible && phase === 'idle' && !pendingToolCall && !toolCheckpoint && !toolCallInProgress && !aborting;
+  const canEditMessages = visible && !clearingWorkspace && phase === 'idle' && !pendingToolCall && !toolCheckpoint && !toolCallInProgress && !aborting;
   // Files go back only while no reply of this conversation can write them.
   const undo = useChatUndo({
     threadId: thread.id, msgs, setMsgs, canUndo: canEditMessages && !hasQueued && !writeBackPending, locale, notify: showComposerNotice,
@@ -369,17 +373,18 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     updateThread(thread.id, patch, true);
   };
 
-  // Editing truncates the conversation, so a title request for the pre-edit
-  // history must not land after it. Kept in the ref so the stable callback
-  // identity of editUserMessage does not depend on the thread.
+  // Editing truncates the branched copy, so a title request on that copy must
+  // not land after it. Kept in the ref so the stable callback identity of
+  // editUserMessageInPlace does not depend on the thread; editing into a new
+  // branch leaves the source conversation and its title run untouched.
   const stopTitleRun = () => { pendingAutoTitleRef.current = null; cancelAutoTitle(thread.id); };
   const bubbleActionRef = useRef({
     canEditMessages, canRegenerate, msgs, setMsgs, setInput, setAttachments, setDocuments,
-    resetChatState, setUiError, regenerate, continueResponse, stopTitleRun,
+    resetChatState, setUiError, regenerate, continueResponse, stopTitleRun, branchConversation,
   });
   bubbleActionRef.current = {
     canEditMessages, canRegenerate, msgs, setMsgs, setInput, setAttachments, setDocuments,
-    resetChatState, setUiError, regenerate, continueResponse, stopTitleRun,
+    resetChatState, setUiError, regenerate, continueResponse, stopTitleRun, branchConversation,
   };
 
   // Stable identity (not the inline `ct` closure) so MessageBubble's memo bailout
@@ -395,7 +400,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     })();
   }, [t, showCopied]);
 
-  const editUserMessage = useCallback((index: number) => {
+  const editUserMessageInPlace = useCallback((index: number) => {
     const state = bubbleActionRef.current;
     if (!state.canEditMessages) return;
     const target = state.msgs[index];
@@ -410,19 +415,79 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     window.requestAnimationFrame(() => composerTextareaRef.current?.focus());
   }, [composerTextareaRef]);
 
-  const regenerateLast = useCallback(() => {
+  const editUserMessage = useCallback((index: number) => {
+    const state = bubbleActionRef.current;
+    if (!state.canEditMessages) return;
+    const target = state.msgs[index];
+    if (!target || target.role !== 'user') return;
+    state.branchConversation({ ...threadRef.current, messages: state.msgs }, { type: 'edit', index });
+  }, []);
+
+  const regenerateLastInPlace = useCallback(() => {
     const state = bubbleActionRef.current;
     if (!state.canRegenerate) return;
     state.setUiError(null);
     void state.regenerate();
   }, []);
 
+  const regenerateLast = useCallback(() => {
+    const state = bubbleActionRef.current;
+    const last = state.msgs.at(-1);
+    if (!state.canRegenerate || state.msgs.length < 2 || last?.role !== 'assistant') return;
+    state.branchConversation({ ...threadRef.current, messages: state.msgs }, { type: 'regenerate' });
+  }, []);
+
+  const branchFromMessage = useCallback((index: number) => {
+    const state = bubbleActionRef.current;
+    if (!state.canEditMessages || !state.msgs[index]) return;
+    state.branchConversation({ ...threadRef.current, messages: state.msgs }, { type: 'branch', through: index + 1 });
+  }, []);
+
   const continueLast = useCallback(() => {
     const state = bubbleActionRef.current;
-    if (!state.canRegenerate) return;
+    if (!state.canRegenerate || !canContinueChatResponse(state.msgs.at(-1))) return;
     state.setUiError(null);
     void state.continueResponse();
   }, []);
+
+  const workspaceReady = toolWorkspace.ready !== false;
+  const expectedSessionId = threadSessionId ? resolveThreadSessionId(threadSessionId) : null;
+  const sessionListReady = shared.sessionList.loaded || (selectedSessionId === 'default' && serverOn);
+  const branchSessionReady = sessionListReady
+    && (!expectedSessionId || selectedSessionId === expectedSessionId)
+    && (!autoSelectSessionId || autoSelectSessionId === selectedSessionId);
+  const handledBranchActionRef = useRef<ChatBranchRequest | null>(null);
+  useEffect(() => {
+    const request = pendingBranchAction;
+    if (!visible || !request || request.threadId !== thread.id || handledBranchActionRef.current === request) return;
+    if (request.action.type === 'branch') {
+      handledBranchActionRef.current = request;
+      clearPendingBranchAction();
+      return;
+    }
+    if (request.action.type === 'edit') {
+      handledBranchActionRef.current = request;
+      clearPendingBranchAction();
+      if (canEditMessages) editUserMessageInPlace(request.action.index);
+      return;
+    }
+    if (!workspaceReady || !branchSessionReady) return;
+    handledBranchActionRef.current = request;
+    clearPendingBranchAction();
+    if (toolWorkspace.loadError) {
+      setUiError(toolWorkspace.loadError);
+      return;
+    }
+    if (!canRegenerate) {
+      if (!clearingWorkspace) setUiError(chatUnavailable ?? ct('offline'));
+      return;
+    }
+    regenerateLastInPlace();
+  }, [
+    visible, pendingBranchAction, thread.id, canEditMessages, canRegenerate,
+    workspaceReady, branchSessionReady, toolWorkspace.loadError, clearingWorkspace,
+    chatUnavailable, ct, clearPendingBranchAction, editUserMessageInPlace, regenerateLastInPlace,
+  ]);
 
   // Resolve the full automatic title with the user's action, before retrieval
   // or generation can finish and resize the conversation heading later. Queued
@@ -603,7 +668,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
 
   const lastMessage = msgs.at(-1);
   const canRegenerateLast = canRegenerate && msgs.length >= 2 && lastMessage?.role === 'assistant';
-  const canContinueLast = canRegenerate && lastMessage?.role === 'assistant' && lastMessage.finishReason === 'length';
+  const canContinueLast = canRegenerate && canContinueChatResponse(lastMessage);
   const canCompact = visible && turnReady && msgs.length >= 2;
   const copyConversation = useCallback(async () => {
     if (msgs.length === 0) return;
@@ -641,7 +706,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     session, sessionLoad, attachmentState, skills, msgs, turn, scroll, retry, toolWorkspace, nativeTools,
     uiError, setUiError, requireIdle, incompatibleMedia, chatSupported, generates,
     chatUnavailable, canSend, canEditMessages, canRegenerate, disabled, loadingModel,
-    copyMessage, editUserMessage, regenerateLast, continueLast, sendMessage, selectChatSession, updateActiveThread,
+    copyMessage, editUserMessage, branchFromMessage, regenerateLast, continueLast, sendMessage, selectChatSession, updateActiveThread,
     settingsOpenRevision, openConversationSettings, composerNotice, copyConversation, compactConversation,
     canRegenerateLast, canContinueLast, canCompact, undo,
     namingTitle: autoTitleNamingIds.has(thread.id),

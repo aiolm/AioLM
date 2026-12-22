@@ -243,6 +243,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+.chat-side-branch {
+  flex: none;
+  color: var(--ui-faint);
+  font-size: 0.6875rem;
+  white-space: nowrap;
+}
+
 .chat-side-pin {
   flex: none;
   color: var(--ui-faint);

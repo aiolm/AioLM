@@ -30,6 +30,8 @@ interface ChatConversationHeaderProps {
   /** True while background title generation is running for this conversation. */
   namingTitle?: boolean;
   namingTitleLabel?: string;
+  /** Identifies a conversation copied from another one. */
+  branchLabel?: string;
   /** The conversation's `⋯` menu, shown before its settings. */
   menu?: ReactNode;
 }
@@ -37,7 +39,7 @@ interface ChatConversationHeaderProps {
 export default function ChatConversationHeader({
   threadPanelOpen, setThreadPanelOpen, activeThread, phase, onUpdateThread,
   openSettingsRevision = 0, ct, embedding, mediaControls, targetBusy = false, threadFieldsLocked,
-  project, onToggleSidebar, toggleLabel, onRename, renameLabel, namingTitle = false, namingTitleLabel, menu,
+  project, onToggleSidebar, toggleLabel, onRename, renameLabel, namingTitle = false, namingTitleLabel, branchLabel, menu,
 }: ChatConversationHeaderProps) {
   const [renaming, setRenaming] = useState(false);
   const threadLocked = threadFieldsLocked ?? (phase !== "idle" || targetBusy);
@@ -149,6 +151,7 @@ export default function ChatConversationHeader({
                   <span className="chat-thread-live-dot is-pulsing" aria-hidden="true" />
                   {namingTitleLabel && <span>{namingTitleLabel}</span>}
                 </span>}
+                {activeThread?.branchOf && branchLabel && <span className="chat-title-branch">{branchLabel}</span>}
               </>}
         </div>
       </div>

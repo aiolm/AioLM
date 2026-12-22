@@ -48,6 +48,8 @@ vi.mock("@/shared/api/chatTools", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/shared/api/chatTools")>(),
   chatProjects: vi.fn(async () => []),
   chatProjectRemove: vi.fn(async () => undefined),
+  chatWorkspaceInfo: vi.fn(async () => null),
+  chatWorkspaceUse: vi.fn(async () => undefined),
   chatWorkspaceForget: vi.fn(async () => undefined),
 }));
 
@@ -159,6 +161,9 @@ beforeEach(async () => {
   vi.mocked(transport.isNativeRuntimeAvailable).mockReturnValue(false);
   vi.mocked(chatTools.chatProjects).mockResolvedValue([]);
   vi.mocked(chatTools.chatProjectRemove).mockImplementation(async () => undefined);
+  vi.mocked(chatTools.chatWorkspaceInfo).mockResolvedValue(null);
+  vi.mocked(chatTools.chatWorkspaceUse).mockReset().mockResolvedValue(undefined as never);
+  vi.mocked(chatTools.chatWorkspaceForget).mockReset().mockResolvedValue(undefined);
   nativeThreads.clear();
   await clearChatWorkspace();
 });
@@ -437,7 +442,7 @@ describe("ChatPanel automatic and manual title generation", () => {
     }
   });
 
-  it("cancels an in-flight auto-title request when the user edits their message", async () => {
+  it("keeps the original thread's in-flight auto-title request when editing opens a branch", async () => {
     streamAnswer("First reply");
     const titleRequest = heldStream();
     await renderChat();
@@ -446,12 +451,67 @@ describe("ChatPanel automatic and manual title generation", () => {
     await waitFor(() => expect(mocked.chatStream).toHaveBeenCalledTimes(2));
 
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-    expect(titleRequest.signal?.aborted).toBe(true);
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Chat message" })).toHaveValue("Original question"));
+    expect(titleRequest.signal?.aborted).toBe(false);
 
-    await titleRequest.finish("Stale pre-edit title");
+    await titleRequest.finish("Original Topic Title");
+    await waitFor(() => {
+      const workspace = loadChatWorkspace();
+      const original = workspace.threads.find((item) => !item.branchOf);
+      const branch = workspace.threads.find((item) => item.id === workspace.activeThreadId);
+      expect(branch?.branchOf).toBe(original?.id);
+      expect(branch?.title).toBe("New conversation");
+      expect(branch?.titleSource).not.toBe("auto");
+      expect(branch?.messages).toHaveLength(0);
+      expect(original?.title).toBe("Original Topic Title");
+      expect(original?.titleSource).toBe("auto");
+      expect(original?.messages).toHaveLength(2);
+    });
     expect(screen.queryByText("Naming…")).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "New conversation" })).toBeInTheDocument();
-    expect(loadChatWorkspace().threads[0]?.titleSource).not.toBe("auto");
+  });
+
+  it("keeps the original thread's in-flight auto-title request when editing fails to branch", async () => {
+    const project: ChatProject = {
+      id: "proj-edit-fail",
+      name: "repo",
+      path: "C:\\work\\repo",
+      exists: true,
+      defaultMode: "ask",
+      instructions: false,
+    };
+    vi.mocked(transport.isNativeRuntimeAvailable).mockReturnValue(true);
+    mocked.isNativeRuntimeAvailable.mockReturnValue(true);
+    vi.mocked(chatTools.chatProjects).mockResolvedValue([project]);
+    vi.mocked(chatTools.chatWorkspaceUse).mockRejectedValueOnce(new Error("Synthetic workspace link failure"));
+    const thread = {
+      ...createChatThread(50, "proj-thread-edit"),
+      projectId: project.id,
+      messages: [
+        { role: "user" as const, content: "Old question" },
+        { role: "assistant" as const, content: "", failed: true },
+      ],
+    };
+    saveChatWorkspace({ activeThreadId: thread.id, threads: [thread] });
+    streamAnswer("Project answer");
+    const titleRequest = heldStream();
+    await renderChat();
+    await screen.findByRole("heading", { name: "New conversation" });
+
+    sendFromComposer("Question about the project");
+    await waitFor(() => expect(mocked.chatStream).toHaveBeenCalledTimes(2));
+
+    const editButtons = screen.getAllByRole("button", { name: "Edit" });
+    fireEvent.click(editButtons.at(-1)!);
+    expect(await screen.findByText("Synthetic workspace link failure")).toBeInTheDocument();
+    expect(titleRequest.signal?.aborted).toBe(false);
+
+    await titleRequest.finish("Preserved Original Title");
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Preserved Original Title" })).toBeInTheDocument());
+    expect(nativeThreads.get("proj-thread-edit")).toMatchObject({
+      title: "Preserved Original Title",
+      titleSource: "auto",
+    });
   });
 
   describe("project removal", () => {

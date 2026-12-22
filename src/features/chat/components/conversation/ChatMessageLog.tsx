@@ -47,6 +47,8 @@ export interface ChatMessageLogActions {
   onCopy: (index: number, text: string) => void;
   onEditMessage?: (index: number) => void;
   editDisabled?: boolean;
+  onBranchMessage?: (index: number) => void;
+  branchDisabled?: boolean;
   onRegenerate?: () => void;
   onContinue?: () => void;
   regenerateDisabled?: boolean;
@@ -145,6 +147,8 @@ function ChatMessageLog({
     onCopy,
     onEditMessage,
     editDisabled = false,
+    onBranchMessage,
+    branchDisabled = false,
     onRegenerate,
     onContinue,
     regenerateDisabled = false,
@@ -234,7 +238,7 @@ function ChatMessageLog({
               phase: isLast && phase !== 'preparing' ? phase : 'idle' as const,
               inProgress: isLast && replyInProgress,
               copied: copiedIndex === index, expandReasoning, locale, onCopy,
-              onEditMessage, editDisabled,
+              onEditMessage, editDisabled, onBranchMessage, branchDisabled,
               onRegenerate: isLast ? onRegenerate : undefined,
               onContinue: isLast ? onContinue : undefined,
               regenerateDisabled, onUndoFileChanges, undoDisabled, threadId,

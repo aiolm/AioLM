@@ -4,7 +4,7 @@ import type { StreamMetrics, StreamTimings, StreamUsage } from "@/shared/api/sse
 import type { ResponseMetrics } from "@/shared/lib/metrics";
 import type { TurnPersonalization } from "../context/chatPersonalization";
 import type { ContextLimit } from "../context/contextLimit";
-import type { ChatRetryTool } from "@/shared/api/types/conversations";
+import type { ChatHistoryMessage, ChatRetryTool } from "@/shared/api/types/conversations";
 import type { ChatToolApprovalRequest } from "@/shared/api/chatTools";
 import type { ToolLoopKind } from "./toolLoopGuard";
 
@@ -117,4 +117,14 @@ export interface PausedToolCheckpoint {
   loopCount?: number;
   toolName?: string;
   detail?: string;
+}
+
+const CONTINUABLE_TOOL_STATUSES = new Set(["done", "failed", "cancelled", "rejected"]);
+
+/** A partial, stopped or failed reply with sendable output can be continued as a new user turn. */
+export function canContinueChatResponse(message: ChatHistoryMessage | undefined): boolean {
+  if (message?.role !== "assistant") return false;
+  if (message.finishReason !== "length" && message.interrupted !== true && message.failed !== true) return false;
+  if (message.content.trim().length > 0) return true;
+  return message.tools?.some((row) => CONTINUABLE_TOOL_STATUSES.has(row.status)) === true;
 }

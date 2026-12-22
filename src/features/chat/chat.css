@@ -737,7 +737,8 @@
   color: var(--ui-muted);
 }
 
-.chat-title-naming {
+.chat-title-naming,
+.chat-title-branch {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
@@ -746,6 +747,10 @@
   font-size: 0.75rem;
   font-weight: 500;
   white-space: nowrap;
+}
+
+.chat-title-branch {
+  color: var(--ui-muted);
 }
 
 @keyframes chat-title-pulse {

@@ -132,6 +132,8 @@ export interface ChatThread {
   sessionId?: string;
   /** The project (folder) the conversation started in; absent for a plain chat. */
   projectId?: string;
+  /** The conversation this thread was branched from. */
+  branchOf?: string;
   /** Shown in the sidebar's Pinned section. */
   pinned?: boolean;
   /** Kept out of the sidebar's sections and listed under Archived; search still finds it. */

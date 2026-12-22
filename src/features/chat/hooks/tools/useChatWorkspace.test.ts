@@ -38,6 +38,7 @@ describe("useChatWorkspace", () => {
     vi.mocked(chatWorkspaceSetMode).mockRejectedValueOnce(new IpcError("denied", "declined"));
     await act(async () => { await result.current.setMode("full"); });
     expect(result.current.error).toBe("declined");
+    expect(result.current.loadError).toBeNull();
     expect(result.current.info?.mode).toBe("workspace");
   });
 
@@ -50,5 +51,53 @@ describe("useChatWorkspace", () => {
     project = undefined;
     rerender();
     expect(result.current.info).toBeNull();
+  });
+
+  it("tracks ready and loadError across plain, clean null, resolved, and rejected project folder loads", async () => {
+    const plain = renderHook(() => useChatWorkspace("plain", true));
+    expect(plain.result.current.ready).toBe(true);
+    expect(plain.result.current.loadError).toBeNull();
+    const disabled = renderHook(() => useChatWorkspace("t", false, "p-site"));
+    expect(disabled.result.current.ready).toBe(true);
+    expect(disabled.result.current.loadError).toBeNull();
+
+    let resolveInfo!: (value: typeof site | null) => void;
+    let rejectInfo!: (error: Error) => void;
+    vi.mocked(chatWorkspaceInfo).mockReturnValueOnce(new Promise((resolve) => { resolveInfo = resolve; }));
+    const { result } = renderHook(() => useChatWorkspace("proj-thread", true, "p-site"));
+    expect(result.current.ready).toBe(false);
+    expect(result.current.info).toBeNull();
+    expect(result.current.loadError).toBeNull();
+
+    await act(async () => { resolveInfo(site); });
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(result.current.info).toEqual(site);
+    expect(result.current.loadError).toBeNull();
+    expect(result.current.error).toBeNull();
+
+    vi.mocked(chatWorkspaceInfo).mockResolvedValueOnce(null);
+    act(() => { result.current.refresh(); });
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(result.current.info).toBeNull();
+    expect(result.current.loadError).toBeNull();
+    expect(result.current.error).toBeNull();
+
+    vi.mocked(chatWorkspaceInfo).mockReturnValueOnce(new Promise((_resolve, reject) => { rejectInfo = reject; }));
+    act(() => { result.current.refresh(); });
+    expect(result.current.ready).toBe(false);
+    expect(result.current.info).toBeNull();
+    expect(result.current.loadError).toBeNull();
+
+    await act(async () => { rejectInfo(new Error("Synthetic load failure")); });
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(result.current.info).toBeNull();
+    expect(result.current.loadError).toBe("Synthetic load failure");
+    expect(result.current.error).toBeNull();
+
+    vi.mocked(chatWorkspaceInfo).mockResolvedValueOnce(site);
+    act(() => { result.current.refresh(); });
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(result.current.info).toEqual(site);
+    expect(result.current.loadError).toBeNull();
   });
 });

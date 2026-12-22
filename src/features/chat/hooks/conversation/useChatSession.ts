@@ -53,6 +53,7 @@ export interface ChatSessionOptions {
   sessionList: ChatSessionList;
   modelSettings: ModelSettingsContext | null;
   preferredSessionId?: string;
+  initialSessionId?: string;
   t: (key: UnifiedKey, vars?: TranslationVars) => string;
   locale: Locale;
 }
@@ -66,9 +67,9 @@ const isErrorState = (state: api.SessionStatus['state']) =>
 const isChatCapable = (status: Pick<api.SessionStatus, 'engine'>) =>
   status.engine?.chat_supported !== false && (status.engine?.tasks?.includes('generate') ?? true);
 
-export function useChatSession({ store, sessionList, modelSettings, preferredSessionId, t, locale }: ChatSessionOptions) {
+export function useChatSession({ store, sessionList, modelSettings, preferredSessionId, initialSessionId, t, locale }: ChatSessionOptions) {
   const { sessions, loaded: sessionsLoaded } = sessionList;
-  const [selectedSessionId, setSelectedSessionId] = useState(() => preferredSessionId || 'default');
+  const [selectedSessionId, setSelectedSessionId] = useState(() => initialSessionId?.trim() || preferredSessionId || 'default');
   const [embeddingSelection, setEmbeddingSelection] = useState('auto');
   const [audioSessionId, setAudioSessionId] = useState('');
   const [videoFrames, setVideoFrames] = useState(false);

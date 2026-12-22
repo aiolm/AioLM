@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import type { ChatThread, ChatWorkspace } from "@/shared/api/types/conversations";
-import { loadChatWorkspaceAsync, saveChatWorkspaceAsync } from "../../lib/history/chatHistory";
+import { clearChatWorkspace, loadChatWorkspaceAsync, saveChatWorkspaceAsync } from "../../lib/history/chatHistory";
 import { createChatThread } from "../../lib/history/chatWorkspace";
-import { chatWorkspaceForget } from "@/shared/api/chatTools";
+import { chatWorkspaceForget, chatWorkspaceUse, type ChatWorkspaceInfo } from "@/shared/api/chatTools";
 import { isNativeRuntimeAvailable } from "@/shared/api/transport";
 import { useChatThreads, type ChatThreadLive } from "./useChatThreads";
 import { defined } from "@/testing/assertDefined";
@@ -19,6 +19,14 @@ const workspace: ChatWorkspace = {
 
 vi.mock("@/shared/api/chatTools", () => ({
   chatWorkspaceForget: vi.fn(async () => undefined),
+  chatWorkspaceUse: vi.fn(async () => undefined),
+}));
+vi.mock("@/shared/api/conversations", () => ({
+  conversationsLoad: vi.fn(async () => ({ threads: [], warnings: [] })),
+  conversationsImport: vi.fn(async () => 0),
+  conversationsClear: vi.fn(async () => undefined),
+  conversationSave: vi.fn(async () => undefined),
+  conversationDelete: vi.fn(async () => undefined),
 }));
 vi.mock("@/shared/api/transport", () => ({
   isNativeRuntimeAvailable: vi.fn(() => false),
@@ -39,6 +47,7 @@ describe("useChatThreads", () => {
     vi.mocked(saveChatWorkspaceAsync).mockReset().mockResolvedValue("local");
     vi.mocked(isNativeRuntimeAvailable).mockReset().mockReturnValue(false);
     vi.mocked(chatWorkspaceForget).mockReset().mockResolvedValue(undefined);
+    vi.mocked(chatWorkspaceUse).mockClear();
   });
 
   it("writes a settled turn into its own conversation while another one is being read", async () => {
@@ -220,5 +229,117 @@ describe("useChatThreads", () => {
     });
     act(() => result.current.newThread());
     expect(vi.mocked(chatWorkspaceForget)).toHaveBeenCalledExactlyOnceWith("proj-draft-2");
+  });
+
+  it("branches without changing the source and links a project branch natively", async () => {
+    const source: ChatThread = {
+      ...thread("source", "Source", 1),
+      projectId: "project",
+      pinned: true,
+      messages: [
+        { role: "user", content: "Question" },
+        {
+          role: "assistant",
+          content: "Answer",
+          fileChanges: { turnId: "turn-1" },
+          retry: { version: 1, unavailable: "too-large" },
+        },
+      ],
+    };
+    vi.mocked(isNativeRuntimeAvailable).mockReturnValue(true);
+    vi.mocked(loadChatWorkspaceAsync).mockResolvedValue({ activeThreadId: source.id, threads: [source] });
+    const { result } = renderHook(() => useChatThreads());
+    await act(async () => { await Promise.resolve(); });
+
+    let createdId = "";
+    await act(async () => {
+      createdId = await result.current.branchThread(source, 2) ?? "";
+    });
+
+    expect(createdId).not.toBe("");
+    expect(chatWorkspaceUse).toHaveBeenCalledWith(createdId, "project");
+    expect(chatWorkspaceForget).not.toHaveBeenCalledWith("source");
+    expect(result.current.workspace.threads.find((item) => item.id === "source")).toEqual(source);
+    const branch = result.current.workspace.threads.find((item) => item.id === createdId);
+    expect(branch?.branchOf).toBe("source");
+    expect(branch?.projectId).toBe("project");
+    expect(branch?.pinned).toBeUndefined();
+    expect(branch?.messages).toHaveLength(2);
+    expect(branch?.messages[1]).not.toHaveProperty("fileChanges");
+    expect(branch?.messages[1]).not.toHaveProperty("retry");
+    expect(source.messages[1]?.fileChanges).toBeDefined();
+    expect(source.messages[1]?.retry).toBeDefined();
+  });
+
+  it("refuses to branch or link natively while workspace clearing is in progress", async () => {
+    const source: ChatThread = { ...thread("source", "Source", 1), projectId: "project" };
+    vi.mocked(isNativeRuntimeAvailable).mockReturnValue(true);
+    vi.mocked(loadChatWorkspaceAsync).mockResolvedValue({ activeThreadId: source.id, threads: [source] });
+    const { result } = renderHook(() => useChatThreads());
+    await act(async () => { await Promise.resolve(); });
+
+    let releaseClear!: () => void;
+    let clearing!: Promise<ChatWorkspace>;
+    act(() => {
+      clearing = clearChatWorkspace(() => new Promise<void>((resolve) => { releaseClear = resolve; }));
+    });
+    let createdId: string | null = "unexpected";
+    await act(async () => {
+      createdId = await result.current.branchThread(source);
+    });
+    expect(createdId).toBeNull();
+    expect(chatWorkspaceUse).not.toHaveBeenCalled();
+    expect(result.current.workspace.threads).toHaveLength(1);
+
+    await act(async () => {
+      releaseClear();
+      await clearing;
+    });
+  });
+
+  it("forgets a newly linked branch and does not resurrect it when clearing completes mid-branch", async () => {
+    const source: ChatThread = { ...thread("source", "Source", 1), projectId: "project" };
+    vi.mocked(isNativeRuntimeAvailable).mockReturnValue(true);
+    vi.mocked(loadChatWorkspaceAsync).mockResolvedValue({ activeThreadId: source.id, threads: [source] });
+    const { result } = renderHook(() => useChatThreads());
+    await act(async () => { await Promise.resolve(); });
+
+    let resolveLink!: () => void;
+    const workspaceInfo: ChatWorkspaceInfo = {
+      projectId: "project",
+      path: "C:\\work\\project",
+      name: "project",
+      mode: "ask",
+      instructions: false,
+      projectFiles: { instructionsFile: null, skills: 0 },
+    };
+    vi.mocked(chatWorkspaceUse).mockImplementationOnce(() => new Promise<ChatWorkspaceInfo>((resolve) => {
+      resolveLink = () => resolve(workspaceInfo);
+    }));
+
+    let branchPromise!: Promise<string | null>;
+    await act(async () => {
+      branchPromise = result.current.branchThread(source);
+    });
+    expect(chatWorkspaceUse).toHaveBeenCalledTimes(1);
+    const linkedBranchId = defined(vi.mocked(chatWorkspaceUse).mock.calls[0])[0];
+
+    await act(async () => {
+      await clearChatWorkspace();
+    });
+    let createdId: string | null = "unexpected";
+    await act(async () => {
+      resolveLink();
+      createdId = await branchPromise;
+    });
+
+    expect(createdId).toBeNull();
+    expect(chatWorkspaceForget).toHaveBeenCalledExactlyOnceWith(linkedBranchId);
+    expect(chatWorkspaceForget).not.toHaveBeenCalledWith("source");
+    // Compare branch metadata instead of id because defaultChatWorkspace() can share the same Date.now() millisecond.
+    expect(result.current.workspace.threads).toHaveLength(1);
+    expect(result.current.workspace.threads[0]?.branchOf).toBeUndefined();
+    expect(result.current.workspace.threads[0]?.projectId).toBeUndefined();
+    expect(result.current.workspace.threads[0]?.messages).toEqual([]);
   });
 });

@@ -1,5 +1,38 @@
 import type { ChatThread, ChatWorkspace } from "@/shared/api/types/conversations.ts";
 
+export type ChatBranchAction =
+  | { type: "edit"; index: number }
+  | { type: "regenerate" }
+  | { type: "branch"; through: number };
+
+export interface ChatBranchRequest {
+  threadId: string;
+  action: ChatBranchAction;
+}
+
+/** Copy a conversation prefix without carrying native undo/retry ownership over. */
+export function branchChatThread(source: ChatThread, id: string, now = Date.now(), through = source.messages.length): ChatThread {
+  const end = Math.max(0, Math.min(through, source.messages.length));
+  const messages = source.messages.slice(0, end).map((message) => {
+    const copy = { ...message };
+    delete copy.fileChanges;
+    delete copy.retry;
+    return structuredClone(copy);
+  });
+  const branch: ChatThread = {
+    ...source,
+    id,
+    createdAt: now,
+    updatedAt: now,
+    messages,
+    branchOf: source.id,
+  };
+  delete branch.pinned;
+  delete branch.archived;
+  delete branch.unread;
+  return branch;
+}
+
 function sameWorkspace(left: ChatWorkspace, right: ChatWorkspace): boolean {
   return left === right || JSON.stringify(left) === JSON.stringify(right);
 }

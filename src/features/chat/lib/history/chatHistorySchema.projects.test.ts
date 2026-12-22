@@ -23,4 +23,10 @@ describe("a conversation's project and pin", () => {
     expect(isPristineThread(draft)).toBe(true);
     expect(isPristineThread({ ...draft, pinned: true })).toBe(false);
   });
+
+  it("retains branch metadata and keeps an empty branch instead of discarding it as a draft", () => {
+    const branch = normalizeThread({ id: "branch", title: "T", messages: [], branchOf: "source" });
+    expect(branch?.branchOf).toBe("source");
+    expect(isPristineThread(branch!)).toBe(false);
+  });
 });

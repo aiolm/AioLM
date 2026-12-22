@@ -214,6 +214,7 @@ export function normalizeThread(value: unknown): ChatThread | null {
     ...(typeof thread.autoSkills === "boolean" ? { autoSkills: thread.autoSkills } : {}),
     ...(sessionId ? { sessionId } : {}),
     ...(validProjectId(thread.projectId) ? { projectId: thread.projectId } : {}),
+    ...(typeof thread.branchOf === "string" && thread.branchOf.trim() ? { branchOf: thread.branchOf.trim().slice(0, 256) } : {}),
     ...(thread.pinned === true ? { pinned: true } : {}),
     ...(thread.archived === true ? { archived: true } : {}),
     ...(thread.unread === true ? { unread: true } : {}),
@@ -340,6 +341,7 @@ export function isPristineThread(thread: ChatThread): boolean {
     && thread.autoSkills === undefined
     && thread.pinned !== true
     && thread.archived !== true
+    && thread.branchOf === undefined
     && thread.title === "New conversation";
 }
 

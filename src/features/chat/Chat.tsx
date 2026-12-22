@@ -14,6 +14,9 @@ import type { ChatTextKey } from '@/shared/i18n/chatI18n';
 import { useFlashMessage } from '@/shared/hooks/useFlashMessage';
 import { isNativeRuntimeAvailable } from '@/shared/api/transport';
 import { chatWorkspaceUse } from '@/shared/api/chatTools';
+import { errorMessage } from '@/shared/api/errors';
+import type { ChatThread } from '@/shared/api/types/conversations';
+import type { ChatBranchAction, ChatBranchRequest } from './lib/history/chatWorkspace';
 import { useChatThreads, type ChatThreadLive } from './hooks/conversation/useChatThreads';
 import { useChatMcpTools } from './hooks/conversation/useChatMcpTools';
 import { useChatSkillCatalog } from './hooks/conversation/useChatSkills';
@@ -38,6 +41,7 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
   // here. One that holds a turn stays open while the reader is elsewhere, so
   // several conversations can be answered at the same time.
   const [panelError, setPanelError] = useState<string | null>(null);
+  const [pendingBranchAction, setPendingBranchAction] = useState<ChatBranchRequest | null>(null);
   const liveRef = useRef<ReadonlyMap<string, ChatThreadLive>>(new Map());
   const [liveThreads, setLiveThreads] = useState<ReadonlyMap<string, ChatThreadLive>>(() => new Map());
   const onLive = useCallback((threadId: string, live: ChatThreadLive | null) => {
@@ -71,6 +75,8 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
     threadQuery, setThreadQuery, threadPanelOpen, setThreadPanelOpen, pendingDelete, setPendingDelete,
     visibleThreads, selectThread, deleteThread, performDeleteThread, canReleaseProject, releaseProject,
   } = threads;
+  const branchThreadRef = useRef(threads.branchThread);
+  branchThreadRef.current = threads.branchThread;
 
   // Shared by every conversation: the sessions to answer with, the tools and
   // skills on offer, web search settings and project folders.
@@ -101,6 +107,25 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
   const focusComposer = useCallback(() => {
     window.requestAnimationFrame(() => composerTextareaRef.current?.focus());
   }, []);
+  const clearPendingBranchAction = useCallback(() => setPendingBranchAction(null), []);
+  const branchConversation = useCallback((source: ChatThread, action: ChatBranchAction) => {
+    setPendingBranchAction(null);
+    const through = action.type === 'branch' ? action.through : undefined;
+    void branchThreadRef.current(source, through).then((id) => {
+      if (!id || action.type === 'branch') return;
+      setPendingBranchAction({ threadId: id, action });
+    }).catch((caught: unknown) => setPanelError(errorMessage(caught)));
+  }, []);
+  useEffect(() => {
+    if (!pendingBranchAction) return;
+    if (
+      clearingWorkspace
+      || workspace.activeThreadId !== pendingBranchAction.threadId
+      || !workspace.threads.some((thread) => thread.id === pendingBranchAction.threadId)
+    ) {
+      setPendingBranchAction(null);
+    }
+  }, [pendingBranchAction, clearingWorkspace, workspace.activeThreadId, workspace.threads]);
 
   const handledThreadRequestRef = useRef(0);
   const selectThreadRef = useRef(selectThread);
@@ -234,7 +259,7 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
   const shared: ChatConversationShared = {
     store, preferences, onOpenModels, onOpenRuntimes, onOpenApi, active, preferredSessionId, sessionList, mcp, skillCatalog, webSearch, clearingWorkspace,
     commitMessages, updateThread, composerTextareaRef, composerNotice, showNotice, onLive, registerRequireIdle,
-    autoTitle: sharedAutoTitle,
+    autoTitle: sharedAutoTitle, branchConversation, pendingBranchAction, clearPendingBranchAction,
   };
   // Banners about the panel itself, shown in the conversation on screen.
   const feedback = [

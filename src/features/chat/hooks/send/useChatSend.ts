@@ -6,7 +6,7 @@ import { chatRetrySnapshot } from "../../lib/send/chatRetrySnapshot";
 import type { ChatHistoryMessage, ChatWorkspaceClearDetail } from "@/shared/api/types/conversations";
 import { retryTools } from "../../lib/send/chatRetryTools";
 import { appliedProfile, requestProfileFromApplication } from "@/shared/config/profiles/profileEditor";
-import type { FailedRequest, QueuedChatMessage, ToolBatch } from "../../lib/send/chatSendTypes";
+import { canContinueChatResponse, type FailedRequest, type QueuedChatMessage, type ToolBatch } from "../../lib/send/chatSendTypes";
 import { combineResponseMetrics, type ResponseMetrics } from "@/shared/lib/metrics";
 import { createStreamDeltaHandler, resolveDetectedToolCall, sameDocuments, sameImages } from "../../lib/send/chatSendHelpers";
 import { registerSessionActivityCancel, setSessionActivity, trackSessionActivityRelease } from "@/shared/state/sessionActivity";
@@ -793,7 +793,7 @@ export function useChatSend({
   const regenerate = () => executeSend({ regenerate: true });
   const continueResponse = () => {
     const last = msgs.at(-1);
-    if (last?.role !== "assistant" || last.finishReason !== "length") return Promise.resolve();
+    if (!canContinueChatResponse(last)) return Promise.resolve();
     return executeSend({ textOverride: translate(locale, "chat.continuePrompt") });
   };
 

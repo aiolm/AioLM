@@ -96,6 +96,7 @@ export default function ThreadRow({ thread, locale, fallbackTitle, selected, act
             {thread.pinned && !thread.archived && <svg className="chat-side-pin" width="11" height="11" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M12.5 2.5 17.5 7.5l-2.6.9-3.3 3.3.5 3.8-1.6 1.6-3.2-3.2-3.9 3.9-.9-.9 3.9-3.9-3.2-3.2L4.8 8.2l3.8.5 3.3-3.3z" /></svg>}
             {isNaming && <span className="chat-thread-live-dot is-naming-dot is-pulsing" aria-hidden="true" />}
             <span className={`chat-side-title${isNaming ? " is-naming" : ""}`}>{chatTitlePreview(title)}</span>
+            {thread.branchOf && <span className="chat-side-branch">{copy.branched}</span>}
             {!projectName && (liveState
               ? <span className={`chat-side-live${liveState === "approval" || liveState === "paused" ? " is-approval" : ""}`}>
                   <span className="chat-thread-live-dot" aria-hidden="true" />

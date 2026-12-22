@@ -54,6 +54,8 @@ interface ChatSidebarCopy {
   expand: string;
   renameLabel: string;
   emptyInProject: string;
+  branchFromHere: string;
+  branched: string;
 }
 
 /** Copy for the chat sidebar: projects, conversations and their menus. */
@@ -112,6 +114,8 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     expand: 'Show sidebar',
     renameLabel: 'New name',
     emptyInProject: 'What should we do in {name}?',
+    branchFromHere: 'Branch from here',
+    branched: 'Branched',
   },
   ko: {
     newChat: '새 채팅',
@@ -167,6 +171,8 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     expand: '사이드바 보이기',
     renameLabel: '새 이름',
     emptyInProject: '{name}에서 무엇을 할까요?',
+    branchFromHere: '여기서 분기',
+    branched: '분기됨',
   },
   ja: {
     newChat: '新しいチャット',
@@ -222,6 +228,8 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     expand: 'サイドバーを表示',
     renameLabel: '新しい名前',
     emptyInProject: '{name} で何をしますか?',
+    branchFromHere: 'ここから分岐',
+    branched: '分岐済み',
   },
   zh: {
     newChat: '新聊天',
@@ -277,6 +285,8 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     expand: '显示侧边栏',
     renameLabel: '新名称',
     emptyInProject: '要在 {name} 中做什么？',
+    branchFromHere: '从这里分支',
+    branched: '已分支',
   },
 };
 
