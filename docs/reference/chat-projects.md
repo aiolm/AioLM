@@ -58,8 +58,14 @@ engine serves it.
 
 When a reply writes or edits files with `aiolm_write_file` or
 `aiolm_edit_file`, AioLM keeps a copy of each file as it was before the
-reply's first change to it. **Undo file changes** under such a reply shows the
-files and what undo would do to each, then asks once more in a native dialog:
+reply's first change to it. The **File changes** card shows the number of
+changed files and, when available, added and removed line counts. Open a file
+row to compare **before ↔ current** in unified or side-by-side view. The
+comparison is available only while the file still matches the reply's turn-end
+state; later edits, binary files, and files larger than 16 MiB show their state
+instead. This uses AioLM's own file-tool records, whichever inference engine
+serves the conversation. **Undo file changes** in the same card shows what undo
+would do to each file, then asks once more in a native dialog:
 
 - A file the reply changed goes back to how it was before the reply.
 - A file the reply created is removed.

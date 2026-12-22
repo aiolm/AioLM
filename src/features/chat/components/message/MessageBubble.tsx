@@ -14,6 +14,7 @@ import ChatMarkdown from "./ChatMarkdown";
 import ChatToolActivityList from "../tools/ChatToolActivityList";
 import ReasoningBlock from "./ReasoningBlock";
 import ResponseMetrics from "./ResponseMetrics";
+import ChatFileChangesCard from "./ChatFileChangesCard";
 import { chatReplyStateCopy } from "../../copy/chatRetryCopy";
 import { formatMessageTime } from "../../lib/message/messageTime";
 import { chatUndoCopy } from "../../copy/chatUndoCopy";
@@ -37,6 +38,8 @@ interface MessageBubbleProps {
   onRegenerate?: () => void;
   onContinue?: () => void;
   regenerateDisabled?: boolean;
+  /** The native conversation that owns this reply's file records. */
+  threadId?: string;
   /** Undo the file changes of this reply and every later one; stable across renders. */
   onUndoFileChanges?: (index: number) => void;
   undoDisabled?: boolean;
@@ -55,7 +58,7 @@ interface MessageBubbleProps {
 export function MessageBubble({
   message, index, isLast, stream, phase, inProgress = false, copied, expandReasoning = false, locale, onCopy,
   onEditMessage, editDisabled = false, onRegenerate, onContinue, regenerateDisabled = false,
-  onUndoFileChanges, undoDisabled = false,
+  threadId, onUndoFileChanges, undoDisabled = false,
 }: MessageBubbleProps) {
   const text = (key: ChatTextKey) => translate(locale, `chat.${key}`);
   const isUser = message.role === "user";
@@ -69,6 +72,7 @@ export function MessageBubble({
   const ongoing = inProgress || activeReply;
   const showLastActions = !isUser && isLast && !stream && phase === 'idle' && !ongoing
     && !message.interrupted && !message.failed && !message.toolRound && message.finishReason !== 'tool_calls';
+  const fallbackUndo = !threadId && !!message.fileChanges && !message.fileChanges.undone && !!onUndoFileChanges && !stream && !ongoing;
   return (
     <div className={`chat-message-row ${!stream && !ongoing ? "chat-message-completed " : ""}flex ${isUser ? "justify-end" : "justify-start"}`}>
       <div className={`chat-message ${isUser ? "chat-message-user" : "chat-message-assistant"}`}>
@@ -110,6 +114,16 @@ export function MessageBubble({
           </span>
           {timeLabel}
         </div>}
+        {message.role === "assistant" && message.fileChanges && !message.fileChanges.undone && threadId && onUndoFileChanges && !stream && !ongoing && (
+          <ChatFileChangesCard
+            threadId={threadId}
+            turnId={message.fileChanges.turnId}
+            locale={locale}
+            autoLoad={isLast}
+            onUndo={() => onUndoFileChanges?.(index)}
+            undoDisabled={undoDisabled}
+          />
+        )}
         {isUser && (message.content || onEditMessage || timeLabel) && (
           <div className="chat-message-user-actions">
             {timeLabel}
@@ -141,7 +155,7 @@ export function MessageBubble({
         )}
         {/* One closing row for the answer: measurements along the left, actions
             at the right edge. */}
-        {message.role === "assistant" && (message.metrics || message.content || message.fileChanges || (showLastActions && (onRegenerate || (message.finishReason === 'length' && onContinue)))) && <div className="chat-message-footer">
+        {message.role === "assistant" && (message.metrics || message.content || message.fileChanges?.undone || fallbackUndo || (showLastActions && (onRegenerate || (message.finishReason === 'length' && onContinue)))) && <div className="chat-message-footer">
           {message.metrics && <ResponseMetrics
             metrics={message.metrics}
             locale={locale}
@@ -149,8 +163,8 @@ export function MessageBubble({
           />}
           <div className="chat-message-actions">
             {message.fileChanges?.undone && <span className="chat-message-undone">{chatUndoCopy[locale].undone}</span>}
-            {message.fileChanges && !message.fileChanges.undone && onUndoFileChanges && !stream && !ongoing && (
-              <button type="button" onClick={() => onUndoFileChanges(index)} disabled={undoDisabled} className="app-button app-button--ghost app-button--sm" data-icon="reset">
+            {fallbackUndo && (
+              <button type="button" onClick={() => onUndoFileChanges?.(index)} disabled={undoDisabled} className="app-button app-button--ghost app-button--sm" data-icon="reset">
                 {chatUndoCopy[locale].action}
               </button>
             )}

@@ -273,6 +273,7 @@ export default function ChatConversationPane({ thread, visible, project, shared,
       {sessionLoadNotice && <p className="chat-session-status text-xs ui-color-muted" role="status">{t('ui.taskCancelled')}</p>}
       <ChatFileBaseContext.Provider value={toolWorkspace.info?.path}>
       <ChatMessageLog
+        threadId={thread.id}
         scrollRef={scrollRef}
         onScrollAtBottomChange={onScrollAtBottomChange}
         showScrollToBottom={showScrollToBottom}

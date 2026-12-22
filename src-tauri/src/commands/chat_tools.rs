@@ -286,6 +286,17 @@ pub(crate) async fn chat_undo_preview(
     blocking_task(move || undo.preview(&thread_id, &turn_id)).await
 }
 
+/// The files a reply changed, with before/current text when it is still
+/// possible to show the turn-end comparison.
+#[tauri::command]
+pub(crate) async fn chat_file_changes(
+    thread_id: String,
+    turn_id: String,
+) -> Result<Vec<checkpoints::FileChange>, AppError> {
+    let undo = checkpoints::store()?;
+    blocking_task(move || undo.file_changes(&thread_id, &turn_id)).await
+}
+
 /// Undo the file changes of a reply and every later one, after a native
 /// prompt that names the files. A file changed since the chat wrote it is
 /// replaced only with `overwrite_changed`.

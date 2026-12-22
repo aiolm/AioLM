@@ -102,7 +102,7 @@ export const chatToolCall = (threadId: string, name: string, argumentsValue: Rec
   invoke<ChatToolOutcome>("chat_tool_call", { threadId, name, arguments: argumentsValue, callId, confirmed, keep, turnId: turnId ?? null });
 
 /** Where a file stands compared with what the chat wrote to it. */
-export type ChatUndoFileState = "ready" | "changed" | "current" | "unsaved";
+export type ChatUndoFileState = "ready" | "changed" | "current" | "unsaved" | "unavailable";
 
 /** One file undoing a reply would touch. */
 export interface ChatUndoFile {
@@ -110,6 +110,18 @@ export interface ChatUndoFile {
   /** The reply created the file, so undo removes it. */
   created: boolean;
   state: ChatUndoFileState;
+}
+
+export interface ChatFileComparison {
+  /** Null when the reply created the file. */
+  before: string | null;
+  /** The file as it stood when the reply finished. */
+  current: string;
+}
+
+/** One file a reply changed, with an optional turn-end text comparison. */
+export interface ChatFileChange extends ChatUndoFile {
+  comparison: ChatFileComparison | null;
 }
 
 export interface ChatUndoReport {
@@ -121,6 +133,10 @@ export interface ChatUndoReport {
 
 /** The files undoing a reply (and every later one) would put back. */
 export const chatUndoPreview = (threadId: string, turnId: string) => invoke<ChatUndoFile[]>("chat_undo_preview", { threadId, turnId });
+/** The files a reply changed, with optional turn-end comparisons. */
+export const chatFileChanges = (threadId: string, turnId: string) =>
+  invoke<ChatFileChange[]>("chat_file_changes", { threadId, turnId });
+
 /** Undoes the file changes of a reply and every later one after a native prompt; rejects as `denied` when declined. */
 export const chatUndo = (threadId: string, turnId: string, overwriteChanged: boolean) =>
   invoke<ChatUndoReport>("chat_undo", { threadId, turnId, overwriteChanged });

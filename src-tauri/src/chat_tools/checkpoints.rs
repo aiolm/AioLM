@@ -71,6 +71,8 @@ pub(crate) enum FileState {
     Current,
     /// Too large to have been kept, so it cannot be put back.
     Unsaved,
+    /// The current state could not be read; comparison is unavailable.
+    Unavailable,
 }
 
 /// One file an undo would touch.
@@ -81,6 +83,27 @@ pub(crate) struct UndoFile {
     /// The reply created the file, so undo removes it.
     pub(crate) created: bool,
     pub(crate) state: FileState,
+}
+
+/// Text on both sides of a file change, captured only while the current
+/// file still matches what the reply wrote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FileComparison {
+    /// `None` means the reply created the file.
+    pub(crate) before: Option<String>,
+    /// The file as it stands at the reply's turn boundary.
+    pub(crate) current: String,
+}
+
+/// One file a reply changed, with an optional content comparison.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FileChange {
+    pub(crate) path: String,
+    pub(crate) created: bool,
+    pub(crate) state: FileState,
+    pub(crate) comparison: Option<FileComparison>,
 }
 
 /// What undoing a reply did.
@@ -100,7 +123,14 @@ struct Planned {
     path: PathBuf,
     before: Option<String>,
     unsaved: bool,
+    after: String,
     state: FileState,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PlanMode {
+    Undo,
+    Changes,
 }
 
 pub(crate) struct Checkpoints {
@@ -131,6 +161,22 @@ fn hash_file(path: &Path) -> Result<Option<String>, AppError> {
         hasher.update(&buffer[..read]);
     }
     Ok(Some(format!("{:x}", hasher.finalize())))
+}
+
+/// Read a text file without allowing a large or binary file to flood IPC.
+fn read_text(path: &Path) -> Option<String> {
+    let file = fs::File::open(path).ok()?;
+    if file.metadata().ok()?.len() > MAX_SAVED_BYTES {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_SAVED_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > MAX_SAVED_BYTES || bytes.contains(&0) {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
 }
 
 fn checked(thread: &str, turn: &str) -> Result<(), AppError> {
@@ -279,28 +325,65 @@ impl Checkpoints {
 
     /// Every file changed from reply `turn` on, with where it stands now.
     fn plan(&self, thread: &str, turn: &str) -> Result<(Index, usize, Vec<Planned>), AppError> {
+        self.plan_impl(thread, turn, PlanMode::Undo)
+    }
+
+    /// Files changed by this reply alone, with unreadable files isolated.
+    fn plan_changes(
+        &self,
+        thread: &str,
+        turn: &str,
+    ) -> Result<(Index, usize, Vec<Planned>), AppError> {
+        self.plan_impl(thread, turn, PlanMode::Changes)
+    }
+
+    fn plan_impl(
+        &self,
+        thread: &str,
+        turn: &str,
+        mode: PlanMode,
+    ) -> Result<(Index, usize, Vec<Planned>), AppError> {
         checked(thread, turn)?;
         let index = self.load(thread);
-        let position = index
-            .turns
-            .iter()
-            .position(|known| known.id == turn)
-            .ok_or_else(|| AppError::not_found("there is nothing to undo for this reply"))?;
+        let Some(position) = index.turns.iter().position(|known| known.id == turn) else {
+            if mode == PlanMode::Changes {
+                return Ok((index, 0, Vec::new()));
+            }
+            return Err(AppError::not_found(
+                "there is nothing to undo for this reply",
+            ));
+        };
+        let single_turn = mode == PlanMode::Changes;
         let mut files: BTreeMap<PathBuf, (Option<String>, bool, String)> = BTreeMap::new();
-        for entry in index.turns[position..]
-            .iter()
-            .flat_map(|known| &known.files)
-        {
-            // A change that never happened has nothing to undo.
-            let Some(after) = &entry.after else { continue };
-            files
-                .entry(entry.path.clone())
-                .and_modify(|planned| planned.2 = after.clone())
-                .or_insert_with(|| (entry.before.clone(), entry.unsaved, after.clone()));
+        for (offset, known) in index.turns[position..].iter().enumerate() {
+            if single_turn && offset > 0 {
+                break;
+            }
+            for entry in &known.files {
+                // A change that never happened has nothing to undo.
+                let Some(after) = &entry.after else { continue };
+                files
+                    .entry(entry.path.clone())
+                    .and_modify(|planned| planned.2 = after.clone())
+                    .or_insert_with(|| (entry.before.clone(), entry.unsaved, after.clone()));
+            }
         }
         let mut planned = Vec::with_capacity(files.len());
         for (path, (before, unsaved, after)) in files {
-            let now = hash_file(&path)?;
+            let now = match hash_file(&path) {
+                Ok(now) => now,
+                Err(_) if mode == PlanMode::Changes => {
+                    planned.push(Planned {
+                        path,
+                        before,
+                        unsaved,
+                        after,
+                        state: FileState::Unavailable,
+                    });
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
             let state = if unsaved {
                 FileState::Unsaved
             } else if now == before {
@@ -314,10 +397,11 @@ impl Checkpoints {
                 path,
                 before,
                 unsaved,
+                after,
                 state,
             });
         }
-        if planned.is_empty() {
+        if planned.is_empty() && mode == PlanMode::Undo {
             return Err(AppError::not_found(
                 "there is nothing to undo for this reply",
             ));
@@ -339,6 +423,49 @@ impl Checkpoints {
             .collect())
     }
 
+    /// Text comparisons for the files a reply changed. A later edit or an
+    /// unavailable text copy leaves the comparison empty; undo still works.
+    pub(crate) fn file_changes(
+        &self,
+        thread: &str,
+        turn: &str,
+    ) -> Result<Vec<FileChange>, AppError> {
+        let _guard = self.guard();
+        let (_, _, planned) = self.plan_changes(thread, turn)?;
+        Ok(planned
+            .iter()
+            .map(|file| {
+                let mut state = file.state;
+                let comparison = if state == FileState::Ready && !file.unsaved {
+                    let before = match &file.before {
+                        Some(hash) => {
+                            read_text(&self.folder(thread).join(BLOBS).join(hash)).map(Some)
+                        }
+                        None => Some(None),
+                    };
+                    before.and_then(|before| {
+                        read_text(&file.path).and_then(|current| {
+                            if hash_bytes(current.as_bytes()).as_str() != file.after.as_str() {
+                                state = FileState::Changed;
+                                None
+                            } else {
+                                Some(FileComparison { before, current })
+                            }
+                        })
+                    })
+                } else {
+                    None
+                };
+                FileChange {
+                    path: super::paths::display(&file.path),
+                    created: file.before.is_none() && !file.unsaved,
+                    state,
+                    comparison,
+                }
+            })
+            .collect())
+    }
+
     /// Put back every file changed from reply `turn` on. A file changed
     /// since is replaced only with `overwrite_changed`. Afterwards those
     /// replies can no longer be undone: their changes are gone, or the user
@@ -356,7 +483,7 @@ impl Checkpoints {
             let shown = super::paths::display(&file.path);
             match file.state {
                 FileState::Current => continue,
-                FileState::Unsaved => {
+                FileState::Unsaved | FileState::Unavailable => {
                     report.kept.push(shown);
                     continue;
                 }
@@ -418,7 +545,7 @@ pub(crate) fn confirm_text(files: &[UndoFile], overwrite_changed: bool) -> Strin
         .filter(|file| match file.state {
             FileState::Ready => true,
             FileState::Changed => overwrite_changed,
-            FileState::Current | FileState::Unsaved => false,
+            FileState::Current | FileState::Unsaved | FileState::Unavailable => false,
         })
         .collect();
     let mut text =
@@ -629,6 +756,101 @@ mod tests {
         }
         fixture.store.forget("..");
         assert!(fixture.work.exists());
+    }
+
+    #[test]
+    fn file_changes_compare_only_the_turn_end_state() {
+        let fixture = Fixture::new();
+        fs::write(fixture.work.join("a.txt"), "one\ntwo\n").unwrap();
+        fixture.write("r1", "a.txt", "one\nchanged\n");
+        let changes = fixture.store.file_changes("t", "r1").unwrap();
+        assert_eq!(changes.len(), 1);
+        let comparison = changes[0].comparison.as_ref().unwrap();
+        assert_eq!(comparison.before.as_deref(), Some("one\ntwo\n"));
+        assert_eq!(comparison.current.as_str(), "one\nchanged\n");
+
+        fs::write(fixture.work.join("a.txt"), "later edit").unwrap();
+        let changes = fixture.store.file_changes("t", "r1").unwrap();
+        assert_eq!(changes[0].state, FileState::Changed);
+        assert!(changes[0].comparison.is_none());
+    }
+
+    #[test]
+    fn file_changes_uses_only_the_selected_reply() {
+        let fixture = Fixture::new();
+        fs::write(fixture.work.join("a.txt"), "a0").unwrap();
+        fixture.write("r1", "a.txt", "a1");
+        fixture.write("r2", "b.txt", "b1");
+        let changes = fixture.store.file_changes("t", "r1").unwrap();
+        assert_eq!(changes.len(), 1);
+        assert!(changes[0].path.ends_with("a.txt"));
+        assert!(changes[0].comparison.is_some());
+
+        fixture.write("r2", "a.txt", "a2");
+        let changes = fixture.store.file_changes("t", "r1").unwrap();
+        assert_eq!(changes[0].state, FileState::Changed);
+        assert!(changes[0].comparison.is_none());
+    }
+
+    #[test]
+    fn file_changes_returns_empty_when_there_is_nothing_to_compare() {
+        let fixture = Fixture::new();
+        assert!(fixture.store.file_changes("t", "r2").unwrap().is_empty());
+        let path = fixture.work.join("a.txt");
+        fs::write(&path, "before").unwrap();
+        fixture.store.before_change("t", "r1", &path).unwrap();
+        assert!(fixture.store.file_changes("t", "r1").unwrap().is_empty());
+    }
+
+    #[test]
+    fn file_changes_isolates_a_file_that_cannot_be_hashed() {
+        let fixture = Fixture::new();
+        let path = fixture.work.join("directory");
+        fs::create_dir(&path).unwrap();
+        let mut index = fixture.store.load("t");
+        index.turns.push(Turn {
+            id: "r1".to_owned(),
+            files: vec![Entry {
+                path: path.clone(),
+                before: Some(hash_bytes(b"before")),
+                unsaved: false,
+                after: Some(hash_bytes(b"after")),
+            }],
+        });
+        fixture.store.save("t", &index).unwrap();
+        let changes = fixture.store.file_changes("t", "r1").unwrap();
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].state, FileState::Unavailable);
+        assert!(changes[0].comparison.is_none());
+    }
+
+    #[test]
+    fn file_changes_mark_created_and_unsaved_files_without_inventing_text() {
+        let fixture = Fixture::new();
+        fixture.write("r1", "new.txt", "new");
+        let changes = fixture.store.file_changes("t", "r1").unwrap();
+        assert!(changes[0].created);
+        assert_eq!(changes[0].comparison.as_ref().unwrap().before, None);
+
+        let large = fixture.work.join("large.txt");
+        fs::File::create(&large)
+            .unwrap()
+            .set_len(MAX_SAVED_BYTES + 1)
+            .unwrap();
+        fixture.write("r2", "large.txt", "small");
+        let changes = fixture.store.file_changes("t", "r2").unwrap();
+        assert_eq!(changes[0].state, FileState::Unsaved);
+        assert!(changes[0].comparison.is_none());
+    }
+
+    #[test]
+    fn file_changes_do_not_present_binary_content_as_text() {
+        let fixture = Fixture::new();
+        fs::write(fixture.work.join("binary.dat"), b"a\0b").unwrap();
+        fixture.write("r1", "binary.dat", "text");
+        let changes = fixture.store.file_changes("t", "r1").unwrap();
+        assert_eq!(changes[0].state, FileState::Ready);
+        assert!(changes[0].comparison.is_none());
     }
 
     #[test]

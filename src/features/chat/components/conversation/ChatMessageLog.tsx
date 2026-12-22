@@ -79,6 +79,8 @@ export interface ChatMessageLogProps {
   showScrollToBottom?: boolean;
   onScrollToBottom?: () => void;
   locale: Locale;
+  /** Native conversation id used to read this reply's file records. */
+  threadId?: string;
   ct: (key: ChatTextKey) => string;
   runtime: ChatMessageLogRuntime;
   messages: ChatMessageLogMessages;
@@ -106,6 +108,7 @@ function ChatMessageLog({
   showScrollToBottom = false,
   onScrollToBottom,
   locale,
+  threadId,
   ct,
   runtime,
   messages,
@@ -234,7 +237,7 @@ function ChatMessageLog({
               onEditMessage, editDisabled,
               onRegenerate: isLast ? onRegenerate : undefined,
               onContinue: isLast ? onContinue : undefined,
-              regenerateDisabled, onUndoFileChanges, undoDisabled,
+              regenerateDisabled, onUndoFileChanges, undoDisabled, threadId,
             };
             const bubble = isLast && message.role === "assistant" && streamingDraftStore
               ? <StreamingMessageBubble {...bubbleProps} store={streamingDraftStore} onDraftRendered={onDraftRendered} />

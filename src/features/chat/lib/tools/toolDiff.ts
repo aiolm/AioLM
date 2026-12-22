@@ -4,16 +4,23 @@ export interface DiffLine {
 }
 
 /** Beyond this many line pairs the table would cost more than the preview is worth. */
-const DIFF_CELL_LIMIT = 250_000;
+export const DIFF_CELL_LIMIT = 250_000;
 
 /**
  * A line diff for the edit approval card: the longest common subsequence of
  * the two texts' lines. Very large inputs show every old line removed and
  * every new line added instead.
  */
-export function diffLines(before: string, after: string): DiffLine[] {
-  const left = before.split(/\r?\n/);
-  const right = after.split(/\r?\n/);
+function diffLinesInput(text: string, trimFinalEmpty: boolean): string[] {
+  if (trimFinalEmpty && text.length === 0) return [];
+  const lines = text.split(/\r?\n/);
+  if (trimFinalEmpty && text.endsWith("\n") && lines[lines.length - 1] === "") lines.pop();
+  return lines;
+}
+
+function diffLinesImpl(before: string, after: string, trimFinalEmpty: boolean): DiffLine[] {
+  const left = diffLinesInput(before, trimFinalEmpty);
+  const right = diffLinesInput(after, trimFinalEmpty);
   if (left.length * right.length > DIFF_CELL_LIMIT) {
     return [...left.map((text) => ({ kind: "removed" as const, text })), ...right.map((text) => ({ kind: "added" as const, text }))];
   }
@@ -45,4 +52,14 @@ export function diffLines(before: string, after: string): DiffLine[] {
   while (i < left.length) lines.push({ kind: "removed", text: left[i++]! });
   while (j < right.length) lines.push({ kind: "added", text: right[j++]! });
   return lines;
+}
+
+/** The original edit-preview behavior, including its empty-line semantics. */
+export function diffLines(before: string, after: string): DiffLine[] {
+  return diffLinesImpl(before, after, false);
+}
+
+/** File diffs treat a final line break as a terminator, not an extra line. */
+export function diffFileLines(before: string, after: string): DiffLine[] {
+  return diffLinesImpl(before, after, true);
 }
