@@ -176,6 +176,19 @@ the model. A failed automatic request passes silently and keeps the current
 title; a failed **Regenerate title** reports that the title could not be
 generated.
 
+## Exporting conversations
+
+A conversation's sidebar row menu and header menu offer **Save as Markdown…**
+and **Save as JSON…** in the desktop app. Both use a native save dialog and
+leave the conversation unchanged. JSON is UTF-8 without a byte-order mark and
+uses the `aiolm.conversation.v1` schema. It keeps message text, reasoning,
+tool activity, citations and available response metrics, while omitting inline
+image data, retry snapshots, local project/session identifiers and absolute
+local paths. Attachments are represented by metadata rather than embedded
+base64 data. Whichever inference engine produced the conversation, the export
+contains only values AioLM actually recorded; missing engine measurements are
+left out rather than invented.
+
 ## Archived and unread conversations
 
 **Archive**, in a conversation's sidebar row menu and header menu, moves it

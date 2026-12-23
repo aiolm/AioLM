@@ -7,6 +7,7 @@ import { classifyLifecycleError, isLifecycleCancellation, lifecycleErrorMessage,
 import { cancelSessionActivity, hasPendingSessionActivityRelease, waitSessionActivityRelease } from "./sessionActivity";
 import { normalizeAppConfig, normalizeConfigPatch } from "../config/storeConfig";
 import { withManualOverrides } from "../config/tuning/tuningDefaults";
+import { executionSettings } from "../config/executionSettings";
 import { migrateProfileLibrary } from "../config/profiles/profileMigration";
 import { trackInitialRead } from "../api/initialLayout";
 import { storedLocale } from "../i18n/i18nCatalog";
@@ -240,7 +241,12 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
     if (!current) throw new Error("Configuration is still loading.");
     // Polls pause while this load runs, so its status names the model it loads.
     const launchModel = current.active_model.trim();
-    setBusy(true); setActionError(null); setStatus(launchModel ? { state: "starting", model: launchModel } : { state: "starting" }); operationInFlight.current = true; statusGeneration.current += 1;
+    const launchExecution = executionSettings(current);
+    setBusy(true); setActionError(null); setStatus({
+      state: "starting",
+      ...(launchModel ? { model: launchModel } : {}),
+      execution: launchExecution,
+    }); operationInFlight.current = true; statusGeneration.current += 1;
     const generation = statusGeneration.current;
     const operationId = options?.operationId ?? crypto.randomUUID();
     const operation = (async () => {

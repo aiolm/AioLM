@@ -15,6 +15,7 @@ export interface ThreadRowActions {
   onToggleUnread: (thread: ChatThread) => void;
   onCopyMarkdown: (thread: ChatThread) => void;
   onExportMarkdown: (thread: ChatThread) => void;
+  onExportJson: (thread: ChatThread) => void;
   onDelete: (thread: ChatThread) => void;
 }
 
@@ -136,6 +137,7 @@ export default function ThreadRow({ thread, locale, fallbackTitle, selected, act
           { kind: "separator", id: "s1" },
           { id: "copy", label: copy.copyMarkdown, onSelect: () => actions.onCopyMarkdown(thread), disabled: empty },
           { id: "export", label: copy.exportMarkdown, onSelect: () => actions.onExportMarkdown(thread), disabled: empty },
+          { id: "export-json", label: copy.exportJson, onSelect: () => actions.onExportJson(thread), disabled: empty },
           { kind: "separator", id: "s2" },
           { id: "delete", label: copy.delete, danger: true, onSelect: () => actions.onDelete(thread) },
         ]} />

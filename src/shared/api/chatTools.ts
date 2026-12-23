@@ -86,6 +86,8 @@ export const chatWorkspaceInfo = (threadId: string) => invoke<ChatWorkspaceInfo 
 export const chatWorkspaceUse = (threadId: string, projectId: string) => invoke<ChatWorkspaceInfo>("chat_workspace_use", { threadId, projectId });
 /** Save Markdown through the native save dialog; `false` when cancelled. */
 export const chatExportMarkdown = (contents: string, title: string) => invoke<boolean>("chat_export_markdown", { contents, title });
+/** Save JSON through the native save dialog; `false` when cancelled. */
+export const chatExportJson = (contents: string, title: string) => invoke<boolean>("chat_export_json", { contents, title });
 /** Raising the mode asks natively first and rejects as `denied` when declined. */
 export const chatWorkspaceSetMode = (threadId: string, mode: ChatToolAccessMode) =>
   invoke<ChatWorkspaceInfo>("chat_workspace_set_mode", { threadId, mode });

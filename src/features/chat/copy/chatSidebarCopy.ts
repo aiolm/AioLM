@@ -40,6 +40,7 @@ interface ChatSidebarCopy {
   unread: string;
   copyMarkdown: string;
   exportMarkdown: string;
+  exportJson: string;
   delete: string;
   removeTitle: string;
   removeBody: string;
@@ -100,6 +101,7 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     unread: 'Unread',
     copyMarkdown: 'Copy as Markdown',
     exportMarkdown: 'Save as Markdown…',
+    exportJson: 'Save as JSON…',
     delete: 'Delete',
     removeTitle: 'Remove project?',
     removeBody: '{name} leaves the sidebar. The folder and its files stay as they are.',
@@ -157,6 +159,7 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     unread: '읽지 않음',
     copyMarkdown: '마크다운으로 복사',
     exportMarkdown: '마크다운 파일로 저장…',
+    exportJson: 'JSON 파일로 저장…',
     delete: '삭제',
     removeTitle: '프로젝트를 제거할까요?',
     removeBody: '{name}을(를) 사이드바에서 뺍니다. 폴더와 그 안의 파일은 그대로 남습니다.',
@@ -214,6 +217,7 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     unread: '未読',
     copyMarkdown: 'Markdown としてコピー',
     exportMarkdown: 'Markdown ファイルとして保存…',
+    exportJson: 'JSON ファイルとして保存…',
     delete: '削除',
     removeTitle: 'プロジェクトを削除しますか?',
     removeBody: '{name} をサイドバーから外します。フォルダーとその中のファイルはそのまま残ります。',
@@ -271,6 +275,7 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     unread: '未读',
     copyMarkdown: '复制为 Markdown',
     exportMarkdown: '保存为 Markdown 文件…',
+    exportJson: '保存为 JSON 文件…',
     delete: '删除',
     removeTitle: '移除项目？',
     removeBody: '{name} 将从侧边栏移除。文件夹及其中的文件保持不变。',

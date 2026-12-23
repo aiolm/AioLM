@@ -196,6 +196,104 @@ pub(crate) async fn chat_export_markdown(
     .await
 }
 
+const MAX_EXPORT_JSON_BYTES: usize = 64 * 1024 * 1024;
+
+fn is_windows_reserved_device(name: &str) -> bool {
+    let device = name
+        .split('.')
+        .next()
+        .unwrap_or(name)
+        .trim_end()
+        .to_ascii_lowercase();
+    if matches!(
+        device.as_str(),
+        "con"
+            | "prn"
+            | "aux"
+            | "nul"
+            | "com0"
+            | "com1"
+            | "com2"
+            | "com3"
+            | "com4"
+            | "com5"
+            | "com6"
+            | "com7"
+            | "com8"
+            | "com9"
+            | "lpt0"
+            | "lpt1"
+            | "lpt2"
+            | "lpt3"
+            | "lpt4"
+            | "lpt5"
+            | "lpt6"
+            | "lpt7"
+            | "lpt8"
+            | "lpt9"
+    ) {
+        return true;
+    }
+    false
+}
+
+fn json_file_name(title: &str) -> String {
+    let cleaned: String = title
+        .chars()
+        .map(|character| {
+            if character.is_control() || r#"<>:"/\|?*"#.contains(character) {
+                ' '
+            } else {
+                character
+            }
+        })
+        .collect();
+    let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut base = String::new();
+    for (character_count, character) in collapsed.chars().enumerate() {
+        if character_count == 120 || base.len() + character.len_utf8() > 250 {
+            break;
+        }
+        base.push(character);
+    }
+    let cleaned_base = base.trim().trim_matches('.').trim();
+    let base = if cleaned_base.is_empty() || is_windows_reserved_device(cleaned_base) {
+        "conversation".to_string()
+    } else {
+        cleaned_base.to_string()
+    };
+    format!("{base}.json")
+}
+
+fn validate_export_json(contents: &str) -> Result<(), AppError> {
+    if contents.len() > MAX_EXPORT_JSON_BYTES {
+        return Err(AppError::validation(
+            "conversation JSON export exceeds size limit",
+        ));
+    }
+    serde_json::from_str::<serde_json::Value>(contents)
+        .map(|_| ())
+        .map_err(|_| AppError::validation("conversation export must be valid JSON"))
+}
+
+/// Save a conversation as JSON through the native save dialog. Returns
+/// `false` when the user cancels; the destination is only chosen there.
+#[tauri::command]
+pub(crate) async fn chat_export_json(contents: String, title: String) -> Result<bool, AppError> {
+    validate_export_json(&contents)?;
+    let Some(path) = rfd::AsyncFileDialog::new()
+        .set_file_name(json_file_name(&title))
+        .add_filter("JSON", &["json"])
+        .save_file()
+        .await
+        .map(|handle| handle.path().to_path_buf())
+    else {
+        return Ok(false);
+    };
+    blocking_task(move || crate::config::atomic_write(&path, contents.as_bytes()).map(|()| true))
+        .await
+}
+
 /// The conversation's folder, or `None` for a conversation without one.
 #[tauri::command]
 pub(crate) async fn chat_workspace_info(
@@ -373,7 +471,7 @@ pub(crate) async fn chat_web_call(
 
 #[cfg(test)]
 mod tests {
-    use super::markdown_file_name;
+    use super::{json_file_name, markdown_file_name, validate_export_json};
 
     #[test]
     fn a_title_becomes_a_plain_markdown_file_name() {
@@ -381,5 +479,28 @@ mod tests {
         assert_eq!(markdown_file_name("  ...  "), "conversation.md");
         assert_eq!(markdown_file_name("..\\secret"), "secret.md");
         assert_eq!(markdown_file_name(&"가".repeat(200)).chars().count(), 123);
+    }
+
+    #[test]
+    fn json_titles_are_plain_bounded_file_names() {
+        assert_eq!(json_file_name("Fix: login/out?"), "Fix login out.json");
+        assert_eq!(json_file_name("  ...  "), "conversation.json");
+        assert_eq!(json_file_name("CON"), "conversation.json");
+        assert_eq!(json_file_name("con.txt"), "conversation.json");
+        assert_eq!(json_file_name("nul"), "conversation.json");
+        assert_eq!(json_file_name("nul.log"), "conversation.json");
+        assert_eq!(json_file_name("foo.con"), "foo.con.json");
+        assert_eq!(json_file_name("COM1"), "conversation.json");
+        assert_eq!(json_file_name("LPT9"), "conversation.json");
+        let long = json_file_name(&"가".repeat(200));
+        assert!(long.ends_with(".json"));
+        assert!(long.len() <= 255);
+        assert!(long.chars().count() <= 125);
+    }
+
+    #[test]
+    fn json_export_rejects_invalid_json() {
+        assert!(validate_export_json(r#"{"title":"ok"}"#).is_ok());
+        assert!(validate_export_json("{").is_err());
     }
 }

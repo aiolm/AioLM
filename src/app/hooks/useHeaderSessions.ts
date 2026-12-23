@@ -42,11 +42,38 @@ const TRAY_LABEL_LIMIT = 48;
 export const isLiveSessionState = (state: api.ServerState) => LIVE_STATES.includes(state);
 export const isErrorSessionState = (state: api.ServerState) => ERROR_STATES.includes(state);
 
+type ReportedRuntimeStatus = {
+  engine?: api.EngineInfo;
+  runtime?: api.SessionSummary["runtime"];
+  provider_runtime?: api.SessionSummary["provider_runtime"];
+};
+
+/** Prefer the live engine, then the runtime recorded for an accepted load. */
+function reportedRuntimeConfig(status: ReportedRuntimeStatus): Partial<api.AppConfig> {
+  if (status.engine) {
+    return { active_provider: status.engine.provider, active_runtime: status.engine.runtime_id };
+  }
+  if (status.provider_runtime) {
+    return {
+      active_provider: status.provider_runtime.provider as api.ProviderId,
+      active_runtime: status.provider_runtime.runtime_id,
+    };
+  }
+  if (status.runtime) {
+    return {
+      active_provider: "llama.cpp",
+      active_backend: status.runtime.backend,
+      active_build: status.runtime.build,
+    };
+  }
+  return {};
+}
+
 /**
  * Merge the default slot (owned by the app store, which also polls it) with the
  * shared summary poll and the saved session definitions. Summaries omit the
- * execution settings, so named sessions take their runtime from the saved
- * definition and the engine the summary reports.
+ * execution settings, so named sessions take their runtime from the reported
+ * engine or accepted load, then their saved definition.
  */
 export function buildHeaderSessions(
   status: api.ServerStatus,
@@ -67,7 +94,7 @@ export function buildHeaderSessions(
       ? {
         ...cfg,
         ...status.execution,
-        ...(status.engine ? { active_provider: status.engine.provider, active_runtime: status.engine.runtime_id } : {}),
+        ...reportedRuntimeConfig(status),
       }
       : cfg,
   }];
@@ -88,7 +115,7 @@ export function buildHeaderSessions(
       runtimeConfig: {
         ...cfg,
         ...definition?.execution,
-        ...(summary.engine ? { active_provider: summary.engine.provider, active_runtime: summary.engine.runtime_id } : {}),
+        ...reportedRuntimeConfig(summary),
       },
       definition,
       summary,

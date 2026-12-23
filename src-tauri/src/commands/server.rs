@@ -984,11 +984,15 @@ fn server_status_response(state: &AppState) -> Result<serde_json::Value, AppErro
     }
     response.insert("active_requests".into(), server.active_requests.into());
     response.insert("idle_seconds".into(), server.idle_seconds().into());
-    if let Some(execution) = server.execution.as_ref().filter(|_| pending.is_none()) {
-        response.insert(
-            "execution".into(),
-            config::execution::snapshot(execution).into(),
-        );
+    // A pending launch carries the settings accepted for this load. The
+    // previous process's execution stays hidden until that load finishes.
+    let execution = if let Some(launch) = pending.as_ref() {
+        launch.config.as_deref().map(config::execution::snapshot)
+    } else {
+        server.execution.as_ref().map(config::execution::snapshot)
+    };
+    if let Some(execution) = execution {
+        response.insert("execution".into(), execution.into());
     }
     if pending.is_none() && !server.url.is_empty() {
         response.insert("url".into(), server.url.clone().into());
@@ -1215,6 +1219,8 @@ mod tests {
         let gate = state.launches.lock().await;
         let cfg = config::AppConfig {
             active_model: "models/queued.gguf".into(),
+            active_provider: "custom.auto-0123456789abcdef".into(),
+            active_runtime: "connection-0123456789abcdef".into(),
             ..Default::default()
         };
         let start = run_start_server(&state, cfg, Some(false), Some("queued-load".into()));
@@ -1225,6 +1231,14 @@ mod tests {
         assert_eq!(status["state"], "starting");
         assert_eq!(status["model"], "models/queued.gguf");
         assert_eq!(status["pending_operation_id"], "queued-load");
+        assert_eq!(
+            status["execution"]["active_provider"],
+            "custom.auto-0123456789abcdef"
+        );
+        assert_eq!(
+            status["execution"]["active_runtime"],
+            "connection-0123456789abcdef"
+        );
         assert!(
             status.get("error").is_none(),
             "the previous attempt's failure does not describe the queued load"
@@ -1378,7 +1392,7 @@ mod tests {
         assert_eq!(status["state"], "starting");
         assert_eq!(status["model"], "models/next.gguf");
         assert!(status.get("engine").is_none());
-        assert!(status.get("execution").is_none());
+        assert_eq!(status["execution"]["active_model"], "models/next.gguf");
         assert!(status.get("url").is_none());
         assert!(status.get("pid").is_none());
         assert!(status.get("error").is_none());

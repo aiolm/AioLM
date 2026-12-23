@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { chatExportMarkdown, type ChatProject } from "@/shared/api/chatTools";
+import { chatExportJson, chatExportMarkdown, type ChatProject } from "@/shared/api/chatTools";
 import type { ChatHistoryMessage, ChatThread } from "@/shared/api/types/conversations";
 import { isIpcErrorKind } from "@/shared/api/ipcError";
+import { errorMessage } from "@/shared/api/errors";
 import { openPath } from "@/shared/api/openTargets";
 import { isNativeRuntimeAvailable } from "@/shared/api/transport";
 import type { Locale } from "@/shared/i18n/i18nCatalog";
@@ -9,6 +10,7 @@ import { normalizeDisplayPath } from "@/shared/lib/displayPaths";
 import { chatInteractionCopy } from "../../copy/chatInteractionCopy";
 import { chatSidebarCopy } from "../../copy/chatSidebarCopy";
 import { formatConversationMarkdown } from "../../lib/history/chatMarkdownExport";
+import { formatConversationJson } from "../../lib/history/chatJsonExport";
 import { displayChatTitle } from "../../lib/history/chatThreadTitle";
 import type { ProjectActions } from "../../components/sidebar/ProjectGroup";
 import type { ThreadRowActions } from "../../components/sidebar/ThreadRow";
@@ -52,6 +54,11 @@ export function useChatSidebarActions({ locale, fallbackTitle, threads, liveMess
     locale,
   );
 
+  const jsonOf = (thread: ChatThread) => formatConversationJson(
+    thread,
+    liveMessages(thread.id) ?? thread.messages,
+  );
+
   const threadActions: ThreadRowActions = {
     onSelect,
     onDelete,
@@ -70,6 +77,18 @@ export function useChatSidebarActions({ locale, fallbackTitle, threads, liveMess
       if (!isNativeRuntimeAvailable()) return;
       void chatExportMarkdown(markdownOf(thread), displayChatTitle(thread.title, fallbackTitle))
         .then((saved) => { if (saved) notify(copy.exported); }, (caught: unknown) => fail(caught instanceof Error ? caught.message : String(caught)));
+    },
+    onExportJson: (thread) => {
+      if (!isNativeRuntimeAvailable()) return;
+      let contents: string;
+      try {
+        contents = jsonOf(thread);
+      } catch (caught) {
+        fail(errorMessage(caught));
+        return;
+      }
+      void chatExportJson(contents, displayChatTitle(thread.title, fallbackTitle))
+        .then((saved) => { if (saved) notify(copy.exported); }, (caught: unknown) => fail(errorMessage(caught)));
     },
   };
 

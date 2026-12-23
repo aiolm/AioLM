@@ -75,6 +75,32 @@ describe("header session focus", () => {
     expect(coder.runtimeConfig).toMatchObject({ ctx_size: 16384, active_provider: "llama.cpp", active_runtime: "vulkan-b1" });
     expect(sessions.find(session => session.id === "idle")).toMatchObject({ state: "stopped", model: "models/idle.gguf" });
   });
+
+  it("uses reported runtimes for native and external starting sessions", () => {
+    const saved = {
+      ...definition("native"),
+      execution: { active_provider: "llama.cpp", active_backend: "cpu", active_build: "old" },
+    } as api.SessionDefinition;
+    const external = {
+      ...definition("external"),
+      execution: { active_provider: "llama.cpp", active_backend: "cpu", active_build: "old" },
+    } as api.SessionDefinition;
+    const withSaved = { ...cfg!, sessions: [saved, external] };
+    const sessions = buildHeaderSessions({ state: "stopped" }, [
+      summary("native", "starting", "models/native.gguf", {
+        runtime: { backend: "cuda", build: "b9000" },
+      }),
+      summary("external", "starting", "models/external.gguf", {
+        provider_runtime: { provider: "custom.auto-0123456789abcdef", runtime_id: "connection-0123456789abcdef" },
+      }),
+    ], withSaved);
+    expect(sessions.find(session => session.id === "native")?.runtimeConfig).toMatchObject({
+      active_provider: "llama.cpp", active_backend: "cuda", active_build: "b9000",
+    });
+    expect(sessions.find(session => session.id === "external")?.runtimeConfig).toMatchObject({
+      active_provider: "custom.auto-0123456789abcdef", active_runtime: "connection-0123456789abcdef",
+    });
+  });
 });
 
 describe("header tray summary", () => {

@@ -60,6 +60,10 @@ Workspace colors retain the original Orchid Periwinkle palette: pale sky-to-lila
 
 The chat header aligns with the message canvas. The answering model and runtime sit below the title; the session picker and Conversation settings share one control row, which moves below the title in narrow conversations.
 
+A long text paste at the edge of the composer collapses the input to a bounded height;
+**Expand** restores the full draft for editing. Pasting in the middle of a sentence,
+IME composition and image pasting keep their existing behavior.
+
 The header follows one model session: the default session while it is loaded, otherwise another loaded session. Its status, model, runtime and Load/Unload controls all refer to that session, and **+N** counts the other loaded models. Click the model name to open the session switcher. It lists loaded and failed sessions. From it you can open a session's settings, retry or unload it, switch which session the header shows or unload all of them when multiple models are running, or choose **Load model** to load another model. Unloading is refused while a session is still answering requests from another application. The always-visible session selector in the chat header chooses the session that answers that conversation; choosing a worker does not change the default target. Retrieval and audio/video preprocessing are in **Conversation settings**. Attachments and selected tools/skills appear above the input, with attachment/tool/skill controls and Send/Stop below it.
 
 Loading a saved answering session can be cancelled directly from Chat or the Library. Cancellation is reported as **Cancelled**, not a failed request. Selected MCP tools show **Not loaded** or **Unavailable** until discovered; their loading/removal controls stay beside the selection, while detailed guidance stays in the MCP tools panel.

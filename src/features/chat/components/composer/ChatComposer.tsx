@@ -17,6 +17,7 @@ import type { PausedToolCheckpoint, PendingToolCall } from "../../hooks/send/use
 import type { ChatPhase, QueuedChatMessage } from "../../lib/send/chatSendTypes";
 import type { ChatBusySubmit } from "@/shared/config/preferences";
 import { chatQueueCopy } from '../../copy/chatQueueCopy';
+import { chatInteractionCopy } from '../../copy/chatInteractionCopy';
 import { chatToolCopy } from "../../copy/chatToolCopy";
 import { useImeEnterGuard } from '@/shared/hooks/useImeEnterGuard';
 import { chatMcpSelectionCopy, chatReplyStateCopy } from '../../copy/chatRetryCopy';
@@ -27,6 +28,7 @@ import ModelIcon from "@/shared/components/model/ModelIcon";
 import type { ChatSessionOption } from "../../hooks/conversation/useChatSession";
 import ChatComposerPalette, { type ComposerPaletteItem, type ComposerPaletteMode, type ComposerPaletteNotice } from "./ChatComposerPalette";
 import { detectComposerTrigger, parseSlashSubcommand, replaceTriggerToken } from "../../lib/composer/composerTriggers";
+import { shouldCollapsePaste } from "../../lib/composer/pastedBlocks";
 import { formatComposerPathTrigger, matchPathEntries, parseComposerPath } from "../../lib/composer/composerPaths";
 import { useComposerDirectoryListing } from "../../hooks/composer/useComposerDirectoryListing";
 import ChatToolApprovalCard from "../tools/ChatToolApprovalCard";
@@ -186,6 +188,7 @@ export default function ChatComposer({
   onQueue, onSteer, onSteerQueued, onRemoveQueued, onResumeQueue, sessionTarget,
 }: ChatComposerProps) {
   const queueCopy = chatQueueCopy[locale];
+  const interactionCopy = chatInteractionCopy[locale];
   const paletteCopy = chatComposerPaletteCopy[locale];
   const composerSurfaceRef = useRef<HTMLDivElement>(null);
   const internalTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -193,6 +196,7 @@ export default function ChatComposer({
   const pendingCaretRef = useRef<{ value: string; caret: number; focusedBefore: Element | null } | null>(null);
   const inputRef = useRef(input);
   inputRef.current = input;
+  const compositionRef = useRef(false);
   const paletteListboxId = useId();
   const [caretState, setCaretState] = useState<{ value: string; caret: number; hasSelection: boolean }>(() => ({
     value: input,
@@ -200,18 +204,23 @@ export default function ChatComposer({
     hasSelection: false,
   }));
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
+  const [pasteCollapsed, setPasteCollapsed] = useState(false);
   const [pickerMode, setPickerMode] = useState<PickerMode>(null);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const inlineMcpRequestedRef = useRef(false);
   const inlineSkillsRequestedRef = useRef(false);
+
+  useEffect(() => {
+    if (!input) setPasteCollapsed(false);
+  }, [input]);
 
   const controlsLocked = phase !== 'idle' || pendingToolCall !== null || toolCheckpoint !== null;
   const caretSynced = caretState.value === input;
   const effectiveCaret = caretSynced ? Math.min(caretState.caret, input.length) : input.length;
   const effectiveHasSelection = caretSynced ? caretState.hasSelection : false;
   const rawTrigger = useMemo(
-    () => (controlsLocked || pickerMode !== null ? null : detectComposerTrigger(input, effectiveCaret, effectiveHasSelection)),
-    [controlsLocked, pickerMode, input, effectiveCaret, effectiveHasSelection],
+    () =>     (controlsLocked || pickerMode !== null || pasteCollapsed ? null : detectComposerTrigger(input, effectiveCaret, effectiveHasSelection)),
+    [controlsLocked, pickerMode, pasteCollapsed, input, effectiveCaret, effectiveHasSelection],
   );
   const triggerKey = rawTrigger ? `${rawTrigger.kind}:${rawTrigger.start}` : null;
   const autocompleteOpen = rawTrigger !== null && triggerKey !== dismissedKey;
@@ -287,10 +296,11 @@ export default function ChatComposer({
       return;
     }
     element.style.height = 'auto';
+    const maxHeight = pasteCollapsed ? 76 : 160;
     if (element.scrollHeight > 0) {
-      element.style.height = `${Math.min(element.scrollHeight, 160)}px`;
+      element.style.height = `${Math.min(element.scrollHeight, maxHeight)}px`;
     }
-  }, [input, resolvedTextareaRef]);
+  }, [input, pasteCollapsed, resolvedTextareaRef]);
 
   useLayoutEffect(() => {
     const pending = pendingCaretRef.current;
@@ -957,7 +967,7 @@ export default function ChatComposer({
   const isSlashActive = pickerMode === null && activeMode === "slash" && activePalette !== null;
   const activeSlashItem = isSlashActive && effectiveHighlightIndex >= 0 ? paletteItems[effectiveHighlightIndex] : undefined;
   const canRunActiveSlash = Boolean(activeSlashItem && !activeSlashItem.disabled);
-  const hasUnescapedSlashDraft = pickerMode === null && !controlsLocked && dismissedKey === null
+  const hasUnescapedSlashDraft = pickerMode === null && !controlsLocked && !pasteCollapsed && dismissedKey === null
     && detectComposerTrigger(input, input.length, false)?.kind === "slash";
 
   const hasQueued = queue.length > 0 || steering !== null;
@@ -988,25 +998,37 @@ export default function ChatComposer({
   </button>;
 
   const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
-    if (controlsLocked || !onPasteImages || !event.clipboardData) return;
+    if (controlsLocked || !event.clipboardData) return;
+    const clipboard = event.clipboardData;
     const files: File[] = [];
-    if (event.clipboardData.items) {
-      for (const item of Array.from(event.clipboardData.items)) {
+    if (clipboard.items) {
+      for (const item of Array.from(clipboard.items)) {
         if (item.kind === 'file' && item.type.startsWith('image/')) {
           const file = item.getAsFile();
           if (file) files.push(file);
         }
       }
     }
-    if (files.length === 0 && event.clipboardData.files) {
-      for (const file of Array.from(event.clipboardData.files)) {
+    if (files.length === 0 && clipboard.files) {
+      for (const file of Array.from(clipboard.files)) {
         if (file.type.startsWith('image/')) files.push(file);
       }
     }
-    if (files.length > 0) {
+    if (files.length > 0 && onPasteImages) {
       event.preventDefault();
       onPasteImages(files);
+      return;
     }
+    if (compositionRef.current || (event.nativeEvent as unknown as InputEvent).isComposing || pickerMode !== null) return;
+    const textarea = event.currentTarget;
+    const value = textarea.value;
+    const selectionStart = textarea.selectionStart ?? value.length;
+    const selectionEnd = textarea.selectionEnd ?? selectionStart;
+    setPasteCollapsed(shouldCollapsePaste(
+      clipboard.getData('text/plain'),
+      value.slice(0, selectionStart),
+      value.slice(selectionEnd),
+    ));
   };
 
   const activeDescendantId = activePalette && effectiveHighlightIndex >= 0 && paletteItems[effectiveHighlightIndex]
@@ -1149,6 +1171,12 @@ export default function ChatComposer({
           onSelect={(event) => syncCaret(event.currentTarget)}
           onClick={(event) => syncCaret(event.currentTarget)}
           onPaste={handlePaste}
+          onKeyDownCapture={(event) => {
+            compositionRef.current = event.nativeEvent.isComposing || event.keyCode === 229;
+          }}
+          onCompositionStartCapture={() => { compositionRef.current = true; }}
+          onCompositionEndCapture={() => { compositionRef.current = false; }}
+          onBlurCapture={() => { compositionRef.current = false; }}
           {...restImeHandlers}
           onKeyUp={(event) => {
             imeOnKeyUp(event);
@@ -1161,8 +1189,17 @@ export default function ChatComposer({
           aria-controls={activePalette ? paletteListboxId : undefined}
           aria-activedescendant={activeDescendantId}
           placeholder={composerPlaceholder}
-          className="app-textarea min-w-0 flex-1"
+          className={`app-textarea min-w-0 flex-1${pasteCollapsed ? ' is-paste-collapsed' : ''}`}
         />
+        {pasteCollapsed && <button type="button" className="app-button app-button--secondary app-button--sm chat-paste-expand"
+          onClick={() => {
+            setPasteCollapsed(false);
+            const textarea = resolvedTextareaRef.current;
+            if (!textarea) return;
+            textarea.focus();
+            const caret = textarea.value.length;
+            textarea.setSelectionRange(caret, caret);
+          }}>{interactionCopy.expandCode}</button>}
         <div className="chat-composer-toolbar">
           <div className="chat-composer-tools">
             {addMenu ? addMenu({ label: ct("attachFile"), disabled: attachBlocked, onAttach: () => void onAddAttachment() }) : (

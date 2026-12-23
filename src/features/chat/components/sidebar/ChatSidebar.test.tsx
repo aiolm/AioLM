@@ -24,7 +24,7 @@ function renderSidebar(threads: ChatThread[], projects: ChatProject[] | null = [
     onNewChat: vi.fn(), onOpenFolder: vi.fn(), onCopyPath: vi.fn(), onRename: vi.fn(), onSetDefaultMode: vi.fn(), onSetInstructions: vi.fn(), onRemove: vi.fn(),
   };
   const threadActions: ThreadRowActions = {
-    onSelect: vi.fn(), onRename: vi.fn(), onTogglePin: vi.fn(), onToggleArchive: vi.fn(), onToggleUnread: vi.fn(), onCopyMarkdown: vi.fn(), onExportMarkdown: vi.fn(), onDelete: vi.fn(),
+    onSelect: vi.fn(), onRename: vi.fn(), onTogglePin: vi.fn(), onToggleArchive: vi.fn(), onToggleUnread: vi.fn(), onCopyMarkdown: vi.fn(), onExportMarkdown: vi.fn(), onExportJson: vi.fn(), onDelete: vi.fn(),
   };
   const onAddProject = vi.fn();
   const onNewPlainChat = vi.fn();
@@ -120,6 +120,10 @@ describe("ChatSidebar", () => {
     expect(threadActions.onExportMarkdown).toHaveBeenCalledWith(threads[0]);
 
     fireEvent.click(screen.getByRole("button", { name: "More for p-site chat 1" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Save as JSON…" }));
+    expect(threadActions.onExportJson).toHaveBeenCalledWith(threads[0]);
+
+    fireEvent.click(screen.getByRole("button", { name: "More for p-site chat 1" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
     const input = screen.getByRole("textbox", { name: "New name" });
     fireEvent.change(input, { target: { value: "Login bug" } });
@@ -135,6 +139,7 @@ describe("ChatSidebar", () => {
     renderSidebar(threadsIn(1));
     fireEvent.click(screen.getByRole("button", { name: "More for Plain chat 1" }));
     expect(screen.getByRole("menuitem", { name: "Save as Markdown…" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitem", { name: "Save as JSON…" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("keeps archived conversations in a closed Archived section that search opens", () => {
@@ -243,7 +248,7 @@ describe("ChatSidebar", () => {
       onNewChat: vi.fn(), onOpenFolder: vi.fn(), onCopyPath: vi.fn(), onRename: vi.fn(), onSetDefaultMode: vi.fn(), onSetInstructions: vi.fn(), onRemove: vi.fn(),
     };
     const threadActions: ThreadRowActions = {
-      onSelect: vi.fn(), onRename: vi.fn(), onRegenerateTitle, onTogglePin: vi.fn(), onToggleArchive: vi.fn(), onToggleUnread: vi.fn(), onCopyMarkdown: vi.fn(), onExportMarkdown: vi.fn(), onDelete: vi.fn(),
+      onSelect: vi.fn(), onRename: vi.fn(), onRegenerateTitle, onTogglePin: vi.fn(), onToggleArchive: vi.fn(), onToggleUnread: vi.fn(), onCopyMarkdown: vi.fn(), onExportMarkdown: vi.fn(), onExportJson: vi.fn(), onDelete: vi.fn(),
     };
     function Harness({ naming = new Set<string>(), canRegenerateTitle = true }: { naming?: ReadonlySet<string>; canRegenerateTitle?: boolean }) {
       const layout = useSidebarState();

@@ -285,6 +285,15 @@
   background: transparent;
 }
 
+.chat-composer-actions textarea.app-textarea.is-paste-collapsed {
+  max-height: 76px;
+  overflow-y: hidden;
+}
+
+.chat-paste-expand {
+  align-self: flex-start;
+  margin-top: 4px;
+}
 @media (forced-colors: active) {
   .chat-composer-actions,
   .chat-bubble-user,
