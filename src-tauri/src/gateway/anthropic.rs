@@ -29,8 +29,14 @@ pub(super) async fn handle_messages(
     // The lease counts this request as active on its model until the handler
     // returns, however the answer ends, so the model cannot be unloaded or
     // replaced underneath a response that is still being delivered.
+    let max_tokens = extract_max_tokens(&body);
     let lease = acquire_model(ctx, requested_model(&body)?).await?;
-    let mut tap = GatewayTelemetryTap::new(ctx.telemetry.as_ref(), &lease, "/v1/messages");
+    let mut tap = GatewayTelemetryTap::new_with_max_tokens(
+        ctx.telemetry.as_ref(),
+        &lease,
+        "/v1/messages",
+        max_tokens,
+    );
     let Ok(response) = send_chat_with_stream_options_fallback(
         stream,
         &lease,

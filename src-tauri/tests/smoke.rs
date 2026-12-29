@@ -215,6 +215,7 @@ fn smoke_real_server_and_chat() {
         url,
         key_file: api_key_file,
         readiness,
+        ..
     } = match server::spawn(&cfg, api_key, &ring, &resolved_gpu, None) {
         Ok(v) => v,
         Err(e) => panic!("spawn failed: {e}\nstderr: {}", ring.tail()),

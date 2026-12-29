@@ -344,6 +344,7 @@ pub(super) async fn start_on_target(
         url,
         key_file: api_key_file,
         readiness,
+        request_capacity,
     } = match server::spawn(&worker_cfg, &api_key, err, &resolved_gpu, None) {
         Ok(value) => value,
         Err(error) => {
@@ -400,6 +401,9 @@ pub(super) async fn start_on_target(
                     draft_model,
                 );
                 server.engine = Some(engine);
+                server.configured_capacity = request_capacity;
+                state.telemetry.requests.clear_session(session_id);
+                state.telemetry.queue_sampler.invalidate_session(session_id);
             }
             (None, None)
         }
@@ -726,6 +730,8 @@ pub(super) async fn stop_session_by_id(state: &AppState, id: &str) -> Result<(),
     err.clear();
     err.clear_secret();
     state.telemetry.reset_session_throughput(id);
+    state.telemetry.requests.clear_session(id);
+    state.telemetry.queue_sampler.invalidate_session(id);
     state
         .telemetry
         .record_event("info", "session", Some(id), "Model session stopped");
@@ -798,6 +804,7 @@ pub(crate) async fn server_activity(
 /// frontend stream never leaves the loaded model un-unloadable while keeping
 /// in-flight API gateway leases untouched.
 pub(crate) fn clear_frontend_activity(state: &AppState) {
+    state.telemetry.requests.clear_frontend();
     state
         .server
         .lock()
@@ -957,6 +964,9 @@ fn server_status_response(state: &AppState) -> Result<serde_json::Value, AppErro
         .lock()
         .map_err(|_| "server state lock was poisoned".to_string())?;
     teardown = server::reap_if_exited(&mut server, &state.err);
+    if teardown.is_some() {
+        state.telemetry.requests.clear_session(session::DEFAULT_SESSION_ID);
+    }
     // An accepted load request is reported as starting before its process
     // exists. The previous attempt's diagnostics do not describe that load.
     let pending = session::shows_pending_launch(server.lifecycle)

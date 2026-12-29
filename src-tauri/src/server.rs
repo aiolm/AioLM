@@ -413,6 +413,8 @@ pub struct ServerState {
     ready_since: Option<Instant>,
     pub active_requests: u32,
     pub frontend_active_requests: u32,
+    /// Positive slot capacity parsed from final launch arguments (`--parallel` / `-np` / `--max-num-seqs`).
+    pub configured_capacity: Option<u32>,
     /// A forgotten named session cannot accept a launch through an older Arc.
     pub retired: bool,
     launch_generation: u64,
@@ -553,6 +555,7 @@ impl ServerState {
             ready_since: None,
             active_requests: 0,
             frontend_active_requests: 0,
+            configured_capacity: None,
             retired: false,
             launch_generation: 0,
             launch_operation: None,
@@ -576,6 +579,7 @@ impl ServerState {
         self.engine = None;
         self.active_requests = 0;
         self.frontend_active_requests = 0;
+        self.configured_capacity = None;
         self.launch_generation = self.launch_generation.wrapping_add(1);
         self.lifecycle = Lifecycle::Starting;
         self.ready_since = None;
@@ -589,6 +593,7 @@ impl ServerState {
         self.launch_operation = None;
         self.execution = None;
         self.engine = None;
+        self.configured_capacity = None;
         self.launch_generation = self.launch_generation.wrapping_add(1);
         self.lifecycle = Lifecycle::Stopped;
         self.ready_since = None;
@@ -892,6 +897,53 @@ pub struct SpawnedServer {
     pub url: String,
     pub key_file: Option<PathBuf>,
     pub readiness: Readiness,
+    pub request_capacity: Option<u32>,
+}
+
+fn last_positive_flag_value(args: &[String], flags: &[&str]) -> Option<u32> {
+    let mut found = None;
+    let mut index = 0;
+    while index < args.len() {
+        let arg = args[index].as_str();
+        if let Some((name, raw_value)) = arg.split_once('=') {
+            if flags.contains(&name) {
+                if let Ok(parsed) = raw_value.trim().parse::<u32>() {
+                    if parsed > 0 {
+                        found = Some(parsed);
+                    }
+                }
+            }
+        } else if flags.contains(&arg) {
+            if let Some(next) = args.get(index + 1) {
+                if let Ok(parsed) = next.trim().parse::<u32>() {
+                    if parsed > 0 {
+                        found = Some(parsed);
+                    }
+                }
+                index += 1;
+            }
+        }
+        index += 1;
+    }
+    found
+}
+
+/// Read positive request concurrency configured in final launch arguments.
+/// Returns `None` when absent, zero, or invalid rather than assuming `1`.
+pub(crate) fn configured_request_capacity(
+    args: &[String],
+    provider: crate::providers::ProviderId,
+) -> Option<u32> {
+    match provider {
+        crate::providers::ProviderId::Llama => last_positive_flag_value(args, &["--parallel", "-np"]),
+        crate::providers::ProviderId::Vllm | crate::providers::ProviderId::MlxVlm => {
+            last_positive_flag_value(args, &["--max-num-seqs"])
+        }
+        crate::providers::ProviderId::Custom(_) => {
+            last_positive_flag_value(args, &["--max-num-seqs"])
+                .or_else(|| last_positive_flag_value(args, &["--parallel", "-np"]))
+        }
+    }
 }
 
 pub type SpawnCapture<'a> = &'a mut dyn FnMut(&Path, &[String]);
@@ -974,11 +1026,13 @@ pub fn spawn(
     if let Some(capture) = capture {
         capture(Path::new(&bin), &args);
     }
+    let request_capacity = configured_request_capacity(&args, crate::providers::provider_of(cfg));
     Ok(SpawnedServer {
         child,
         url: format!("http://127.0.0.1:{}/v1", cfg.port),
         key_file: api_key_file,
         readiness: plan.readiness,
+        request_capacity,
     })
 }
 
@@ -1030,6 +1084,7 @@ pub fn reap_if_exited(state: &mut ServerState, err: &Arc<ErrBuf>) -> Option<Tear
                 state.ready_since = None;
                 state.active_requests = 0;
                 state.frontend_active_requests = 0;
+                state.configured_capacity = None;
                 state.execution = None;
                 state.last_error = Some(if tail.trim().is_empty() {
                     format!("failed to inspect server process: {error}")
@@ -1051,6 +1106,7 @@ pub fn reap_if_exited(state: &mut ServerState, err: &Arc<ErrBuf>) -> Option<Tear
     state.ready_since = None;
     state.active_requests = 0;
     state.frontend_active_requests = 0;
+    state.configured_capacity = None;
     state.execution = None;
     let tail = err.tail();
     let code = status

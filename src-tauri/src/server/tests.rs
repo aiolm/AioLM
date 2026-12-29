@@ -644,6 +644,82 @@ fn build_args_includes_literal_advanced_args_and_honors_flag_overrides() {
     assert!(args.iter().any(|arg| arg == "--webui"));
     assert!(!args.iter().any(|arg| arg == "--cont-batching"));
     assert!(!args.iter().any(|arg| arg == "--no-webui"));
+    assert!(args.iter().any(|arg| arg == "--metrics"));
+    assert!(args.ends_with(&cfg.server_args));
+}
+
+#[test]
+fn build_args_enables_metrics_once() {
+    let default_cfg = AppConfig {
+        active_model: "model.gguf".into(),
+        ..AppConfig::default()
+    };
+    let default_args = build_args(&default_cfg, "token");
+    assert_eq!(
+        default_args.iter().filter(|arg| arg.as_str() == "--metrics").count(),
+        1
+    );
+
+    let custom_cfg = AppConfig {
+        active_model: "model.gguf".into(),
+        server_args: vec!["--metrics".into()],
+        ..AppConfig::default()
+    };
+    let custom_args = build_args(&custom_cfg, "token");
+    assert_eq!(
+        custom_args.iter().filter(|arg| arg.as_str() == "--metrics").count(),
+        1
+    );
+    assert!(custom_args.ends_with(&custom_cfg.server_args));
+}
+
+#[test]
+fn configured_request_capacity_reads_final_positive_concurrency_flag() {
+    use crate::providers::ProviderId;
+    let to_args = |items: &[&str]| items.iter().map(|item| (*item).to_owned()).collect::<Vec<_>>();
+
+    assert_eq!(
+        configured_request_capacity(&to_args(&["--parallel", "4"]), ProviderId::Llama),
+        Some(4)
+    );
+    assert_eq!(
+        configured_request_capacity(&to_args(&["--parallel", "4", "-np=2"]), ProviderId::Llama),
+        Some(2)
+    );
+    assert_eq!(
+        configured_request_capacity(&to_args(&["--parallel", "0"]), ProviderId::Llama),
+        None
+    );
+    assert_eq!(
+        configured_request_capacity(&to_args(&["--model", "a.gguf"]), ProviderId::Llama),
+        None
+    );
+    assert_eq!(
+        configured_request_capacity(&to_args(&["--max-num-seqs", "32"]), ProviderId::Vllm),
+        Some(32)
+    );
+    assert_eq!(
+        configured_request_capacity(&to_args(&["--max-num-seqs=8"]), ProviderId::MlxVlm),
+        Some(8)
+    );
+    assert_eq!(
+        configured_request_capacity(&to_args(&["--parallel", "6"]), ProviderId::Vllm),
+        None
+    );
+    assert_eq!(
+        configured_request_capacity(
+            &to_args(&["--parallel", "2", "--max-num-seqs", "16"]),
+            ProviderId::parse("custom.local").unwrap()
+        ),
+        Some(16)
+    );
+    assert_eq!(
+        configured_request_capacity(
+            &to_args(&["--parallel", "3"]),
+            ProviderId::parse("custom.local").unwrap()
+        ),
+        Some(3)
+    );
 }
 
 #[test]

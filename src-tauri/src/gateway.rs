@@ -843,8 +843,14 @@ async fn proxy_openai(
     // The lease counts this request as active on its model until the handler
     // returns, however the answer ends, so the model cannot be unloaded or
     // replaced underneath a response that is still being delivered.
+    let max_tokens = extract_max_tokens(&parsed);
     let lease = acquire_model(ctx, requested_model(&parsed)?).await?;
-    let tap = GatewayTelemetryTap::new(ctx.telemetry.as_ref(), &lease, endpoint);
+    let tap = GatewayTelemetryTap::new_with_max_tokens(
+        ctx.telemetry.as_ref(),
+        &lease,
+        endpoint,
+        max_tokens,
+    );
     let response = unless_client_or_unloaded(
         stream,
         &lease,
@@ -922,8 +928,15 @@ fn normalize_gateway_endpoint(endpoint: &str) -> String {
     }
 }
 
+fn extract_max_tokens(body: &Value) -> Option<u64> {
+    ["max_tokens", "max_completion_tokens", "max_output_tokens"]
+        .into_iter()
+        .find_map(|key| body.get(key).and_then(Value::as_u64).filter(|&n| n > 0))
+}
+
 struct GatewayTelemetryTap {
     telemetry: Option<Arc<crate::telemetry::TelemetryHub>>,
+    request_guard: Option<crate::telemetry::requests::TrackedRequestGuard>,
     session_id: String,
     model_id: String,
     endpoint: String,
@@ -932,8 +945,11 @@ struct GatewayTelemetryTap {
     last_token_ms: Option<f64>,
     reported_ttft_ms: Option<f64>,
     output_bytes: u64,
+    streamed_token_chunks: u64,
     multiple_choices: bool,
     last_live_report_at: Option<std::time::Instant>,
+    last_guard_update_at: Option<std::time::Instant>,
+    last_prompt_progress_at: Option<std::time::Instant>,
     prompt_tps: Option<f64>,
     decode_tps: Option<f64>,
     prompt_tokens: Option<u64>,
@@ -956,32 +972,78 @@ impl GatewayTelemetryTap {
         lease: &Lease,
         endpoint: &str,
     ) -> Self {
-        Self::for_session(
+        Self::new_with_max_tokens(telemetry, lease, endpoint, None)
+    }
+
+    fn new_with_max_tokens(
+        telemetry: Option<&Arc<crate::telemetry::TelemetryHub>>,
+        lease: &Lease,
+        endpoint: &str,
+        max_tokens: Option<u64>,
+    ) -> Self {
+        Self::for_session_with_max_tokens(
             telemetry.cloned(),
             lease.session_id().to_owned(),
             lease.model_id().to_owned(),
             endpoint,
+            max_tokens,
         )
     }
 
+    #[cfg(test)]
     fn for_session(
         telemetry: Option<Arc<crate::telemetry::TelemetryHub>>,
         session_id: String,
         model_id: String,
         endpoint: &str,
     ) -> Self {
+        Self::for_session_with_max_tokens(telemetry, session_id, model_id, endpoint, None)
+    }
+
+    fn for_session_with_max_tokens(
+        telemetry: Option<Arc<crate::telemetry::TelemetryHub>>,
+        session_id: String,
+        model_id: String,
+        endpoint: &str,
+        max_tokens: Option<u64>,
+    ) -> Self {
+        let endpoint = normalize_gateway_endpoint(endpoint);
+        let initial_phase = if matches!(
+            endpoint.as_str(),
+            "/v1/chat/completions" | "/v1/completions" | "/v1/messages" | "/v1/responses"
+        ) {
+            "prefill"
+        } else {
+            "processing"
+        };
+        let request_guard = telemetry.as_ref().map(|hub| {
+            hub.requests
+                .register_guard(crate::telemetry::requests::NewRequest {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    session_id: session_id.clone(),
+                    model: Some(model_id.clone()),
+                    source: "api".to_owned(),
+                    endpoint: endpoint.clone(),
+                    phase: initial_phase.to_owned(),
+                    max_tokens,
+                })
+        });
         Self {
             telemetry,
+            request_guard,
             session_id,
             model_id,
-            endpoint: normalize_gateway_endpoint(endpoint),
+            endpoint,
             started_at: std::time::Instant::now(),
             first_token_ms: None,
             last_token_ms: None,
             reported_ttft_ms: None,
             output_bytes: 0,
+            streamed_token_chunks: 0,
             multiple_choices: false,
             last_live_report_at: None,
+            last_guard_update_at: None,
+            last_prompt_progress_at: None,
             prompt_tps: None,
             decode_tps: None,
             prompt_tokens: None,
@@ -1033,6 +1095,7 @@ impl GatewayTelemetryTap {
             if streaming && (bytes > 0 || has_tools) {
                 self.first_token_ms.get_or_insert(elapsed_ms);
                 self.last_token_ms = Some(elapsed_ms);
+                self.streamed_token_chunks = self.streamed_token_chunks.saturating_add(1);
             }
         }
     }
@@ -1041,8 +1104,10 @@ impl GatewayTelemetryTap {
         if self.finished {
             return;
         }
+        let had_first_token = self.first_token_ms.is_some();
         let elapsed_ms = self.started_at.elapsed().as_secs_f64() * 1000.0;
         self.observe_output(value, streaming, elapsed_ms);
+        let transitioned_to_decoding = !had_first_token && self.first_token_ms.is_some();
         let extracted = crate::telemetry::throughput::extract_timings_from_json(value);
         if extracted.reported_ttft_ms.is_some() {
             self.reported_ttft_ms = extracted.reported_ttft_ms;
@@ -1070,18 +1135,75 @@ impl GatewayTelemetryTap {
         if !streaming {
             return;
         }
+        let now = std::time::Instant::now();
+        if let Some(pp) = value.get("prompt_progress").and_then(Value::as_object) {
+            let total = pp.get("total").and_then(Value::as_u64).filter(|&n| n > 0);
+            let processed = pp.get("processed").and_then(Value::as_u64);
+            let cached = pp.get("cache").and_then(Value::as_u64);
+            let pp_due = self
+                .last_prompt_progress_at
+                .is_none_or(|prev| now.duration_since(prev) >= TELEMETRY_LIVE_INTERVAL);
+            if total.is_some() && pp_due {
+                self.last_prompt_progress_at = Some(now);
+                if let Some(guard) = self.request_guard.as_ref() {
+                    guard.update(crate::telemetry::requests::RequestUpdate {
+                        phase: self.first_token_ms.is_none().then(|| "prefill".to_owned()),
+                        prompt_tokens_processed: processed,
+                        prompt_tokens_total: total,
+                        prompt_tokens_cached: cached,
+                        ..crate::telemetry::requests::RequestUpdate::default()
+                    });
+                }
+            }
+        }
+        if transitioned_to_decoding {
+            if let Some(guard) = self.request_guard.as_ref() {
+                guard.update(crate::telemetry::requests::RequestUpdate {
+                    phase: Some("decoding".to_owned()),
+                    decoded_tokens: self
+                        .decode_tokens
+                        .or((self.streamed_token_chunks > 0).then_some(self.streamed_token_chunks)),
+                    ..crate::telemetry::requests::RequestUpdate::default()
+                });
+            }
+            self.last_guard_update_at = Some(now);
+        } else if self.first_token_ms.is_some() {
+            let guard_due = self
+                .last_guard_update_at
+                .is_none_or(|prev| now.duration_since(prev) >= TELEMETRY_LIVE_INTERVAL);
+            if guard_due {
+                self.last_guard_update_at = Some(now);
+                if let Some(guard) = self.request_guard.as_ref() {
+                    guard.update(crate::telemetry::requests::RequestUpdate {
+                        decoded_tokens: self.decode_tokens.or(
+                            (self.streamed_token_chunks > 0).then_some(self.streamed_token_chunks),
+                        ),
+                        live_tps: self.decode_tps,
+                        ..crate::telemetry::requests::RequestUpdate::default()
+                    });
+                }
+            }
+        }
         let Some(telemetry) = self.telemetry.as_ref() else {
             return;
         };
         if self.prompt_tps.is_none() && self.decode_tps.is_none() {
             return;
         }
-        let now = std::time::Instant::now();
         let due = self
             .last_live_report_at
             .is_none_or(|prev| now.duration_since(prev) >= TELEMETRY_LIVE_INTERVAL);
         if due {
             self.last_live_report_at = Some(now);
+            if let Some(guard) = self.request_guard.as_ref() {
+                guard.update(crate::telemetry::requests::RequestUpdate {
+                    decoded_tokens: self.decode_tokens.or(
+                        (self.streamed_token_chunks > 0).then_some(self.streamed_token_chunks),
+                    ),
+                    live_tps: self.decode_tps,
+                    ..crate::telemetry::requests::RequestUpdate::default()
+                });
+            }
             telemetry.record_inference(crate::telemetry::throughput::InferenceReport {
                 session_id: self.session_id.clone(),
                 source: "api".to_owned(),
@@ -1201,6 +1323,9 @@ impl GatewayTelemetryTap {
             return;
         }
         self.finished = true;
+        if let Some(mut guard) = self.request_guard.take() {
+            guard.finish();
+        }
         let Some(telemetry) = self.telemetry.as_ref() else {
             return;
         };
@@ -1217,6 +1342,9 @@ impl GatewayTelemetryTap {
             return;
         }
         self.finished = true;
+        if let Some(mut guard) = self.request_guard.take() {
+            guard.finish();
+        }
         let Some(telemetry) = self.telemetry.as_ref() else {
             return;
         };
@@ -1689,6 +1817,61 @@ mod telemetry_tap_tests {
         assert_eq!(stats.completed_requests, 1);
         assert_eq!(stats.total_prompt_tokens, 12);
         assert_eq!(stats.total_decode_tokens, 4);
+    }
+
+    #[test]
+    fn gateway_telemetry_tap_tracks_prompt_progress_decoding_and_drop_cleanup() {
+        let telemetry = Arc::new(crate::telemetry::TelemetryHub::default());
+        {
+            let mut tap = GatewayTelemetryTap::for_session_with_max_tokens(
+                Some(telemetry.clone()),
+                "default".to_owned(),
+                "qwen-test".to_owned(),
+                "chat/completions",
+                Some(256),
+            );
+            let initial = telemetry.requests.snapshot_for_session("default");
+            assert_eq!(initial.len(), 1);
+            assert_eq!(initial[0].phase, "prefill");
+            assert_eq!(initial[0].max_tokens, Some(256));
+
+            tap.observe_value(
+                &json!({"prompt_progress":{"total":1000,"processed":600,"cache":200}}),
+                true,
+            );
+            let prefill = telemetry.requests.snapshot_for_session("default");
+            assert_eq!(prefill[0].prompt_tokens_total, Some(1000));
+            assert_eq!(prefill[0].prompt_tokens_processed, Some(600));
+            assert_eq!(prefill[0].prompt_tokens_cached, Some(200));
+
+            tap.observe_value(&json!({"choices":[{"delta":{"content":"Hi"}}]}), true);
+            let decoding = telemetry.requests.snapshot_for_session("default");
+            assert_eq!(decoding[0].phase, "decoding");
+            assert_eq!(decoding[0].decoded_tokens, Some(1));
+        }
+        // Dropping tap releases the RAII guard even without calling finish().
+        assert!(telemetry.requests.snapshot().is_empty());
+    }
+
+    #[test]
+    fn gateway_telemetry_tap_counts_streamed_chunks_without_timings() {
+        let telemetry = Arc::new(crate::telemetry::TelemetryHub::default());
+        let mut tap = GatewayTelemetryTap::for_session_with_max_tokens(
+            Some(telemetry.clone()),
+            "default".to_owned(),
+            "qwen-test".to_owned(),
+            "chat/completions",
+            None,
+        );
+        tap.observe_value(&json!({"choices":[{"delta":{"content":"Hel"}}]}), true);
+        tap.last_guard_update_at =
+            Some(std::time::Instant::now() - TELEMETRY_LIVE_INTERVAL - std::time::Duration::from_millis(5));
+        tap.observe_value(&json!({"choices":[{"delta":{"content":"lo"}}]}), true);
+        let snap = telemetry.requests.snapshot_for_session("default");
+        assert_eq!(snap[0].phase, "decoding");
+        assert_eq!(snap[0].decoded_tokens, Some(2));
+        tap.finish();
+        assert!(telemetry.requests.snapshot().is_empty());
     }
 }
 

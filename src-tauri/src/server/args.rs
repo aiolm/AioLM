@@ -209,6 +209,9 @@ pub fn build_args_with_gpu(
     ) {
         args.push("--no-webui".into());
     }
+    if !has_flag(&cfg.server_args, &["--metrics"]) {
+        args.push("--metrics".into());
+    }
     // Runtime-default markers apply to dedicated controls. Explicit raw/catalog
     // overrides (e.g. --top-p) must survive even when the request control inherits.
     let mut args = crate::tuning_defaults::filter_args(cfg, args);

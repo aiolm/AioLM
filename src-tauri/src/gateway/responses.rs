@@ -182,8 +182,14 @@ pub(super) async fn handle_responses(
     // The lease counts this request as active on its model until the handler
     // returns, however the answer ends, so the model cannot be unloaded or
     // replaced underneath a response that is still being delivered.
+    let max_tokens = extract_max_tokens(&body);
     let lease = acquire_model(ctx, requested_model(&body)?).await?;
-    let mut tap = GatewayTelemetryTap::new(ctx.telemetry.as_ref(), &lease, "/v1/responses");
+    let mut tap = GatewayTelemetryTap::new_with_max_tokens(
+        ctx.telemetry.as_ref(),
+        &lease,
+        "/v1/responses",
+        max_tokens,
+    );
     let (cancel_tx, mut cancel_rx) = watch::channel(false);
     let mut active_guard =
         ActiveResponseGuard::register(&ctx.active_responses, &response_id, cancel_tx);

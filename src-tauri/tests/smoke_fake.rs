@@ -100,6 +100,7 @@ fn smoke_fake_server_spawn_health_and_chat_stream() {
         url,
         key_file: api_key_file,
         readiness,
+        ..
     } = server::spawn(
         &cfg,
         api_key,
@@ -242,6 +243,7 @@ fn smoke_fake_server_spawn_health_and_chat_stream() {
             url: case_url,
             key_file,
             readiness,
+            ..
         } = server::spawn(&case, api_key, &ring, &Default::default(), None).unwrap();
         let state = Arc::new(Mutex::new(server::ServerState::default()));
         state.lock().unwrap().attach_starting(
@@ -318,6 +320,7 @@ fn smoke_fake_server_spawn_health_and_chat_stream() {
             url: case_url,
             key_file,
             readiness,
+            ..
         } = server::spawn(
             &case,
             api_key,
@@ -392,6 +395,7 @@ fn smoke_fake_server_spawn_health_and_chat_stream() {
         url,
         key_file,
         readiness,
+        ..
     } = server::spawn(
         &failing_cfg,
         api_key,
@@ -565,6 +569,7 @@ fn observe_loaded_binding(root: &std::path::Path) -> Result<BindingObservation, 
         url,
         key_file,
         readiness,
+        ..
     } = server::spawn(&loaded, key, &ring, &Default::default(), None)?;
     let shared = Arc::new(Mutex::new(server::ServerState::new()));
     {

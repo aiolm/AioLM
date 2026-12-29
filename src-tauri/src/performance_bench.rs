@@ -1215,7 +1215,7 @@ pub async fn run(
             }
         };
         drop(reservation);
-        let server::SpawnedServer { child,url,key_file,readiness } = server::spawn(&isolated,&key,&ring,&gpu,Some(&mut capture))?;
+        let server::SpawnedServer { child, url, key_file, readiness, .. } = server::spawn(&isolated,&key,&ring,&gpu,Some(&mut capture))?;
         let pid = child.id();
         let process_handle = child.process_handle();
         let shared = Arc::new(Mutex::new(server::ServerState::default()));

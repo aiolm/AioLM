@@ -195,6 +195,7 @@ async fn external_engine_registration_preserves_identity_and_owns_only_its_proce
         url,
         key_file,
         readiness,
+        ..
     } = server::spawn(&cfg, "synthetic-key", &err, &Default::default(), None).unwrap();
     assert!(key_file.is_none());
     let shared = Arc::new(Mutex::new(server::ServerState::new()));
