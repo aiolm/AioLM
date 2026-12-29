@@ -13,6 +13,7 @@ export default function HfTokenSettings({ query = "" }: { query?: string }) {
   const { configured } = useHfTokenStatus();
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(false);
   const busyRef = useRef(false);
   const [feedback, setFeedback] = useState<{ tone: "info" | "error"; message: string } | null>(null);
 
@@ -91,9 +92,10 @@ export default function HfTokenSettings({ query = "" }: { query?: string }) {
   };
 
   const handleCheck = async () => {
-    if (busyRef.current) return;
+    if (busyRef.current || input.trim()) return;
     busyRef.current = true;
     setBusy(true);
+    setChecking(true);
     setFeedback(null);
     try {
       const result = await checkHfToken();
@@ -115,6 +117,7 @@ export default function HfTokenSettings({ query = "" }: { query?: string }) {
     } finally {
       busyRef.current = false;
       setBusy(false);
+      setChecking(false);
     }
   };
 
@@ -168,21 +171,22 @@ export default function HfTokenSettings({ query = "" }: { query?: string }) {
           {configured && (
             <button
               type="button"
-              onClick={() => void handleClear()}
-              disabled={busy}
+              onClick={() => void handleCheck()}
+              disabled={busy || input.trim().length > 0}
+              title={input.trim().length > 0 ? copy.saveBeforeCheck : undefined}
               className="app-button app-button--secondary"
             >
-              {copy.clear}
+              <StableLabel value={checking ? copy.checking : copy.check} labels={[copy.check, copy.checking]} />
             </button>
           )}
           {configured && (
             <button
               type="button"
-              onClick={() => void handleCheck()}
+              onClick={() => void handleClear()}
               disabled={busy}
               className="app-button app-button--secondary"
             >
-              {copy.check}
+              {copy.clear}
             </button>
           )}
         </div>

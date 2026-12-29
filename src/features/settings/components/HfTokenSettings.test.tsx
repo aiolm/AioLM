@@ -100,18 +100,18 @@ describe("Hugging Face token settings", () => {
     expect(await screen.findByText("Hugging Face access token removed.")).toBeVisible();
     expect(screen.getByText("Not set")).toBeVisible();
     expect(getHfTokenStatusSnapshot().configured).toBe(false);
-    expect(screen.queryByRole("button", { name: "Check" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Check token" })).not.toBeInTheDocument();
   });
 
   it("offers no token check until a token is saved and never checks on save", async () => {
     renderAdvancedSettings();
     expect(await screen.findByText("Not set")).toBeVisible();
     await waitFor(() => expect(api.hfTokenStatus).toHaveBeenCalledOnce());
-    expect(screen.queryByRole("button", { name: "Check" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Check token" })).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Access token"), { target: { value: "hf_synthetic_settings_token" } });
     fireEvent.click(screen.getByRole("button", { name: "Save token" }));
-    expect(await screen.findByRole("button", { name: "Check" })).toBeEnabled();
+    expect(await screen.findByRole("button", { name: "Check token" })).toBeEnabled();
     expect(api.hfCheckToken).not.toHaveBeenCalled();
   });
 
@@ -121,7 +121,7 @@ describe("Hugging Face token settings", () => {
     vi.mocked(api.hfCheckToken).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
     renderAdvancedSettings();
 
-    const check = await screen.findByRole("button", { name: "Check" });
+    const check = await screen.findByRole("button", { name: "Check token" });
     fireEvent.click(check);
     await waitFor(() => expect(check).toBeDisabled());
     expect(screen.getByRole("button", { name: "Clear token" })).toBeDisabled();
@@ -138,7 +138,7 @@ describe("Hugging Face token settings", () => {
     vi.mocked(api.hfCheckToken).mockResolvedValueOnce({ valid: true, account: null });
     renderAdvancedSettings();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Check" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Check token" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Hugging Face accepted this token.");
   });
 
@@ -147,7 +147,7 @@ describe("Hugging Face token settings", () => {
     vi.mocked(api.hfCheckToken).mockResolvedValueOnce({ valid: false, account: null });
     renderAdvancedSettings();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Check" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Check token" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Hugging Face rejected this token. Create a new token or check its permissions.",
     );
@@ -159,11 +159,11 @@ describe("Hugging Face token settings", () => {
     vi.mocked(api.hfCheckToken).mockRejectedValueOnce(new Error("Hugging Face token check failed: connection refused"));
     renderAdvancedSettings();
 
-    fireEvent.click(await screen.findByRole("button", { name: "Check" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Check token" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Hugging Face token check failed: connection refused");
     expect(alert).not.toHaveTextContent("rejected");
-    expect(screen.getByRole("button", { name: "Check" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Check token" })).toBeEnabled();
   });
 
   it("finds the token settings when searching for a check", async () => {

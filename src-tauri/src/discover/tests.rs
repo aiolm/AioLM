@@ -986,7 +986,7 @@ fn token_check_reports_the_account_name_of_an_accepted_token() {
 
 #[test]
 fn token_check_accepts_a_token_the_hub_names_no_account_for() {
-    for body in [&br#"{"type":"user"}"#[..], br#"{"name":"  "}"#, b"not json"] {
+    for body in [&br#"{"type":"user"}"#[..], br#"{"name":"  "}"#] {
         assert_eq!(
             classify_token_check(reqwest::StatusCode::OK, body).unwrap(),
             HfTokenCheck {
@@ -995,6 +995,7 @@ fn token_check_accepts_a_token_the_hub_names_no_account_for() {
             }
         );
     }
+    assert!(classify_token_check(reqwest::StatusCode::OK, b"not json").is_err());
 }
 
 #[test]

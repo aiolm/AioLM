@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { hfTokenCopy } from "@/shared/i18n/copy/hfTokenCopy";
 import { useI18n } from "@/shared/i18n/i18n";
-import { clearHfToken, saveHfToken, useHfTokenStatus } from "@/shared/state/hfTokenStore";
+import { checkHfToken, clearHfToken, saveHfToken, useHfTokenStatus } from "@/shared/state/hfTokenStore";
 import Badge from "@/shared/components/display/Badge";
 import FeedbackBanner from "@/shared/components/feedback/FeedbackBanner";
 import StableLabel from "@/shared/components/display/StableLabel";
@@ -19,6 +19,7 @@ function HfTokenDialogContent({ onClose, onSaved }: Omit<HfTokenDialogProps, "op
   const { configured } = useHfTokenStatus();
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: "info" | "error"; message: string } | null>(null);
 
   const id = useId();
@@ -107,6 +108,36 @@ function HfTokenDialogContent({ onClose, onSaved }: Omit<HfTokenDialogProps, "op
     }
   };
 
+  const handleCheck = async () => {
+    if (busyRef.current || input.trim()) return;
+    busyRef.current = true;
+    setBusy(true);
+    setChecking(true);
+    setFeedback(null);
+    try {
+      const result = await checkHfToken();
+      if (!result.valid) {
+        setFeedback({ tone: "error", message: copy.checkRejected });
+      } else {
+        setFeedback({
+          tone: "info",
+          message: result.account
+            ? copy.checkAcceptedAccount.replace("{name}", result.account)
+            : copy.checkAccepted,
+        });
+      }
+    } catch (cause) {
+      setFeedback({
+        tone: "error",
+        message: cause instanceof Error ? cause.message : String(cause),
+      });
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+      setChecking(false);
+    }
+  };
+
   const handleClear = async () => {
     if (busyRef.current) return;
     busyRef.current = true;
@@ -187,6 +218,17 @@ function HfTokenDialogContent({ onClose, onSaved }: Omit<HfTokenDialogProps, "op
             </FeedbackBanner>
           )}
           <div className="hf-token-dialog__actions">
+            {configured && (
+              <button
+                type="button"
+                onClick={() => void handleCheck()}
+                disabled={busy || input.trim().length > 0}
+                title={input.trim().length > 0 ? copy.saveBeforeCheck : undefined}
+                className="app-button app-button--secondary"
+              >
+                <StableLabel value={checking ? copy.checking : copy.check} labels={[copy.check, copy.checking]} />
+              </button>
+            )}
             {configured && (
               <button
                 type="button"

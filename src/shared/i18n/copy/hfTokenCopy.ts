@@ -10,6 +10,8 @@ export interface HfTokenCopy {
   save: string;
   clear: string;
   check: string;
+  checking: string;
+  saveBeforeCheck: string;
   checkAccepted: string;
   checkAcceptedAccount: string;
   checkRejected: string;
@@ -28,7 +30,9 @@ export const hfTokenCopy: Record<Locale, HfTokenCopy> = {
     hint: "Stored locally in a private file for gated repositories only, and sent only to huggingface.co over HTTPS.",
     save: "Save token",
     clear: "Clear token",
-    check: "Check",
+    check: "Check token",
+    checking: "Checking…",
+    saveBeforeCheck: "Save the new token before checking it.",
     checkAccepted: "Hugging Face accepted this token.",
     checkAcceptedAccount: "Hugging Face accepted this token (account: {name}).",
     checkRejected: "Hugging Face rejected this token. Create a new token or check its permissions.",
@@ -45,7 +49,9 @@ export const hfTokenCopy: Record<Locale, HfTokenCopy> = {
     hint: "게이트 저장소 접근을 위해 이 기기의 개인 파일에만 저장하며 HTTPS를 통해 huggingface.co로만 전송합니다.",
     save: "토큰 저장",
     clear: "토큰 삭제",
-    check: "확인",
+    check: "토큰 확인",
+    checking: "확인 중…",
+    saveBeforeCheck: "새 토큰을 저장한 뒤에 확인하세요.",
     checkAccepted: "Hugging Face가 이 토큰을 확인했습니다.",
     checkAcceptedAccount: "Hugging Face가 이 토큰을 확인했습니다(계정: {name}).",
     checkRejected: "Hugging Face가 이 토큰을 거부했습니다. 새 토큰을 만들거나 권한을 확인하세요.",
@@ -62,7 +68,9 @@ export const hfTokenCopy: Record<Locale, HfTokenCopy> = {
     hint: "制限付きリポジトリ用にこの端末のプライベートファイルへ保存し、HTTPS 経由で huggingface.co のみに送信します。",
     save: "トークンを保存",
     clear: "トークンを削除",
-    check: "確認",
+    check: "トークンを確認",
+    checking: "確認中…",
+    saveBeforeCheck: "新しいトークンを保存してから確認してください。",
     checkAccepted: "Hugging Face がこのトークンを確認しました。",
     checkAcceptedAccount: "Hugging Face がこのトークンを確認しました（アカウント: {name}）。",
     checkRejected: "Hugging Face がこのトークンを拒否しました。新しいトークンを作成するか、権限を確認してください。",
@@ -79,7 +87,9 @@ export const hfTokenCopy: Record<Locale, HfTokenCopy> = {
     hint: "仅保存在本机私有文件中用于受限仓库访问，且仅通过 HTTPS 发送至 huggingface.co。",
     save: "保存令牌",
     clear: "清除令牌",
-    check: "验证",
+    check: "验证令牌",
+    checking: "正在验证…",
+    saveBeforeCheck: "请先保存新令牌再验证。",
     checkAccepted: "Hugging Face 已验证此令牌。",
     checkAcceptedAccount: "Hugging Face 已验证此令牌（账户：{name}）。",
     checkRejected: "Hugging Face 拒绝了此令牌。请创建新令牌或检查其权限。",

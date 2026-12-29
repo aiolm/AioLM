@@ -463,14 +463,18 @@ fn classify_token_check(
     body: &[u8],
 ) -> Result<HfTokenCheck, AppError> {
     match status {
-        reqwest::StatusCode::OK => Ok(HfTokenCheck {
-            valid: true,
-            account: serde_json::from_slice::<WhoAmI>(body)
-                .ok()
-                .and_then(|who| who.name)
-                .map(|name| name.trim().to_owned())
-                .filter(|name| !name.is_empty()),
-        }),
+        reqwest::StatusCode::OK => {
+            let who = serde_json::from_slice::<WhoAmI>(body).map_err(|_| {
+                AppError::unavailable("unexpected response from Hugging Face while checking token")
+            })?;
+            Ok(HfTokenCheck {
+                valid: true,
+                account: who
+                    .name
+                    .map(|name| name.trim().to_owned())
+                    .filter(|name| !name.is_empty()),
+            })
+        }
         reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN => Ok(HfTokenCheck {
             valid: false,
             account: None,
@@ -485,7 +489,13 @@ fn classify_token_check(
 /// Asks Hugging Face once whether the saved token is accepted. Runs only when
 /// the user requests it; saving a token never contacts the Hub.
 pub async fn check_token() -> Result<HfTokenCheck, AppError> {
-    let token = current_hf_token().ok_or_else(|| {
+    let token = tokio::task::spawn_blocking(|| {
+        let path = hf_token_path()?;
+        load_hf_token_from(&path)
+    })
+    .await
+    .map_err(|error| AppError::internal(format!("token read task failed: {error}")))??
+    .ok_or_else(|| {
         AppError::validation("save a Hugging Face access token before checking it")
     })?;
     let response = client()?
