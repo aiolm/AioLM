@@ -16,11 +16,18 @@ function reportedMemory(
     : unavailable;
 }
 
+let cachedReport: api.DeviceReport | null = null;
+
+/** Clears the cached device report between isolated test runs. */
+export function resetDeviceMemoryCacheForTests() {
+  cachedReport = null;
+}
+
 export function DeviceMemoryDetails() {
   const { locale } = useI18n();
   const copy = discoverMemoryCopy[locale];
-  const [state, setState] = useState<LoadState>('idle');
-  const [report, setReport] = useState<api.DeviceReport | null>(null);
+  const [state, setState] = useState<LoadState>(() => cachedReport ? 'ready' : 'idle');
+  const [report, setReport] = useState<api.DeviceReport | null>(() => cachedReport);
   const request = useRef(0);
 
   useEffect(() => () => {
@@ -33,6 +40,7 @@ export function DeviceMemoryDetails() {
     try {
       const value = await api.deviceProfile();
       if (request.current !== current) return;
+      cachedReport = value;
       setReport(value);
       setState('ready');
     } catch {
@@ -73,12 +81,12 @@ export function DeviceMemoryDetails() {
             <div>
               <dt>{copy.acceleratorMemory}</dt>
               <dd>
-                {gpus.length === 0 ? copy.unavailable : (
+                {gpus.length === 0 ? copy.noAccelerator : (
                   <ul className="grid gap-1">
                     {gpus.map((gpu, index) => (
                       <li key={gpu.stable_id ?? `${gpu.name}-${index}`}>
                         <span>{gpu.name}</span>{': '}
-                        {reportedMemory(gpu.vram_mb, formatMebibytes, copy.unavailable)}
+                        {reportedMemory(gpu.vram_mb, formatMebibytes, copy.sharedMemory)}
                       </li>
                     ))}
                   </ul>

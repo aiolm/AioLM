@@ -166,7 +166,7 @@ export function DiscoverDetailPane({ controller }: { controller: DiscoverControl
             )}
           </div>
 
-          {(totalFileGroups > 0 || snapshotCandidate) && <DeviceMemoryDetails />}
+          <DeviceMemoryDetails />
 
           {files?.some((file) => file.companions_available) && (
             <div className="border-b ui-border-color-border px-4 py-3 text-xs ui-color-muted">

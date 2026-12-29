@@ -9,6 +9,7 @@ import { getTaskSnapshot, registerTask, removeTask } from '@/shared/state/taskRe
 import { resetPendingDownloadsStoreForTests } from '@/shared/state/pendingDownloadsStore';
 import { useModelSettings, type ModelSettingsContext } from '@/shared/state/modelSettingsContext';
 import DiscoverPanel from './Discover';
+import { resetDeviceMemoryCacheForTests } from './components/DeviceMemoryDetails';
 
 const match: { objectContaining: (value: Record<string, unknown>) => unknown } = expect;
 
@@ -68,7 +69,7 @@ function row(path: string) {
 
 let settings: ModelSettingsContext;
 beforeEach(() => {
-  vi.clearAllMocks(); localStorage.clear(); resetPendingDownloadsStoreForTests();
+  vi.clearAllMocks(); localStorage.clear(); resetPendingDownloadsStoreForTests(); resetDeviceMemoryCacheForTests();
   settings = { open: vi.fn(), suspended: false, resume: vi.fn(), getRequestConfig: (_id, cfg) => cfg, getRequestProfile: () => null };
   vi.mocked(useModelSettings).mockReturnValue(settings);
   vi.mocked(api.hfSearchModels).mockResolvedValue([repo]);
