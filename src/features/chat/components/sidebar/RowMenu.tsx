@@ -2,7 +2,7 @@ import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayo
 import { createPortal } from "react-dom";
 
 export type RowMenuItem =
-  | { kind?: "action"; id: string; label: string; onSelect: () => void; danger?: boolean; disabled?: boolean; icon?: ReactNode;
+  | { kind?: "action"; id: string; label: string; onSelect: () => void; danger?: boolean; disabled?: boolean; hint?: string; icon?: ReactNode;
       /** A short value after the label, such as the current choice. */
       detail?: string;
       /** Drawn under the item before it, as one of its settings. */
@@ -70,7 +70,8 @@ const RowMenu = forwardRef<RowMenuHandle, {
       const top = Math.max(8, position.above - height);
       if (top !== position.top) setPosition({ ...position, top });
     }
-    menu.querySelector<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])')?.focus();
+    const first = menu.querySelector<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])');
+    (first ?? menu).focus();
   }, [position]);
 
   useEffect(() => {
@@ -94,7 +95,10 @@ const RowMenu = forwardRef<RowMenuHandle, {
   const onMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     const entries = [...(menuRef.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])') ?? [])];
     const index = entries.indexOf(document.activeElement as HTMLElement);
-    const move = (next: number) => { event.preventDefault(); entries[(next + entries.length) % entries.length]?.focus(); };
+    const move = (next: number) => {
+      event.preventDefault();
+      if (entries.length > 0) entries[(next + entries.length) % entries.length]?.focus();
+    };
     if (event.key === "ArrowDown") move(index + 1);
     else if (event.key === "ArrowUp") move(index - 1);
     else if (event.key === "Home") move(0);
@@ -130,7 +134,7 @@ const RowMenu = forwardRef<RowMenuHandle, {
           );
           const radio = item.kind === "radio";
           const check = item.kind === "check";
-          const hint = radio || check ? item.hint : undefined;
+          const hint = item.hint;
           const icon = item.kind === "radio" ? undefined : item.icon;
           return (
             <button key={item.id} type="button" tabIndex={-1}

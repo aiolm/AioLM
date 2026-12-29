@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatProject } from "@/shared/api/chatTools";
@@ -19,27 +21,37 @@ function threadsIn(count: number, projectId?: string): ChatThread[] {
   }));
 }
 
-function renderSidebar(threads: ChatThread[], projects: ChatProject[] | null = [site, gone], onReorderProjects = vi.fn(), query = "") {
+function renderSidebar(
+  threads: ChatThread[],
+  projects: ChatProject[] | null = [site, gone],
+  onReorderProjects = vi.fn(),
+  query = "",
+  extras: { allThreads?: ChatThread[]; projectsLoaded?: boolean; onDeleteAllPlainChats?: () => void; canDeletePlainChats?: boolean } = {},
+) {
   const projectActions: ProjectActions = {
-    onNewChat: vi.fn(), onOpenFolder: vi.fn(), onCopyPath: vi.fn(), onRename: vi.fn(), onSetDefaultMode: vi.fn(), onSetInstructions: vi.fn(), onRemove: vi.fn(),
+    onNewChat: vi.fn(), onOpenFolder: vi.fn(), onCopyPath: vi.fn(), onRename: vi.fn(), onSetDefaultMode: vi.fn(), onSetInstructions: vi.fn(), onDeleteAllChats: vi.fn(), onRemove: vi.fn(),
   };
   const threadActions: ThreadRowActions = {
     onSelect: vi.fn(), onRename: vi.fn(), onTogglePin: vi.fn(), onToggleArchive: vi.fn(), onToggleUnread: vi.fn(), onCopyMarkdown: vi.fn(), onExportMarkdown: vi.fn(), onExportJson: vi.fn(), onDelete: vi.fn(),
   };
   const onAddProject = vi.fn();
   const onNewPlainChat = vi.fn();
+  const onDeleteAllPlainChats = extras.onDeleteAllPlainChats ?? vi.fn();
   function Harness() {
     const layout = useSidebarState();
     return (
-      <ChatSidebar locale="en" label="Conversations" clearLabel="Clear" open={false} threads={threads} query={query} setQuery={() => undefined}
+      <ChatSidebar locale="en" label="Conversations" clearLabel="Clear" open={false} threads={threads}
+        allThreads={extras.allThreads} projectsLoaded={extras.projectsLoaded}
+        query={query} setQuery={() => undefined}
         projects={projects} selectedId={threads[0]?.id ?? ""} fallbackTitle="New conversation"
         live={{ states: new Map(), buffered: new Set(), liveLabels: { generating: "Generating", approval: "Needs approval" } }}
-        layout={layout} onNewPlainChat={onNewPlainChat} onAddProject={onAddProject} onReorderProjects={onReorderProjects}
+        layout={layout} onNewPlainChat={onNewPlainChat} onDeleteAllPlainChats={onDeleteAllPlainChats}
+        canDeletePlainChats={extras.canDeletePlainChats} onAddProject={onAddProject} onReorderProjects={onReorderProjects}
         projectActions={projectActions} threadActions={threadActions} />
     );
   }
   render(<Harness />);
-  return { projectActions, threadActions, onAddProject, onNewPlainChat, onReorderProjects };
+  return { projectActions, threadActions, onAddProject, onNewPlainChat, onDeleteAllPlainChats, onReorderProjects };
 }
 
 beforeEach(() => window.localStorage.clear());
@@ -78,7 +90,9 @@ describe("ChatSidebar", () => {
     fireEvent.click(more);
     const menu = screen.getByRole("menu");
     expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(
-      ["New chat", "Open folder", "Copy path", "Rename", "Move up", "Move down", "Remove project"]);
+      ["New chat", "Open folder", "Copy path", "Rename", "Move up", "Move down", "Delete all chats", "Remove project"]);
+    expect(within(menu).getByRole("menuitem", { name: "Delete all chats" })).toHaveAttribute("aria-disabled", "true");
+    expect(within(menu).getByRole("menuitem", { name: "Delete all chats" })).toHaveAttribute("title", "No conversations to delete");
     expect(within(menu).getByRole("menuitemradio", { name: /^Ask$/ })).toHaveAttribute("aria-checked", "true");
     fireEvent.click(within(menu).getByRole("menuitemradio", { name: /^Work folder$/ }));
     expect(projectActions.onSetDefaultMode).toHaveBeenCalledWith(site, "workspace");
@@ -240,12 +254,79 @@ describe("ChatSidebar", () => {
     expect(onReorderProjects).not.toHaveBeenCalled();
   });
 
+  it("offers Delete all chats for a project using full workspace counts including pinned and archived", () => {
+    const pinnedProjectChat = { ...threadsIn(1, "p-site")[0]!, id: "site-pinned", pinned: true };
+    const archivedProjectChat = { ...threadsIn(1, "p-site")[0]!, id: "site-archived", archived: true };
+    const { projectActions } = renderSidebar([], [site, gone], vi.fn(), "site", {
+      allThreads: [pinnedProjectChat, archivedProjectChat],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "More for site" }));
+    const deleteAll = screen.getByRole("menuitem", { name: "Delete all chats" });
+    expect(deleteAll).not.toHaveAttribute("aria-disabled");
+    expect(deleteAll).not.toHaveAttribute("title");
+    fireEvent.click(deleteAll);
+    expect(projectActions.onDeleteAllChats).toHaveBeenCalledWith(site);
+  });
+
+  it("offers More for Chats menu with only Delete all chats and safe focus when disabled", () => {
+    const onlyProject = threadsIn(1, "p-site");
+    renderSidebar(onlyProject, [site]);
+    const chatsMenu = screen.getByRole("button", { name: "More for Chats" });
+    fireEvent.click(chatsMenu);
+    const menu = screen.getByRole("menu", { name: "More for Chats" });
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Delete all chats"]);
+    expect(menu).toHaveFocus();
+    const disabledFirst = within(menu).getByRole("menuitem", { name: "Delete all chats" });
+    expect(disabledFirst).toHaveAttribute("aria-disabled", "true");
+    expect(disabledFirst).toHaveAttribute("title", "No conversations to delete");
+    fireEvent.keyDown(menu, { key: "ArrowDown" });
+    expect(menu).toHaveFocus();
+    fireEvent.keyDown(menu, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(chatsMenu).toHaveFocus();
+
+    const lonePristine = [createChatThread(100, "draft", "New conversation")];
+    renderSidebar(lonePristine, [site]);
+    const secondChatsMenu = screen.getAllByRole("button", { name: "More for Chats" })[1]!;
+    fireEvent.click(secondChatsMenu);
+    const secondMenu = screen.getByRole("menu", { name: "More for Chats" });
+    expect(secondMenu).toHaveFocus();
+    expect(within(secondMenu).getByRole("menuitem", { name: "Delete all chats" })).toHaveAttribute("aria-disabled", "true");
+    expect(within(secondMenu).getByRole("menuitem", { name: "Delete all chats" })).toHaveAttribute("title", "No conversations to delete");
+    fireEvent.keyDown(secondMenu, { key: "Escape" });
+    expect(secondChatsMenu).toHaveFocus();
+
+    const archivedPlain = [{ ...createChatThread(200, "old-plain", "Old plain"), archived: true }];
+    const withPlain = renderSidebar(archivedPlain, [site]);
+    const thirdChatsMenu = screen.getAllByRole("button", { name: "More for Chats" })[2]!;
+    fireEvent.click(thirdChatsMenu);
+    const deletePlain = screen.getByRole("menuitem", { name: "Delete all chats" });
+    expect(deletePlain).toHaveFocus();
+    expect(deletePlain).not.toHaveAttribute("aria-disabled");
+    expect(deletePlain).not.toHaveAttribute("title");
+    fireEvent.click(deletePlain);
+    expect(withPlain.onDeleteAllPlainChats).toHaveBeenCalledTimes(1);
+  });
+
+  it("styles disabled danger menu items as muted and non-interactive after the danger color rule", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/features/chat/components/sidebar/chat-sidebar.css"), "utf8").replace(/\r\n/g, "\n");
+    const dangerIndex = css.indexOf(".chat-row-menu-item.is-danger { color: var(--ui-danger); }");
+    const disabledRuleMatch = /\.chat-row-menu-item\[aria-disabled="true"\][\s\S]*?\.chat-row-menu-item\.is-danger\[aria-disabled="true"\][\s\S]*?\{([^}]*)\}/.exec(css);
+    expect(dangerIndex).toBeGreaterThan(-1);
+    expect(disabledRuleMatch).not.toBeNull();
+    expect(disabledRuleMatch!.index).toBeGreaterThan(dangerIndex);
+    const declarations = disabledRuleMatch![1]!;
+    expect(declarations).toContain("color: var(--ui-faint)");
+    expect(declarations).toContain("opacity: 0.45");
+    expect(declarations).toContain("cursor: not-allowed");
+  });
+
   it("offers Regenerate title with live naming indicator and disabled guards", () => {
     const nonEmpty = { ...threadsIn(1)[0]!, messages: [{ role: "user" as const, content: "Explain Rust lifetimes" }] };
     const empty = createChatThread(900, "plain-empty", "New conversation");
     const onRegenerateTitle = vi.fn();
     const projectActions: ProjectActions = {
-      onNewChat: vi.fn(), onOpenFolder: vi.fn(), onCopyPath: vi.fn(), onRename: vi.fn(), onSetDefaultMode: vi.fn(), onSetInstructions: vi.fn(), onRemove: vi.fn(),
+      onNewChat: vi.fn(), onOpenFolder: vi.fn(), onCopyPath: vi.fn(), onRename: vi.fn(), onSetDefaultMode: vi.fn(), onSetInstructions: vi.fn(), onDeleteAllChats: vi.fn(), onRemove: vi.fn(),
     };
     const threadActions: ThreadRowActions = {
       onSelect: vi.fn(), onRename: vi.fn(), onRegenerateTitle, onTogglePin: vi.fn(), onToggleArchive: vi.fn(), onToggleUnread: vi.fn(), onCopyMarkdown: vi.fn(), onExportMarkdown: vi.fn(), onExportJson: vi.fn(), onDelete: vi.fn(),

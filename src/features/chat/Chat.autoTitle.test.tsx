@@ -593,5 +593,48 @@ describe("ChatPanel automatic and manual title generation", () => {
       expect(titleRequest.signal?.aborted).not.toBe(true);
       expect(chatTools.chatWorkspaceForget).not.toHaveBeenCalled();
     });
+
+    it("cancels only the deleted scope's pending title requests during bulk delete", async () => {
+      vi.mocked(transport.isNativeRuntimeAvailable).mockReturnValue(true);
+      mocked.isNativeRuntimeAvailable.mockReturnValue(true);
+      vi.mocked(chatTools.chatProjects).mockResolvedValue([project]);
+      const projThread = {
+        ...createChatThread(100, "proj-thread", "Repo thread"),
+        projectId: project.id,
+        messages: [{ role: "user" as const, content: "Repo question" }],
+      };
+      const plainThread = {
+        ...createChatThread(50, "plain-thread", "Plain thread"),
+        messages: [{ role: "user" as const, content: "Plain question" }],
+      };
+      saveChatWorkspace({ activeThreadId: projThread.id, threads: [projThread, plainThread] });
+
+      const projTitle = heldStream();
+      const plainTitle = heldStream();
+      await renderChat();
+      const sidebar = await screen.findByRole("complementary", { name: "Conversations" });
+      await within(sidebar).findByRole("button", { name: "Repo thread" });
+
+      chooseThreadMenuItem("Repo thread", "regenerateTitle");
+      await waitFor(() => expect(mocked.chatStream).toHaveBeenCalledTimes(1));
+      chooseThreadMenuItem("Plain thread", "regenerateTitle");
+      await waitFor(() => expect(mocked.chatStream).toHaveBeenCalledTimes(2));
+
+      fireEvent.click(within(sidebar).getByRole("button", { name: "More for repo" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete all chats" }));
+      const projDialog = await screen.findByRole("dialog", { name: "Delete all chats in repo?" });
+      fireEvent.click(within(projDialog).getByRole("button", { name: "Delete all chats" }));
+
+      await waitFor(() => expect(projTitle.signal?.aborted).toBe(true));
+      expect(plainTitle.signal?.aborted).not.toBe(true);
+      expect(chatTools.chatProjectRemove).not.toHaveBeenCalled();
+
+      fireEvent.click(within(sidebar).getByRole("button", { name: "More for Chats" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: "Delete all chats" }));
+      const plainDialog = await screen.findByRole("dialog", { name: "Delete all chats?" });
+      fireEvent.click(within(plainDialog).getByRole("button", { name: "Delete all chats" }));
+
+      await waitFor(() => expect(plainTitle.signal?.aborted).toBe(true));
+    });
   });
 });

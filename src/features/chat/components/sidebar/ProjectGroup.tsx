@@ -20,6 +20,7 @@ export interface ProjectActions {
   onSetDefaultMode: (project: ChatProject, mode: ChatToolAccessMode) => void;
   /** Follow the folder's AGENTS.md (or CLAUDE.md) and `.agents/skills`, or stop. */
   onSetInstructions: (project: ChatProject, enabled: boolean) => void;
+  onDeleteAllChats: (project: ChatProject) => void;
   onRemove: (project: ChatProject) => void;
 }
 
@@ -66,10 +67,11 @@ export interface ProjectOrder {
   onMove: (delta: -1 | 1) => void;
 }
 
-export default function ProjectGroup({ project, threads, locale, open, expanded, selectedId, onToggleOpen, onToggleExpanded,
+export default function ProjectGroup({ project, threads, totalThreadCount, locale, open, expanded, selectedId, onToggleOpen, onToggleExpanded,
   actions, threadActions, live, fallbackTitle, order }: {
   project: ChatProject;
   threads: ChatThread[];
+  totalThreadCount?: number;
   locale: Locale;
   open: boolean;
   expanded: boolean;
@@ -159,6 +161,7 @@ export default function ProjectGroup({ project, threads, locale, open, expanded,
               onSelect: () => actions.onSetInstructions(project, !project.instructions),
             },
             { kind: "separator", id: "s3" },
+            { id: "delete-chats", label: copy.deleteAllChats, danger: true, disabled: (totalThreadCount ?? threads.length) === 0, hint: (totalThreadCount ?? threads.length) === 0 ? copy.noDeletableChats : undefined, onSelect: () => actions.onDeleteAllChats(project) },
             { id: "remove", label: copy.removeProject, danger: true, onSelect: () => actions.onRemove(project) },
           ]} />
         </div>}

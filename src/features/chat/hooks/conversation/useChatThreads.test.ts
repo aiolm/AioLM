@@ -4,6 +4,7 @@ import type { ChatThread, ChatWorkspace } from "@/shared/api/types/conversations
 import { clearChatWorkspace, loadChatWorkspaceAsync, saveChatWorkspaceAsync } from "../../lib/history/chatHistory";
 import { createChatThread } from "../../lib/history/chatWorkspace";
 import { chatWorkspaceForget, chatWorkspaceUse, type ChatWorkspaceInfo } from "@/shared/api/chatTools";
+import { removeDocumentVectorsForPaths } from "../../lib/context/documentIndex";
 import { isNativeRuntimeAvailable } from "@/shared/api/transport";
 import { useChatThreads, type ChatThreadLive } from "./useChatThreads";
 import { defined } from "@/testing/assertDefined";
@@ -31,6 +32,9 @@ vi.mock("@/shared/api/conversations", () => ({
 vi.mock("@/shared/api/transport", () => ({
   isNativeRuntimeAvailable: vi.fn(() => false),
 }));
+vi.mock("../../lib/context/documentIndex", () => ({
+  removeDocumentVectorsForPaths: vi.fn(async () => 0),
+}));
 vi.mock("../../lib/history/chatHistory", async (importOriginal) => ({
   ...await importOriginal<typeof import("../../lib/history/chatHistory")>(),
   loadChatWorkspace: () => workspace,
@@ -48,6 +52,7 @@ describe("useChatThreads", () => {
     vi.mocked(isNativeRuntimeAvailable).mockReset().mockReturnValue(false);
     vi.mocked(chatWorkspaceForget).mockReset().mockResolvedValue(undefined);
     vi.mocked(chatWorkspaceUse).mockClear();
+    vi.mocked(removeDocumentVectorsForPaths).mockReset().mockResolvedValue(0);
   });
 
   it("writes a settled turn into its own conversation while another one is being read", async () => {
@@ -341,5 +346,156 @@ describe("useChatThreads", () => {
     expect(result.current.workspace.threads[0]?.branchOf).toBeUndefined();
     expect(result.current.workspace.threads[0]?.projectId).toBeUndefined();
     expect(result.current.workspace.threads[0]?.messages).toEqual([]);
+  });
+
+  it("bulk deletes plain chats without touching project chats or the active project pane", async () => {
+    vi.mocked(isNativeRuntimeAvailable).mockReturnValue(true);
+    const projectThread: ChatThread = { ...thread("proj-1", "Repo work", 3), projectId: "p-1" };
+    const plainOne = thread("plain-1", "Plain one", 2);
+    const plainTwo = { ...thread("plain-2", "Plain two", 1), pinned: true };
+    vi.mocked(loadChatWorkspaceAsync).mockResolvedValue({
+      activeThreadId: projectThread.id,
+      threads: [projectThread, plainOne, plainTwo],
+    });
+    const { result } = renderHook(() => useChatThreads());
+    await act(async () => { await Promise.resolve(); });
+    const beforeRevision = result.current.switchRevision;
+
+    let deleted: string[] | null = null;
+    act(() => {
+      deleted = result.current.deleteThreads((item) => !item.projectId);
+    });
+
+    expect(deleted).toEqual(["plain-1", "plain-2"]);
+    expect(result.current.workspace.activeThreadId).toBe("proj-1");
+    expect(result.current.switchRevision).toBe(beforeRevision);
+    expect(result.current.workspace.threads).toEqual([projectThread]);
+    expect(chatWorkspaceForget).toHaveBeenCalledTimes(2);
+    expect(chatWorkspaceForget).toHaveBeenCalledWith("plain-1");
+    expect(chatWorkspaceForget).toHaveBeenCalledWith("plain-2");
+    expect(chatWorkspaceForget).not.toHaveBeenCalledWith("proj-1");
+  });
+
+  it("bulk deletes a project's chats, forgets only their workspaces, and drops only orphaned document vectors", async () => {
+    vi.mocked(isNativeRuntimeAvailable).mockReturnValue(true);
+    const sharedDoc = { name: "shared.md", path: "C:\\docs\\shared.md", text: "shared" };
+    const onlyADoc = { name: "only-a.md", path: "C:\\docs\\only-a.md", text: "only-a" };
+    const projA1: ChatThread = {
+      ...thread("a-1", "A one", 4),
+      projectId: "p-a",
+      messages: [{ role: "user", content: "q", documents: [sharedDoc, onlyADoc] }],
+    };
+    const projA2: ChatThread = {
+      ...thread("a-2", "A two", 3),
+      projectId: "p-a",
+      archived: true,
+      messages: [{ role: "user", content: "q", documents: [onlyADoc] }],
+    };
+    const projB: ChatThread = {
+      ...thread("b-1", "B one", 2),
+      projectId: "p-b",
+      messages: [{ role: "user", content: "q", documents: [sharedDoc] }],
+    };
+    const plain: ChatThread = { ...thread("plain-1", "Plain", 1), unread: true };
+    const archivedPlain: ChatThread = { ...thread("plain-arch", "Archived plain", 5), archived: true };
+    vi.mocked(loadChatWorkspaceAsync).mockResolvedValue({
+      activeThreadId: projA1.id,
+      threads: [archivedPlain, projA1, projA2, projB, plain],
+    });
+    const { result } = renderHook(() => useChatThreads());
+    await act(async () => { await Promise.resolve(); });
+
+    let deleted: string[] | null = null;
+    await act(async () => {
+      deleted = result.current.deleteThreads((item) => item.projectId === "p-a");
+    });
+
+    expect(deleted).toEqual(["a-1", "a-2"]);
+    expect(result.current.workspace.threads.map((item) => item.id)).toEqual(["plain-arch", "b-1", "plain-1"]);
+    // Picks the first non-archived remaining thread when the active one is deleted.
+    expect(result.current.workspace.activeThreadId).toBe("b-1");
+    expect(chatWorkspaceForget).toHaveBeenCalledTimes(2);
+    expect(chatWorkspaceForget).toHaveBeenCalledWith("a-1");
+    expect(chatWorkspaceForget).toHaveBeenCalledWith("a-2");
+    expect(removeDocumentVectorsForPaths).toHaveBeenCalledExactlyOnceWith(["C:\\docs\\only-a.md"]);
+  });
+
+  it("clears unread on the replacement thread and creates a fresh draft when all threads are deleted", async () => {
+    const unreadRemaining: ChatThread = { ...thread("keep", "Keep", 2), projectId: "p-1", unread: true };
+    const plain: ChatThread = thread("plain", "Plain", 1);
+    vi.mocked(loadChatWorkspaceAsync).mockResolvedValue({
+      activeThreadId: plain.id,
+      threads: [unreadRemaining, plain],
+    });
+    const { result, rerender } = renderHook(() => useChatThreads());
+    await act(async () => { await Promise.resolve(); });
+
+    act(() => {
+      result.current.deleteThreads((item) => !item.projectId);
+    });
+    expect(result.current.workspace.activeThreadId).toBe("keep");
+    expect(result.current.workspace.threads[0]?.unread).toBeUndefined();
+
+    // Deleting the last remaining thread yields a fresh plain draft.
+    act(() => {
+      result.current.deleteThreads((item) => item.projectId === "p-1");
+    });
+    rerender();
+    expect(result.current.workspace.threads).toHaveLength(1);
+    expect(result.current.workspace.threads[0]?.projectId).toBeUndefined();
+    expect(result.current.workspace.threads[0]?.messages).toEqual([]);
+    // Calling deleteThreads on that lone pristine plain draft is a no-op.
+    let noop: string[] | null = ["unexpected"];
+    act(() => {
+      noop = result.current.deleteThreads((item) => !item.projectId);
+    });
+    expect(noop).toBeNull();
+  });
+
+  it("blocks bulk delete only when a target thread is busy and refuses while clearing", async () => {
+    const plain = thread("plain", "Plain", 2);
+    const proj = { ...thread("proj", "Proj", 1), projectId: "p-1" };
+    vi.mocked(loadChatWorkspaceAsync).mockResolvedValue({
+      activeThreadId: plain.id,
+      threads: [plain, proj],
+    });
+    const requireIdle = vi.fn((id: string) => id !== "plain");
+    const { result } = renderHook(() => useChatThreads({ requireIdle }));
+    await act(async () => { await Promise.resolve(); });
+
+    expect(result.current.canDeleteThreads((item) => !item.projectId)).toBe(false);
+    expect(result.current.canDeleteThreads((item) => item.projectId === "p-1")).toBe(true);
+
+    let refused: string[] | null = ["unexpected"];
+    act(() => {
+      refused = result.current.deleteThreads((item) => !item.projectId);
+    });
+    expect(refused).toBeNull();
+    expect(result.current.workspace.threads).toHaveLength(2);
+
+    // Non-target busy thread does not block deleting another scope.
+    let deletedProj: string[] | null = null;
+    act(() => {
+      deletedProj = result.current.deleteThreads((item) => item.projectId === "p-1");
+    });
+    expect(deletedProj).toEqual(["proj"]);
+    expect(result.current.workspace.threads.map((item) => item.id)).toEqual(["plain"]);
+
+    let releaseClear!: () => void;
+    let clearing!: Promise<ChatWorkspace>;
+    const clearGate = new Promise<void>((resolve) => { releaseClear = resolve; });
+    act(() => {
+      clearing = clearChatWorkspace(() => clearGate);
+    });
+    requireIdle.mockReturnValue(true);
+    let duringClear: string[] | null = ["unexpected"];
+    act(() => {
+      duringClear = result.current.deleteThreads(() => true);
+    });
+    expect(duringClear).toBeNull();
+    await act(async () => {
+      releaseClear();
+      await clearing;
+    });
   });
 });

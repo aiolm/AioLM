@@ -8,6 +8,7 @@ interface ChatSidebarCopy {
   projects: string;
   addProject: string;
   chats: string;
+  chatsMenu: string;
   newChatIn: string;
   projectMenu: string;
   threadMenu: string;
@@ -43,6 +44,16 @@ interface ChatSidebarCopy {
   exportMarkdown: string;
   exportJson: string;
   delete: string;
+  deleteAllChats: string;
+  noDeletableChats: string;
+  deleteAllChatsTitle: string;
+  deleteAllChatsBody: string;
+  deleteAllChatsBodyBrowser: string;
+  deleteProjectChatsTitle: string;
+  deleteProjectChatsBody: string;
+  deleteAllIncludesPinned: string;
+  deleteAllIncludesArchived: string;
+  deleteAllIncludesPinnedArchived: string;
   removeTitle: string;
   removeBody: string;
   removeKeepNote: string;
@@ -70,6 +81,7 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     projects: 'Projects',
     addProject: 'Add project folder',
     chats: 'Chats',
+    chatsMenu: 'More for Chats',
     newChatIn: 'New chat in {name}',
     projectMenu: 'More for {name}',
     threadMenu: 'More for {title}',
@@ -105,6 +117,16 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     exportMarkdown: 'Save as Markdown…',
     exportJson: 'Save as JSON…',
     delete: 'Delete',
+    deleteAllChats: 'Delete all chats',
+    noDeletableChats: 'No conversations to delete',
+    deleteAllChatsTitle: 'Delete all chats?',
+    deleteAllChatsBody: '{count} chats without a folder and their messages will be removed from this computer. Project conversations stay as they are. This cannot be undone.',
+    deleteAllChatsBodyBrowser: '{count} conversations and their messages will be removed from this computer. This cannot be undone.',
+    deleteProjectChatsTitle: 'Delete all chats in {name}?',
+    deleteProjectChatsBody: '{count} conversations in {name} and their messages will be removed from this computer. The project and its files stay as they are. This cannot be undone.',
+    deleteAllIncludesPinned: 'Includes {pinned} pinned conversations.',
+    deleteAllIncludesArchived: 'Includes {archived} archived conversations.',
+    deleteAllIncludesPinnedArchived: 'Includes {pinned} pinned and {archived} archived conversations.',
     removeTitle: 'Remove project?',
     removeBody: '{name} leaves the sidebar. The folder and its files stay as they are.',
     removeKeepNote: 'Its conversations move to Chats and can no longer use the file tools.',
@@ -129,6 +151,7 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     projects: '프로젝트',
     addProject: '프로젝트 폴더 추가',
     chats: '채팅',
+    chatsMenu: '채팅 더보기',
     newChatIn: '{name}에서 새 채팅',
     projectMenu: '{name} 더보기',
     threadMenu: '{title} 더보기',
@@ -164,6 +187,16 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     exportMarkdown: '마크다운 파일로 저장…',
     exportJson: 'JSON 파일로 저장…',
     delete: '삭제',
+    deleteAllChats: '채팅 전체 삭제',
+    noDeletableChats: '삭제할 대화가 없습니다',
+    deleteAllChatsTitle: '채팅을 모두 삭제할까요?',
+    deleteAllChatsBody: '폴더 없는 채팅 {count}개와 그 메시지가 이 컴퓨터에서 제거됩니다. 프로젝트의 대화는 그대로 남습니다. 되돌릴 수 없습니다.',
+    deleteAllChatsBodyBrowser: '대화 {count}개와 그 메시지가 이 컴퓨터에서 제거됩니다. 되돌릴 수 없습니다.',
+    deleteProjectChatsTitle: '{name}의 채팅을 모두 삭제할까요?',
+    deleteProjectChatsBody: '{name}의 대화 {count}개와 그 메시지가 이 컴퓨터에서 제거됩니다. 프로젝트와 그 안의 파일은 그대로 남습니다. 되돌릴 수 없습니다.',
+    deleteAllIncludesPinned: '고정된 대화 {pinned}개가 포함됩니다.',
+    deleteAllIncludesArchived: '보관된 대화 {archived}개가 포함됩니다.',
+    deleteAllIncludesPinnedArchived: '고정된 대화 {pinned}개와 보관된 대화 {archived}개가 포함됩니다.',
     removeTitle: '프로젝트를 제거할까요?',
     removeBody: '{name}을(를) 사이드바에서 뺍니다. 폴더와 그 안의 파일은 그대로 남습니다.',
     removeKeepNote: '이 프로젝트의 대화는 채팅으로 옮겨지고, 파일 도구는 더 쓸 수 없습니다.',
@@ -188,6 +221,7 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     projects: 'プロジェクト',
     addProject: 'プロジェクトフォルダーを追加',
     chats: 'チャット',
+    chatsMenu: 'チャットのその他の操作',
     newChatIn: '{name} で新しいチャット',
     projectMenu: '{name} のその他の操作',
     threadMenu: '{title} のその他の操作',
@@ -223,6 +257,16 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     exportMarkdown: 'Markdown ファイルとして保存…',
     exportJson: 'JSON ファイルとして保存…',
     delete: '削除',
+    deleteAllChats: 'チャットをすべて削除',
+    noDeletableChats: '削除できる会話はありません',
+    deleteAllChatsTitle: 'チャットをすべて削除しますか?',
+    deleteAllChatsBody: 'フォルダーのないチャット {count} 件とそのメッセージがこのコンピューターから削除されます。プロジェクトの会話はそのまま残ります。元に戻せません。',
+    deleteAllChatsBodyBrowser: '会話 {count} 件とそのメッセージがこのコンピューターから削除されます。元に戻せません。',
+    deleteProjectChatsTitle: '{name} のチャットをすべて削除しますか?',
+    deleteProjectChatsBody: '{name} の会話 {count} 件とそのメッセージがこのコンピューターから削除されます。プロジェクトとフォルダー内のファイルはそのまま残ります。元に戻せません。',
+    deleteAllIncludesPinned: 'ピン留めされた会話 {pinned} 件も含まれます。',
+    deleteAllIncludesArchived: 'アーカイブ済みの会話 {archived} 件も含まれます。',
+    deleteAllIncludesPinnedArchived: 'ピン留めされた会話 {pinned} 件とアーカイブ済みの会話 {archived} 件も含まれます。',
     removeTitle: 'プロジェクトを削除しますか?',
     removeBody: '{name} をサイドバーから外します。フォルダーとその中のファイルはそのまま残ります。',
     removeKeepNote: 'このプロジェクトの会話はチャットに移り、ファイルツールは使えなくなります。',
@@ -247,6 +291,7 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     projects: '项目',
     addProject: '添加项目文件夹',
     chats: '聊天',
+    chatsMenu: '聊天的更多操作',
     newChatIn: '在 {name} 中新建聊天',
     projectMenu: '{name} 的更多操作',
     threadMenu: '{title} 的更多操作',
@@ -282,6 +327,16 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     exportMarkdown: '保存为 Markdown 文件…',
     exportJson: '保存为 JSON 文件…',
     delete: '删除',
+    deleteAllChats: '删除全部聊天',
+    noDeletableChats: '没有可删除的对话',
+    deleteAllChatsTitle: '删除全部聊天？',
+    deleteAllChatsBody: '将从此电脑中删除 {count} 个无文件夹聊天及其消息。项目中的对话保持不变。此操作无法撤销。',
+    deleteAllChatsBodyBrowser: '将从此电脑中删除 {count} 个对话及其消息。此操作无法撤销。',
+    deleteProjectChatsTitle: '删除 {name} 中的全部聊天？',
+    deleteProjectChatsBody: '将从此电脑中删除 {name} 中的 {count} 个对话及其消息。项目及其中的文件保持不变。此操作无法撤销。',
+    deleteAllIncludesPinned: '包含 {pinned} 个已置顶对话。',
+    deleteAllIncludesArchived: '包含 {archived} 个已归档对话。',
+    deleteAllIncludesPinnedArchived: '包含 {pinned} 个已置顶对话和 {archived} 个已归档对话。',
     removeTitle: '移除项目？',
     removeBody: '{name} 将从侧边栏移除。文件夹及其中的文件保持不变。',
     removeKeepNote: '该项目的对话会移到聊天中，不能再使用文件工具。',

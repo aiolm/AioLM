@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChatProject } from "@/shared/api/chatTools";
 import { createChatThread } from "../history/chatWorkspace";
-import { groupThreads, relativeTime } from "./groupThreads";
+import { groupThreads, hasDeletableThreads, isPlainChatThread, isProjectChatThread, relativeTime, summarizeBulkDeleteTargets } from "./groupThreads";
 
 const project = (id: string, name: string): ChatProject => ({ id, name, path: `C:\\work\\${name}`, exists: true, defaultMode: "ask", instructions: false });
 const thread = (id: string, updatedAt: number, over: Partial<ReturnType<typeof createChatThread>> = {}) =>
@@ -49,6 +49,53 @@ describe("groupThreads", () => {
     const groups = groupThreads([thread("login", 10, { projectId: "p-api" })], [site, api], "SIT");
     expect(groups.projects.map((group) => group.project.id)).toEqual(["p-site", "p-api"]);
     expect(groupThreads([], [site, api], "nothing").projects).toEqual([]);
+  });
+});
+
+describe("bulk delete helpers", () => {
+  const known = new Set(["p-site"]);
+
+  it("classifies plain vs project threads and holds back project threads while loading", () => {
+    const plain = thread("plain", 1);
+    const inSite = thread("site", 2, { projectId: "p-site" });
+    const orphan = thread("orphan", 3, { projectId: "p-gone" });
+
+    expect(isPlainChatThread(plain, known)).toBe(true);
+    expect(isPlainChatThread(inSite, known)).toBe(false);
+    expect(isPlainChatThread(orphan, known)).toBe(true);
+
+    // While projects are still loading natively (`null`), project-linked threads are never treated as plain.
+    expect(isPlainChatThread(plain, null)).toBe(true);
+    expect(isPlainChatThread(inSite, null)).toBe(false);
+    expect(isPlainChatThread(orphan, null)).toBe(false);
+
+    expect(isProjectChatThread(inSite, "p-site")).toBe(true);
+    expect(isProjectChatThread(inSite, "p-other")).toBe(false);
+    expect(isProjectChatThread(plain, "p-site")).toBe(false);
+  });
+
+  it("detects when bulk targets are deletable", () => {
+    const pristinePlain = createChatThread(1, "draft");
+    const pristineProject = { ...createChatThread(2, "proj-draft"), projectId: "p-site" };
+    const nonEmptyPlain = { ...createChatThread(3, "chat"), messages: [{ role: "user" as const, content: "Hi" }] };
+
+    expect(hasDeletableThreads([pristinePlain], [])).toBe(false);
+    expect(hasDeletableThreads([pristinePlain], [pristinePlain])).toBe(false);
+    expect(hasDeletableThreads([pristinePlain], [pristinePlain], (id) => id === "draft")).toBe(true);
+    expect(hasDeletableThreads([pristineProject], [pristineProject])).toBe(true);
+    expect(hasDeletableThreads([nonEmptyPlain], [nonEmptyPlain])).toBe(true);
+    // Even a pristine plain draft is deletable when another thread remains.
+    expect(hasDeletableThreads([pristinePlain, nonEmptyPlain], [pristinePlain])).toBe(true);
+  });
+
+  it("summarizes pinned-only and archived targets separately", () => {
+    const summary = summarizeBulkDeleteTargets([
+      thread("normal", 1),
+      thread("pinned", 2, { pinned: true }),
+      thread("archived", 3, { archived: true }),
+      thread("both", 4, { pinned: true, archived: true }),
+    ]);
+    expect(summary).toEqual({ count: 4, pinned: 1, archived: 2 });
   });
 });
 

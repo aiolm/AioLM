@@ -8,6 +8,7 @@ import { chatWorkspaceForget, chatWorkspaceUse } from "@/shared/api/chatTools";
 import { isNativeRuntimeAvailable } from "@/shared/api/transport";
 import { trackInitialRead } from "@/shared/api/initialLayout";
 import { displayChatTitle, isGeneratedChatTitle } from '../../lib/history/chatThreadTitle';
+import { hasDeletableThreads } from '../../lib/sidebar/groupThreads';
 
 type Msg = ChatHistoryMessage;
 
@@ -39,13 +40,13 @@ interface UseChatThreadsOptions {
   requireIdle?: (threadId: string) => boolean;
 }
 
-/** Document paths this thread used that no remaining thread still needs. */
-function orphanedDocumentPaths(removed: ChatThread, remaining: ChatThread[]): string[] {
-  const pathsOf = (threads: ChatThread[]) => new Set(
+/** Document paths these threads used that no remaining thread still needs. */
+function orphanedDocumentPaths(removed: readonly ChatThread[], remaining: readonly ChatThread[]): string[] {
+  const pathsOf = (threads: readonly ChatThread[]) => new Set(
     threads.flatMap((item) => item.messages.flatMap((message) => (message.documents ?? []).map((document) => document.path))),
   );
   const kept = pathsOf(remaining);
-  return [...pathsOf([removed])].filter((path) => !kept.has(path));
+  return [...pathsOf(removed)].filter((path) => !kept.has(path));
 }
 
 /** A finished turn's messages, optionally named from its first user message. */
@@ -295,27 +296,50 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
     setPendingDelete(thread);
   };
 
-  const performDeleteThread = (thread: ChatThread) => {
-    if (!requireIdle(thread.id)) {
-      setPendingDelete(null);
-      return;
-    }
-    setPendingDelete(null);
+  const removeThreadBatch = (targets: readonly ChatThread[]): string[] | null => {
+    if (isChatWorkspaceClearing() || targets.length === 0) return null;
+    if (!targets.every((thread) => requireIdle(thread.id))) return null;
     navEpochRef.current += 1;
-    const remaining = workspace.threads.filter((item) => item.id !== thread.id);
+    const removedIds = new Set(targets.map((thread) => thread.id));
+    const remaining = workspace.threads.filter((item) => !removedIds.has(item.id));
     // The embedding cache is shared between conversations, so only drop vectors
     // for documents nothing else references any more.
-    const orphaned = orphanedDocumentPaths(thread, remaining);
+    const orphaned = orphanedDocumentPaths(targets, remaining);
     if (orphaned.length > 0) void removeDocumentVectorsForPaths(orphaned).catch(() => undefined);
-    // Its project link and mode go with it; the folder itself is never touched.
-    if (isNativeRuntimeAvailable()) void chatWorkspaceForget(thread.id).catch(() => undefined);
-    if (thread.id !== workspace.activeThreadId) {
-      setWorkspace((current) => ({ ...current, threads: current.threads.filter((item) => item.id !== thread.id) }));
-      return;
+    // Their project links and modes go with them; folders themselves are never touched.
+    if (isNativeRuntimeAvailable()) {
+      for (const thread of targets) void chatWorkspaceForget(thread.id).catch(() => undefined);
     }
-    const replacement = remaining[0] ?? createChatThread(Date.now(), `thread-${Date.now()}`);
-    setWorkspace({ activeThreadId: replacement.id, threads: remaining.length ? remaining : [replacement] });
+    setPendingDelete((current) => current && removedIds.has(current.id) ? null : current);
+    if (!removedIds.has(workspace.activeThreadId)) {
+      setWorkspace((current) => ({ ...current, threads: current.threads.filter((item) => !removedIds.has(item.id)) }));
+      return [...removedIds];
+    }
+    const replacement = remaining.find((item) => !item.archived) ?? remaining[0] ?? createChatThread(Date.now(), nextThreadId());
+    const nextThreads = (remaining.length ? remaining : [replacement]).map((item) => {
+      if (item.id !== replacement.id || !item.unread) return item;
+      const { unread: _read, ...rest } = item;
+      return rest;
+    });
+    setWorkspace({ activeThreadId: replacement.id, threads: nextThreads });
     switched();
+    return [...removedIds];
+  };
+
+  const performDeleteThread = (thread: ChatThread) => {
+    setPendingDelete(null);
+    removeThreadBatch([thread]);
+  };
+
+  /** True when every conversation matching `predicate` is idle and may be deleted. */
+  const canDeleteThreads = (predicate: (thread: ChatThread) => boolean) =>
+    workspace.threads.filter(predicate).every((thread) => requireIdle(thread.id));
+
+  /** Deletes every matching conversation when deletable and idle; returns removed ids or null. */
+  const deleteThreads = (predicate: (thread: ChatThread) => boolean): string[] | null => {
+    const targets = workspace.threads.filter(predicate);
+    if (!hasDeletableThreads(workspace.threads, targets, isLive)) return null;
+    return removeThreadBatch(targets);
   };
 
   /** Changes any conversation's own fields, the ones taking turns included. */
@@ -345,9 +369,9 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
    */
   const releaseProject = (projectId: string, removeThreads: boolean) => {
     const affected = workspace.threads.filter((thread) => thread.projectId === projectId);
-    if (!affected.every((thread) => requireIdle(thread.id))) return false;
-    navEpochRef.current += 1;
     if (!removeThreads) {
+      if (!affected.every((thread) => requireIdle(thread.id))) return false;
+      navEpochRef.current += 1;
       setWorkspace((current) => ({
         ...current,
         threads: current.threads.map((thread) => {
@@ -358,21 +382,8 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
       }));
       return true;
     }
-    const removedIds = new Set(affected.map((thread) => thread.id));
-    const remaining = workspace.threads.filter((thread) => !removedIds.has(thread.id));
-    for (const thread of affected) {
-      const orphaned = orphanedDocumentPaths(thread, remaining);
-      if (orphaned.length > 0) void removeDocumentVectorsForPaths(orphaned).catch(() => undefined);
-      if (isNativeRuntimeAvailable()) void chatWorkspaceForget(thread.id).catch(() => undefined);
-    }
-    if (!removedIds.has(workspace.activeThreadId)) {
-      setWorkspace((current) => ({ ...current, threads: current.threads.filter((thread) => !removedIds.has(thread.id)) }));
-      return true;
-    }
-    const replacement = remaining[0] ?? createChatThread(Date.now(), nextThreadId());
-    setWorkspace({ activeThreadId: replacement.id, threads: remaining.length ? remaining : [replacement] });
-    switched();
-    return true;
+    if (affected.length === 0) return true;
+    return removeThreadBatch(affected) !== null;
   };
 
   return {
@@ -381,6 +392,7 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
     threadQuery, setThreadQuery, threadPanelOpen, setThreadPanelOpen,
     pendingDelete, setPendingDelete, visibleThreads,
     selectThread, newThread, branchThread, reusableThread, nextThreadId, deleteThread, performDeleteThread,
+    canDeleteThreads, deleteThreads,
     updateThread, canReleaseProject, releaseProject,
   };
 }

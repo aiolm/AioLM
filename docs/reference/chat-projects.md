@@ -22,6 +22,11 @@ skills**) or from **Folder instructions** below the composer, which appears
 once the folder has any of these files and names what it found. Turning them
 on asks for confirmation in a native system dialog; turning them off does not.
 
+To delete conversations in bulk, **Delete all chats** in the **Chats** menu
+removes conversations without a folder (leaving project conversations intact),
+and **Delete all chats** in a project's menu removes that project's
+conversations while keeping the project and its folder.
+
 While they are on, every new turn in the project's conversations reads them:
 
 - The folder's instructions come after the personal `.agents` and `.aiolm`
@@ -171,10 +176,10 @@ off. An automatic title request never replaces a title you set yourself.
 
 An automatic request is cancelled without a notice when the conversation moves
 on: you send a follow-up message or edit a message, rename or delete the
-conversation, delete it together with its project, use **Clear all**, or unload
-the model. A failed automatic request passes silently and keeps the current
-title; a failed **Regenerate title** reports that the title could not be
-generated.
+conversation, delete all chats in **Chats** or in a project's menu, delete it
+together with its project, use **Clear all**, or unload the model. A failed
+automatic request passes silently and keeps the current title; a failed
+**Regenerate title** reports that the title could not be generated.
 
 ## Exporting conversations
 

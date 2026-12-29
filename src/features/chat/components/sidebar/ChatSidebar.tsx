@@ -4,8 +4,9 @@ import type { ChatProject } from "@/shared/api/chatTools";
 import type { ChatThread } from "@/shared/api/types/conversations";
 import type { Locale } from "@/shared/i18n/i18nCatalog";
 import { chatSidebarCopy, fillSidebarCopy } from "../../copy/chatSidebarCopy";
-import { groupThreads } from "../../lib/sidebar/groupThreads";
+import { groupThreads, hasDeletableThreads, isPlainChatThread } from "../../lib/sidebar/groupThreads";
 import ProjectGroup, { FolderIcon, GroupList, PlusIcon, type ProjectActions } from "./ProjectGroup";
+import RowMenu from "./RowMenu";
 import type { useSidebarState } from "../../hooks/sidebar/useSidebarState";
 import ThreadRow, { type ThreadRowActions, type ThreadRowLive } from "./ThreadRow";
 import { moveId, useProjectDrag } from "../../hooks/sidebar/useProjectDrag";
@@ -27,6 +28,9 @@ export interface ChatSidebarProps {
   onClose?: () => void;
   /** Conversations matching the search, newest first. */
   threads: ChatThread[];
+  /** Every conversation in the workspace, used for bulk-delete counts while searching. */
+  allThreads?: ChatThread[];
+  projectsLoaded?: boolean;
   query: string;
   setQuery: (value: string) => void;
   /** `null` in the browser build, which has no projects. */
@@ -36,6 +40,8 @@ export interface ChatSidebarProps {
   live: ThreadRowLive;
   layout: ReturnType<typeof useSidebarState>;
   onNewPlainChat: () => void;
+  onDeleteAllPlainChats?: () => void;
+  canDeletePlainChats?: boolean;
   onAddProject?: () => void;
   /** Keep the projects in this order; reordering is off without it. */
   onReorderProjects?: (ids: string[]) => void;
@@ -54,13 +60,34 @@ const SearchIcon = () => (
  * then chats without a folder.
  */
 export default function ChatSidebar({
-  locale, label, clearLabel, open, active = true, onClose, threads, query, setQuery, projects, selectedId, fallbackTitle, live, layout,
-  onNewPlainChat, onAddProject, onReorderProjects, projectActions, threadActions, onCollapse,
+  locale, label, clearLabel, open, active = true, onClose, threads, allThreads, projectsLoaded, query, setQuery, projects, selectedId, fallbackTitle, live, layout,
+  onNewPlainChat, onDeleteAllPlainChats, canDeletePlainChats, onAddProject, onReorderProjects, projectActions, threadActions, onCollapse,
 }: ChatSidebarProps) {
   const copy = chatSidebarCopy[locale];
   const searchRef = useRef<HTMLInputElement>(null);
   const groups = useMemo(() => groupThreads(threads, projects ?? [], query), [threads, projects, query]);
   const projectName = useMemo(() => new Map((projects ?? []).map((project) => [project.id, project.name])), [projects]);
+  const sourceThreads = allThreads ?? threads;
+  const projectThreadCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const thread of sourceThreads) {
+      if (!thread.projectId) continue;
+      counts.set(thread.projectId, (counts.get(thread.projectId) ?? 0) + 1);
+    }
+    return counts;
+  }, [sourceThreads]);
+  const knownProjectIds = useMemo<ReadonlySet<string> | null>(() => (
+    projects === null
+      ? new Set<string>()
+      : projectsLoaded === false
+        ? null
+        : new Set(projects.map((project) => project.id))
+  ), [projects, projectsLoaded]);
+  const canDeletePlain = canDeletePlainChats ?? hasDeletableThreads(
+    sourceThreads,
+    sourceThreads.filter((thread) => isPlainChatThread(thread, knownProjectIds)),
+    (id) => live.states.has(id) || live.buffered.has(id),
+  );
   const searching = query.trim().length > 0;
   const { state, toggleProject, toggleExpanded } = layout;
   const scrollRef = useRef<HTMLElement>(null);
@@ -149,7 +176,7 @@ export default function ChatSidebar({
             ? <button type="button" className="chat-side-empty chat-side-empty--action" onClick={onAddProject}>{copy.noProjects}</button>
             : <ul className="chat-side-list">
                 {groups.projects.map(({ project, threads: list }, index) => (
-                  <ProjectGroup key={project.id} project={project} threads={list} locale={locale}
+                  <ProjectGroup key={project.id} project={project} threads={list} totalThreadCount={projectThreadCounts.get(project.id) ?? 0} locale={locale}
                     open={searching || !state.closedProjects.includes(project.id)}
                     expanded={searching || state.expandedGroups.includes(project.id)}
                     selectedId={selectedId} onToggleOpen={() => toggleProject(project.id)} onToggleExpanded={() => toggleExpanded(project.id)}
@@ -170,10 +197,15 @@ export default function ChatSidebar({
         {(groups.plain.length > 0 || !searching) && <section className="chat-side-section" aria-labelledby="chat-side-chats">
           <div className="chat-side-heading-row">
             <h2 id="chat-side-chats" className="chat-side-heading">{copy.chats}</h2>
-            <button type="button" className="chat-row-action app-icon-button app-icon-button--sm is-visible"
-              onClick={() => { onNewPlainChat(); onClose?.(); }} aria-label={copy.newPlainChat} title={copy.newPlainChat}>
-              <PlusIcon />
-            </button>
+            <div className="chat-side-actions">
+              <button type="button" className="chat-row-action app-icon-button app-icon-button--sm is-visible"
+                onClick={() => { onNewPlainChat(); onClose?.(); }} aria-label={copy.newPlainChat} title={copy.newPlainChat}>
+                <PlusIcon />
+              </button>
+              {onDeleteAllPlainChats && <RowMenu label={copy.chatsMenu} className="is-visible" items={[
+                { id: "delete-all", label: copy.deleteAllChats, danger: true, disabled: !canDeletePlain, hint: !canDeletePlain ? copy.noDeletableChats : undefined, onSelect: onDeleteAllPlainChats },
+              ]} />}
+            </div>
           </div>
           {groups.plain.length === 0
             ? <p className="chat-side-empty">{copy.noChats}</p>

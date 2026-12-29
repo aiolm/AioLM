@@ -75,4 +75,81 @@ describe("useChatSidebarActions", () => {
     expect(remove).not.toHaveBeenCalled();
     expect(onReleaseProject).not.toHaveBeenCalled();
   });
+
+  it("prepares and confirms bulk delete for plain and project chats with pinned/archived counts", () => {
+    const plainNormal: ChatThread = { ...thread, id: "p-normal", projectId: undefined };
+    const plainPinned: ChatThread = { ...thread, id: "p-pinned", projectId: undefined, pinned: true };
+    const plainArchived: ChatThread = { ...thread, id: "p-archived", projectId: undefined, pinned: true, archived: true };
+    const projNormal: ChatThread = { ...thread, id: "r-normal", projectId: project.id };
+    const projArchived: ChatThread = { ...thread, id: "r-archived", projectId: project.id, archived: true };
+    const all = [plainNormal, plainPinned, plainArchived, projNormal, projArchived];
+
+    const onDeleteThreads = vi.fn<(predicate: (thread: ChatThread) => boolean) => boolean>(() => true);
+    let allowIdle = true;
+    const { result } = renderHook(() => useChatSidebarActions({
+      locale: "en",
+      fallbackTitle: "New conversation",
+      threads: all,
+      liveMessages: () => null,
+      projects: makeProjects(),
+      onSelect: vi.fn(),
+      onDelete: vi.fn(),
+      onUpdateThread: vi.fn(),
+      canDeleteThreads: () => allowIdle,
+      onDeleteThreads,
+      onReleaseProject: vi.fn(() => true),
+      onNewChat: vi.fn(),
+      notify: vi.fn(),
+      fail: vi.fn(),
+    }));
+
+    expect(result.current.canDeletePlainChats).toBe(true);
+    act(() => result.current.onDeleteAllPlainChats());
+    expect(result.current.bulkDelete).toEqual({ kind: "plain", count: 3, pinned: 1, archived: 1 });
+
+    act(() => result.current.confirmBulkDelete());
+    expect(result.current.bulkDelete).toBeNull();
+    expect(onDeleteThreads).toHaveBeenCalledTimes(1);
+    const plainPredicate = onDeleteThreads.mock.calls[0]![0];
+    expect(all.filter(plainPredicate).map((item) => item.id)).toEqual(["p-normal", "p-pinned", "p-archived"]);
+
+    onDeleteThreads.mockClear();
+    allowIdle = false;
+    act(() => result.current.projectActions.onDeleteAllChats(project));
+    expect(result.current.bulkDelete).toBeNull();
+
+    allowIdle = true;
+    act(() => result.current.projectActions.onDeleteAllChats(project));
+    expect(result.current.bulkDelete).toEqual({ kind: "project", project, count: 2, pinned: 0, archived: 1 });
+
+    act(() => result.current.confirmBulkDelete());
+    expect(result.current.bulkDelete).toBeNull();
+    expect(onDeleteThreads).toHaveBeenCalledTimes(1);
+    const projectPredicate = onDeleteThreads.mock.calls[0]![0];
+    expect(all.filter(projectPredicate).map((item) => item.id)).toEqual(["r-normal", "r-archived"]);
+  });
+
+  it("withholds project-linked threads from plain bulk delete while projects are loading", () => {
+    const onlyProjectThread: ChatThread = { ...thread, id: "proj-only", projectId: project.id };
+    const { result } = renderHook(() => useChatSidebarActions({
+      locale: "en",
+      fallbackTitle: "New conversation",
+      threads: [onlyProjectThread],
+      liveMessages: () => null,
+      projects: { ...makeProjects(), projects: null },
+      knownProjectIds: null,
+      onSelect: vi.fn(),
+      onDelete: vi.fn(),
+      onUpdateThread: vi.fn(),
+      onDeleteThreads: vi.fn(() => true),
+      onReleaseProject: vi.fn(() => true),
+      onNewChat: vi.fn(),
+      notify: vi.fn(),
+      fail: vi.fn(),
+    }));
+
+    expect(result.current.canDeletePlainChats).toBe(false);
+    act(() => result.current.onDeleteAllPlainChats());
+    expect(result.current.bulkDelete).toBeNull();
+  });
 });

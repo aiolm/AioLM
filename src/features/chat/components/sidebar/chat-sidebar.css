@@ -447,6 +447,8 @@
   box-shadow: var(--ui-elev-menu);
 }
 
+.chat-row-menu:focus:not(:focus-visible) { outline: none; }
+
 .chat-row-menu-item {
   display: flex;
   align-items: center;
@@ -463,20 +465,28 @@
   cursor: pointer;
 }
 
-.chat-row-menu-item:hover,
-.chat-row-menu-item:focus-visible {
+.chat-row-menu-item.is-danger { color: var(--ui-danger); }
+
+.chat-row-menu-item:hover:not([aria-disabled="true"]),
+.chat-row-menu-item:focus-visible:not([aria-disabled="true"]) {
   background: var(--ui-nav-hover);
   outline: none;
 }
 
-.chat-row-menu-item[aria-disabled="true"] {
+.chat-row-menu-item[aria-disabled="true"],
+.chat-row-menu-item.is-danger[aria-disabled="true"],
+.chat-row-menu-item.is-nested[aria-disabled="true"] {
   color: var(--ui-faint);
-  cursor: default;
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
-.chat-row-menu-item[aria-disabled="true"]:hover { background: transparent; }
-
-.chat-row-menu-item.is-danger { color: var(--ui-danger); }
+.chat-row-menu-item[aria-disabled="true"]:hover,
+.chat-row-menu-item[aria-disabled="true"]:focus-visible {
+  background: transparent;
+  color: var(--ui-faint);
+  outline: none;
+}
 
 .chat-row-menu-check {
   display: inline-flex;
@@ -502,6 +512,7 @@
   .chat-row-menu { border-color: CanvasText; }
   .chat-side-thread.is-selected { outline: 2px solid Highlight; outline-offset: -2px; }
   .chat-row-menu-item:focus-visible { outline: 2px solid Highlight; }
+  .chat-row-menu-item[aria-disabled="true"] { color: GrayText; opacity: 1; }
 }
 
 /* Reordering projects: the dragged one fades, a line marks where it lands. */
@@ -600,8 +611,8 @@
   font-size: 0.75rem;
 }
 
-.chat-row-menu-item.is-nested:hover,
-.chat-row-menu-item.is-nested:focus-visible { color: var(--ui-ink); }
+.chat-row-menu-item.is-nested:hover:not([aria-disabled="true"]),
+.chat-row-menu-item.is-nested:focus-visible:not([aria-disabled="true"]) { color: var(--ui-ink); }
 
 .chat-row-menu-detail {
   flex: none;

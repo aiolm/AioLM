@@ -1,5 +1,6 @@
 import type { ChatProject } from "@/shared/api/chatTools";
 import type { ChatThread } from "@/shared/api/types/conversations";
+import { isPristineThread } from "../history/chatHistorySchema";
 
 export interface ProjectThreads {
   project: ChatProject;
@@ -40,6 +41,45 @@ export function groupThreads(threads: ChatThread[], projects: ChatProject[], que
     .map((project) => ({ project, threads: byProject.get(project.id) ?? [] }))
     .filter((group) => !needle || group.threads.length > 0 || group.project.name.toLowerCase().includes(needle));
   return { pinned, projects: grouped, plain, archived };
+}
+
+/**
+ * True for conversations that belong to the sidebar's Chats section: those
+ * without a projectId, or whose projectId is no longer in `knownProjectIds`.
+ * While native projects are still loading (`knownProjectIds === null`),
+ * project-linked conversations are withheld so they are never treated as plain.
+ */
+export function isPlainChatThread(thread: ChatThread, knownProjectIds: ReadonlySet<string> | null): boolean {
+  if (!thread.projectId) return true;
+  if (knownProjectIds === null) return false;
+  return !knownProjectIds.has(thread.projectId);
+}
+
+/** True when `thread` belongs to `projectId`. */
+export function isProjectChatThread(thread: ChatThread, projectId: string): boolean {
+  return thread.projectId === projectId;
+}
+
+/**
+ * True when deleting `targets` from `allThreads` would actually remove
+ * something meaningful. A lone untouched plain draft is a no-op, whereas a
+ * lone pristine project thread or a lone live plain thread stays actionable.
+ */
+export function hasDeletableThreads(
+  allThreads: readonly ChatThread[],
+  targets: readonly ChatThread[],
+  isLive?: (threadId: string) => boolean,
+): boolean {
+  if (targets.length === 0) return false;
+  if (targets.length < allThreads.length || targets.length > 1) return true;
+  return targets.some((thread) => !isPristineThread(thread) || Boolean(thread.projectId) || (isLive?.(thread.id) ?? false));
+}
+
+/** Counts total, pinned-only (not archived), and archived targets for confirmation copy. */
+export function summarizeBulkDeleteTargets(targets: readonly ChatThread[]): { count: number; pinned: number; archived: number } {
+  const archived = targets.filter((thread) => thread.archived === true).length;
+  const pinned = targets.filter((thread) => !thread.archived && thread.pinned === true).length;
+  return { count: targets.length, pinned, archived };
 }
 
 /** "2 hours ago", "yesterday": short enough for a sidebar row. */

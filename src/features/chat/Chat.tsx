@@ -73,7 +73,7 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
   const {
     workspace, activeThread, clearingWorkspace, commitMessages, switchRevision, updateThread, saveFailed, retrySave,
     threadQuery, setThreadQuery, threadPanelOpen, setThreadPanelOpen, pendingDelete, setPendingDelete,
-    visibleThreads, selectThread, deleteThread, performDeleteThread, canReleaseProject, releaseProject,
+    visibleThreads, selectThread, deleteThread, performDeleteThread, canDeleteThreads, deleteThreads, canReleaseProject, releaseProject,
   } = threads;
   const branchThreadRef = useRef(threads.branchThread);
   branchThreadRef.current = threads.branchThread;
@@ -177,6 +177,13 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
     return () => window.removeEventListener('aiolm:chat-new-thread', onShortcutNewThread);
   }, [active]);
 
+  const knownProjectIds = useMemo<ReadonlySet<string> | null>(() => (
+    !nativeTools
+      ? new Set<string>()
+      : projects.projects
+        ? new Set(projects.projects.map((project) => project.id))
+        : null
+  ), [nativeTools, projects.projects]);
   const liveMessages = useCallback((threadId: string) => liveThreads.get(threadId)?.messages ?? null, [liveThreads]);
   const sidebarLayout = useSidebarState();
   const sidebar = useChatSidebarActions({
@@ -200,8 +207,24 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
       }
       return released;
     },
+    knownProjectIds,
+    isLiveThread: (id) => liveRef.current.get(id)?.keepAlive === true,
+    canDeleteThreads,
+    onDeleteThreads: (predicate) => {
+      const deletedIds = deleteThreads(predicate);
+      if (deletedIds) {
+        for (const id of deletedIds) autoTitle.cancel(id);
+      }
+      return deletedIds !== null;
+    },
     onNewChat: startChat, notify: showNotice, fail: setPanelError,
   });
+  const { setBulkDelete, setRemoval } = sidebar;
+  useEffect(() => {
+    if (!clearingWorkspace) return;
+    setBulkDelete(null);
+    setRemoval(null);
+  }, [clearingWorkspace, setBulkDelete, setRemoval]);
   const sidebarLive = useMemo(() => {
     const states = new Map<string, 'generating' | 'approval' | 'paused'>();
     const buffered = new Set<string>();
@@ -301,6 +324,8 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
           active={active}
           onClose={closeThreadPanel}
           threads={visibleThreads}
+          allThreads={workspace.threads}
+          projectsLoaded={!nativeTools || projects.projects !== null}
           query={threadQuery}
           setQuery={setThreadQuery}
           projects={nativeTools ? projects.projects ?? [] : null}
@@ -309,6 +334,8 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
           live={sidebarLive}
           layout={sidebarLayout}
           onNewPlainChat={() => startChat()}
+          onDeleteAllPlainChats={sidebar.onDeleteAllPlainChats}
+          canDeletePlainChats={sidebar.canDeletePlainChats}
           onReorderProjects={(ids) => void projects.reorder(ids)}
           onAddProject={nativeTools ? () => void projects.add().then((project) => { if (project) sidebarLayout.openProject(project.id); }) : undefined}
           projectActions={sidebar.projectActions}
@@ -347,6 +374,28 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
           void sidebar.confirmRemoval();
         }}
         onCancel={() => sidebar.setRemoval(null)}
+      />
+      <ConfirmDialog
+        open={sidebar.bulkDelete !== null}
+        title={sidebar.bulkDelete?.kind === 'project'
+          ? fillSidebarCopy(sideCopy.deleteProjectChatsTitle, { name: sidebar.bulkDelete.project.name })
+          : sideCopy.deleteAllChatsTitle}
+        description={sidebar.bulkDelete && <>
+          <p>{sidebar.bulkDelete.kind === 'project'
+            ? fillSidebarCopy(sideCopy.deleteProjectChatsBody, { name: sidebar.bulkDelete.project.name, count: sidebar.bulkDelete.count })
+            : fillSidebarCopy(nativeTools ? sideCopy.deleteAllChatsBody : sideCopy.deleteAllChatsBodyBrowser, { count: sidebar.bulkDelete.count })}</p>
+          {(sidebar.bulkDelete.pinned > 0 || sidebar.bulkDelete.archived > 0) && (
+            <p>{sidebar.bulkDelete.pinned > 0 && sidebar.bulkDelete.archived > 0
+              ? fillSidebarCopy(sideCopy.deleteAllIncludesPinnedArchived, { pinned: sidebar.bulkDelete.pinned, archived: sidebar.bulkDelete.archived })
+              : sidebar.bulkDelete.pinned > 0
+                ? fillSidebarCopy(sideCopy.deleteAllIncludesPinned, { pinned: sidebar.bulkDelete.pinned })
+                : fillSidebarCopy(sideCopy.deleteAllIncludesArchived, { archived: sidebar.bulkDelete.archived })}</p>
+          )}
+        </>}
+        confirmLabel={sideCopy.deleteAllChats}
+        confirmIcon="delete"
+        onConfirm={sidebar.confirmBulkDelete}
+        onCancel={() => sidebar.setBulkDelete(null)}
       />
       <ConfirmDialog
         open={pendingDelete !== null}
