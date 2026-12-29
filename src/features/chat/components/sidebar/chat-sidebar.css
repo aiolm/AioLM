@@ -184,6 +184,9 @@
   min-width: 0;
 }
 
+/* A long title is shortened; the icons beside it keep their size. */
+.chat-side-main-top > svg { flex: none; }
+
 .chat-side-meta {
   display: flex;
   align-items: center;

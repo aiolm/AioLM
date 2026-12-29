@@ -124,13 +124,15 @@ export default function ProjectGroup({ project, threads, totalThreadCount, local
               const id = project.id;
               requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-project-id="${CSS.escape(id)}"] .chat-side-project-row .chat-side-main`)?.focus());
             }}>
-            <svg className={`chat-side-caret${open ? " is-open" : ""}`} width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><path d="M3 1.5 7 5 3 8.5z" /></svg>
-            <FolderIcon open={open} />
-            <span className="chat-side-title">{project.name}</span>
-            {!project.exists && <span className="chat-side-warning" title={copy.folderMissing}>
-              <svg width="12" height="12" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10 2.5 18.5 17h-17L10 2.5Zm-.9 5v4.8h1.8V7.5H9.1Zm0 6.3v1.8h1.8v-1.8H9.1Z" /></svg>
-              <span className="sr-only">{copy.folderMissing}</span>
-            </span>}
+            <span className="chat-side-main-top">
+              <svg className={`chat-side-caret${open ? " is-open" : ""}`} width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><path d="M3 1.5 7 5 3 8.5z" /></svg>
+              <FolderIcon open={open} />
+              <span className="chat-side-title">{project.name}</span>
+              {!project.exists && <span className="chat-side-warning" title={copy.folderMissing}>
+                <svg width="12" height="12" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10 2.5 18.5 17h-17L10 2.5Zm-.9 5v4.8h1.8V7.5H9.1Zm0 6.3v1.8h1.8v-1.8H9.1Z" /></svg>
+                <span className="sr-only">{copy.folderMissing}</span>
+              </span>}
+            </span>
           </button>
         )}
         {!renaming && <div className="chat-side-actions">
