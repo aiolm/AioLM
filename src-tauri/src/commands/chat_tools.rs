@@ -271,7 +271,7 @@ fn validate_export_json(contents: &str) -> Result<(), AppError> {
             "conversation JSON export exceeds size limit",
         ));
     }
-    serde_json::from_str::<serde_json::Value>(contents)
+    serde_json::from_str::<serde::de::IgnoredAny>(contents)
         .map(|_| ())
         .map_err(|_| AppError::validation("conversation export must be valid JSON"))
 }
@@ -280,7 +280,11 @@ fn validate_export_json(contents: &str) -> Result<(), AppError> {
 /// `false` when the user cancels; the destination is only chosen there.
 #[tauri::command]
 pub(crate) async fn chat_export_json(contents: String, title: String) -> Result<bool, AppError> {
-    validate_export_json(&contents)?;
+    let contents = blocking_task(move || {
+        validate_export_json(&contents)?;
+        Ok(contents)
+    })
+    .await?;
     let Some(path) = rfd::AsyncFileDialog::new()
         .set_file_name(json_file_name(&title))
         .add_filter("JSON", &["json"])
@@ -290,8 +294,12 @@ pub(crate) async fn chat_export_json(contents: String, title: String) -> Result<
     else {
         return Ok(false);
     };
-    blocking_task(move || crate::config::atomic_write(&path, contents.as_bytes()).map(|()| true))
-        .await
+    blocking_task(move || {
+        std::fs::write(&path, contents.as_bytes())
+            .map(|()| true)
+            .map_err(|error| AppError::io("cannot save the conversation", &error))
+    })
+    .await
 }
 
 /// The conversation's folder, or `None` for a conversation without one.

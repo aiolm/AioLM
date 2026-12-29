@@ -1,18 +1,24 @@
 import type { ChatHistoryMessage, ChatThread } from "@/shared/api/types/conversations";
-import { formatModelLabel, isModelFilePath, normalizeDisplayPath, normalizeDisplayText } from "@/shared/lib/displayPaths";
+import { formatModelLabel, normalizeDisplayPath, normalizeDisplayText } from "@/shared/lib/displayPaths";
 import { sanitizeResponseMetrics } from "@/shared/lib/metrics";
 
 export const CONVERSATION_JSON_EXPORT_SCHEMA = "aiolm.conversation.v1" as const;
 
 function exportModel(model: string | undefined): string | undefined {
   if (!model?.trim()) return undefined;
-  return isModelFilePath(model) ? formatModelLabel(model) : normalizeDisplayText(model);
+  return formatModelLabel(model.trim());
+}
+
+function codePointLength(text: string): number {
+  let count = 0;
+  for (const _char of text) count += 1;
+  return count;
 }
 
 function exportAttachments(message: ChatHistoryMessage): Record<string, unknown> | undefined {
   const documents = message.documents?.map((document) => ({
     name: normalizeDisplayPath(document.name),
-    charCount: Array.from(document.text).length,
+    charCount: codePointLength(document.text),
   }));
   const media = message.images?.map((image) => ({
     name: normalizeDisplayPath(image.name),
@@ -46,8 +52,8 @@ function exportTools(message: ChatHistoryMessage): Record<string, unknown>[] | u
     ...(tool.startedAt !== undefined ? { startedAt: tool.startedAt } : {}),
     ...(tool.durationMs !== undefined ? { durationMs: tool.durationMs } : {}),
     ...(tool.exitCode !== undefined ? { exitCode: tool.exitCode } : {}),
-    ...(tool.output !== undefined ? { output: tool.output } : {}),
-    ...(tool.error !== undefined ? { error: tool.error } : {}),
+    ...(tool.output !== undefined ? { output: normalizeDisplayText(tool.output) } : {}),
+    ...(tool.error !== undefined ? { error: normalizeDisplayText(tool.error) } : {}),
     ...(tool.note !== undefined ? { note: tool.note } : {}),
     ...(tool.reasoning !== undefined ? { reasoning: tool.reasoning } : {}),
     ...(tool.links?.length ? {

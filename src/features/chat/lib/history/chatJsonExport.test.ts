@@ -97,4 +97,25 @@ describe("JSON conversation export", () => {
     expect(parsed.conversation.title).toBe("Conversation");
     expect(parsed.conversation.messages).toEqual([]);
   });
+
+  it("normalizes relative snapshot model labels and tool output text", () => {
+    const message: ChatHistoryMessage = {
+      role: "assistant",
+      content: "Done",
+      model: "models--org--synthetic-model/snapshots/0123456789abcdef0123456789abcdef01234567",
+      tools: [{
+        id: "call-2",
+        name: "run",
+        source: "builtin",
+        summary: "checked",
+        status: "done",
+        output: "file:///C:/work/file.txt",
+        error: "err",
+      }],
+    };
+    const serialized = formatConversationJson(thread, [message], exportedAt);
+    expect(serialized).not.toContain("snapshots/");
+    expect(serialized).toContain("synthetic-model");
+    expect(serialized).toContain("output");
+  });
 });

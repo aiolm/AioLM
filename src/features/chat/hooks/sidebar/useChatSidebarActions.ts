@@ -73,23 +73,23 @@ export function useChatSidebarActions({ locale, fallbackTitle, threads, liveMess
     onCopyMarkdown: (thread) => {
       void navigator.clipboard.writeText(markdownOf(thread)).then(() => notify(copy.copied), () => fail(copy.copyFailed));
     },
-    onExportMarkdown: (thread) => {
-      if (!isNativeRuntimeAvailable()) return;
-      void chatExportMarkdown(markdownOf(thread), displayChatTitle(thread.title, fallbackTitle))
-        .then((saved) => { if (saved) notify(copy.exported); }, (caught: unknown) => fail(caught instanceof Error ? caught.message : String(caught)));
-    },
-    onExportJson: (thread) => {
-      if (!isNativeRuntimeAvailable()) return;
-      let contents: string;
-      try {
-        contents = jsonOf(thread);
-      } catch (caught) {
-        fail(errorMessage(caught));
-        return;
-      }
-      void chatExportJson(contents, displayChatTitle(thread.title, fallbackTitle))
-        .then((saved) => { if (saved) notify(copy.exported); }, (caught: unknown) => fail(errorMessage(caught)));
-    },
+    ...(isNativeRuntimeAvailable() ? {
+      onExportMarkdown: (thread: ChatThread) => {
+        void chatExportMarkdown(markdownOf(thread), displayChatTitle(thread.title, fallbackTitle))
+          .then((saved) => { if (saved) notify(copy.exported); }, (caught: unknown) => fail(caught instanceof Error ? caught.message : String(caught)));
+      },
+      onExportJson: (thread: ChatThread) => {
+        let contents: string;
+        try {
+          contents = jsonOf(thread);
+        } catch (caught) {
+          fail(errorMessage(caught));
+          return;
+        }
+        void chatExportJson(contents, displayChatTitle(thread.title, fallbackTitle))
+          .then((saved) => { if (saved) notify(copy.exported); }, (caught: unknown) => fail(errorMessage(caught)));
+      },
+    } : {}),
   };
 
   const projectActions: ProjectActions = {
