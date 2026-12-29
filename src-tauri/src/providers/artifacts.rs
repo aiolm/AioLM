@@ -1298,8 +1298,8 @@ pub fn inspect_gguf(path: &Path, size_bytes: u64, missing_shards: &[usize]) -> M
     let architecture = metadata
         .as_ref()
         .and_then(|value| value.architecture.clone());
-    let projector =
-        architecture.as_deref() == Some("clip") || name.to_ascii_lowercase().contains("mmproj");
+    let projector = architecture.as_deref() == Some("clip")
+        || (architecture.is_none() && name.to_ascii_lowercase().contains("mmproj"));
     let mut modalities = if identified {
         Modalities::text_only()
     } else {

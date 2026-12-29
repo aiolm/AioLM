@@ -89,7 +89,9 @@ pub fn compatibility(
     );
     if provider == ProviderId::Llama && !cfg.mmproj.is_empty() {
         let projector = inspect(Path::new(&cfg.mmproj))?;
-        if projector.role != artifacts::ArtifactRole::Projector {
+        if projector.format == artifacts::ArtifactFormat::Gguf
+            && projector.role != artifacts::ArtifactRole::Projector
+        {
             return Err(crate::error::AppError::validation(
                 "select a multimodal projector for this model",
             )
@@ -221,20 +223,24 @@ pub(crate) fn validate_detailed(cfg: &AppConfig) -> Result<(), crate::error::App
     }
     let result = compatibility(cfg).map_err(validation_error)?;
     if !result.loadable() {
-        let code = if result.status == compat::CompatStatus::Unsupported {
-            "model_incompatible"
-        } else {
-            "unknown_failure"
-        };
-        return Err(crate::error::AppError::validation(
-            result
-                .reasons
-                .iter()
-                .map(|value| value.detail.as_str())
-                .collect::<Vec<_>>()
-                .join("; "),
-        )
-        .with_code(code));
+        // Newer or custom GGUF metadata headers that cannot be parsed pre-flight
+        // should still be handed to llama-server instead of hard-blocking launch.
+        if !(provider == ProviderId::Llama && result.status == compat::CompatStatus::Unknown) {
+            let code = if result.status == compat::CompatStatus::Unsupported {
+                "model_incompatible"
+            } else {
+                "model_file_invalid"
+            };
+            return Err(crate::error::AppError::validation(
+                result
+                    .reasons
+                    .iter()
+                    .map(|value| value.detail.as_str())
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            )
+            .with_code(code));
+        }
     }
     if let Some(issue) = result.readiness.first() {
         return Err(crate::error::AppError::validation(
