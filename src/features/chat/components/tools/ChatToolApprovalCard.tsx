@@ -61,9 +61,10 @@ function keepRule(offer: ChatToolKeepOffer, locale: Locale): string {
  * Declines the call with what the model should do instead. The model receives
  * the declined call together with the instruction as the next message.
  */
-function InstructionForm({ locale, enterToSend, onSubmit, onCancel }: {
+function InstructionForm({ locale, enterToSend, disabled = false, onSubmit, onCancel }: {
   locale: Locale;
   enterToSend: boolean;
+  disabled?: boolean;
   onSubmit: (text: string) => void;
   onCancel: () => void;
 }) {
@@ -72,11 +73,16 @@ function InstructionForm({ locale, enterToSend, onSubmit, onCancel }: {
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const id = useId();
   useEffect(() => { fieldRef.current?.focus(); }, []);
-  const submit = () => { if (text.trim()) onSubmit(text); };
+  const submit = () => { if (!disabled && text.trim()) onSubmit(text); };
+  const handleEscape = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    onCancel();
+  };
   const ime = useImeEnterGuard<HTMLTextAreaElement>(text, (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Escape") {
-      event.preventDefault();
-      onCancel();
+      handleEscape(event);
       return;
     }
     if (event.key !== "Enter" || event.shiftKey || event.altKey) return;
@@ -86,7 +92,10 @@ function InstructionForm({ locale, enterToSend, onSubmit, onCancel }: {
     }
   });
   return (
-    <form className="chat-tool-instruct" onSubmit={(event) => { event.preventDefault(); submit(); }}>
+    <form
+      className="chat-tool-instruct"
+      onSubmit={(event) => { event.preventDefault(); submit(); }}
+    >
       <label htmlFor={`${id}-field`} className="ui-color-ink">{copy.instructLabel}</label>
       <textarea
         ref={fieldRef}
@@ -101,8 +110,8 @@ function InstructionForm({ locale, enterToSend, onSubmit, onCancel }: {
       />
       <p id={`${id}-hint`} className="chat-tool-approval-note">{copy.instructHint}</p>
       <div className="chat-tool-approval-actions">
-        <button type="submit" disabled={!text.trim()} className="app-button app-button--primary app-button--sm">{copy.instructSend}</button>
-        <button type="button" onClick={onCancel} className="app-button app-button--secondary app-button--sm">{copy.instructCancel}</button>
+        <button type="submit" disabled={disabled || !text.trim()} onKeyDown={handleEscape} className="app-button app-button--primary app-button--sm">{copy.instructSend}</button>
+        <button type="button" onClick={onCancel} onKeyDown={handleEscape} className="app-button app-button--secondary app-button--sm">{copy.instructCancel}</button>
       </div>
     </form>
   );
@@ -149,12 +158,12 @@ export default function ChatToolApprovalCard({ pending, locale, ct, onApprove, o
         <pre role="region" aria-label={ct("mcpApprovalRequired")} tabIndex={0} className="chat-tool-arguments font-mono">{normalizeDisplayText(JSON.stringify(mcp.argumentsValue, null, 2))}</pre>
       </>}
       <div className="chat-tool-approval-actions">
-        <button type="button" onClick={() => onApprove()} className="app-button app-button--primary app-button--sm">{ct("approveTool")}</button>
+        <button type="button" onClick={() => onApprove()} className={`app-button app-button--sm ${instructing && onRejectWithInstruction ? "app-button--secondary" : "app-button--primary"}`}>{ct("approveTool")}</button>
         {keep && <button type="button" onClick={() => onApprove(true)} aria-describedby={`chat-tool-keep-${pending.call.id}`} className="app-button app-button--secondary app-button--sm">{copy.keepAllow}</button>}
         <button type="button" data-icon="close" onClick={onReject} className="app-button app-button--secondary app-button--sm">{ct("rejectTool")}</button>
         {onRejectWithInstruction && !instructing && <button ref={openRef} type="button" onClick={() => setInstructing(true)} className="app-button app-button--ghost app-button--sm">{copy.instructOpen}</button>}
       </div>
-      {onRejectWithInstruction && instructing && <InstructionForm locale={locale} enterToSend={enterToSend} onSubmit={onRejectWithInstruction} onCancel={closeInstruction} />}
+      {instructing && <InstructionForm locale={locale} enterToSend={enterToSend} disabled={!onRejectWithInstruction} onSubmit={(text) => onRejectWithInstruction?.(text)} onCancel={closeInstruction} />}
     </div>
   );
 }

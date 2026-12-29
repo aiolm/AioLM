@@ -1148,7 +1148,7 @@ export default function ChatComposer({
           <ol className="chat-queue-list">
             {steering && <QueuedRow item={steering} badge={queueCopy.next} attachmentsLabel={queueCopy.attachments} />}
             {queue.map((item) => <QueuedRow key={item.id} item={item} attachmentsLabel={queueCopy.attachments}>
-              {onSteerQueued && !modelUnavailable && <button type="button" onClick={() => onSteerQueued(item.id)} title={queueCopy.steerTitle} className="app-button app-button--ghost app-button--sm">{queueCopy.sendNow}</button>}
+              {onSteerQueued && !modelUnavailable && <button type="button" onClick={() => onSteerQueued(item.id)} title={pendingToolCall ? queueCopy.steerRejectTitle : queueCopy.steerTitle} className="app-button app-button--ghost app-button--sm">{queueCopy.sendNow}</button>}
               {onRemoveQueued && <button type="button" onClick={() => onRemoveQueued(item.id)} className="app-icon-button app-icon-button--sm app-icon-button--danger" aria-label={`${queueCopy.remove}: ${previewText(item)}`}><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 3 9 9M9 3 3 9" /></svg></button>}
             </QueuedRow>)}
           </ol>

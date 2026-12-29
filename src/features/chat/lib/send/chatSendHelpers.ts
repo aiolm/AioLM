@@ -51,29 +51,58 @@ export function formatToolWorkDigest(tools: readonly ChatToolActivity[]): string
   });
   const header = "[Tool activity from this unfinished reply:\n";
   const lineCount = rows.length + (skipped > 0 ? 1 : 0);
-  const perLine = Math.max(1, Math.floor((MAX_DIGEST_BODY_CHARS - header.length - lineCount + 1) / lineCount));
+  // Reserve space for the header, newlines between lines, and the closing "]".
+  const totalBudget = Math.max(lineCount, MAX_DIGEST_BODY_CHARS - header.length - Math.max(0, lineCount - 1) - 1);
   const clip = (value: string, maxLength: number) => {
     if (maxLength <= 0) return "";
     if (value.length <= maxLength) return value;
     return `${value.slice(0, Math.max(0, maxLength - 1))}…`;
   };
+  const desired = rows.map((row) => row.head.length + row.suffix.length + row.note.length);
+  const budgets = new Array<number>(rows.length).fill(0);
+  const skippedText = skipped > 0 ? `(${skipped} earlier tool steps omitted)` : "";
+  const skippedBudget = skipped > 0 ? Math.min(skippedText.length, Math.max(1, Math.floor(totalBudget / lineCount))) : 0;
+  let remaining = totalBudget - skippedBudget;
+  // Allocate short rows only what they need first so longer (especially rejected) rows can use the leftover budget.
+  const order = rows.map((_row, index) => index).sort((a, b) => {
+    const aRejected = shown[a]?.status === "rejected" ? 0 : 1;
+    const bRejected = shown[b]?.status === "rejected" ? 0 : 1;
+    return aRejected - bRejected || desired[a]! - desired[b]!;
+  });
+  for (let pos = 0; pos < order.length; pos += 1) {
+    const index = order[pos]!;
+    const leftCount = order.length - pos;
+    const fairShare = Math.max(1, Math.floor(remaining / leftCount));
+    const take = Math.min(desired[index]!, fairShare);
+    budgets[index] = take;
+    remaining -= take;
+  }
+  for (const index of order) {
+    if (remaining <= 0) break;
+    const extra = Math.min(remaining, Math.max(0, desired[index]! - budgets[index]!));
+    budgets[index]! += extra;
+    remaining -= extra;
+  }
   const lines: string[] = [];
-  if (skipped > 0) lines.push(clip(`(${skipped} earlier tool steps omitted)`, perLine));
-  for (const row of rows) {
+  if (skipped > 0) lines.push(clip(skippedText, skippedBudget));
+  for (let index = 0; index < rows.length; index += 1) {
+    const row = rows[index]!;
+    const lineBudget = Math.max(1, budgets[index]!);
     const main = `${row.head}${row.suffix}`;
     let fitted = main;
-    if (main.length > perLine) {
-      // Keep the status suffix intact when the command or metadata is too long.
-      const suffix = row.suffix.length < perLine ? row.suffix : row.statusSuffix;
-      if (suffix.length >= perLine) {
-        fitted = clip(suffix, perLine);
+    if (main.length > lineBudget) {
+      // Only keep the full metadata suffix if it still leaves meaningful room for the tool name/command.
+      const minHeadRoom = Math.min(row.head.length, 24);
+      const suffix = row.suffix.length + minHeadRoom + 1 <= lineBudget ? row.suffix : row.statusSuffix;
+      if (suffix.length >= lineBudget) {
+        fitted = clip(suffix, lineBudget);
       } else {
-        const headLength = Math.max(0, perLine - suffix.length - 1);
+        const headLength = Math.max(0, lineBudget - suffix.length - 1);
         fitted = `${row.head.slice(0, headLength)}…${suffix}`;
       }
     }
     // The note is optional detail; never let it displace the command or status.
-    lines.push(`${fitted}${clip(row.note, perLine - fitted.length)}`);
+    lines.push(`${fitted}${clip(row.note, lineBudget - fitted.length)}`);
   }
   return `${header}${lines.join("\n")}]`;
 }

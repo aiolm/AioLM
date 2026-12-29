@@ -581,7 +581,7 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
       const { retry: _retry, ...rest } = last;
       return [...current.slice(0, -1), { ...rest, finishReason: undefined, createdAt: finishedAt, tools }];
     });
-    setError(kind === "builtin" ? copy.rejected : translate(locale, "chat.mcpCallRejected"));
+    setError(keepRecord ? null : (kind === "builtin" ? copy.rejected : translate(locale, "chat.mcpCallRejected")));
     setPhase("idle");
   };
 
