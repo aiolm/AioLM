@@ -1,15 +1,5 @@
 import type { ChatThread, ChatWorkspace } from "@/shared/api/types/conversations.ts";
 
-export type ChatBranchAction =
-  | { type: "edit"; index: number }
-  | { type: "regenerate" }
-  | { type: "branch"; through: number };
-
-export interface ChatBranchRequest {
-  threadId: string;
-  action: ChatBranchAction;
-}
-
 /** Copy a conversation prefix without carrying native undo/retry ownership over. */
 export function branchChatThread(source: ChatThread, id: string, now = Date.now(), through = source.messages.length): ChatThread {
   const end = Math.max(0, Math.min(through, source.messages.length));

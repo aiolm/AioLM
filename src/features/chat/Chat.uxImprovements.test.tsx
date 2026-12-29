@@ -29,6 +29,7 @@ const { nativeThreads } = vi.hoisted(() => ({ nativeThreads: new Map<string, Cha
 vi.mock('@/shared/api/chatTools', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/shared/api/chatTools')>(),
   chatProjects: vi.fn(async () => []),
+  chatProjectRemove: vi.fn(async () => undefined),
   chatWorkspaceInfo: vi.fn(async () => null),
   chatWorkspaceUse: vi.fn(async () => undefined),
   chatWorkspaceForget: vi.fn(async () => undefined),
@@ -114,6 +115,7 @@ describe('Chat UX improvements', () => {
     vi.mocked(transport.isNativeRuntimeAvailable).mockReturnValue(false);
     vi.mocked(api.sessionList).mockResolvedValue([]);
     vi.mocked(chatTools.chatProjects).mockResolvedValue([]);
+    vi.mocked(chatTools.chatProjectRemove).mockReset().mockResolvedValue(undefined);
     vi.mocked(chatTools.chatWorkspaceInfo).mockResolvedValue(null);
     vi.mocked(chatTools.chatWorkspaceUse).mockReset().mockResolvedValue(undefined as never);
     vi.mocked(chatTools.chatWorkspaceForget).mockReset().mockResolvedValue(undefined);
@@ -489,8 +491,10 @@ describe('Chat UX improvements', () => {
     expect(screen.queryByText('Continued part')).not.toBeInTheDocument();
     await waitFor(() => {
       const threads = loadChatWorkspace().threads;
-      expect(threads.find((item) => item.id === 'seeded')?.messages.at(-1)?.content).toBe('Continued part');
-      expect(threads.find((item) => item.messages.at(-1)?.content === 'Regenerated answer')?.branchOf).toBe('seeded');
+      expect(threads).toHaveLength(1);
+      expect(threads[0]?.id).toBe('seeded');
+      expect(threads[0]?.messages.at(-1)?.content).toBe('Regenerated answer');
+      expect(threads[0]?.branchOf).toBeUndefined();
     });
 
     const editButtons = screen.getAllByRole('button', { name: 'Edit' });
@@ -499,8 +503,9 @@ describe('Chat UX improvements', () => {
     expect(screen.queryByText('Regenerated answer')).not.toBeInTheDocument();
     await waitFor(() => {
       const threads = loadChatWorkspace().threads;
-      expect(threads.find((item) => item.id === 'seeded')?.messages.length).toBe(4);
-      expect(threads.some((item) => item.messages.at(-1)?.content === 'Regenerated answer')).toBe(true);
+      expect(threads).toHaveLength(1);
+      expect(threads[0]?.id).toBe('seeded');
+      expect(threads[0]?.messages).toHaveLength(0);
     });
   });
 
@@ -566,7 +571,7 @@ describe('Chat UX improvements', () => {
     })).toBe(false);
   });
 
-  it('waits for native project workspace info before regenerating a project branch so file tools and instructions stay intact', async () => {
+  it('links a branched project conversation natively and preserves the source thread', async () => {
     const project: ChatProject = {
       id: 'proj-1',
       name: 'repo',
@@ -586,6 +591,7 @@ describe('Chat UX improvements', () => {
     const source: ChatThread = {
       ...createChatThread(100, 'proj-source', 'Project chat'),
       projectId: 'proj-1',
+      sessionId: 'work',
       messages: [
         { role: 'user', content: 'Inspect the repo' },
         { role: 'assistant', content: 'Initial answer' },
@@ -599,106 +605,77 @@ describe('Chat UX improvements', () => {
     vi.mocked(chatTools.chatProjects).mockResolvedValue([project]);
 
     let branchId = '';
-    let resolveBranchInfo!: (info: ChatWorkspaceInfo) => void;
     vi.mocked(chatTools.chatWorkspaceUse).mockImplementation(async (id, projectId) => {
       branchId = id;
       return { ...workspaceInfo, projectId };
     });
-    vi.mocked(chatTools.chatWorkspaceInfo).mockImplementation((id) => {
-      if (id === source.id) return Promise.resolve(workspaceInfo);
-      return new Promise<ChatWorkspaceInfo>((resolve) => { resolveBranchInfo = resolve; });
-    });
-    vi.mocked(getChatPersonalization).mockImplementation(async (threadId) => ({
-      instructions: threadId === branchId
-        ? [{ source: 'project', path: 'C:\\work\\repo\\AGENTS.md', exists: true, content: 'Follow repository conventions strictly.', revision: 'synthetic-rev' }]
-        : [],
-      skills: [],
-      warnings: [],
-      skill_warnings: [],
-    }));
-    vi.mocked(api.chatStream).mockImplementationOnce(async (_u, _k, _m, _msgs, _s, onDelta) => {
-      onDelta({ content: 'Branch regenerated' });
-      return 'Branch regenerated';
-    });
+    vi.mocked(chatTools.chatWorkspaceInfo).mockResolvedValue(workspaceInfo);
+    vi.mocked(api.sessionList).mockResolvedValue([
+      {
+        id: 'work',
+        name: 'Work',
+        state: 'running',
+        url: 'http://127.0.0.1:8091',
+        api_key: 'work-key',
+        model: 'models/work.gguf',
+        engine: {
+          provider: 'llama.cpp',
+          runtime_id: 'synthetic',
+          upstream_model: 'models/work.gguf',
+          modalities: { text: true, image: false, audio: false, video: false },
+          tasks: ['generate'],
+          chat_supported: true,
+          tools_auto: true,
+          tool_parser: true,
+          request_fields: {},
+        },
+      },
+    ]);
 
     const prefs = defaultPreferences();
     prefs.chat.autoTitle = false;
     render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} preferences={prefs} /></I18nProvider>);
-    fireEvent.click(await screen.findByRole('button', { name: 'Regenerate' }));
+    const branchButtons = await screen.findAllByRole('button', { name: 'Branch from here' });
+    fireEvent.click(branchButtons[1]!);
 
     await waitFor(() => {
       expect(branchId).not.toBe('');
       expect(chatTools.chatWorkspaceUse).toHaveBeenCalledWith(branchId, 'proj-1');
       expect(chatTools.chatWorkspaceInfo).toHaveBeenCalledWith(branchId);
     });
+    await screen.findByText('Branched', { selector: '.chat-title-branch' });
     expect(api.chatStream).not.toHaveBeenCalled();
-
-    await act(async () => { resolveBranchInfo(workspaceInfo); });
-    await waitFor(() => expect(api.chatStream).toHaveBeenCalledTimes(1));
-
-    const [, , , sentMessages, sentSampling] = vi.mocked(api.chatStream).mock.calls[0]!;
-    const toolNames = (sentSampling.tools ?? []).map((tool) => tool.function.name);
-    expect(toolNames).toEqual(expect.arrayContaining([
-      'aiolm_read_file',
-      'aiolm_write_file',
-      'aiolm_edit_file',
-      'aiolm_run_command',
-    ]));
-    expect(getChatPersonalization).toHaveBeenCalledWith(branchId);
-    expect(sentMessages[0]?.role).toBe('system');
-    expect(sentMessages[0]?.content).toContain('Follow repository conventions strictly.');
-    await waitFor(() => {
-      expect(nativeThreads.get('proj-source')?.messages).toEqual(source.messages);
-      expect(nativeThreads.get(branchId)?.branchOf).toBe('proj-source');
-      expect(nativeThreads.get(branchId)?.projectId).toBe('proj-1');
-    });
+    expect(screen.getByLabelText('Loaded sessions')).toHaveTextContent('work.gguf');
+    expect(nativeThreads.get('proj-source')?.messages).toEqual(source.messages);
+    expect(nativeThreads.get(branchId)?.branchOf).toBe('proj-source');
+    expect(nativeThreads.get(branchId)?.projectId).toBe('proj-1');
+    expect(nativeThreads.get(branchId)?.sessionId).toBe('work');
   });
 
-  it('restores the source thread sessionId before regenerating a project branch', async () => {
+  it('regenerates a project conversation in place without creating a branch', async () => {
     const project: ChatProject = {
       id: 'proj-1',
       name: 'repo',
       path: 'C:\\work\\repo',
       exists: true,
       defaultMode: 'ask',
-      instructions: false,
+      instructions: true,
     };
     const workspaceInfo: ChatWorkspaceInfo = {
       projectId: 'proj-1',
       path: 'C:\\work\\repo',
       name: 'repo',
       mode: 'ask',
-      instructions: false,
-      projectFiles: { instructionsFile: null, skills: 0 },
+      instructions: true,
+      projectFiles: { instructionsFile: 'AGENTS.md', skills: 0 },
     };
     const source: ChatThread = {
-      ...createChatThread(100, 'proj-session-source', 'Work session chat'),
+      ...createChatThread(100, 'proj-source-inplace', 'Project chat'),
       projectId: 'proj-1',
-      sessionId: 'work',
       messages: [
-        { role: 'user', content: 'Question on work session' },
-        { role: 'assistant', content: 'Original work answer' },
+        { role: 'user', content: 'Inspect the repo' },
+        { role: 'assistant', content: 'Initial answer' },
       ],
-    };
-    const defaultStore: AppStore = {
-      ...createTestStore({ active_model: 'default.gguf' }),
-      status: {
-        state: 'running',
-        url: 'http://127.0.0.1:8080',
-        api_key: 'default-key',
-        model: 'default.gguf',
-        engine: {
-          provider: 'llama.cpp',
-          runtime_id: 'synthetic',
-          upstream_model: 'default.gguf',
-          modalities: { text: true, image: false, audio: false, video: false },
-          tasks: ['generate'],
-          chat_supported: true,
-          tools_auto: true,
-          tool_parser: true,
-          request_fields: {},
-        },
-      },
     };
     vi.mocked(api.isNativeRuntimeAvailable).mockReturnValue(true);
     vi.mocked(transport.isNativeRuntimeAvailable).mockReturnValue(true);
@@ -706,270 +683,27 @@ describe('Chat UX improvements', () => {
     localStorage.setItem('aiolm.chat-storage.v1', 'native');
     localStorage.setItem('aiolm.chat-active-thread.v1', source.id);
     vi.mocked(chatTools.chatProjects).mockResolvedValue([project]);
-    vi.mocked(chatTools.chatWorkspaceUse).mockImplementation(async (_id, projectId) => ({ ...workspaceInfo, projectId }));
     vi.mocked(chatTools.chatWorkspaceInfo).mockResolvedValue(workspaceInfo);
-    vi.mocked(api.sessionList).mockResolvedValue([
-      {
-        id: 'work',
-        name: 'Work',
-        state: 'running',
-        url: 'http://127.0.0.1:8091',
-        api_key: 'work-key',
-        model: 'models/work.gguf',
-        engine: {
-          provider: 'llama.cpp',
-          runtime_id: 'synthetic',
-          upstream_model: 'models/work.gguf',
-          modalities: { text: true, image: false, audio: false, video: false },
-          tasks: ['generate'],
-          chat_supported: true,
-          tools_auto: true,
-          tool_parser: true,
-          request_fields: {},
-        },
-      },
-    ]);
     vi.mocked(api.chatStream).mockImplementationOnce(async (_u, _k, _m, _msgs, _s, onDelta) => {
-      onDelta({ content: 'Work regenerated' });
-      return 'Work regenerated';
-    });
-
-    const prefs = defaultPreferences();
-    prefs.chat.autoTitle = false;
-    render(<I18nProvider initialLocale="en"><ChatPanel store={defaultStore} preferences={prefs} preferredSessionId="default" /></I18nProvider>);
-    await waitFor(() => expect(screen.getByLabelText('Loaded sessions')).toHaveTextContent('work.gguf'));
-    fireEvent.click(screen.getByRole('button', { name: 'Regenerate' }));
-
-    await waitFor(() => expect(api.chatStream).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(api.chatStream).mock.calls[0]?.slice(0, 3)).toEqual([
-      'http://127.0.0.1:8091',
-      'work-key',
-      'models/work.gguf',
-    ]);
-    expect(api.serverActivity).toHaveBeenCalledWith('start', 'work');
-    expect(api.serverActivity).not.toHaveBeenCalledWith('start', 'default');
-  });
-
-  it('clears pending regenerate when switching away before workspace load finishes', async () => {
-    const project: ChatProject = {
-      id: 'proj-1',
-      name: 'repo',
-      path: 'C:\\work\\repo',
-      exists: true,
-      defaultMode: 'ask',
-      instructions: false,
-    };
-    const workspaceInfo: ChatWorkspaceInfo = {
-      projectId: 'proj-1',
-      path: 'C:\\work\\repo',
-      name: 'repo',
-      mode: 'ask',
-      instructions: false,
-      projectFiles: { instructionsFile: null, skills: 0 },
-    };
-    const source: ChatThread = {
-      ...createChatThread(200, 'proj-src', 'Source chat'),
-      projectId: 'proj-1',
-      messages: [
-        { role: 'user', content: 'Question' },
-        { role: 'assistant', content: 'Answer' },
-      ],
-    };
-    const other: ChatThread = {
-      ...createChatThread(100, 'other', 'Other chat'),
-      messages: [
-        { role: 'user', content: 'Other question' },
-        { role: 'assistant', content: 'Other answer' },
-      ],
-    };
-    vi.mocked(api.isNativeRuntimeAvailable).mockReturnValue(true);
-    vi.mocked(transport.isNativeRuntimeAvailable).mockReturnValue(true);
-    nativeThreads.set(source.id, source);
-    nativeThreads.set(other.id, other);
-    localStorage.setItem('aiolm.chat-storage.v1', 'native');
-    localStorage.setItem('aiolm.chat-active-thread.v1', source.id);
-    vi.mocked(chatTools.chatProjects).mockResolvedValue([project]);
-
-    let branchId = '';
-    let resolveBranchInfo!: (info: ChatWorkspaceInfo) => void;
-    vi.mocked(chatTools.chatWorkspaceUse).mockImplementation(async (id, projectId) => {
-      branchId = id;
-      return { ...workspaceInfo, projectId };
-    });
-    vi.mocked(chatTools.chatWorkspaceInfo).mockImplementation((id) => {
-      if (id === source.id) return Promise.resolve(workspaceInfo);
-      return new Promise<ChatWorkspaceInfo>((resolve) => { resolveBranchInfo = resolve; });
+      onDelta({ content: 'In-place regenerated' });
+      return 'In-place regenerated';
     });
 
     const prefs = defaultPreferences();
     prefs.chat.autoTitle = false;
     render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} preferences={prefs} /></I18nProvider>);
     fireEvent.click(await screen.findByRole('button', { name: 'Regenerate' }));
-    await waitFor(() => expect(chatTools.chatWorkspaceInfo).toHaveBeenCalledWith(branchId));
-
-    const sidebar = screen.getByRole('complementary', { name: 'Conversations' });
-    fireEvent.click(within(sidebar).getByRole('button', { name: 'Other chat' }));
-    await screen.findByRole('heading', { name: 'Other chat' });
-
-    await act(async () => { resolveBranchInfo(workspaceInfo); });
-    const branchRow = within(sidebar).getAllByRole('button', { name: 'Source chat' })
-      .find((button) => within(button).queryByText('Branched') !== null);
-    expect(branchRow).toBeDefined();
-    fireEvent.click(branchRow!);
-    await screen.findByText('Branched', { selector: '.chat-title-branch' });
-    await act(async () => { await Promise.resolve(); });
-    expect(api.chatStream).not.toHaveBeenCalled();
-  });
-
-  it('drops pending regenerate once workspace load finishes while the model is stopped', async () => {
-    const project: ChatProject = {
-      id: 'proj-1',
-      name: 'repo',
-      path: 'C:\\work\\repo',
-      exists: true,
-      defaultMode: 'ask',
-      instructions: false,
-    };
-    const workspaceInfo: ChatWorkspaceInfo = {
-      projectId: 'proj-1',
-      path: 'C:\\work\\repo',
-      name: 'repo',
-      mode: 'ask',
-      instructions: false,
-      projectFiles: { instructionsFile: null, skills: 0 },
-    };
-    const source: ChatThread = {
-      ...createChatThread(100, 'proj-src-stopped', 'Source chat'),
-      projectId: 'proj-1',
-      messages: [
-        { role: 'user', content: 'Question' },
-        { role: 'assistant', content: 'Answer' },
-      ],
-    };
-    const stoppedStore: AppStore = {
-      ...createTestStore({ active_model: 'C:/models/chat.gguf' }),
-      status: { state: 'stopped' },
-    };
-    vi.mocked(api.isNativeRuntimeAvailable).mockReturnValue(true);
-    vi.mocked(transport.isNativeRuntimeAvailable).mockReturnValue(true);
-    nativeThreads.set(source.id, source);
-    localStorage.setItem('aiolm.chat-storage.v1', 'native');
-    localStorage.setItem('aiolm.chat-active-thread.v1', source.id);
-    vi.mocked(chatTools.chatProjects).mockResolvedValue([project]);
-
-    let branchId = '';
-    let resolveBranchInfo!: (info: ChatWorkspaceInfo) => void;
-    vi.mocked(chatTools.chatWorkspaceUse).mockImplementation(async (id, projectId) => {
-      branchId = id;
-      return { ...workspaceInfo, projectId };
-    });
-    vi.mocked(chatTools.chatWorkspaceInfo).mockImplementation((id) => {
-      if (id === source.id) return Promise.resolve(workspaceInfo);
-      return new Promise<ChatWorkspaceInfo>((resolve) => { resolveBranchInfo = resolve; });
-    });
-
-    const prefs = defaultPreferences();
-    prefs.chat.autoTitle = false;
-    const view = render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} preferences={prefs} /></I18nProvider>);
-    fireEvent.click(await screen.findByRole('button', { name: 'Regenerate' }));
-    await waitFor(() => expect(chatTools.chatWorkspaceInfo).toHaveBeenCalledWith(branchId));
-
-    view.rerender(<I18nProvider initialLocale="en"><ChatPanel store={stoppedStore} preferences={prefs} /></I18nProvider>);
-    await act(async () => { resolveBranchInfo(workspaceInfo); });
-    expect(await screen.findByText('No model loaded — select a model and load it')).toBeInTheDocument();
-
-    view.rerender(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} preferences={prefs} /></I18nProvider>);
-    await act(async () => { await Promise.resolve(); });
-    expect(api.chatStream).not.toHaveBeenCalled();
-  });
-
-  it('waits for autoSelectSessionId fallback to work when regenerating a project branch without sessionId and default is stopped', async () => {
-    const project: ChatProject = {
-      id: 'proj-1',
-      name: 'repo',
-      path: 'C:\\work\\repo',
-      exists: true,
-      defaultMode: 'ask',
-      instructions: false,
-    };
-    const workspaceInfo: ChatWorkspaceInfo = {
-      projectId: 'proj-1',
-      path: 'C:\\work\\repo',
-      name: 'repo',
-      mode: 'ask',
-      instructions: false,
-      projectFiles: { instructionsFile: null, skills: 0 },
-    };
-    const source: ChatThread = {
-      ...createChatThread(100, 'proj-auto-work', 'Auto session chat'),
-      projectId: 'proj-1',
-      messages: [
-        { role: 'user', content: 'Question without saved session' },
-        { role: 'assistant', content: 'Original answer' },
-      ],
-    };
-    const stoppedStore: AppStore = {
-      ...createTestStore({ active_model: 'default.gguf' }),
-      status: { state: 'stopped' },
-    };
-    vi.mocked(api.isNativeRuntimeAvailable).mockReturnValue(true);
-    vi.mocked(transport.isNativeRuntimeAvailable).mockReturnValue(true);
-    nativeThreads.set(source.id, source);
-    localStorage.setItem('aiolm.chat-storage.v1', 'native');
-    localStorage.setItem('aiolm.chat-active-thread.v1', source.id);
-    vi.mocked(chatTools.chatProjects).mockResolvedValue([project]);
-    vi.mocked(chatTools.chatWorkspaceUse).mockImplementation(async (_id, projectId) => ({ ...workspaceInfo, projectId }));
-    vi.mocked(chatTools.chatWorkspaceInfo).mockResolvedValue(workspaceInfo);
-    vi.mocked(api.sessionList).mockResolvedValue([
-      {
-        id: 'work',
-        name: 'Work',
-        state: 'running',
-        url: 'http://127.0.0.1:8091',
-        api_key: 'work-key',
-        model: 'models/work.gguf',
-        engine: {
-          provider: 'llama.cpp',
-          runtime_id: 'synthetic',
-          upstream_model: 'models/work.gguf',
-          modalities: { text: true, image: false, audio: false, video: false },
-          tasks: ['generate'],
-          chat_supported: true,
-          tools_auto: true,
-          tool_parser: true,
-          request_fields: {},
-        },
-      },
-    ]);
-    vi.mocked(api.chatStream).mockImplementationOnce(async (_u, _k, _m, _msgs, _s, onDelta) => {
-      onDelta({ content: 'Auto work regenerated' });
-      return 'Auto work regenerated';
-    });
-
-    const prefs = defaultPreferences();
-    prefs.chat.autoTitle = false;
-    render(<I18nProvider initialLocale="en"><ChatPanel store={stoppedStore} preferences={prefs} /></I18nProvider>);
-    await waitFor(() => expect(screen.getByLabelText('Loaded sessions')).toHaveTextContent('work.gguf'));
-    fireEvent.click(screen.getByRole('button', { name: 'Regenerate' }));
 
     await waitFor(() => expect(api.chatStream).toHaveBeenCalledTimes(1));
-    const [, , , , sentSampling] = vi.mocked(api.chatStream).mock.calls[0]!;
-    expect(vi.mocked(api.chatStream).mock.calls[0]?.slice(0, 3)).toEqual([
-      'http://127.0.0.1:8091',
-      'work-key',
-      'models/work.gguf',
-    ]);
-    expect((sentSampling.tools ?? []).map((tool) => tool.function.name)).toEqual(expect.arrayContaining([
-      'aiolm_read_file',
-      'aiolm_write_file',
-      'aiolm_edit_file',
-      'aiolm_run_command',
-    ]));
-    expect(api.serverActivity).toHaveBeenCalledWith('start', 'work');
-    expect(api.serverActivity).not.toHaveBeenCalledWith('start', 'default');
+    expect(chatTools.chatWorkspaceUse).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(nativeThreads.size).toBe(1);
+      expect(nativeThreads.get(source.id)?.messages.at(-1)?.content).toBe('In-place regenerated');
+      expect(nativeThreads.get(source.id)?.branchOf).toBeUndefined();
+    });
   });
 
-  it('waits for sessionList to load when default is stopped before running pending regenerate on work session', async () => {
+  it('shows an error without creating a branch when explicit branching fails to link the project', async () => {
     const project: ChatProject = {
       id: 'proj-1',
       name: 'repo',
@@ -987,104 +721,7 @@ describe('Chat UX improvements', () => {
       projectFiles: { instructionsFile: null, skills: 0 },
     };
     const source: ChatThread = {
-      ...createChatThread(100, 'proj-wait-sessions', 'Waiting sessions chat'),
-      projectId: 'proj-1',
-      messages: [
-        { role: 'user', content: 'Question while sessions load' },
-        { role: 'assistant', content: 'Original answer' },
-      ],
-    };
-    const stoppedStore: AppStore = {
-      ...createTestStore({ active_model: 'C:/models/chat.gguf' }),
-      status: { state: 'stopped' },
-    };
-    const workSession = {
-      id: 'work',
-      name: 'Work',
-      state: 'running' as const,
-      url: 'http://127.0.0.1:8091',
-      api_key: 'work-key',
-      model: 'models/work.gguf',
-      engine: {
-        provider: 'llama.cpp' as const,
-        runtime_id: 'synthetic',
-        upstream_model: 'models/work.gguf',
-        modalities: { text: true, image: false, audio: false, video: false },
-        tasks: ['generate' as const],
-        chat_supported: true,
-        tools_auto: true,
-        tool_parser: true,
-        request_fields: {},
-      },
-    };
-    vi.mocked(api.isNativeRuntimeAvailable).mockReturnValue(true);
-    vi.mocked(transport.isNativeRuntimeAvailable).mockReturnValue(true);
-    nativeThreads.set(source.id, source);
-    localStorage.setItem('aiolm.chat-storage.v1', 'native');
-    localStorage.setItem('aiolm.chat-active-thread.v1', source.id);
-    vi.mocked(chatTools.chatProjects).mockResolvedValue([project]);
-
-    let branchId = '';
-    let resolveBranchInfo!: (info: ChatWorkspaceInfo) => void;
-    let resolveSessionList!: (sessions: Array<typeof workSession>) => void;
-    vi.mocked(api.sessionList).mockImplementation(() => new Promise((resolve) => {
-      resolveSessionList = resolve;
-    }));
-    vi.mocked(chatTools.chatWorkspaceUse).mockImplementation(async (id, projectId) => {
-      branchId = id;
-      return { ...workspaceInfo, projectId };
-    });
-    vi.mocked(chatTools.chatWorkspaceInfo).mockImplementation((id) => {
-      if (id === source.id) return Promise.resolve(workspaceInfo);
-      return new Promise<ChatWorkspaceInfo>((resolve) => { resolveBranchInfo = resolve; });
-    });
-    vi.mocked(api.chatStream).mockImplementationOnce(async (_u, _k, _m, _msgs, _s, onDelta) => {
-      onDelta({ content: 'Deferred work regenerated' });
-      return 'Deferred work regenerated';
-    });
-
-    const prefs = defaultPreferences();
-    prefs.chat.autoTitle = false;
-    const view = render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} preferences={prefs} /></I18nProvider>);
-    fireEvent.click(await screen.findByRole('button', { name: 'Regenerate' }));
-    await waitFor(() => expect(chatTools.chatWorkspaceInfo).toHaveBeenCalledWith(branchId));
-
-    view.rerender(<I18nProvider initialLocale="en"><ChatPanel store={stoppedStore} preferences={prefs} /></I18nProvider>);
-    await act(async () => { resolveBranchInfo(workspaceInfo); });
-    await act(async () => { await Promise.resolve(); });
-    expect(api.chatStream).not.toHaveBeenCalled();
-    expect(screen.queryByText('No model loaded — select a model and load it')).not.toBeInTheDocument();
-
-    await act(async () => { resolveSessionList([workSession]); });
-    await waitFor(() => expect(api.chatStream).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(api.chatStream).mock.calls[0]?.slice(0, 3)).toEqual([
-      'http://127.0.0.1:8091',
-      'work-key',
-      'models/work.gguf',
-    ]);
-    expect(api.serverActivity).toHaveBeenCalledWith('start', 'work');
-    expect(api.serverActivity).not.toHaveBeenCalledWith('start', 'default');
-  });
-
-  it('cancels pending regenerate and shows an error when branch chatWorkspaceInfo rejects', async () => {
-    const project: ChatProject = {
-      id: 'proj-1',
-      name: 'repo',
-      path: 'C:\\work\\repo',
-      exists: true,
-      defaultMode: 'ask',
-      instructions: false,
-    };
-    const workspaceInfo: ChatWorkspaceInfo = {
-      projectId: 'proj-1',
-      path: 'C:\\work\\repo',
-      name: 'repo',
-      mode: 'ask',
-      instructions: false,
-      projectFiles: { instructionsFile: null, skills: 0 },
-    };
-    const source: ChatThread = {
-      ...createChatThread(100, 'proj-info-fail', 'Workspace error chat'),
+      ...createChatThread(100, 'proj-branch-fail', 'Branch error chat'),
       projectId: 'proj-1',
       messages: [
         { role: 'user', content: 'Inspect repo' },
@@ -1097,23 +734,18 @@ describe('Chat UX improvements', () => {
     localStorage.setItem('aiolm.chat-storage.v1', 'native');
     localStorage.setItem('aiolm.chat-active-thread.v1', source.id);
     vi.mocked(chatTools.chatProjects).mockResolvedValue([project]);
-    vi.mocked(chatTools.chatWorkspaceUse).mockImplementation(async (_id, projectId) => ({ ...workspaceInfo, projectId }));
-    vi.mocked(chatTools.chatWorkspaceInfo).mockImplementation((id) => {
-      if (id === source.id) return Promise.resolve(workspaceInfo);
-      return Promise.reject(new Error('Synthetic workspace info failure'));
-    });
+    vi.mocked(chatTools.chatWorkspaceInfo).mockResolvedValue(workspaceInfo);
+    vi.mocked(chatTools.chatWorkspaceUse).mockRejectedValueOnce(new Error('Synthetic workspace link failure'));
 
     const prefs = defaultPreferences();
     prefs.chat.autoTitle = false;
-    const view = render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} preferences={prefs} /></I18nProvider>);
-    fireEvent.click(await screen.findByRole('button', { name: 'Regenerate' }));
+    render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} preferences={prefs} /></I18nProvider>);
+    const branchButtons = await screen.findAllByRole('button', { name: 'Branch from here' });
+    fireEvent.click(branchButtons[1]!);
 
-    expect(await screen.findByText('Synthetic workspace info failure')).toBeInTheDocument();
-    expect(api.chatStream).not.toHaveBeenCalled();
-
-    view.rerender(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} preferences={prefs} /></I18nProvider>);
-    await act(async () => { await Promise.resolve(); });
-    expect(api.chatStream).not.toHaveBeenCalled();
+    expect(await screen.findByText('Synthetic workspace link failure')).toBeInTheDocument();
+    expect(nativeThreads.size).toBe(1);
+    expect(nativeThreads.get(source.id)?.messages).toEqual(source.messages);
   });
 
   it('keeps long thread titles non-overlapping with a compact row menu and closes mobile sidebar via backdrop', async () => {
@@ -1141,5 +773,189 @@ describe('Chat UX improvements', () => {
     fireEvent.click(backdrop!);
     expect(container.querySelector('.chat-thread-backdrop')).toBeNull();
     expect(container.querySelector('.chat-thread-sidebar')?.className).not.toContain('is-open');
+  });
+
+  it('bulk deletes plain chats separately from projects in native mode, including pinned and archived', async () => {
+    const repo: ChatProject = {
+      id: 'proj-1',
+      name: 'repo',
+      path: 'C:\\work\\repo',
+      exists: true,
+      defaultMode: 'ask',
+      instructions: false,
+    };
+    const plainOne: ChatThread = {
+      ...createChatThread(100, 'plain-1', 'Plain chat'),
+      messages: [{ role: 'user', content: 'Plain question' }],
+    };
+    const plainPinned: ChatThread = {
+      ...createChatThread(200, 'plain-pinned', 'Pinned plain'),
+      pinned: true,
+      messages: [{ role: 'user', content: 'Pinned question' }],
+    };
+    const plainArchived: ChatThread = {
+      ...createChatThread(300, 'plain-archived', 'Archived plain'),
+      archived: true,
+      messages: [{ role: 'user', content: 'Archived question' }],
+    };
+    const projChat: ChatThread = {
+      ...createChatThread(400, 'proj-1-chat', 'Repo chat'),
+      projectId: repo.id,
+      messages: [{ role: 'user', content: 'Repo question' }],
+    };
+
+    vi.mocked(api.isNativeRuntimeAvailable).mockReturnValue(true);
+    vi.mocked(transport.isNativeRuntimeAvailable).mockReturnValue(true);
+    nativeThreads.set(plainOne.id, plainOne);
+    nativeThreads.set(plainPinned.id, plainPinned);
+    nativeThreads.set(plainArchived.id, plainArchived);
+    nativeThreads.set(projChat.id, projChat);
+    localStorage.setItem('aiolm.chat-storage.v1', 'native');
+    localStorage.setItem('aiolm.chat-active-thread.v1', plainOne.id);
+    vi.mocked(chatTools.chatProjects).mockResolvedValue([repo]);
+
+    const prefs = defaultPreferences();
+    prefs.chat.autoTitle = false;
+    render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} preferences={prefs} /></I18nProvider>);
+
+    const sidebar = await screen.findByRole('complementary', { name: 'Conversations' });
+    await within(sidebar).findByRole('button', { name: 'Repo chat' });
+
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'More for Chats' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete all chats' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete all chats?' });
+    expect(dialog).toHaveTextContent('3 chats without a folder');
+    expect(dialog).toHaveTextContent('Includes 1 pinned and 1 archived conversations.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete all chats' }));
+
+    await waitFor(() => {
+      expect(nativeThreads.has(plainOne.id)).toBe(false);
+      expect(nativeThreads.has(plainPinned.id)).toBe(false);
+      expect(nativeThreads.has(plainArchived.id)).toBe(false);
+      expect(nativeThreads.has(projChat.id)).toBe(true);
+    });
+    expect(chatTools.chatWorkspaceForget).toHaveBeenCalledWith(plainOne.id);
+    expect(chatTools.chatWorkspaceForget).toHaveBeenCalledWith(plainPinned.id);
+    expect(chatTools.chatWorkspaceForget).toHaveBeenCalledWith(plainArchived.id);
+    expect(chatTools.chatWorkspaceForget).not.toHaveBeenCalledWith(projChat.id);
+    expect(chatTools.chatProjectRemove).not.toHaveBeenCalled();
+
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'More for Chats' }));
+    expect(screen.getByRole('menuitem', { name: 'Delete all chats' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('bulk deletes one project’s chats while keeping the project, plain chats, and other projects', async () => {
+    const repoA: ChatProject = { id: 'proj-a', name: 'alpha', path: 'C:\\work\\alpha', exists: true, defaultMode: 'ask', instructions: false };
+    const repoB: ChatProject = { id: 'proj-b', name: 'beta', path: 'C:\\work\\beta', exists: true, defaultMode: 'ask', instructions: false };
+    const aNormal: ChatThread = { ...createChatThread(100, 'a-1', 'Alpha chat'), projectId: repoA.id, messages: [{ role: 'user', content: 'a1' }] };
+    const aPinned: ChatThread = { ...createChatThread(200, 'a-2', 'Alpha pinned'), projectId: repoA.id, pinned: true, messages: [{ role: 'user', content: 'a2' }] };
+    const aArchived: ChatThread = { ...createChatThread(300, 'a-3', 'Alpha archived'), projectId: repoA.id, archived: true, messages: [{ role: 'user', content: 'a3' }] };
+    const bChat: ChatThread = { ...createChatThread(400, 'b-1', 'Beta chat'), projectId: repoB.id, messages: [{ role: 'user', content: 'b1' }] };
+    const plain: ChatThread = { ...createChatThread(500, 'plain-1', 'Plain keep'), messages: [{ role: 'user', content: 'p1' }] };
+
+    vi.mocked(api.isNativeRuntimeAvailable).mockReturnValue(true);
+    vi.mocked(transport.isNativeRuntimeAvailable).mockReturnValue(true);
+    for (const item of [aNormal, aPinned, aArchived, bChat, plain]) nativeThreads.set(item.id, item);
+    localStorage.setItem('aiolm.chat-storage.v1', 'native');
+    localStorage.setItem('aiolm.chat-active-thread.v1', aNormal.id);
+    vi.mocked(chatTools.chatProjects).mockResolvedValue([repoA, repoB]);
+
+    const prefs = defaultPreferences();
+    prefs.chat.autoTitle = false;
+    render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} preferences={prefs} /></I18nProvider>);
+
+    const sidebar = await screen.findByRole('complementary', { name: 'Conversations' });
+    await within(sidebar).findByRole('button', { name: 'Alpha chat' });
+
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'More for alpha' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete all chats' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete all chats in alpha?' });
+    expect(dialog).toHaveTextContent('3 conversations in alpha');
+    expect(dialog).toHaveTextContent('Includes 1 pinned and 1 archived conversations.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete all chats' }));
+
+    await waitFor(() => {
+      expect(nativeThreads.has(aNormal.id)).toBe(false);
+      expect(nativeThreads.has(aPinned.id)).toBe(false);
+      expect(nativeThreads.has(aArchived.id)).toBe(false);
+      expect(nativeThreads.has(bChat.id)).toBe(true);
+      expect(nativeThreads.has(plain.id)).toBe(true);
+    });
+    expect(chatTools.chatProjectRemove).not.toHaveBeenCalled();
+    expect(within(sidebar).getByRole('button', { name: 'alpha' })).toBeInTheDocument();
+    expect(chatTools.chatWorkspaceForget).toHaveBeenCalledWith(aNormal.id);
+    expect(chatTools.chatWorkspaceForget).toHaveBeenCalledWith(aPinned.id);
+    expect(chatTools.chatWorkspaceForget).toHaveBeenCalledWith(aArchived.id);
+    expect(chatTools.chatWorkspaceForget).not.toHaveBeenCalledWith(bChat.id);
+    expect(chatTools.chatWorkspaceForget).not.toHaveBeenCalledWith(plain.id);
+  });
+
+  it('isolates busy threads by scope during bulk delete', async () => {
+    const repo: ChatProject = { id: 'proj-1', name: 'repo', path: 'C:\\work\\repo', exists: true, defaultMode: 'ask', instructions: false };
+    const plain: ChatThread = { ...createChatThread(100, 'plain-1', 'Plain busy'), messages: [{ role: 'user', content: 'start' }] };
+    const projChat: ChatThread = { ...createChatThread(200, 'proj-1-chat', 'Repo idle'), projectId: repo.id, messages: [{ role: 'user', content: 'repo' }] };
+
+    vi.mocked(api.isNativeRuntimeAvailable).mockReturnValue(true);
+    vi.mocked(transport.isNativeRuntimeAvailable).mockReturnValue(true);
+    nativeThreads.set(plain.id, plain);
+    nativeThreads.set(projChat.id, projChat);
+    localStorage.setItem('aiolm.chat-storage.v1', 'native');
+    localStorage.setItem('aiolm.chat-active-thread.v1', plain.id);
+    vi.mocked(chatTools.chatProjects).mockResolvedValue([repo]);
+
+    let finishStream!: (text: string) => void;
+    vi.mocked(api.chatStream).mockImplementationOnce((_u, _k, _m, _msgs, _s, onDelta) => {
+      onDelta({ content: 'Streaming ' });
+      return new Promise((resolve) => { finishStream = resolve; });
+    });
+
+    const prefs = defaultPreferences();
+    prefs.chat.autoTitle = false;
+    render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} preferences={prefs} /></I18nProvider>);
+
+    const sidebar = await screen.findByRole('complementary', { name: 'Conversations' });
+    await within(sidebar).findByRole('button', { name: 'Repo idle' });
+    const composer = screen.getByRole('textbox', { name: 'Chat message' });
+    fireEvent.change(composer, { target: { value: 'Keep running' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    expect(await within(sidebar).findByText('Generating')).toBeVisible();
+
+    // Plain bulk delete is blocked by the streaming plain chat.
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'More for Chats' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete all chats' }));
+    expect(screen.queryByRole('dialog', { name: 'Delete all chats?' })).not.toBeInTheDocument();
+
+    // Project bulk delete still succeeds because the busy thread is plain.
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'More for repo' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete all chats' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete all chats in repo?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete all chats' }));
+    await waitFor(() => expect(nativeThreads.has(projChat.id)).toBe(false));
+    expect(nativeThreads.has(plain.id)).toBe(true);
+
+    await act(async () => { finishStream('Done'); });
+    await waitFor(() => expect(within(sidebar).queryByText('Generating')).not.toBeInTheDocument());
+  });
+
+  it('uses browser wording when bulk deleting chats outside the native runtime', async () => {
+    const first = { ...createChatThread(100, 'b-1', 'Browser chat 1'), messages: [{ role: 'user' as const, content: 'hi' }] };
+    const second = { ...createChatThread(200, 'b-2', 'Browser chat 2'), messages: [{ role: 'user' as const, content: 'hello' }] };
+    await saveChatWorkspaceAsync({ activeThreadId: first.id, threads: [first, second] });
+
+    const prefs = defaultPreferences();
+    prefs.chat.autoTitle = false;
+    render(<I18nProvider initialLocale="en"><ChatPanel store={runningStore()} preferences={prefs} /></I18nProvider>);
+
+    const sidebar = await screen.findByRole('complementary', { name: 'Conversations' });
+    await within(sidebar).findByRole('button', { name: 'Browser chat 1' });
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'More for Chats' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete all chats' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete all chats?' });
+    expect(dialog).toHaveTextContent('2 conversations and their messages will be removed from this computer. This cannot be undone.');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete all chats' }));
+
+    await waitFor(() => expect(loadChatWorkspace().threads).toHaveLength(1));
+    fireEvent.click(within(sidebar).getByRole('button', { name: 'More for Chats' }));
+    expect(screen.getByRole('menuitem', { name: 'Delete all chats' })).toHaveAttribute('aria-disabled', 'true');
   });
 });

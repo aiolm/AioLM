@@ -442,7 +442,7 @@ describe("ChatPanel automatic and manual title generation", () => {
     }
   });
 
-  it("keeps the original thread's in-flight auto-title request when editing opens a branch", async () => {
+  it("cancels an in-flight auto-title request when editing in place", async () => {
     streamAnswer("First reply");
     const titleRequest = heldStream();
     await renderChat();
@@ -452,6 +452,31 @@ describe("ChatPanel automatic and manual title generation", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Chat message" })).toHaveValue("Original question"));
+    expect(titleRequest.signal?.aborted).toBe(true);
+
+    await titleRequest.finish("Original Topic Title");
+    await waitFor(() => {
+      const workspace = loadChatWorkspace();
+      expect(workspace.threads).toHaveLength(1);
+      expect(workspace.threads[0]?.title).toBe("New conversation");
+      expect(workspace.threads[0]?.titleSource).not.toBe("auto");
+      expect(workspace.threads[0]?.messages).toHaveLength(0);
+    });
+    expect(screen.queryByText("Naming…")).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "New conversation" })).toBeInTheDocument();
+  });
+
+  it("keeps the original thread's in-flight auto-title request when explicitly branching", async () => {
+    streamAnswer("First reply");
+    const titleRequest = heldStream();
+    await renderChat();
+
+    sendFromComposer("Original question");
+    await waitFor(() => expect(mocked.chatStream).toHaveBeenCalledTimes(2));
+
+    const branchButtons = screen.getAllByRole("button", { name: "Branch from here" });
+    fireEvent.click(branchButtons[1]!);
+    await screen.findByText("Branched", { selector: ".chat-title-branch" });
     expect(titleRequest.signal?.aborted).toBe(false);
 
     await titleRequest.finish("Original Topic Title");
@@ -462,16 +487,14 @@ describe("ChatPanel automatic and manual title generation", () => {
       expect(branch?.branchOf).toBe(original?.id);
       expect(branch?.title).toBe("New conversation");
       expect(branch?.titleSource).not.toBe("auto");
-      expect(branch?.messages).toHaveLength(0);
+      expect(branch?.messages).toHaveLength(2);
       expect(original?.title).toBe("Original Topic Title");
       expect(original?.titleSource).toBe("auto");
       expect(original?.messages).toHaveLength(2);
     });
-    expect(screen.queryByText("Naming…")).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "New conversation" })).toBeInTheDocument();
   });
 
-  it("keeps the original thread's in-flight auto-title request when editing fails to branch", async () => {
+  it("keeps the original thread's in-flight auto-title request when explicit branching fails", async () => {
     const project: ChatProject = {
       id: "proj-edit-fail",
       name: "repo",
@@ -501,8 +524,8 @@ describe("ChatPanel automatic and manual title generation", () => {
     sendFromComposer("Question about the project");
     await waitFor(() => expect(mocked.chatStream).toHaveBeenCalledTimes(2));
 
-    const editButtons = screen.getAllByRole("button", { name: "Edit" });
-    fireEvent.click(editButtons.at(-1)!);
+    const branchButtons = screen.getAllByRole("button", { name: "Branch from here" });
+    fireEvent.click(branchButtons.at(-1)!);
     expect(await screen.findByText("Synthetic workspace link failure")).toBeInTheDocument();
     expect(titleRequest.signal?.aborted).toBe(false);
 
