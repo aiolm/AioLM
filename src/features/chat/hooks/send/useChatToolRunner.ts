@@ -123,13 +123,15 @@ function isCancellation(caught: unknown, signal: AbortSignal): boolean {
  * once; an MCP call, or a built-in call the native side wants approved, waits
  * on the approval card and resumes the batch once answered.
  */
-export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, turnRef, releaseActivity, setAborting, setReplyInProgress, setPhase, setMsgs, setError, setContextWarning, sendFollowup, locale }: {
+export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, turnRef, releaseActivity, onPauseTelemetry, onResumeTelemetry, setAborting, setReplyInProgress, setPhase, setMsgs, setError, setContextWarning, sendFollowup, locale }: {
   phase: ChatPhase;
   ctrlRef: MutableRefObject<AbortController | null>;
   turnGeneration: MutableRefObject<number>;
   failedRef: MutableRefObject<FailedRequest | null>;
   turnRef: MutableRefObject<ChatTurnSnapshot | null>;
   releaseActivity: () => void;
+  onPauseTelemetry?: () => void;
+  onResumeTelemetry?: () => void;
   setAborting: Dispatch<SetStateAction<boolean>>;
   setReplyInProgress: Dispatch<SetStateAction<boolean>>;
   setPhase: Dispatch<SetStateAction<ChatPhase>>;
@@ -418,6 +420,7 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
       setToolCallInProgress(false);
       setReplyInProgress(false);
       setToolCheckpoint(checkpoint);
+      onPauseTelemetry?.();
       setPhase("idle");
       return;
     }
@@ -466,6 +469,7 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
           setToolCallInProgress(false);
           setReplyInProgress(false);
           setPendingToolCall(step.pending);
+          onPauseTelemetry?.();
           setPhase("idle");
           return;
         }
@@ -493,6 +497,7 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
     setToolCallInProgress(true);
     setReplyInProgress(true);
     setError(null);
+    onResumeTelemetry?.();
     setPhase("preparing");
     const controller = new AbortController();
     ctrlRef.current = controller;
@@ -594,6 +599,7 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
     const generation = turnGeneration.current;
     checkpointRef.current = null;
     setToolCheckpoint(null);
+    onResumeTelemetry?.();
     setError(null);
     turn.toolsDisabledForWrapup = false;
     turn.wrapupError = undefined;
@@ -619,6 +625,7 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
     const generation = turnGeneration.current;
     checkpointRef.current = null;
     setToolCheckpoint(null);
+    onResumeTelemetry?.();
     setError(null);
     turn.toolsDisabledForWrapup = true;
     turn.wrapupError = paused.checkpoint.detail || fillToolCopy(copy.roundLimit, { count: paused.checkpoint.roundsCompleted });

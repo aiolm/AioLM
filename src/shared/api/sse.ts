@@ -1,3 +1,10 @@
+export interface PromptProgress {
+  total: number;
+  processed: number;
+  cache?: number;
+  time_ms?: number;
+}
+
 export interface StreamDelta {
   content?: string;
   reasoning?: string;
@@ -6,6 +13,7 @@ export interface StreamDelta {
   usage?: StreamUsage;
   timings?: StreamTimings;
   metrics?: StreamMetrics;
+  prompt_progress?: PromptProgress;
   id?: string;
   model?: string;
 }
@@ -50,6 +58,7 @@ export type NormalizedStreamEvent =
   | { type: "text_delta"; text: string }
   | { type: "reasoning_delta"; text: string }
   | { type: "tool_call_delta"; toolCall: ToolCallDelta }
+  | { type: "prompt_progress"; progress: PromptProgress }
   | { type: "stats"; usage?: StreamUsage; timings?: StreamTimings; metrics?: StreamMetrics }
   | { type: "completed"; finishReason?: string | null; usage?: StreamUsage; timings?: StreamTimings; metrics?: StreamMetrics };
 
@@ -62,8 +71,29 @@ function asRecord(value: unknown): JsonRecord {
   return value && typeof value === "object" ? value as JsonRecord : {};
 }
 
+function parsePromptProgress(raw: unknown): PromptProgress | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const record = raw as JsonRecord;
+  const total = typeof record.total === "number" && Number.isFinite(record.total) && record.total > 0
+    ? record.total : undefined;
+  const processed = typeof record.processed === "number" && Number.isFinite(record.processed) && record.processed >= 0
+    ? record.processed : undefined;
+  if (total === undefined || processed === undefined) return undefined;
+  const cache = typeof record.cache === "number" && Number.isFinite(record.cache) && record.cache >= 0
+    ? record.cache : undefined;
+  const timeMs = typeof record.time_ms === "number" && Number.isFinite(record.time_ms) && record.time_ms >= 0
+    ? record.time_ms : undefined;
+  return {
+    total,
+    processed,
+    ...(cache !== undefined ? { cache } : {}),
+    ...(timeMs !== undefined ? { time_ms: timeMs } : {}),
+  };
+}
+
 export function normalizeStreamDelta(delta: StreamDelta): NormalizedStreamEvent[] {
   const events: NormalizedStreamEvent[] = [];
+  if (delta.prompt_progress) events.push({ type: "prompt_progress", progress: delta.prompt_progress });
   if (delta.reasoning) events.push({ type: "reasoning_delta", text: delta.reasoning });
   if (delta.content) events.push({ type: "text_delta", text: delta.content });
   for (const toolCall of delta.tool_calls ?? []) {
@@ -159,7 +189,8 @@ export class SseParser {
       ? json.timings as StreamTimings : undefined;
     const metrics = json.metrics && typeof json.metrics === "object" && !Array.isArray(json.metrics)
       ? json.metrics as StreamMetrics : undefined;
-    if (reasoning || content || toolCalls.length || finishReason !== undefined || usage || timings || metrics) {
+    const promptProgress = parsePromptProgress(json.prompt_progress);
+    if (reasoning || content || toolCalls.length || finishReason !== undefined || usage || timings || metrics || promptProgress) {
       this.onDelta({
         id: typeof json?.id === "string" ? json.id : undefined,
         model: typeof json?.model === "string" ? json.model : undefined,
@@ -170,6 +201,7 @@ export class SseParser {
         usage,
         timings,
         ...(metrics ? { metrics } : {}),
+        ...(promptProgress ? { prompt_progress: promptProgress } : {}),
       });
       if (content) this.result += content;
     }

@@ -43,4 +43,17 @@ describe("backend stream telemetry", () => {
     parser.push(`data: ${JSON.stringify({ choices: [], metrics })}\n\n`);
     expect(deltas).toEqual([]);
   });
+
+  it("parses prompt_progress-only frames and ignores invalid progress payloads", () => {
+    const deltas: StreamDelta[] = [];
+    const parser = new SseParser(delta => deltas.push(delta));
+    parser.push('data: {"choices":[],"prompt_progress":{"total":4096,"processed":2048,"cache":512,"time_ms":125}}\n\n');
+    parser.push('data: {"choices":[],"prompt_progress":{"total":0,"processed":0}}\n\n');
+    parser.push('data: {"choices":[],"prompt_progress":"bad"}\n\n');
+    expect(deltas).toHaveLength(1);
+    expect(deltas[0]?.prompt_progress).toEqual({ total: 4096, processed: 2048, cache: 512, time_ms: 125 });
+    expect(normalizeStreamDelta(defined(deltas[0], "prompt progress frame"))).toEqual([
+      { type: "prompt_progress", progress: { total: 4096, processed: 2048, cache: 512, time_ms: 125 } },
+    ]);
+  });
 });

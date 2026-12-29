@@ -1,5 +1,51 @@
 import { invoke, type LayoutReadPhase } from "./transport.ts";
 
+export type ServerRequestPhase =
+  | "queued"
+  | "preparing"
+  | "prefill"
+  | "decoding"
+  | "tool"
+  | "processing";
+
+export interface SlotProgress {
+  slotId: number;
+  taskId?: number | null;
+  phase: "prefill" | "decoding" | "processing";
+  nCtx?: number | null;
+  promptTokensProcessed?: number | null;
+  promptTokensTotal?: number | null;
+  promptTokensCached?: number | null;
+  decodedTokens?: number | null;
+  maxTokens?: number | null;
+}
+
+export interface SessionQueueTelemetry {
+  running: number;
+  queued?: number | null;
+  slotCapacity?: number | null;
+  source: "engine" | "relay";
+  requestPhases?: Partial<Record<ServerRequestPhase, number>>;
+  slots: SlotProgress[];
+}
+
+export interface ActiveRequestProgress {
+  id: string;
+  sessionId: string;
+  model?: string | null;
+  source: "chat" | "api" | "title" | "compact";
+  endpoint: string;
+  phase: ServerRequestPhase;
+  startedAtMs: number;
+  elapsedMs: number;
+  promptTokensProcessed?: number | null;
+  promptTokensTotal?: number | null;
+  promptTokensCached?: number | null;
+  decodedTokens?: number | null;
+  maxTokens?: number | null;
+  liveTps?: number | null;
+}
+
 export interface TelemetryEvent {
   seq: number;
   timestampMs: number;
@@ -172,6 +218,7 @@ export interface SessionTelemetry {
   url?: string | null;
   pid?: number | null;
   activeRequests: number;
+  queue?: SessionQueueTelemetry;
   uptimeSeconds?: number | null;
   idleSeconds: number;
   rssBytes?: number | null;
@@ -188,6 +235,7 @@ export interface DashboardSnapshot {
   throughputHistory: ThroughputPoint[];
   sessions: SessionTelemetry[];
   events: TelemetryEvent[];
+  activeRequests?: ActiveRequestProgress[];
 }
 
 /** Position already received from one backend ring; a new `epoch` means the ring was cleared or recreated. */
@@ -244,6 +292,7 @@ export interface DashboardStreamFrame {
   sessions: SessionTelemetry[];
   events: EventDelta;
   terminal?: TerminalDelta | null;
+  activeRequests?: ActiveRequestProgress[];
 }
 
 /** Fetches an aggregated host, GPU, throughput, session, and event snapshot for the Dashboard. */
@@ -295,3 +344,31 @@ export const telemetryClearTerminal = (sessionId: string): Promise<void> =>
 /** Reports live or completed inference throughput metrics from internal chat streams. */
 export const telemetryRecordInference = (report: InferenceReport, observation?: InferenceObservation): Promise<void> =>
   invoke<void>("telemetry_record_inference", observation ? { report, observation } : { report }, "refresh");
+
+/** Registers an in-flight frontend request (chat turn, auto-title, compaction) in telemetry. */
+export const telemetryRequestStart = (params: {
+  requestId: string;
+  sessionId: string;
+  source?: "chat" | "title" | "compact";
+  endpoint?: string;
+  model?: string;
+  phase?: ServerRequestPhase;
+  maxTokens?: number;
+}): Promise<void> =>
+  invoke<void>("telemetry_request_start", params, "refresh");
+
+/** Updates live phase or token progress for an in-flight frontend request. */
+export const telemetryRequestUpdate = (params: {
+  requestId: string;
+  phase?: ServerRequestPhase;
+  promptTokensProcessed?: number;
+  promptTokensTotal?: number;
+  promptTokensCached?: number;
+  decodedTokens?: number;
+  liveTps?: number;
+}): Promise<void> =>
+  invoke<void>("telemetry_request_update", params, "refresh");
+
+/** Marks an in-flight frontend request as finished in telemetry (idempotent). */
+export const telemetryRequestEnd = (requestId: string): Promise<void> =>
+  invoke<void>("telemetry_request_end", { requestId }, "refresh");

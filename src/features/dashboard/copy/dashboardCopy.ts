@@ -59,7 +59,20 @@ export interface DashboardCopy {
     defaultBadge: string;
     noModelSelected: string;
     activeRequests: string;
+    activeRequestsWithCapacity: string;
     activeRequestsHint: string;
+    queuedRequests: string;
+    slotsActiveHint: string;
+    slotsHint: string;
+    progressLabel: string;
+    promptProgress: string;
+    generatingOfMax: string;
+    generatingCount: string;
+    phasePreparing: string;
+    phaseGenerating: string;
+    phaseTool: string;
+    phaseProcessing: string;
+    moreRequests: string;
     emptyTitle: string;
     emptyDescription: string;
     pidLabel: string;
@@ -161,7 +174,20 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       defaultBadge: "Default",
       noModelSelected: "No model configured",
       activeRequests: "{count} in progress",
+      activeRequestsWithCapacity: "{running}/{capacity} in progress",
       activeRequestsHint: "Requests this model is processing now",
+      queuedRequests: "{count} queued",
+      slotsActiveHint: "{running}/{capacity} slots active",
+      slotsHint: "{running}/{capacity} slots active · {queued} queued",
+      progressLabel: "Request progress",
+      promptProgress: "Prompt {percent}% · {processed} / {total} tok",
+      generatingOfMax: "Generating · {decoded} / {max} tok",
+      generatingCount: "Generating · {decoded} tok",
+      phasePreparing: "Preparing",
+      phaseGenerating: "Generating",
+      phaseTool: "Tool",
+      phaseProcessing: "Processing",
+      moreRequests: "+{count} more",
       emptyTitle: "No active model sessions",
       emptyDescription: "Configure or start a local model to inspect live throughput and process telemetry.",
       pidLabel: "PID",
@@ -261,7 +287,20 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       defaultBadge: "기본",
       noModelSelected: "선택된 모델 없음",
       activeRequests: "진행 중 {count}",
+      activeRequestsWithCapacity: "진행 중 {running}/{capacity}",
       activeRequestsHint: "이 모델이 지금 처리하고 있는 요청 수",
+      queuedRequests: "대기 {count}",
+      slotsActiveHint: "슬롯 {running}/{capacity} 사용 중",
+      slotsHint: "슬롯 {running}/{capacity} 사용 중 · 대기 {queued}건",
+      progressLabel: "요청 진행률",
+      promptProgress: "프롬프트 {percent}% · {processed} / {total} tok",
+      generatingOfMax: "생성 중 · {decoded} / {max} tok",
+      generatingCount: "생성 중 · {decoded} tok",
+      phasePreparing: "준비 중",
+      phaseGenerating: "생성 중",
+      phaseTool: "도구 실행 중",
+      phaseProcessing: "처리 중",
+      moreRequests: "+{count}건 더",
       emptyTitle: "실행 중인 모델 세션이 없습니다",
       emptyDescription: "로컬 모델을 선택하거나 시작하면 실시간 속도와 프로세스 점유율을 확인할 수 있습니다.",
       pidLabel: "PID",
@@ -361,7 +400,20 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       defaultBadge: "デフォルト",
       noModelSelected: "モデル未設定",
       activeRequests: "処理中 {count}",
+      activeRequestsWithCapacity: "処理中 {running}/{capacity}",
       activeRequestsHint: "このモデルが現在処理しているリクエスト数",
+      queuedRequests: "待機 {count}",
+      slotsActiveHint: "スロット {running}/{capacity} 使用中",
+      slotsHint: "スロット {running}/{capacity} 使用中 · 待機 {queued}件",
+      progressLabel: "リクエスト進捗",
+      promptProgress: "プロンプト {percent}% · {processed} / {total} tok",
+      generatingOfMax: "生成中 · {decoded} / {max} tok",
+      generatingCount: "生成中 · {decoded} tok",
+      phasePreparing: "準備中",
+      phaseGenerating: "生成中",
+      phaseTool: "ツール実行中",
+      phaseProcessing: "処理中",
+      moreRequests: "+{count}件",
       emptyTitle: "アクティブなモデルセッションがありません",
       emptyDescription: "ローカルモデルを選択して起動すると、リアルタイムの速度とプロセス使用状況が表示されます。",
       pidLabel: "PID",
@@ -461,7 +513,20 @@ export const dashboardCopy: Record<Locale, DashboardCopy> = {
       defaultBadge: "默认",
       noModelSelected: "未配置模型",
       activeRequests: "进行中 {count}",
+      activeRequestsWithCapacity: "进行中 {running}/{capacity}",
       activeRequestsHint: "此模型当前正在处理的请求数",
+      queuedRequests: "等待 {count}",
+      slotsActiveHint: "槽位 {running}/{capacity} 使用中",
+      slotsHint: "槽位 {running}/{capacity} 使用中 · 等待 {queued}项",
+      progressLabel: "请求进度",
+      promptProgress: "提示词 {percent}% · {processed} / {total} tok",
+      generatingOfMax: "生成中 · {decoded} / {max} tok",
+      generatingCount: "生成中 · {decoded} tok",
+      phasePreparing: "准备中",
+      phaseGenerating: "生成中",
+      phaseTool: "工具执行中",
+      phaseProcessing: "处理中",
+      moreRequests: "+{count} 项",
       emptyTitle: "暂无活跃模型会话",
       emptyDescription: "选择或启动本地模型后，即可查看实时预填充/解码速率和进程资源占用。",
       pidLabel: "PID",

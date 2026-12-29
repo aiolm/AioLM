@@ -41,7 +41,10 @@ export default function DashboardChartsZone({
 }: DashboardChartsZoneProps) {
   const overall = snapshot?.throughput ?? EMPTY_THROUGHPUT;
   const sessions = snapshot?.sessions ?? [];
-  const totalActiveRequests = sessions.reduce((acc, session) => acc + session.activeRequests, 0);
+  const totalActiveRequests = sessions.reduce(
+    (acc, session) => acc + (session.queue?.running ?? session.activeRequests),
+    0,
+  );
   const modelRows = buildModelThroughputRows(snapshot);
   const hasRecordedSpeeds =
     overall.completedRequests > 0 ||

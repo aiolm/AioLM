@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type * as api from "@/shared/api/index";
+import * as api from "@/shared/api/index";
 import { isIpcErrorKind } from "@/shared/api/ipcError";
 import type { ChatHistoryMessage, ChatThread, ChatWorkspaceClearDetail } from "@/shared/api/types/conversations";
 import { loadedModelPath } from "@/shared/runtime/loadedModel";
@@ -10,7 +10,7 @@ import { registerSessionActivityCancel } from "@/shared/state/sessionActivity";
 import type { AppStore } from "@/shared/state/store";
 import { CHAT_WORKSPACE_CLEAR_EVENT } from "../../lib/history/chatHistory";
 import { isGeneratedChatTitle } from "../../lib/history/chatThreadTitle";
-import { ChatTitleTimeoutError, generateChatTitle, type ChatTitleTarget } from "../../lib/history/chatTitleGeneration";
+import { ChatTitleTimeoutError, TITLE_MAX_TOKENS, generateChatTitle, type ChatTitleTarget } from "../../lib/history/chatTitleGeneration";
 import type { ChatSessionList } from "./useChatSession";
 import type { ChatThreadPatch } from "./useChatThreads";
 
@@ -162,18 +162,50 @@ export function useChatAutoTitle({
   ) => {
     cancel(threadId);
     const controller = new AbortController();
+    const requestId = crypto.randomUUID();
     const runId = ++nextRunIdRef.current;
     controllersRef.current.set(threadId, { controller, runId });
     addNamingId(threadId);
     const unregisterCancel = registerSessionActivityCancel(target.sessionId, () => controller.abort());
-
+    let telemetryStarted = false;
     const isStillCurrent = () =>
       !unmountedRef.current
       && controllersRef.current.get(threadId)?.runId === runId
       && !controller.signal.aborted;
 
     try {
-      const title = await generateChatTitle({ target, msgs: messages, signal: controller.signal });
+      const title = await generateChatTitle({
+        target,
+        msgs: messages,
+        signal: controller.signal,
+        onRequestStart: () => {
+          try {
+            if (typeof api.isNativeRuntimeAvailable === "function" && api.isNativeRuntimeAvailable() && typeof api.telemetryRequestStart === "function") {
+              telemetryStarted = true;
+              void api.telemetryRequestStart({
+                requestId,
+                sessionId: target.sessionId,
+                source: "title",
+                endpoint: "chat/title",
+                model: target.model,
+                phase: "prefill",
+                maxTokens: TITLE_MAX_TOKENS,
+              }).catch(() => undefined);
+            }
+          } catch {
+            // Partial Vitest mocks omit telemetry helpers.
+          }
+        },
+        onFirstToken: () => {
+          try {
+            if (telemetryStarted && typeof api.telemetryRequestUpdate === "function") {
+              void api.telemetryRequestUpdate({ requestId, phase: "decoding" }).catch(() => undefined);
+            }
+          } catch {
+            // Partial Vitest mocks omit telemetry helpers.
+          }
+        },
+      });
       if (!isStillCurrent()) return;
 
       const latest = threadsRef.current.find((thread) => thread.id === threadId);
@@ -198,6 +230,15 @@ export function useChatAutoTitle({
       }
     } finally {
       unregisterCancel();
+      if (telemetryStarted) {
+        try {
+          if (typeof api.isNativeRuntimeAvailable === "function" && api.isNativeRuntimeAvailable() && typeof api.telemetryRequestEnd === "function") {
+            void api.telemetryRequestEnd(requestId).catch(() => undefined);
+          }
+        } catch {
+          // Partial Vitest mocks omit telemetry helpers.
+        }
+      }
       if (controllersRef.current.get(threadId)?.runId === runId) {
         controllersRef.current.delete(threadId);
         removeNamingId(threadId);

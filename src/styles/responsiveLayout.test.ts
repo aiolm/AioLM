@@ -87,8 +87,15 @@ describe("dashboard session row alignment", () => {
       "grid-column": "1 / -1",
       "grid-template-columns": "subgrid",
     });
-    expect(rule(dashboard, null, ".dashboard-session-active-count")).toMatchObject({
+    expect(rule(dashboard, null, ".dashboard-session-counts")).toMatchObject({
       "grid-column": "2",
+      "flex-wrap": "nowrap",
+      "white-space": "nowrap",
+    });
+    expect(rule(dashboard, null, ".dashboard-session-active-count")).toMatchObject({
+      "white-space": "nowrap",
+    });
+    expect(rule(dashboard, null, ".dashboard-session-queued-count")).toMatchObject({
       "white-space": "nowrap",
     });
     expect(rule(dashboard, null, ".dashboard-session-status")).toMatchObject({

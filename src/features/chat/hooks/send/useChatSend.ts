@@ -40,6 +40,57 @@ function withoutRetry(message: Msg): Msg {
   return next;
 }
 
+function reportRequestStart(params: {
+  requestId: string;
+  sessionId: string;
+  source: "chat" | "compact";
+  endpoint: string;
+  model?: string;
+  phase: api.ServerRequestPhase;
+}): void {
+  try {
+    const isNative = api.isNativeRuntimeAvailable;
+    const fn = api.telemetryRequestStart;
+    if (typeof fn !== "function") return;
+    if (typeof isNative === "function" && !isNative()) return;
+    void fn(params).catch(() => undefined);
+  } catch {
+    // Partial Vitest module mocks of shared/api throw on unmocked export lookups.
+  }
+}
+
+function reportRequestUpdate(params: {
+  requestId: string;
+  phase?: api.ServerRequestPhase;
+  promptTokensProcessed?: number;
+  promptTokensTotal?: number;
+  promptTokensCached?: number;
+  decodedTokens?: number;
+  liveTps?: number;
+}): void {
+  try {
+    const isNative = api.isNativeRuntimeAvailable;
+    const fn = api.telemetryRequestUpdate;
+    if (typeof fn !== "function") return;
+    if (typeof isNative === "function" && !isNative()) return;
+    void fn(params).catch(() => undefined);
+  } catch {
+    // Partial Vitest module mocks of shared/api throw on unmocked export lookups.
+  }
+}
+
+function reportRequestEnd(requestId: string): void {
+  try {
+    const isNative = api.isNativeRuntimeAvailable;
+    const fn = api.telemetryRequestEnd;
+    if (typeof fn !== "function") return;
+    if (typeof isNative === "function" && !isNative()) return;
+    void fn(requestId).catch(() => undefined);
+  } catch {
+    // Partial Vitest module mocks of shared/api throw on unmocked export lookups.
+  }
+}
+
 function reportChatTelemetry(
   sessionId: string,
   phase: "live" | "complete",
@@ -108,7 +159,7 @@ export function useChatSend({
   const historyConversionCacheRef = useRef<HistoryConversionCache | null>(null);
   if (historyConversionCacheRef.current === null) historyConversionCacheRef.current = createHistoryConversionCache();
   const turnRef = useRef<ChatTurnSnapshot | null>(null);
-  const activityRef = useRef<{ sessionId: string; started: boolean; unregister?: () => void } | null>(null);
+  const activityRef = useRef<{ sessionId: string; requestId: string; started: boolean; telemetryPaused?: boolean; unregister?: () => void } | null>(null);
   const endNativeActivity = (id: string) => {
     trackSessionActivityRelease(id, api.serverActivity("end", id).catch(() => undefined));
   };
@@ -118,8 +169,32 @@ export function useChatSend({
     if (!activity) return;
     activity.unregister?.();
     setSessionActivity(activity.sessionId, false);
+    reportRequestEnd(activity.requestId);
     if (activity.started) endNativeActivity(activity.sessionId);
   };
+  const pauseTelemetryRequest = () => {
+    const activity = activityRef.current;
+    if (!activity) return;
+    reportRequestEnd(activity.requestId);
+    activity.telemetryPaused = true;
+  };
+  const resumeTelemetryRequest = () => {
+    const activity = activityRef.current;
+    const turn = turnRef.current;
+    if (!activity || !activity.telemetryPaused || !turn) return;
+    const requestId = crypto.randomUUID();
+    activity.requestId = requestId;
+    activity.telemetryPaused = false;
+    reportRequestStart({
+      requestId,
+      sessionId: activity.sessionId,
+      source: "chat",
+      endpoint: "chat",
+      model: turn.model,
+      phase: "tool",
+    });
+  };
+
   const {
     pendingToolCall, setPendingToolCall,
     toolCheckpoint, setToolCheckpoint, checkpointRef,
@@ -128,7 +203,10 @@ export function useChatSend({
     continueToolCheckpoint, wrapUpToolCheckpoint, dismissToolCheckpoint,
   } = useChatToolRunner({
     phase, ctrlRef, turnGeneration, failedRef, turnRef,
-    releaseActivity, setAborting, setReplyInProgress, setPhase, setMsgs, setError, setContextWarning, locale,
+    releaseActivity,
+    onPauseTelemetry: pauseTelemetryRequest,
+    onResumeTelemetry: resumeTelemetryRequest,
+    setAborting, setReplyInProgress, setPhase, setMsgs, setError, setContextWarning, locale,
     sendFollowup: history => send(false, history),
   });
   const cancelActiveTurnRef = useRef<() => void>(() => {});
@@ -176,6 +254,7 @@ export function useChatSend({
       if (activity) {
         activity.unregister?.();
         setSessionActivity(activity.sessionId, false);
+        reportRequestEnd(activity.requestId);
         if (activity.started) endNativeActivity(activity.sessionId);
       }
     };
@@ -223,6 +302,7 @@ export function useChatSend({
       if (activity) {
         activity.unregister?.();
         setSessionActivity(activity.sessionId, false);
+        reportRequestEnd(activity.requestId);
         if (activity.started) endNativeActivity(activity.sessionId);
       }
       turnRef.current = null;
@@ -406,15 +486,25 @@ export function useChatSend({
     const contextCopy = chatContextCopy[locale];
     try {
       if (!activityRef.current) {
-        const activity: { sessionId: string; started: boolean; unregister?: () => void } = { sessionId: turn.sessionId, started: false };
+        const requestId = crypto.randomUUID();
+        const activity: { sessionId: string; requestId: string; started: boolean; unregister?: () => void } = { sessionId: turn.sessionId, requestId, started: false };
         activityRef.current = activity;
         setSessionActivity(turn.sessionId, true);
+        reportRequestStart({
+          requestId,
+          sessionId: turn.sessionId,
+          source: "chat",
+          endpoint: "chat",
+          model: turn.model,
+          phase: "preparing",
+        });
         activity.unregister = registerSessionActivityCancel(turn.sessionId, () => cancelActiveTurnRef.current());
         await api.serverActivity("start", turn.sessionId);
         activity.started = true;
         // An unmount can release the frontend lock while native wake-up is pending.
         if (activityRef.current !== activity) {
           activity.unregister?.();
+          reportRequestEnd(requestId);
           endNativeActivity(turn.sessionId);
         }
       }
@@ -585,10 +675,32 @@ export function useChatSend({
       setReplyInProgress(true);
       const handleDelta = createStreamDeltaHandler({ streamRef, metricsRef, setPhase, scheduleAssistantRender });
       let lastLiveTelemetryAt = Number.NEGATIVE_INFINITY;
+      let lastProgressReportAt = Number.NEGATIVE_INFINITY;
+      let reportedDecoding = false;
       const onDelta = (delta: api.ChatDelta) => {
         if (isCurrent() && !controller.signal.aborted && ctrlRef.current === controller) {
           handleDelta(delta);
-          if (metricsRef.current.firstTokenAt !== undefined) stopPrefillTick();
+          const activeRequestId = activityRef.current?.requestId;
+          if (delta.prompt_progress && metricsRef.current.firstTokenAt === undefined && activeRequestId) {
+            const now = performance.now();
+            if (now - lastProgressReportAt >= 250) {
+              lastProgressReportAt = now;
+              reportRequestUpdate({
+                requestId: activeRequestId,
+                phase: "prefill",
+                promptTokensProcessed: delta.prompt_progress.processed,
+                promptTokensTotal: delta.prompt_progress.total,
+                ...(delta.prompt_progress.cache !== undefined ? { promptTokensCached: delta.prompt_progress.cache } : {}),
+              });
+            }
+          }
+          if (metricsRef.current.firstTokenAt !== undefined) {
+            stopPrefillTick();
+            if (!reportedDecoding && activeRequestId) {
+              reportedDecoding = true;
+              reportRequestUpdate({ requestId: activeRequestId, phase: "decoding" });
+            }
+          }
           if (delta.timings || delta.usage || delta.metrics) {
             const now = performance.now();
             if (now - lastLiveTelemetryAt >= 300) {
@@ -596,6 +708,13 @@ export function useChatSend({
               if (liveMetrics && (liveMetrics.pp.tokensPerSecond !== undefined || liveMetrics.tg.tokensPerSecond !== undefined)) {
                 lastLiveTelemetryAt = now;
                 reportChatTelemetry(turn.sessionId, "live", liveMetrics);
+                if (activeRequestId) {
+                  reportRequestUpdate({
+                    requestId: activeRequestId,
+                    ...(liveMetrics.tg.tokens !== undefined ? { decodedTokens: liveMetrics.tg.tokens } : {}),
+                    ...(liveMetrics.tg.tokensPerSecond !== undefined ? { liveTps: liveMetrics.tg.tokensPerSecond } : {}),
+                  });
+                }
               }
             }
           }
@@ -610,6 +729,11 @@ export function useChatSend({
         };
         setStreamingDraft({ content: "", reasoning: "", metrics: snapshotMessageMetrics(requestStartedAt) });
         setPhase("prefill");
+        reportedDecoding = false;
+        lastProgressReportAt = Number.NEGATIVE_INFINITY;
+        if (activityRef.current?.requestId) {
+          reportRequestUpdate({ requestId: activityRef.current.requestId, phase: "prefill" });
+        }
         startPrefillTick(() => isCurrent() && !controller.signal.aborted && ctrlRef.current === controller && metricsRef.current.firstTokenAt === undefined);
       };
       beginPrefill(metricsRef.current.preparationStartedAt);
@@ -782,7 +906,12 @@ export function useChatSend({
         setAborting(false);
         void store.refreshStatus();
         // The tool results join this turn's history and generation continues on the same snapshot.
-        if (toolBatch) await runToolBatch(toolBatch);
+        if (toolBatch) {
+          if (activityRef.current?.requestId) {
+            reportRequestUpdate({ requestId: activityRef.current.requestId, phase: "tool" });
+          }
+          await runToolBatch(toolBatch);
+        }
       }
     }
   };
@@ -816,14 +945,24 @@ export function useChatSend({
     metricsRef.current = { preparationStartedAt: performance.now() };
     try {
       if (!activityRef.current) {
-        const activity: { sessionId: string; started: boolean; unregister?: () => void } = { sessionId, started: false };
+        const requestId = crypto.randomUUID();
+        const activity: { sessionId: string; requestId: string; started: boolean; unregister?: () => void } = { sessionId, requestId, started: false };
         activityRef.current = activity;
         setSessionActivity(sessionId, true);
+        reportRequestStart({
+          requestId,
+          sessionId,
+          source: "compact",
+          endpoint: "chat/compact",
+          model,
+          phase: "preparing",
+        });
         activity.unregister = registerSessionActivityCancel(sessionId, () => cancelActiveTurnRef.current());
         await api.serverActivity("start", sessionId);
         activity.started = true;
         if (activityRef.current !== activity) {
           activity.unregister?.();
+          reportRequestEnd(requestId);
           endNativeActivity(sessionId);
         }
       }
@@ -842,8 +981,18 @@ export function useChatSend({
       });
       metricsRef.current.requestStartedAt = performance.now();
       setPhase("prefill");
+      if (activityRef.current?.requestId) {
+        reportRequestUpdate({ requestId: activityRef.current.requestId, phase: "prefill" });
+      }
+      let compactDecodingReported = false;
       const full = await api.chatStream(baseUrl, apiKey, model, messages, sampling, (delta) => {
-        if (isCurrent() && !controller.signal.aborted && ctrlRef.current === controller) handleDelta(delta);
+        if (isCurrent() && !controller.signal.aborted && ctrlRef.current === controller) {
+          handleDelta(delta);
+          if (!compactDecodingReported && metricsRef.current.firstTokenAt !== undefined && activityRef.current?.requestId) {
+            compactDecodingReported = true;
+            reportRequestUpdate({ requestId: activityRef.current.requestId, phase: "decoding" });
+          }
+        }
       }, controller.signal);
       if (!isCurrent()) return null;
 

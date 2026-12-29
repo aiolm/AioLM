@@ -129,6 +129,7 @@ export function applyStreamFrame(
       throughputHistory,
       sessions: frame.sessions,
       events,
+      ...(frame.activeRequests !== undefined ? { activeRequests: frame.activeRequests } : {}),
     },
     events,
     terminalSessionId,

@@ -18,6 +18,9 @@ vi.mock("@/shared/api/index", () => ({
   mcpCallTool: vi.fn(async () => ({ content: "Tool result" })),
   isNativeRuntimeAvailable: vi.fn(() => true),
   telemetryRecordInference: vi.fn(async () => undefined),
+  telemetryRequestStart: vi.fn(async () => undefined),
+  telemetryRequestUpdate: vi.fn(async () => undefined),
+  telemetryRequestEnd: vi.fn(async () => undefined),
 }));
 
 type Options = Parameters<typeof useChatSend>[0];
@@ -129,6 +132,9 @@ describe("request-scoped response metrics", () => {
     vi.mocked(api.serverActivity).mockResolvedValue(undefined);
     vi.mocked(api.isNativeRuntimeAvailable).mockReturnValue(true);
     vi.mocked(api.telemetryRecordInference).mockResolvedValue(undefined);
+    vi.mocked(api.telemetryRequestStart).mockResolvedValue(undefined);
+    vi.mocked(api.telemetryRequestUpdate).mockResolvedValue(undefined);
+    vi.mocked(api.telemetryRequestEnd).mockResolvedValue(undefined);
   });
   afterEach(() => vi.restoreAllMocks());
 
@@ -720,5 +726,37 @@ describe("request-scoped response metrics", () => {
     });
     expect(finalReply.metrics?.requests).toHaveLength(2);
     expect(finalReply.metrics?.tg).toEqual({ tokens: 16, durationMs: 250, tokensPerSecond: 64 });
+  });
+
+  it("reports prompt_progress and tracks request start/update/end through decoding and completion", async () => {
+    const startSpy = vi.mocked(api.telemetryRequestStart);
+    const updateSpy = vi.mocked(api.telemetryRequestUpdate);
+    const endSpy = vi.mocked(api.telemetryRequestEnd);
+    const stream = controlledStream();
+    const { result } = setup();
+    act(() => { void result.current.send(); });
+    await waitFor(() => expect(api.chatStream).toHaveBeenCalledOnce());
+    expect(startSpy).toHaveBeenCalledWith(expect.objectContaining({
+      sessionId: "metrics-session",
+      source: "chat",
+      endpoint: "chat",
+      phase: "preparing",
+    }));
+
+    now = 1100;
+    stream.emit({ prompt_progress: { total: 1000, processed: 600, cache: 200 } });
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledWith(expect.objectContaining({
+      phase: "prefill",
+      promptTokensProcessed: 600,
+      promptTokensTotal: 1000,
+      promptTokensCached: 200,
+    })));
+
+    now = 1300;
+    stream.emit({ content: "Hello" });
+    await waitFor(() => expect(updateSpy).toHaveBeenCalledWith(expect.objectContaining({ phase: "decoding" })));
+
+    await stream.finish("Hello");
+    await waitFor(() => expect(endSpy).toHaveBeenCalledOnce());
   });
 });

@@ -263,6 +263,7 @@ export function frameFromSnapshot(
     },
     sessions: snapshot.sessions,
     events: { epoch: 1, lastSeq: snapshot.events.length, reset: true, entries: snapshot.events },
+    ...(snapshot.activeRequests ? { activeRequests: snapshot.activeRequests } : {}),
     terminal: sessionId
       ? { sessionId, epoch: 1, lastSeq: lines.length, reset: true, lines, pending: [] }
       : null,

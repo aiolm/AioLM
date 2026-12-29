@@ -12,6 +12,12 @@ function asJsonObject(value: unknown): JsonObject | null {
     : null;
 }
 
+const unsupportedReturnProgressUrls = new Set<string>();
+
+function isReturnProgressRejected(status: number, body: string): boolean {
+  return (status === 400 || status === 422) && /return_progress/i.test(body);
+}
+
 export function buildChatRequestBody(
   model: string,
   messages: ChatMessage[],
@@ -39,6 +45,7 @@ export function buildChatRequestBody(
   const body: ChatRequestBody = {
     ...options,
     timings_per_token: options.timings_per_token ?? true,
+    return_progress: options.return_progress ?? true,
     ...(options.stream_options === undefined && sampling.engine?.stream_usage_supported === true
       ? { stream_options: { include_usage: true } } : {}),
     model,
@@ -112,18 +119,34 @@ export async function chatStream(
 ): Promise<string> {
   if (!apiKey) throw new Error("Server authentication is not ready; retry after the server becomes ready.");
   const url = baseUrl.replace(/\/v1$/, "") + "/v1/chat/completions";
-  const res = await fetch(url, {
+  const body = buildChatRequestBody(model, await materializeMedia(messages, sampling, signal), sampling);
+  const autoReturnProgress = body.return_progress === true && sampling.options?.return_progress === undefined;
+  if (autoReturnProgress && unsupportedReturnProgressUrls.has(url)) {
+    delete body.return_progress;
+  }
+  const sendFetch = () => fetch(url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${apiKey}`,
     },
-    body: JSON.stringify(buildChatRequestBody(model, await materializeMedia(messages, sampling, signal), sampling)),
+    body: JSON.stringify(body),
     signal,
   });
+  let res = await sendFetch();
   if (!res.ok) {
-    const body = await readBoundedResponseText(res);
-    throw new Error(`HTTP ${res.status}: ${body.slice(0, 500)}`);
+    const errBody = await readBoundedResponseText(res);
+    if (autoReturnProgress && body.return_progress === true && isReturnProgressRejected(res.status, errBody)) {
+      unsupportedReturnProgressUrls.add(url);
+      delete body.return_progress;
+      res = await sendFetch();
+      if (!res.ok) {
+        const retryErr = await readBoundedResponseText(res);
+        throw new Error(`HTTP ${res.status}: ${retryErr.slice(0, 500)}`);
+      }
+    } else {
+      throw new Error(`HTTP ${res.status}: ${errBody.slice(0, 500)}`);
+    }
   }
   if (!res.body) throw new Error("The server returned an empty response stream.");
 

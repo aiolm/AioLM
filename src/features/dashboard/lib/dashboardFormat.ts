@@ -46,6 +46,11 @@ export function formatDurationMs(ms: number | null | undefined): string {
   const roundedMs = Math.round(ms);
   if (roundedMs < 1000) return `${roundedMs}ms`;
   const seconds = ms / 1000;
+  if (seconds >= 60) {
+    const minutes = Math.floor(seconds / 60);
+    const remainder = Math.floor(seconds % 60);
+    return `${minutes}m ${remainder}s`;
+  }
   return `${seconds.toFixed(seconds >= 10 ? 1 : 2)}s`;
 }
 
@@ -203,9 +208,11 @@ export function readableRuntimeId(runtimeId: string | null | undefined): string 
 }
 
 /** A ready session is "inferring" only while it has requests in flight. */
-export function sessionDisplayState(session: Pick<SessionTelemetry, "state" | "activeRequests">): string {
+export function sessionDisplayState(session: Pick<SessionTelemetry, "state" | "activeRequests" | "queue">): string {
   if (session.state !== "running") return session.state;
-  return session.activeRequests > 0 ? "inferring" : "loaded";
+  const running = session.queue?.running ?? session.activeRequests;
+  const queued = session.queue?.queued ?? 0;
+  return running > 0 || queued > 0 ? "inferring" : "loaded";
 }
 
 export interface ModelThroughputRow {
@@ -386,17 +393,18 @@ export function buildModelThroughputRows(snapshot: DashboardSnapshot | null): Mo
     const key = normalizeModelKey(session.model);
     if (!key) continue;
     sessionIdToModel.set(session.id, key);
-    const isInferring = session.activeRequests > 0;
+    const active = session.queue?.running ?? session.activeRequests;
+    const isInferring = active > 0 || (session.queue?.queued ?? 0) > 0;
     const existing = sessionMeta.get(key);
     if (existing) {
       existing.inferring = existing.inferring || isInferring;
-      existing.activeRequests += session.activeRequests;
+      existing.activeRequests += active;
       existing.sessions.push(session);
     } else {
       sessionMeta.set(key, {
         order: orderCounter,
         inferring: isInferring,
-        activeRequests: session.activeRequests,
+        activeRequests: active,
         sessions: [session],
       });
       orderCounter += 1;

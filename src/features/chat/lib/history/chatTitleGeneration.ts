@@ -338,20 +338,26 @@ export async function generateChatTitle({
   signal,
   stream = api.chatStream,
   timeoutMs = TITLE_TIMEOUT_MS,
+  onRequestStart,
+  onFirstToken,
 }: {
   target: ChatTitleTarget;
   msgs: readonly ChatHistoryMessage[];
   signal?: AbortSignal;
   stream?: ChatStreamFn;
   timeoutMs?: number;
+  onRequestStart?: () => void;
+  onFirstToken?: () => void;
 }): Promise<string | null> {
   if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
   const request = buildTitleRequest({ msgs, config: target.config, engine: target.engine });
   if (!request) return null;
 
+  onRequestStart?.();
   const controller = new AbortController();
   let timedOut = false;
   let earlyStopped = false;
+  let firstTokenReported = false;
   let accumulated = "";
 
   const onExternalAbort = () => controller.abort();
@@ -363,6 +369,10 @@ export async function generateChatTitle({
 
   const onDelta = (delta: api.ChatDelta) => {
     if (!delta.content || controller.signal.aborted) return;
+    if (!firstTokenReported) {
+      firstTokenReported = true;
+      onFirstToken?.();
+    }
     accumulated += delta.content;
     if (hasUnclosedThinkTag(accumulated)) return;
     const stripped = stripThinkBlocks(accumulated);

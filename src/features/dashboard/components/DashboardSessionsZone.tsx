@@ -1,9 +1,14 @@
 import { Fragment, useEffect, useRef, useState } from "react";
-import type { ApiListenerSnapshot, SessionTelemetry } from "@/shared/api/telemetry";
+import type {
+  ActiveRequestProgress,
+  ApiListenerSnapshot,
+  SessionTelemetry,
+} from "@/shared/api/telemetry";
 import type { DashboardCopy } from "../copy/dashboardCopy";
 import { normalizeDisplayText } from "@/shared/lib/displayPaths";
 import { isRedundantSessionName } from "@/shared/runtime/sessionUtils";
 import type { ViewId } from "@/shared/types/navigation";
+import ProgressBar from "@/shared/components/display/ProgressBar";
 import StableLabel from "@/shared/components/display/StableLabel";
 import StatusBadge from "@/shared/components/display/StatusBadge";
 import type { BadgeTone } from "@/shared/components/display/Badge";
@@ -14,9 +19,11 @@ import {
   readableRuntimeId,
   sessionDisplayState,
 } from "../lib/dashboardFormat";
+import { buildSessionActivity } from "../lib/sessionProgress";
 
 interface DashboardSessionsZoneProps {
   sessions: readonly SessionTelemetry[];
+  activeRequests?: readonly ActiveRequestProgress[];
   selectedSession: SessionTelemetry | undefined;
   selectedSessionId: string | null;
   apiListener: ApiListenerSnapshot | undefined;
@@ -79,6 +86,7 @@ function extractPortSuffix(url: string | null | undefined): string | null {
 
 export default function DashboardSessionsZone({
   sessions,
+  activeRequests = [],
   selectedSession,
   selectedSessionId,
   apiListener,
@@ -203,6 +211,27 @@ export default function DashboardSessionsZone({
                 portSuffix,
               ].filter((part): part is string => Boolean(part && part.trim().length > 0));
               const displayState = sessionDisplayState(session);
+              const running = session.queue?.running ?? session.activeRequests;
+              const queued = session.queue?.queued ?? null;
+              const capacity = session.queue?.slotCapacity ?? null;
+              const activeTitle =
+                capacity !== null && capacity > 0 && queued !== null && queued > 0
+                  ? copy.slotsHint
+                      .replace("{running}", String(running))
+                      .replace("{capacity}", String(capacity))
+                      .replace("{queued}", String(queued))
+                  : capacity !== null && capacity > 0
+                    ? copy.slotsActiveHint
+                        .replace("{running}", String(running))
+                        .replace("{capacity}", String(capacity))
+                    : copy.activeRequestsHint;
+              const activeText =
+                (running > 0 || (queued ?? 0) > 0) && capacity !== null && capacity > 0
+                  ? copy.activeRequestsWithCapacity
+                      .replace("{running}", String(running))
+                      .replace("{capacity}", String(capacity))
+                  : copy.activeRequests.replace("{count}", String(running));
+              const activity = buildSessionActivity(session, activeRequests, copy);
 
               return (
                 <li key={session.id}>
@@ -228,14 +257,21 @@ export default function DashboardSessionsZone({
                       ) : null}
                     </div>
 
-                    <span
-                      className={`dashboard-session-active-count app-mono${
-                        session.activeRequests > 0 ? " is-active" : ""
-                      }`}
-                      title={copy.activeRequestsHint}
-                    >
-                      {copy.activeRequests.replace("{count}", String(session.activeRequests))}
-                    </span>
+                    <div className="dashboard-session-counts">
+                      <span
+                        className={`dashboard-session-active-count app-mono${
+                          running > 0 ? " is-active" : ""
+                        }`}
+                        title={activeTitle}
+                      >
+                        {activeText}
+                      </span>
+                      {session.state === "running" && queued !== null && queued > 0 ? (
+                        <span className="dashboard-session-queued-count is-queued app-mono">
+                          {copy.queuedRequests.replace("{count}", String(queued))}
+                        </span>
+                      ) : null}
+                    </div>
 
                     <StatusBadge
                       className="dashboard-session-status"
@@ -243,6 +279,31 @@ export default function DashboardSessionsZone({
                       labels={stateLabels}
                       tone={sessionTone(displayState)}
                     />
+
+                    {activity ? (
+                      <div className="dashboard-session-activity" data-testid="dashboard-session-activity">
+                        {activity.items.map((item) => (
+                          <div key={item.key} className="dashboard-session-activity-row">
+                            {item.indexLabel ? (
+                              <span className="dashboard-session-activity-index app-mono">{item.indexLabel}</span>
+                            ) : null}
+                            {item.percent !== null ? (
+                              <ProgressBar
+                                label={copy.progressLabel}
+                                value={item.percent}
+                                className={`dashboard-session-activity-bar is-${item.tone}`}
+                              />
+                            ) : null}
+                            <span className="dashboard-session-activity-text app-mono">{item.text}</span>
+                          </div>
+                        ))}
+                        {activity.overflow > 0 ? (
+                          <div className="dashboard-session-activity-more app-mono">
+                            {copy.moreRequests.replace("{count}", String(activity.overflow))}
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </button>
                 </li>
               );

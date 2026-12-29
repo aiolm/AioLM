@@ -1018,4 +1018,165 @@ describe("Dashboard panel", () => {
     expect(row).not.toHaveTextContent(":8081");
     expect(row.querySelector(".dashboard-session-model")).not.toHaveAttribute("title");
   });
+
+  it("shows accurate running/capacity and queued counts with factual LM Studio-style progress rows and no indeterminate sliding bars", async () => {
+    const base = buildSyntheticSnapshot();
+    const idleSnapshot: DashboardSnapshot = {
+      ...base,
+      sessions: base.sessions.map((s) => ({
+        ...s,
+        activeRequests: 0,
+        queue: { running: 0, queued: 0, slotCapacity: 2, source: "engine", requestPhases: {}, slots: [] },
+      })),
+      activeRequests: [],
+    };
+    streamSnapshots(idleSnapshot);
+    const view = renderDashboard();
+    const idleZone = await screen.findByTestId("dashboard-sessions-zone");
+    expect(screen.queryByTestId("dashboard-requests-zone")).not.toBeInTheDocument();
+    expect(within(idleZone).getAllByText("0 in progress")).toHaveLength(2);
+    expect(within(idleZone).queryByText(/queued/)).not.toBeInTheDocument();
+    expect(within(idleZone).queryByTestId("dashboard-session-activity")).not.toBeInTheDocument();
+    expect(within(idleZone).queryByRole("progressbar")).not.toBeInTheDocument();
+    view.unmount();
+
+    const busySnapshot: DashboardSnapshot = {
+      ...base,
+      sessions: [
+        {
+          ...base.sessions[0]!,
+          activeRequests: 4,
+          queue: {
+            running: 2,
+            queued: 2,
+            slotCapacity: 2,
+            source: "engine",
+            requestPhases: { prefill: 1, decoding: 1 },
+            slots: [
+              {
+                slotId: 0,
+                taskId: 10,
+                phase: "prefill",
+                promptTokensProcessed: 2048,
+                promptTokensTotal: 4096,
+                promptTokensCached: 512,
+                decodedTokens: 0,
+                maxTokens: 256,
+              },
+              {
+                slotId: 1,
+                taskId: 11,
+                phase: "decoding",
+                decodedTokens: 64,
+                maxTokens: 128,
+              },
+            ],
+          },
+        },
+        {
+          ...base.sessions[1]!,
+          activeRequests: 2,
+          queue: {
+            running: 2,
+            queued: 3,
+            slotCapacity: 4,
+            source: "engine",
+            requestPhases: {},
+            slots: [],
+          },
+        },
+        {
+          ...base.sessions[1]!,
+          id: "open-worker",
+          name: "Open Worker",
+          model: "Open-Worker.gguf",
+          provider: "llama.cpp",
+          activeRequests: 1,
+          queue: {
+            running: 1,
+            queued: 0,
+            slotCapacity: 1,
+            source: "engine",
+            requestPhases: { decoding: 1 },
+            slots: [{ slotId: 0, phase: "decoding", decodedTokens: 64, maxTokens: null }],
+          },
+        },
+      ],
+      activeRequests: [
+        {
+          id: "req-a",
+          sessionId: "default",
+          model: "Synthetic-Main.gguf",
+          source: "chat",
+          endpoint: "chat",
+          phase: "prefill",
+          startedAtMs: 1_699_999_999_000,
+          elapsedMs: 800,
+        },
+        {
+          id: "req-b",
+          sessionId: "default",
+          model: "Synthetic-Main.gguf",
+          source: "api",
+          endpoint: "/v1/chat/completions",
+          phase: "decoding",
+          startedAtMs: 1_699_999_998_000,
+          elapsedMs: 1500,
+          decodedTokens: 64,
+          maxTokens: 128,
+          liveTps: 42.5,
+        },
+        {
+          id: "req-q1",
+          sessionId: "default",
+          model: "Synthetic-Main.gguf",
+          source: "api",
+          endpoint: "/v1/chat/completions",
+          phase: "queued",
+          startedAtMs: 1_699_999_999_500,
+          elapsedMs: 500,
+        },
+        {
+          id: "req-open",
+          sessionId: "open-worker",
+          model: "Open-Worker.gguf",
+          source: "chat",
+          endpoint: "chat",
+          phase: "decoding",
+          startedAtMs: 1_699_999_997_000,
+          elapsedMs: 2000,
+          decodedTokens: 64,
+          maxTokens: null,
+        },
+      ],
+    };
+    streamSnapshots(busySnapshot);
+    renderDashboard();
+
+    expect(screen.queryByTestId("dashboard-requests-zone")).not.toBeInTheDocument();
+    const sessionsZone = await screen.findByTestId("dashboard-sessions-zone");
+    expect(within(sessionsZone).queryByText(/Prefill|Decode/)).toBeNull();
+
+    const llamaRow = await within(sessionsZone).findByRole("button", { name: /Synthetic-Main\.gguf/ });
+    expect(within(llamaRow).getByText("2/2 in progress")).toBeVisible();
+    expect(within(llamaRow).getByText("2 queued")).toBeVisible();
+    expect(within(llamaRow).getByText("#1")).toBeVisible();
+    expect(within(llamaRow).getByText("Prompt 50% · 2,048 / 4,096 tok")).toBeVisible();
+    expect(within(llamaRow).getByText("#2")).toBeVisible();
+    expect(within(llamaRow).getByText("Generating · 64 / 128 tok · 42.5 tok/s")).toBeVisible();
+    const llamaBars = within(llamaRow).getAllByRole("progressbar", { name: "Request progress" });
+    expect(llamaBars).toHaveLength(1);
+    expect(llamaBars[0]).toHaveAttribute("value", "50");
+
+    const vllmRow = within(sessionsZone).getByRole("button", { name: /Synthetic-Coder\.gguf/ });
+    expect(within(vllmRow).getByText("2/4 in progress")).toBeVisible();
+    expect(within(vllmRow).getByText("3 queued")).toBeVisible();
+    expect(within(vllmRow).queryByRole("progressbar")).not.toBeInTheDocument();
+
+    const openRow = within(sessionsZone).getByRole("button", { name: /Open-Worker\.gguf/ });
+    expect(within(openRow).getByText("1/1 in progress")).toBeVisible();
+    expect(within(openRow).queryByText("0 queued")).not.toBeInTheDocument();
+    expect(within(openRow).getByText("Generating · 64 tok")).toBeVisible();
+    expect(within(openRow).queryByRole("progressbar")).not.toBeInTheDocument();
+  });
 });

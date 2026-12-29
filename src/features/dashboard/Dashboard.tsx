@@ -64,6 +64,7 @@ export default function Dashboard({
         <div className="dashboard-middle">
           <DashboardSessionsZone
             sessions={telemetry.sessions}
+            activeRequests={telemetry.snapshot?.activeRequests ?? []}
             selectedSession={telemetry.selectedSession}
             selectedSessionId={telemetry.selectedSessionId}
             apiListener={telemetry.snapshot?.api}
