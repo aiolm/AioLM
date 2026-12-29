@@ -249,7 +249,8 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
       onSelect: () => sidebar.threadActions.onRegenerateTitle?.(activeThread),
     },
     { id: 'pin', label: activeThread.pinned ? sideCopy.unpin : sideCopy.pin, disabled: activeThread.archived === true, onSelect: () => sidebar.threadActions.onTogglePin(activeThread) },
-    { id: 'archive', label: activeThread.archived ? sideCopy.unarchive : sideCopy.archive, disabled: activeMessages.length === 0, onSelect: () => sidebar.threadActions.onToggleArchive(activeThread) },
+    { id: 'unread', label: activeThread.unread ? sideCopy.markRead : sideCopy.markUnread, disabled: activeMessages.length === 0 && !activeThread.unread, onSelect: () => sidebar.threadActions.onToggleUnread(activeThread) },
+    { id: 'archive', label: activeThread.archived ? sideCopy.unarchive : sideCopy.archive, disabled: activeMessages.length === 0 && !activeThread.archived, onSelect: () => sidebar.threadActions.onToggleArchive(activeThread) },
     { id: 'copy', label: sideCopy.copyMarkdown, disabled: activeMessages.length === 0, onSelect: () => sidebar.threadActions.onCopyMarkdown(activeThread) },
     ...(nativeTools ? [
       { id: 'export', label: sideCopy.exportMarkdown, disabled: activeMessages.length === 0, onSelect: () => sidebar.threadActions.onExportMarkdown(activeThread) },

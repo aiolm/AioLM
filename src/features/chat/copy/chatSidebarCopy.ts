@@ -34,6 +34,7 @@ interface ChatSidebarCopy {
   unpin: string;
   archive: string;
   unarchive: string;
+  archived: string;
   archivedCount: string;
   markUnread: string;
   markRead: string;
@@ -95,6 +96,7 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     unpin: 'Unpin',
     archive: 'Archive',
     unarchive: 'Restore from archive',
+    archived: 'Archived',
     archivedCount: 'Archived ({count})',
     markUnread: 'Mark as unread',
     markRead: 'Mark as read',
@@ -153,6 +155,7 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     unpin: '고정 해제',
     archive: '보관',
     unarchive: '보관 해제',
+    archived: '보관됨',
     archivedCount: '보관됨 ({count})',
     markUnread: '읽지 않음으로 표시',
     markRead: '읽음으로 표시',
@@ -211,6 +214,7 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     unpin: 'ピン留めを外す',
     archive: 'アーカイブ',
     unarchive: 'アーカイブから戻す',
+    archived: 'アーカイブ済み',
     archivedCount: 'アーカイブ済み（{count}）',
     markUnread: '未読にする',
     markRead: '既読にする',
@@ -269,6 +273,7 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     unpin: '取消置顶',
     archive: '归档',
     unarchive: '取消归档',
+    archived: '已归档',
     archivedCount: '已归档（{count}）',
     markUnread: '标为未读',
     markRead: '标为已读',

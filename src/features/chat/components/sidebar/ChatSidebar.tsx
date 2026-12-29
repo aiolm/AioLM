@@ -94,6 +94,12 @@ export default function ChatSidebar({
   );
   const nothing = searching && groups.pinned.length === 0 && groups.plain.length === 0 && groups.projects.length === 0 && groups.archived.length === 0;
   const archivedOpen = searching || state.expandedGroups.includes(ARCHIVED_SECTION);
+  const archivedUnread = !archivedOpen && groups.archived.some((thread) => thread.unread === true);
+  const archivedLiveState = !archivedOpen
+    ? groups.archived.map((thread) => live.states.get(thread.id) ?? null).find((item) => item === "approval" || item === "paused")
+      ?? groups.archived.map((thread) => live.states.get(thread.id) ?? null).find((item) => item !== null)
+      ?? null
+    : null;
 
   return (
     <aside id="chat-thread-panel" aria-label={label} role={open ? "region" : undefined}
@@ -181,6 +187,8 @@ export default function ChatSidebar({
               disabled={searching} onClick={() => toggleExpanded(ARCHIVED_SECTION)}>
               <svg className="chat-side-heading-caret" width="8" height="8" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><path d="M3 1.5 7 5 3 8.5z" /></svg>
               <span>{fillSidebarCopy(copy.archivedCount, { count: groups.archived.length })}</span>
+              {archivedLiveState && <span className={`chat-thread-live-dot${archivedLiveState === "approval" || archivedLiveState === "paused" ? " is-approval" : ""}`} aria-hidden="true" />}
+              {!archivedLiveState && archivedUnread && <span className="chat-side-unread" aria-hidden="true" />}
             </button>
           </h2>
           {archivedOpen && <GroupList threads={groups.archived} expanded={searching || state.expandedGroups.includes(ARCHIVED_GROUP)}

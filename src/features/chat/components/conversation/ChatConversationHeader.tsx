@@ -32,6 +32,8 @@ interface ChatConversationHeaderProps {
   namingTitleLabel?: string;
   /** Identifies a conversation copied from another one. */
   branchLabel?: string;
+  /** Identifies an archived conversation. */
+  archivedLabel?: string;
   /** The conversation's `⋯` menu, shown before its settings. */
   menu?: ReactNode;
 }
@@ -39,7 +41,7 @@ interface ChatConversationHeaderProps {
 export default function ChatConversationHeader({
   threadPanelOpen, setThreadPanelOpen, activeThread, phase, onUpdateThread,
   openSettingsRevision = 0, ct, embedding, mediaControls, targetBusy = false, threadFieldsLocked,
-  project, onToggleSidebar, toggleLabel, onRename, renameLabel, namingTitle = false, namingTitleLabel, branchLabel, menu,
+  project, onToggleSidebar, toggleLabel, onRename, renameLabel, namingTitle = false, namingTitleLabel, branchLabel, archivedLabel, menu,
 }: ChatConversationHeaderProps) {
   const [renaming, setRenaming] = useState(false);
   const threadLocked = threadFieldsLocked ?? (phase !== "idle" || targetBusy);
@@ -152,6 +154,7 @@ export default function ChatConversationHeader({
                   {namingTitleLabel && <span>{namingTitleLabel}</span>}
                 </span>}
                 {activeThread?.branchOf && branchLabel && <span className="chat-title-branch">{branchLabel}</span>}
+                {activeThread?.archived && archivedLabel && <span className="chat-title-branch">{archivedLabel}</span>}
               </>}
         </div>
       </div>

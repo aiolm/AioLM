@@ -108,7 +108,7 @@ export default function ThreadRow({ thread, locale, fallbackTitle, selected, act
                 : <time className="chat-side-time" dateTime={new Date(thread.updatedAt).toISOString()}>{relativeTime(thread.updatedAt, locale)}</time>)}
           </span>
           {projectName && (
-            <span className={`chat-side-meta${thread.pinned ? " is-indented" : ""}`}>
+            <span className={`chat-side-meta${thread.pinned && !thread.archived ? " is-indented" : ""}`}>
               <span className="chat-side-project">{projectName}</span>
               {liveState
                 ? <span className={`chat-side-live${liveState === "approval" || liveState === "paused" ? " is-approval" : ""}`}>
@@ -132,7 +132,7 @@ export default function ThreadRow({ thread, locale, fallbackTitle, selected, act
             disabled: empty || liveState !== null || isNaming || live.canRegenerateTitle === false,
           }] : []),
           { id: "pin", label: thread.pinned ? copy.unpin : copy.pin, onSelect: () => actions.onTogglePin(thread), disabled: thread.archived === true },
-          { id: "unread", label: unread ? copy.markRead : copy.markUnread, onSelect: () => actions.onToggleUnread(thread), disabled: empty },
+          { id: "unread", label: unread ? copy.markRead : copy.markUnread, onSelect: () => actions.onToggleUnread(thread), disabled: empty && !unread },
           { id: "archive", label: thread.archived ? copy.unarchive : copy.archive, onSelect: () => actions.onToggleArchive(thread), disabled: empty && !thread.archived },
           { kind: "separator", id: "s1" },
           { id: "copy", label: copy.copyMarkdown, onSelect: () => actions.onCopyMarkdown(thread), disabled: empty },

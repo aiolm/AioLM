@@ -179,17 +179,9 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
     });
   }, []);
 
-  // Opening a conversation reads it, however it came on screen. Keyed on the
-  // id alone, so marking the open conversation unread holds until it is left.
-  useEffect(() => {
-    const id = workspace.activeThreadId;
-    setWorkspace((current) => {
-      const target = current.threads.find((thread) => thread.id === id);
-      if (!target?.unread) return current;
-      const { unread: _read, ...rest } = target;
-      return { ...current, threads: current.threads.map((thread) => thread.id === id ? rest : thread) };
-    });
-  }, [workspace.activeThreadId]);
+  // Unread is cleared when switching into a conversation (selectThread / delete
+  // replacement), not on mount or hydration, so marking the open conversation
+  // unread survives app restarts until the reader leaves and returns.
 
   // A search scans every message and attached document, so it must not rerun on
   // each composer keystroke or streaming tick, which leave the threads unchanged.
@@ -213,13 +205,22 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
 
   // Reading another conversation is always allowed: each one keeps its own
   // turn, so a reply still arriving stays with the conversation that asked.
+  // Clear unread on explicit open rather than on mount/hydration so a thread
+  // marked unread while open stays unread across restarts until revisited.
   const selectThread = (thread: ChatThread) => {
     setThreadPanelOpen(false);
     if (thread.id === workspace.activeThreadId) return;
     navEpochRef.current += 1;
     const keep = keeping(thread.id);
     forgetDropped(keep);
-    setWorkspace((current) => ({ activeThreadId: thread.id, threads: current.threads.filter(keep) }));
+    setWorkspace((current) => ({
+      activeThreadId: thread.id,
+      threads: current.threads.filter(keep).map((item) => {
+        if (item.id !== thread.id || !item.unread) return item;
+        const { unread: _read, ...rest } = item;
+        return rest;
+      }),
+    }));
     switched();
   };
 

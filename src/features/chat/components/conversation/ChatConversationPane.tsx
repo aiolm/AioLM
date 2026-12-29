@@ -214,6 +214,7 @@ export default function ChatConversationPane({ thread, visible, project, shared,
         menu={frame.menu}
         activeThread={thread}
         branchLabel={sideCopy.branched}
+        archivedLabel={sideCopy.archived}
         phase={phase}
         targetBusy={pendingToolCall !== null || toolCheckpoint !== null || startingSession}
         threadFieldsLocked={phase !== 'idle' || pendingToolCall !== null || toolCheckpoint !== null}
