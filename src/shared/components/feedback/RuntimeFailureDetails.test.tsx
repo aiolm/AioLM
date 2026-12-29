@@ -24,7 +24,7 @@ describe("RuntimeFailureDetails", () => {
     expect(onOpenApi).not.toHaveBeenCalled();
   });
 
-  it("keeps memory guidance without offering model-file recovery", () => {
+  it("offers model settings recovery for memory exhaustion without pointing to file integrity", () => {
     const onOpenModels = vi.fn();
     renderWithI18n(<RuntimeFailureDetails
       error="native allocation failed"
@@ -34,7 +34,17 @@ describe("RuntimeFailureDetails", () => {
     />);
     expect(screen.getByText("The device ran out of memory. Reduce the model or GPU layers.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Check model files" })).not.toBeInTheDocument();
-    expect(onOpenModels).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Open model library" }));
+    expect(onOpenModels).toHaveBeenCalledOnce();
+  });
+
+  it("suppresses a duplicate hint already embedded inside the error message", () => {
+    renderWithI18n(<RuntimeFailureDetails
+      error="Model load failed: Restore the model files. (missing)"
+      code="model_file_missing"
+      hint="Restore the model files."
+    />);
+    expect(screen.queryByText("Restore the model files.")).not.toBeInTheDocument();
   });
 
   it("does not turn an unclassified engine message into a recovery action", () => {

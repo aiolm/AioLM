@@ -1,7 +1,7 @@
 import DiagnosticDetails, { isLongDiagnostic, summarizeDiagnostic } from './DiagnosticDetails';
 import { normalizeDisplayText } from '../../lib/displayPaths';
 import VerificationOverride from './VerificationOverride';
-import { storedLocale } from '../../i18n/i18nCatalog';
+import { useOptionalLocale } from '../../i18n/i18n';
 import { translate, type UnifiedKey } from '../../i18n/i18nUnified';
 import { classifyLifecycleError, type LifecycleErrorKind } from '../../runtime/serverLifecycle';
 
@@ -17,8 +17,11 @@ type RecoveryAction = { label: UnifiedKey; onClick: () => void };
 function recoveryAction(kind: LifecycleErrorKind, recovery?: RuntimeFailureRecovery): RecoveryAction | null {
   switch (kind) {
     case 'file':
-    case 'model':
       return recovery?.onOpenModels ? { label: 'lifecycle.openModels', onClick: recovery.onOpenModels } : null;
+    case 'model':
+    case 'memory':
+    case 'configuration':
+      return recovery?.onOpenModels ? { label: 'chat.openModels', onClick: recovery.onOpenModels } : null;
     case 'runtime':
     case 'executable':
       return recovery?.onOpenRuntimes ? { label: 'lifecycle.openRuntimes', onClick: recovery.onOpenRuntimes } : null;
@@ -47,10 +50,11 @@ export default function RuntimeFailureDetails({ error, log, cause, code, hint, r
   hint?: string | null;
   recovery?: RuntimeFailureRecovery;
 }) {
-  const locale = storedLocale();
+  const locale = useOptionalLocale();
   const message = error?.trim() ? error : '';
   const tail = log?.trim() ? log : '';
-  const guidance = hint?.trim() ? hint : '';
+  const rawGuidance = hint?.trim() ? hint : '';
+  const guidance = rawGuidance && !message.includes(rawGuidance) ? rawGuidance : '';
   const kind = classifyLifecycleError(cause ?? error, code);
   const action = recoveryAction(kind, recovery);
   if (!message && !tail && !guidance && !action) return null;

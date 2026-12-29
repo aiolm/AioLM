@@ -59,7 +59,7 @@ function modelLabel(path: string, empty: string): string {
   if (!path.trim()) return empty;
   return modelDisplayName(path) || empty;
 }
-export type LoadedModelsProps = { store: AppStore; poll: SessionPoll; refresh: () => Promise<void> };
+export type LoadedModelsProps = { store: AppStore; poll: SessionPoll; refresh: () => Promise<void>; onNavigate?: (view: import("@/shared/types/navigation").ViewId) => void };
 export function useLoadedModelsController({ store, poll, refresh }: LoadedModelsProps) {
   const { t, locale } = useI18n();
   const copy = loadedModelsCopy[locale];

@@ -60,11 +60,6 @@ export default function LoadedModels(props: LoadedModelsProps) {
     // Opening settings only reads; the apply itself is what has to wait for a
     // transition, and it says so, so a loading or stopping model stays inspectable.
     <button type="button" className="app-button app-button--secondary app-button--sm" disabled={!modelSettings} data-icon="settings" onClick={() => openSettings(definition)}>{modelSettingsCopy[locale].title}</button>;
-  const canRetryDefinition = (definition: api.SessionDefinition, state: api.SessionStatus["state"], rowDefinition: api.SessionDefinition) =>
-    (state === "failed" || state === "crashed")
-    && !sessionBusy(definition.id)
-    && rowDefinition.models.primary_model.trim().length > 0
-    && !missingModels.has(rowDefinition.models.primary_model);
   const lifecycleButton = (definition: api.SessionDefinition, state: api.SessionStatus["state"], rowDefinition: api.SessionDefinition) =>
     (loadingIds.has(definition.id) || state === "starting") && state !== "stopping"
       ? <LocalTaskCancelButton taskId={`session-load-${definition.id}`} className="app-button app-button--secondary app-button--sm" onClick={() => void cancelLoad(definition.id)} disabled={busyIds.has(definition.id)}>{t("common.cancel")}</LocalTaskCancelButton>
@@ -137,8 +132,7 @@ export default function LoadedModels(props: LoadedModelsProps) {
                       </div>
                     </div>
                     {(status?.error || failed && status?.log_tail) && <FeedbackBanner tone="error" className="session-entry-error"><RuntimeFailureDetails error={status.error} log={failed ? status.log_tail : undefined} code={status?.error_code} hint={failureHint} recovery={{
-                      ...(modelSettings && cfg ? { onOpenModels: () => openSettings(definition) } : {}),
-                      ...(canRetryDefinition(definition, state, rowDefinition) ? { onRetry: () => void load(rowDefinition) } : {}),
+                      ...(props.onNavigate ? { onOpenRuntimes: () => props.onNavigate?.("runtimes"), onOpenApi: () => props.onNavigate?.("api") } : {}),
                     }} /></FeedbackBanner>}
                     {expanded && <div id={`session-details-${definition.id}`} className="session-entry-details">
                       <ModelBadges mode="detail" model={model} localPath={model} />

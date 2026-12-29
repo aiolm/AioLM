@@ -173,7 +173,7 @@ function ChatMessageLog({
   const hasFailureDetails = isFailed && Boolean(status.error?.trim() || status.log_tail?.trim());
   const failureHint = status.error ? lifecycleErrorHint(status.error, locale, status.error_code) : undefined;
   const failureRecovery = {
-    onOpenModels,
+    onOpenModels: undefined,
     onOpenRuntimes,
     onOpenApi,
     onRetry: isFailed && !serverOn && !starting && onRetryStart ? onRetryStart : undefined,

@@ -224,6 +224,11 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
     setDismissedRuntimeError(store.status.error ?? null);
     store.clearErrors();
   };
+  const retryGlobalStart = () => {
+    const start = store.retryLastStart ? store.retryLastStart() : startDefaultSession();
+    void start.catch(() => undefined);
+  };
+  const canRetryGlobalError = !serverBusy && !store.bootError && !store.statusPollError && store.actionErrorKind !== "stop";
 
   useEffect(() => {
     applyTheme(preferences.theme);
@@ -551,7 +556,7 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
             onOpenModels: openModels,
             onOpenRuntimes: () => { navigate("runtimes"); },
             onOpenApi: () => { navigate("api"); },
-            onRetry: () => void startDefaultSession(),
+            onRetry: canRetryGlobalError ? retryGlobalStart : undefined,
           }} /></FeedbackBanner>}
         </PanelFeedback>
         <TaskStrip excludeKinds={["model-launch", "model-download"]} />

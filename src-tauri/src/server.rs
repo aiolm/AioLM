@@ -993,10 +993,18 @@ pub fn spawn(
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let process = crate::procutil::OwnedChild::spawn(&mut command).map_err(|e| {
         cleanup_api_key_file(api_key_file.as_deref());
-        AppError::new(
+        let error = AppError::new(
             AppError::from_io(&e).kind,
             crate::procutil::spawn_error(Path::new(&bin), &e),
-        )
+        );
+        if matches!(
+            e.kind(),
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+        ) {
+            error.with_code("runtime_executable_missing")
+        } else {
+            error
+        }
     })?;
     let mut child = Child::from(process);
     child.cleanup.key_file = key_guard;
@@ -1060,6 +1068,26 @@ pub fn kill(child: &mut Option<Child>, err: Option<Arc<ErrBuf>>) {
     }
 }
 
+/// Whether an engine stderr tail reports an allocator or device-memory OOM.
+pub(crate) fn looks_like_memory_exhaustion(tail: &str) -> bool {
+    let lower = tail.to_ascii_lowercase();
+    [
+        "out of memory",
+        "out-of-memory",
+        "vk_error_out_of_device_memory",
+        "vk_error_out_of_host_memory",
+        "cuda_error_out_of_memory",
+        "hip_error_out_of_memory",
+        "kiogpucommandbuffercallbackerroroutofmemory",
+        "cannot allocate memory",
+        "failed to allocate",
+        "not enough memory",
+        "insufficient memory",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker))
+}
+
 /// Detect a `Ready` session whose child has already exited (crashed, was
 /// killed out of band, or could not even be inspected) and move it to
 /// `Crashed` with a diagnostic. Shared by the legacy single-session status
@@ -1121,7 +1149,11 @@ pub fn reap_if_exited(state: &mut ServerState, err: &Arc<ErrBuf>) -> Option<Tear
             tail.trim()
         )
     });
-    state.last_error_code = Some("engine_crashed");
+    state.last_error_code = Some(if looks_like_memory_exhaustion(&tail) {
+        "memory_exhausted"
+    } else {
+        "engine_crashed"
+    });
     teardown
 }
 

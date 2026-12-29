@@ -22,6 +22,8 @@ export interface AppStore {
   actionError: string | null;
   /** Original native error for the lifecycle action that produced actionError. */
   actionErrorCause?: unknown;
+  /** Which lifecycle operation produced the current actionError. */
+  actionErrorKind?: "start" | "stop" | null;
   statusPollError: string | null;
   getConfig: () => api.AppConfig | null;
   getConfigRevision: () => number;
@@ -29,6 +31,7 @@ export interface AppStore {
   refreshStatus: () => Promise<void>;
   updateConfig: (patch: ConfigPatch<api.AppConfig>, options?: ConfigSaveOptions) => Promise<api.AppConfig>;
   start: (cfgOverride?: api.AppConfig, replaceRunning?: boolean, options?: api.LaunchOptions) => Promise<string>;
+  retryLastStart?: () => Promise<string>;
   stop: (operationId?: string) => Promise<void>;
   clearActionError: () => void;
   clearErrors: () => void;
@@ -94,9 +97,12 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
   const [bootState, setBootState] = useState<AppStore["bootState"]>("loading");
   const [actionError, setActionErrorState] = useState<string | null>(null);
   const [actionErrorCause, setActionErrorCause] = useState<unknown>(null);
-  const setActionError = useCallback((message: string | null, cause?: unknown) => {
+  const [actionErrorKind, setActionErrorKind] = useState<"start" | "stop" | null>(null);
+  const lastFailedStartConfigRef = useRef<api.AppConfig | null>(null);
+  const setActionError = useCallback((message: string | null, cause?: unknown, kind?: "start" | "stop" | null) => {
     setActionErrorState(message);
     setActionErrorCause(cause ?? null);
+    setActionErrorKind(message ? (kind ?? null) : null);
   }, []);
   const [statusPollError, setStatusPollError] = useState<string | null>(null);
   const saveConfigQueue = useRef<((patch: ConfigPatch<api.AppConfig>, options?: ConfigSaveOptions) => Promise<api.AppConfig>) | null>(null);
@@ -255,17 +261,20 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
         // failure while a large model is still loading; Stop cancels a hung start.
         const url = await api.startServer(current, { ...options, operationId });
         if (generation !== statusGeneration.current) throw new IpcError("cancelled", "server start cancelled");
+        lastFailedStartConfigRef.current = null;
         return url;
       } catch (error) {
         if (generation !== statusGeneration.current) throw error;
         if (isLifecycleCancellation(error)) {
+          lastFailedStartConfigRef.current = null;
           setStatus({ state: "stopped" });
           setActionError(null);
         } else {
+          lastFailedStartConfigRef.current = current;
           const code = ipcErrorCode(error);
           const message = lifecycleErrorMessage("start", error, storedLocale(), code);
           setStatus({ state: "failed", error: message, error_code: code });
-          setActionError(message, error);
+          setActionError(message, error, "start");
         }
         throw error;
       } finally {
@@ -293,7 +302,7 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
       catch (cause) {
         if (owner?.operationId === cancellationId && startOperation.current === owner) {
           const message = lifecycleErrorMessage("stop", cause, storedLocale(), ipcErrorCode(cause));
-          setActionError(message, cause);
+          setActionError(message, cause, "stop");
         }
         throw cause;
       }
@@ -321,14 +330,15 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
       if (generation === statusGeneration.current) setStatus({ state: "stopped" });
     } catch (error) {
       if (generation !== statusGeneration.current) throw error;
-      const message = lifecycleErrorMessage("stop", error, storedLocale(), ipcErrorCode(error));
-      const kind = classifyLifecycleError(error);
+      const code = ipcErrorCode(error);
+      const message = lifecycleErrorMessage("stop", error, storedLocale(), code);
+      const kind = classifyLifecycleError(error, code);
       if (kind === "active-response" || kind === "busy") {
         setStatus(previousStatus);
       } else {
-        setStatus((current) => ({ ...current, state: "failed", error: message }));
+        setStatus((current) => ({ ...current, state: "failed", error: message, error_code: code }));
       }
-      setActionError(message, error);
+      setActionError(message, error, "stop");
       throw error;
     } finally {
       if (generation === statusGeneration.current) {
@@ -396,11 +406,13 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
     void start(cfg ?? undefined).catch(() => undefined);
   }, [options.autoStart, cfg, status.state, busy, start, initialStatusLoaded]);
 
+  const retryLastStart = useCallback(() => start(lastFailedStartConfigRef.current ?? undefined), [start]);
+
   return useMemo(() => ({
-    cfg, status, busy, bootError, bootState, actionError, actionErrorCause, statusPollError,
-    getConfig, getConfigRevision, loadConfig, refreshStatus, updateConfig, start, stop, clearActionError, clearErrors,
+    cfg, status, busy, bootError, bootState, actionError, actionErrorCause, actionErrorKind, statusPollError,
+    getConfig, getConfigRevision, loadConfig, refreshStatus, updateConfig, start, retryLastStart, stop, clearActionError, clearErrors,
   }), [
-    cfg, status, busy, bootError, bootState, actionError, actionErrorCause, statusPollError,
-    getConfig, getConfigRevision, loadConfig, refreshStatus, updateConfig, start, stop, clearActionError, clearErrors,
+    cfg, status, busy, bootError, bootState, actionError, actionErrorCause, actionErrorKind, statusPollError,
+    getConfig, getConfigRevision, loadConfig, refreshStatus, updateConfig, start, retryLastStart, stop, clearActionError, clearErrors,
   ]);
 }

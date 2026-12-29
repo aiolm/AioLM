@@ -40,6 +40,7 @@ export function I18nProvider({ initialLocale, onLocaleChange, children }: { init
   return createElement(Suspense, { fallback: createElement(SurfaceLoading) }, createElement(LocaleContent, { value, children }));
 }
 export function useI18n(): I18nValue { const value = useContext(I18nContext); if (!value) throw new Error("useI18n must be used inside I18nProvider"); return value; }
+export function useOptionalLocale(): Locale { return useContext(I18nContext)?.locale ?? storedLocale(); }
 export type TranslateFn = I18nValue["t"];
 export { detectLocale, intlLocales, messages, localeOptions } from "./i18nCatalog";
 export type { Locale, TranslationKey } from "./i18nCatalog";

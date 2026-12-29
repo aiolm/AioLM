@@ -217,7 +217,8 @@ pub(super) fn read_registration(
             error.with_code("runtime_not_installed")
         }
     })?;
-    validate_manifest(&registered.manifest).map_err(AppError::validation)?;
+    validate_manifest(&registered.manifest)
+        .map_err(|error| AppError::validation(error).with_code("configuration_invalid"))?;
     Ok(registered)
 }
 

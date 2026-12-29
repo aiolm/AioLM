@@ -1009,7 +1009,7 @@ fn readiness_reports_process_exit_without_waiting_for_the_start_deadline() {
         .expect("an exited server must fail promptly")
         .expect_err("a failed process must not become ready");
     assert_eq!(error.kind, crate::error::ErrorKind::Unavailable);
-    assert_eq!(error.code, Some("engine_exited_before_ready"));
+    assert_eq!(error.code, Some("memory_exhausted"));
     assert!(error.message.contains("server exited before ready (7)"));
     assert!(error.message.contains("failed to allocate model buffer"));
     assert!(child_reaped);

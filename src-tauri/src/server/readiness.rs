@@ -268,10 +268,15 @@ pub async fn wait_ready(
                 } else {
                     String::new()
                 };
+                let error_code = if super::looks_like_memory_exhaustion(trimmed) {
+                    "memory_exhausted"
+                } else {
+                    "engine_exited_before_ready"
+                };
                 return Err(AppError::unavailable(format!(
                     "server exited before ready ({code}). {trimmed}{hint}"
                 ))
-                .with_code("engine_exited_before_ready"));
+                .with_code(error_code));
             }
             Ok(None) => {}
             Err(error) => {

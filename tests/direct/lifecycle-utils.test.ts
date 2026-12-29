@@ -46,7 +46,7 @@ test("lifecycle utils contracts", async () => {
     ["startup timeout", "startup_timeout", "timeout", "The operation timed out."],
     ["port bind failed", "port_conflict", "port", "The configured port is already in use."],
     ["runtime executable not found", "runtime_not_installed", "runtime", "The selected runtime is not installed"],
-    ["invalid model file", "model_incompatible", "model", "Check the model path and file integrity."],
+    ["invalid model file", "model_incompatible", "model", "Check the selected engine and model pair."],
     ["out of memory", "memory_exhausted", "memory", "There is not enough available memory or VRAM"],
   ] as const) {
     const error = new IpcError("internal", detail, code);

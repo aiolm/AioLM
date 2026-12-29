@@ -53,7 +53,7 @@ export default function ModelWorkspace({ store, onSelectModel, onNavigate, activ
   return <div className="model-workspace">
     {error && <PanelFeedback><FeedbackBanner tone="error" onDismiss={() => setError('')}>{normalizeDisplayText(error)}</FeedbackBanner></PanelFeedback>}
     <div className="model-workspace-library"><ModelsPanel store={store} onSelectModel={select} onDiscoverModels={() => onNavigate('discover')} compact active={active} sessions={poll.sessions} sessionsReady={sessionsReady}>
-      <LoadedModels store={store} poll={poll} refresh={refreshSessions} />
+      <LoadedModels store={store} poll={poll} refresh={refreshSessions} onNavigate={onNavigate} />
     </ModelsPanel></div>
   </div>;
 }

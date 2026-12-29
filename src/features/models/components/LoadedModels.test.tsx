@@ -139,7 +139,8 @@ describe("loaded model and saved session controls", () => {
     expect(within(alert).getByLabelText("Full diagnostic")).not.toBeVisible();
     fireEvent.click(disclosure);
     expect(within(alert).getByLabelText("Full diagnostic")).toHaveTextContent("synthetic loader line 2");
-    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    expect(within(alert).queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+    fireEvent.click(savedRow().getByRole("button", { name: "Load session" }));
     await waitFor(() => expect(mocked.sessionStart).toHaveBeenCalledWith("work", expect.objectContaining({ active_model: definition.models.primary_model })));
   });
 

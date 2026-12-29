@@ -94,7 +94,7 @@ export default {
     "lifecycle.timeout": "操作超时。请检查此错误附带的运行时日志，然后重试。",
     "lifecycle.port": "配置的端口已被占用。请选择其他端口或停止冲突的进程。",
     "lifecycle.executable": "找不到运行时可执行文件。请检查所选运行时的安装。",
-    "lifecycle.model": "无法加载所选模型。请检查模型路径和文件完整性。",
+    "lifecycle.model": "所选模型与当前推理引擎或启动配置不兼容。请检查引擎与模型组合。",
     "lifecycle.runtime": "所选运行时未安装或不受此平台支持。请检查其安装或注册。",
     "lifecycle.file": "所选模型文件缺失或不完整。请恢复或下载模型文件后重试。",
     "lifecycle.exit": "引擎在准备完成前退出。请检查退出代码和运行时日志后重试。",

@@ -97,7 +97,7 @@ export default {
     "lifecycle.timeout": "The operation timed out. Check the runtime log shown with this error and try again.",
     "lifecycle.port": "The configured port is already in use. Choose another port or stop the conflicting process.",
     "lifecycle.executable": "The runtime executable could not be found. Check the selected runtime installation.",
-    "lifecycle.model": "The selected model could not be loaded. Check the model path and file integrity.",
+    "lifecycle.model": "The selected model is not compatible with this engine or launch configuration. Check the selected engine and model pair.",
     "lifecycle.runtime": "The selected runtime is not installed or is not supported on this platform. Check its installation or registration.",
     "lifecycle.file": "The selected model file is missing or incomplete. Restore or download the model files, then try again.",
     "lifecycle.exit": "The engine exited before it became ready. Check the exit code and runtime log, then try again.",

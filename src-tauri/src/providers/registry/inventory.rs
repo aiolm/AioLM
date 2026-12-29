@@ -196,7 +196,8 @@ pub fn info(cfg: &AppConfig) -> Result<EngineInfo, AppError> {
                 .map(|i| i.message.as_str())
                 .collect::<Vec<_>>()
                 .join("; "),
-        ));
+        )
+        .with_code("configuration_invalid"));
     }
     let embedding = p.capabilities.tasks.iter().any(|t| t == "embed");
     let upstream = p.served_model.clone();
