@@ -255,6 +255,18 @@ describe("buildCommandPaletteItems", () => {
     expect(buildCommandPaletteItems({ ...opts, cfg, isNative: false }).find((item) => item.id === "session-load:session-embed")?.disabled).toBe(true);
   });
 
+  it("targets the live session when duplicate saved sessions are collapsed", () => {
+    const opts = createBaseOptions();
+    const gpu = { gpu_ids: [], split_mode: "none" as const, tensor_split: [] };
+    const base = { name: "Same", models: { primary_model: "same.gguf", mmproj: "", draft_model: "" }, gpu, enabled: true, execution: { active_provider: "llama.cpp" as const } };
+    const cfg = { ...opts.cfg!, sessions: [{ ...base, id: "same-a" }, { ...base, id: "same-b" }] };
+    const items = buildCommandPaletteItems({ ...opts, cfg, liveSessionIds: new Set(["same-b"]) });
+    expect(items.find((item) => item.id === "session-load:same-a")).toBeUndefined();
+    expect(items.find((item) => item.id === "session-load:same-b")).toBeUndefined();
+    const settings = items.find((item) => item.id.startsWith("session:"));
+    expect(settings?.id).toBe("session:same-b");
+  });
+
   it("tells apart saved sessions that load the same model, by name, engine and the model they really load", () => {
     const opts = createBaseOptions();
     const gpu = { gpu_ids: [], split_mode: "none" as const, tensor_split: [] };

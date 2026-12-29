@@ -1,7 +1,8 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { commandPaletteCopy, type CommandPaletteCopy } from "../../copy/commandPaletteCopy";
 import { useI18n } from "@/shared/i18n/i18n";
+import { useImeEnterGuard } from "@/shared/hooks/useImeEnterGuard";
 import "./command-palette.css";
 
 export type CommandPaletteGroup =
@@ -93,19 +94,21 @@ function scoreCommandPaletteItem(item: CommandPaletteItem, normalizedQuery: stri
   const spacedLabel = item.label.toLocaleLowerCase();
   const label = compact(spacedLabel);
   const subtitle = compact((item.subtitle ?? "").toLocaleLowerCase());
-  const keywords = compact((item.keywords ?? "").toLocaleLowerCase());
+  const keywordTokens = (item.keywords ?? "").toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const matchesToken = (token: string) =>
+    label.includes(token) || subtitle.includes(token) || keywordTokens.some((word) => word.includes(token));
+  if (!tokens.every(matchesToken)) return -1;
   const query = compact(normalizedQuery);
-  const combined = `${label}\n${subtitle}\n${keywords}`;
-  if (!tokens.every((token) => combined.includes(token))) return -1;
+  const queryInKeywords = keywordTokens.some((word) => word.includes(query));
 
   if (label === query) return 1000;
   if (label.startsWith(query)) return 850;
-  if (hasWordPrefix(spacedLabel, normalizedQuery)) return 750;
+  if (hasWordPrefix(spacedLabel, normalizedQuery) || hasWordPrefix(spacedLabel, query)) return 750;
   if (label.includes(query)) return 650;
   if (tokens.length > 1 && tokens.every((token) => label.includes(token))) return 550;
   if (tokens.some((token) => label.includes(token))) return 400;
   if (subtitle.includes(query) || tokens.every((token) => subtitle.includes(token))) return 300;
-  if (keywords.includes(query) || tokens.every((token) => keywords.includes(token))) return 220;
+  if (queryInKeywords || tokens.every((token) => keywordTokens.some((word) => word.includes(token)))) return 220;
   return 150;
 }
 
@@ -238,6 +241,20 @@ export default function CommandPalette({ open, items, onClose }: CommandPaletteP
     item.onSelect();
   };
 
+  const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      moveSelection(1);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      moveSelection(-1);
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      selectItem(orderedItems[resolvedActiveIndex]);
+    }
+  };
+  const imeHandlers = useImeEnterGuard<HTMLInputElement>(query, handleSearchKeyDown);
+
   return createPortal(
     <dialog
       ref={dialogRef}
@@ -278,18 +295,7 @@ export default function CommandPalette({ open, items, onClose }: CommandPaletteP
                 setQuery(event.target.value);
                 setActiveIndex(0);
               }}
-              onKeyDown={(event) => {
-                if (event.key === "ArrowDown") {
-                  event.preventDefault();
-                  moveSelection(1);
-                } else if (event.key === "ArrowUp") {
-                  event.preventDefault();
-                  moveSelection(-1);
-                } else if (event.key === "Enter" && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
-                  event.preventDefault();
-                  selectItem(orderedItems[resolvedActiveIndex]);
-                }
-              }}
+              {...imeHandlers}
             />
             <button
               type="button"

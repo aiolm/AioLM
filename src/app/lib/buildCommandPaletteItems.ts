@@ -6,7 +6,7 @@ import type { AppPreferences } from "@/shared/config/preferences";
 import type { CommandPaletteCopy } from "../copy/commandPaletteCopy";
 import type { Locale, TranslateFn } from "@/shared/i18n/i18n";
 import { modelSettingsCopy } from "@/shared/i18n/copy/modelSettingsCopy";
-import { modelDisplayName, modelPathIdentity } from "@/shared/lib/displayPaths";
+import { modelDisplayName, modelPathIdentity, normalizeDisplayText } from "@/shared/lib/displayPaths";
 import { isRedundantSessionName, sessionConfig } from "@/shared/runtime/sessionUtils";
 import { profileTargetKey } from "@/shared/config/profiles/settingsProfiles";
 import { sameJsonValue } from "@/shared/lib/equality";
@@ -307,7 +307,8 @@ export function buildCommandPaletteItems({
   const describeSession = (session: SessionDefinition) => {
     const model = session.models.primary_model.trim();
     const modelName = model ? modelDisplayName(model) : "";
-    const name = isRedundantSessionName(session.name, model, modelName) ? (modelName || session.name || session.id) : session.name;
+    const rawName = normalizeDisplayText(session.name);
+    const name = isRedundantSessionName(session.name, model, modelName) ? (modelName || rawName || session.id) : rawName;
     const provider = session.execution?.active_provider ?? cfg?.active_provider ?? "llama.cpp";
     const described = data.engines.find((entry) => entry.id === provider);
     // A connected engine is named by its own registration; until that is read, no id stands in for it.
@@ -341,8 +342,13 @@ export function buildCommandPaletteItems({
         } : null,
       };
       const group = sessionGroups.find(item => sameJsonValue(item.identity, identity));
-      if (group) group.live = group.live || liveSessionIds.has(session.id);
-      else sessionGroups.push({ session, identity, live: liveSessionIds.has(session.id) });
+      const isLive = liveSessionIds.has(session.id);
+      if (group) {
+        if (isLive && !group.live) group.session = session;
+        group.live = group.live || isLive;
+      } else {
+        sessionGroups.push({ session, identity, live: isLive });
+      }
     }
   }
 

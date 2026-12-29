@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as api from "@/shared/api/index";
 import { errorMessage } from "@/shared/api/errors";
 import { useSessionPolling } from "@/shared/hooks/useSessionPolling";
@@ -219,6 +219,7 @@ export function useHeaderSessions({ store, active, startDefault, stopDefault }: 
   const [summaries, setSummaries] = useState<api.SessionSummary[]>([]);
   const [pinnedId, setPinnedId] = useState<string | null>(null);
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(() => new Set());
+  const busyIdsRef = useRef<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useSessionPolling({
@@ -247,6 +248,8 @@ export function useHeaderSessions({ store, active, startDefault, stopDefault }: 
   }, [pinnedId, sessions]);
 
   const setBusy = useCallback((id: string, busy: boolean) => {
+    if (busy) busyIdsRef.current.add(id);
+    else busyIdsRef.current.delete(id);
     setBusyIds(current => {
       if (current.has(id) === busy) return current;
       const next = new Set(current);
@@ -303,6 +306,7 @@ export function useHeaderSessions({ store, active, startDefault, stopDefault }: 
 
   /** Starts a listed session, or a saved session the live list does not include, from its saved definition. */
   const startSession = async (id: string) => {
+    if (busyIdsRef.current.has(id)) return;
     const session = sessions.find(item => item.id === id);
     setError(null);
     if (session?.isDefault) {

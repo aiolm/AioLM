@@ -164,8 +164,25 @@ describe("CommandPalette", () => {
     fireEvent.keyDown(search, { key: "Enter", keyCode: 229, isComposing: true });
     expect(onSelect).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
+    fireEvent.compositionStart(search);
+    fireEvent.compositionEnd(search, { data: "채팅" });
+    fireEvent.keyDown(search, { key: "Enter", keyCode: 13, isComposing: false });
+    fireEvent.keyUp(search, { key: "Enter", keyCode: 13 });
+    expect(onSelect).not.toHaveBeenCalled();
     fireEvent.keyDown(search, { key: "Enter", keyCode: 13 });
     expect(onSelect).toHaveBeenCalledOnce();
+  });
+
+  it("does not join separate keywords into a false match", async () => {
+    renderPalette({
+      items: [
+        ...makeItems(),
+        { id: "bench", label: "Benchmark", group: "views", keywords: "tok/s latency", onSelect: vi.fn() },
+      ],
+    });
+    const search = await screen.findByRole("searchbox");
+    fireEvent.change(search, { target: { value: "slate" } });
+    expect(screen.queryByRole("button", { name: "Benchmark" })).not.toBeInTheDocument();
   });
 
   it("moves active selection with ArrowDown and ArrowUp and wraps across groups", async () => {

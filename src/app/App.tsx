@@ -490,7 +490,7 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
     openModels,
     openModelSettingsSection,
     openSessionSettings,
-    liveSessionIds: new Set(headerSessions.liveSessions.map(session => session.id)),
+    liveSessionIds: new Set([...headerSessions.liveSessions.map(session => session.id), ...headerSessions.busyIds]),
     loadSavedSession: headerSessions.startSession,
     openSetting,
     openChatThread,
@@ -552,6 +552,7 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
       >
         <PanelFeedback>
           {store.bootState === "native-unavailable" && view !== "chat" && view !== "dashboard" && view !== "logs" && <FeedbackBanner tone="warning" title={t("native.unavailable")}>{t("native.message")}</FeedbackBanner>}
+          {headerSessions.error && !hasError && store.bootState !== "native-unavailable" && <FeedbackBanner tone="error" onDismiss={headerSessions.clearError}>{headerSessions.error}</FeedbackBanner>}
           {hasError && store.bootState !== "native-unavailable" && <FeedbackBanner tone="error" title={t("error.attention")} onDismiss={dismissErrors}><RuntimeFailureDetails error={errorText} log={failureLog} cause={failureCause} code={failureCode} hint={failureHint} recovery={{
             onOpenModels: openModels,
             onOpenRuntimes: () => { navigate("runtimes"); },
