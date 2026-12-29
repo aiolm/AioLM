@@ -437,22 +437,28 @@ impl Checkpoints {
             .map(|file| {
                 let mut state = file.state;
                 let comparison = if state == FileState::Ready && !file.unsaved {
-                    let before = match &file.before {
-                        Some(hash) => {
-                            read_text(&self.folder(thread).join(BLOBS).join(hash)).map(Some)
-                        }
-                        None => Some(None),
-                    };
-                    before.and_then(|before| {
-                        read_text(&file.path).and_then(|current| {
-                            if hash_bytes(current.as_bytes()).as_str() != file.after.as_str() {
-                                state = FileState::Changed;
-                                None
-                            } else {
-                                Some(FileComparison { before, current })
+                    let current_len = fs::metadata(&file.path).ok().map(|meta| meta.len());
+                    if current_len.is_some_and(|len| len > MAX_SAVED_BYTES) {
+                        state = FileState::Unsaved;
+                        None
+                    } else {
+                        let before = match &file.before {
+                            Some(hash) => {
+                                read_text(&self.folder(thread).join(BLOBS).join(hash)).map(Some)
                             }
+                            None => Some(None),
+                        };
+                        before.and_then(|before| {
+                            read_text(&file.path).and_then(|current| {
+                                if hash_bytes(current.as_bytes()).as_str() != file.after.as_str() {
+                                    state = FileState::Changed;
+                                    None
+                                } else {
+                                    Some(FileComparison { before, current })
+                                }
+                            })
                         })
-                    })
+                    }
                 } else {
                     None
                 };
@@ -850,6 +856,22 @@ mod tests {
         fixture.write("r1", "binary.dat", "text");
         let changes = fixture.store.file_changes("t", "r1").unwrap();
         assert_eq!(changes[0].state, FileState::Ready);
+        assert!(changes[0].comparison.is_none());
+    }
+
+    #[test]
+    fn file_changes_mark_files_that_grew_past_limit_as_unsaved() {
+        let fixture = Fixture::new();
+        let path = fixture.work.join("grew.txt");
+        fs::write(&path, "small").unwrap();
+        fixture.store.before_change("t", "r1", &path).unwrap();
+        fs::File::create(&path)
+            .unwrap()
+            .set_len(MAX_SAVED_BYTES + 1)
+            .unwrap();
+        fixture.store.after_change("t", "r1", &path).unwrap();
+        let changes = fixture.store.file_changes("t", "r1").unwrap();
+        assert_eq!(changes[0].state, FileState::Unsaved);
         assert!(changes[0].comparison.is_none());
     }
 

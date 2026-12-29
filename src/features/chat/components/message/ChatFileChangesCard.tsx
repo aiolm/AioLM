@@ -96,13 +96,16 @@ function FileChangeDetails({ file, diff, mode, copy }: {
   mode: DiffMode;
   copy: ChatFileChangesCopy;
 }) {
+  const statusLabel = file.created && file.state === "ready"
+    ? copy.created
+    : file.created
+      ? `${copy.created} · ${copy.states[file.state]}`
+      : copy.states[file.state];
   return (
     <details className="chat-file-change">
       <summary>
         <code className="chat-file-change-path">{normalizeDisplayPath(file.path)}</code>
-        <span className="chat-file-change-state">
-          {file.created ? `${copy.created} · ` : ""}{copy.states[file.state]}
-        </span>
+        <span className="chat-file-change-state">{statusLabel}</span>
         {diff && <span className="chat-file-change-stats">{diff.wholeReplacement ? "+? −?" : `+${diff.additions} −${diff.deletions}`}</span>}
       </summary>
       <div className="chat-file-change-body">
@@ -110,7 +113,7 @@ function FileChangeDetails({ file, diff, mode, copy }: {
           {diff.truncated && <p className="chat-file-change-note">{copy.truncated}</p>}
           {diff.wholeReplacement && <p className="chat-file-change-note">{copy.wholeReplacement}</p>}
           <DiffView diff={diff} mode={mode} copy={copy} />
-        </> : <p className="chat-file-change-note">{copy.unavailable}</p>}
+        </> : <p className="chat-file-change-note">{file.state === "ready" ? copy.binaryUnavailable : copy.unavailable}</p>}
       </div>
     </details>
   );
@@ -119,11 +122,12 @@ function FileChangeDetails({ file, diff, mode, copy }: {
 const errorMessage = (caught: unknown) => caught instanceof Error ? caught.message : String(caught);
 
 /** A reply's file changes, with undo kept beside the comparison card. */
-export default function ChatFileChangesCard({ threadId, turnId, locale, autoLoad = false, onUndo, undoDisabled = false }: {
+export default function ChatFileChangesCard({ threadId, turnId, locale, autoLoad = false, isLast = true, onUndo, undoDisabled = false }: {
   threadId: string;
   turnId: string;
   locale: Locale;
   autoLoad?: boolean;
+  isLast?: boolean;
   onUndo: () => void;
   undoDisabled?: boolean;
 }) {
@@ -134,16 +138,19 @@ export default function ChatFileChangesCard({ threadId, turnId, locale, autoLoad
   const [mode, setMode] = useState<DiffMode>("unified");
   const request = useRef(0);
   const loadingRef = useRef(false);
+  const hasLoadedRef = useRef(false);
+  const openRef = useRef(false);
 
-  const load = useCallback(() => {
+  const load = useCallback((silent = false) => {
     if (loadingRef.current) return;
     loadingRef.current = true;
     const id = ++request.current;
-    setLoading(true);
+    if (!silent) setLoading(true);
     setError(null);
     void chatFileChanges(threadId, turnId).then(
       (data) => {
         if (request.current !== id) return;
+        hasLoadedRef.current = true;
         setFiles(data);
       },
       (caught: unknown) => {
@@ -160,6 +167,7 @@ export default function ChatFileChangesCard({ threadId, turnId, locale, autoLoad
   useEffect(() => {
     request.current += 1;
     loadingRef.current = false;
+    hasLoadedRef.current = false;
     setFiles(null);
     setError(null);
     setLoading(false);
@@ -191,7 +199,8 @@ export default function ChatFileChangesCard({ threadId, turnId, locale, autoLoad
   }, [files]);
 
   let summary = copy.pending;
-  if (loading) summary = copy.loading;
+  if (error) summary = fillUndoCopy(copy.error, { error });
+  else if (loading && files === null) summary = copy.loading;
   else if (files) {
     if (files.length === 0) summary = copy.noChanges;
     else if (compared.diffs.size !== files.length || compared.hasApproximate) summary = fillUndoCopy(copy.summaryUnavailable, { count: files.length });
@@ -201,8 +210,9 @@ export default function ChatFileChangesCard({ threadId, turnId, locale, autoLoad
   return (
     <section className="chat-file-changes" aria-label={copy.title}>
       <details className="chat-file-changes-details" onToggle={(event) => {
+        openRef.current = event.currentTarget.open;
         if (event.currentTarget.open) {
-          load();
+          load(hasLoadedRef.current);
         } else {
           request.current += 1;
           loadingRef.current = false;
@@ -216,10 +226,10 @@ export default function ChatFileChangesCard({ threadId, turnId, locale, autoLoad
         <div className="chat-file-changes-body">
           {error ? <div className="chat-file-changes-error">
             <p role="alert">{fillUndoCopy(copy.error, { error })}</p>
-            <button type="button" className="app-button app-button--secondary app-button--sm" onClick={load}>{copy.retry}</button>
-          </div> : loading || files === null ? <p role="status">{copy.loading}</p> : files.length === 0 ? <p>{copy.noChanges}</p> : <>
+            <button type="button" className="app-button app-button--secondary app-button--sm" onClick={() => load(false)}>{copy.retry}</button>
+          </div> : files === null ? <p role="status">{copy.loading}</p> : files.length === 0 ? <p>{copy.noChanges}</p> : <>
             <p className="chat-file-changes-baseline">{copy.baseline}</p>
-            {compared.diffs.size > 0 && <div className="chat-file-changes-toolbar" role="group" aria-label={copy.baseline}>
+            {compared.diffs.size > 0 && <div className="chat-file-changes-toolbar" role="group" aria-label={copy.viewMode}>
               <button type="button" className="app-button app-button--ghost app-button--sm" aria-pressed={mode === "unified"} onClick={() => setMode("unified")}>{copy.unified}</button>
               <button type="button" className="app-button app-button--ghost app-button--sm" aria-pressed={mode === "split"} onClick={() => setMode("split")}>{copy.split}</button>
             </div>}
@@ -230,7 +240,7 @@ export default function ChatFileChangesCard({ threadId, turnId, locale, autoLoad
         </div>
       </details>
       <div className="chat-file-changes-actions">
-        <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="reset" disabled={undoDisabled} onClick={onUndo}>{chatUndoCopy[locale].action}</button>
+        <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="reset" title={!isLast ? copy.undoScopeHint : undefined} disabled={undoDisabled} onClick={onUndo}>{chatUndoCopy[locale].action}</button>
       </div>
     </section>
   );

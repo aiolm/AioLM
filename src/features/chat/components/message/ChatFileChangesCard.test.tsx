@@ -149,4 +149,34 @@ describe("ChatFileChangesCard", () => {
     await waitFor(() => expect(chatFileChanges).toHaveBeenCalledWith("thread-1", "turn-1"));
     expect(screen.getAllByRole("button", { name: "Undo file changes" })).toHaveLength(1);
   });
+
+  it("shows a single created label, keeps loaded data visible on reopen, and surfaces errors in summary", async () => {
+    const created: ChatFileChange = { path: "C:\\work\\new.txt", created: true, state: "ready", comparison: { before: null, current: "hello\n" } };
+    vi.mocked(chatFileChanges).mockResolvedValueOnce([created]).mockResolvedValueOnce([created]);
+    const { container } = render(<ChatFileChangesCard threadId="thread-1" turnId="turn-1" locale="en" autoLoad onUndo={vi.fn()} />);
+    await screen.findByText("1 file(s) · +1 −0");
+    openOuterCard(container);
+    await waitFor(() => expect(chatFileChanges).toHaveBeenCalledTimes(2));
+    expect(screen.getByText("Created by this reply")).toBeInTheDocument();
+    expect(screen.queryByText(/Created by this reply · Changed/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Reading file changes…")).not.toBeInTheDocument();
+
+    vi.mocked(chatFileChanges).mockRejectedValueOnce(new Error("disk offline"));
+    const details = container.querySelector(".chat-file-changes-details")!;
+    openOuterCard(container);
+    await waitFor(() => expect(details).not.toHaveAttribute("open"));
+    openOuterCard(container);
+    await waitFor(() => expect(chatFileChanges).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(container.querySelector(".chat-file-changes-summary-meta")).toHaveTextContent("disk offline"));
+  });
+
+  it("uses binary copy when a ready file has no text comparison", async () => {
+    const binary: ChatFileChange = { path: "C:\\work\\bin.dat", created: false, state: "ready", comparison: null };
+    vi.mocked(chatFileChanges).mockResolvedValue([binary]);
+    const { container } = renderCard();
+    openOuterCard(container);
+    const fileSummary = await screen.findByText(/bin\.dat/);
+    fireEvent.click(fileSummary.closest("summary")!);
+    expect(screen.getByText("Binary or non-UTF-8 content cannot be compared as text.")).toBeInTheDocument();
+  });
 });

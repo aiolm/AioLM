@@ -2,13 +2,34 @@ import { describe, expect, it } from "vitest";
 import { diffFile } from "./fileDiff";
 
 describe("diffFile", () => {
-  it("counts the whole file while capping rendered lines", () => {
-    const before = Array.from({ length: 450 }, (_, index) => `line ${index}`).join("\n");
-    const current = before.replace("line 20", "changed");
-    const result = diffFile(before, current, 10);
+  it("counts the whole file while capping rendered lines and keeping late edits visible", () => {
+    const before = Array.from({ length: 480 }, (_, index) => `line ${index}`).join("\n");
+    const current = before.replace("line 450", "changed");
+    const result = diffFile(before, current, 20);
     expect(result.additions).toBe(1);
     expect(result.deletions).toBe(1);
-    expect(result.lines).toHaveLength(10);
+    expect(result.wholeReplacement).toBe(false);
+    expect(result.lines.some((line) => line.kind === "added" && line.text === "changed")).toBe(true);
+    expect(result.lines.some((line) => line.kind === "removed" && line.text === "line 450")).toBe(true);
+  });
+
+  it("keeps localized edits exact in files larger than 500 lines", () => {
+    const before = Array.from({ length: 600 }, (_, index) => `line ${index}`).join("\n");
+    const current = before.replace("line 300", "updated");
+    const result = diffFile(before, current);
+    expect(result.wholeReplacement).toBe(false);
+    expect(result.additions).toBe(1);
+    expect(result.deletions).toBe(1);
+    expect(result.lines.some((line) => line.kind === "added" && line.text === "updated")).toBe(true);
+  });
+
+  it("keeps large created files exact using the full preview budget", () => {
+    const created = Array.from({ length: 450 }, () => "x".repeat(600)).join("\n");
+    const result = diffFile("", created, 400);
+    expect(result.wholeReplacement).toBe(false);
+    expect(result.additions).toBe(450);
+    expect(result.deletions).toBe(0);
+    expect(result.lines).toHaveLength(400);
     expect(result.truncated).toBe(true);
   });
 

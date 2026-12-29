@@ -127,6 +127,7 @@ export function MessageBubble({
             turnId={message.fileChanges.turnId}
             locale={locale}
             autoLoad={isLast}
+            isLast={isLast}
             onUndo={() => onUndoFileChanges?.(index)}
             undoDisabled={undoDisabled}
           />

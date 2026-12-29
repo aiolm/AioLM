@@ -2397,6 +2397,8 @@ summary.chat-tool-row-head:focus-visible {
 }
 
 .chat-file-changes {
+  align-self: stretch;
+  width: 100%;
   min-width: 0;
   margin: 8px 4px 0;
   border: 1px solid var(--ui-border);
@@ -2555,23 +2557,19 @@ summary.chat-tool-row-head:focus-visible {
   color: var(--ui-muted);
 }
 
-.chat-file-diff-cell.is-removed,
-.chat-file-diff-line.is-removed {
+.chat-file-diff-cell.is-removed {
   background: color-mix(in srgb, var(--ui-danger) 14%, transparent);
 }
 
-.chat-file-diff-cell.is-added,
-.chat-file-diff-line.is-added {
+.chat-file-diff-cell.is-added {
   background: color-mix(in srgb, var(--ui-success) 14%, transparent);
 }
 
 @media (forced-colors: active) {
   .chat-file-diff-table th,
   .chat-file-diff-table td { border-color: CanvasText; }
-  .chat-file-diff-cell.is-removed,
-  .chat-file-diff-line.is-removed { text-decoration: line-through; }
-  .chat-file-diff-cell.is-added,
-  .chat-file-diff-line.is-added { text-decoration: underline; }
+  .chat-file-diff-cell.is-removed { text-decoration: line-through; }
+  .chat-file-diff-cell.is-added { text-decoration: underline; }
 }
 
 .chat-summary-divider {
