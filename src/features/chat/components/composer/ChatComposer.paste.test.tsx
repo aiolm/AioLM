@@ -82,4 +82,37 @@ describe("ChatComposer long paste", () => {
     expect(onPasteImages).toHaveBeenCalledWith([file]);
     expect(screen.queryByRole("button", { name: "Expand" })).not.toBeInTheDocument();
   });
+
+  it("resets collapse when undo or deletion drops below the threshold", () => {
+    render(<Harness />);
+    const textarea = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "chatMessage" });
+    paste(textarea, longText);
+    expect(screen.getByRole("button", { name: "Expand" })).toHaveAttribute("aria-expanded", "false");
+    fireEvent.input(textarea, { target: { value: "Review this:" }, inputType: "historyUndo", isComposing: false });
+    expect(screen.queryByRole("button", { name: "Expand" })).not.toBeInTheDocument();
+  });
+
+  it("keeps short follow-up pastes from uncollapsing and keeps expand caret intact", () => {
+    render(<Harness />);
+    const textarea = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "chatMessage" });
+    paste(textarea, longText);
+    expect(screen.getByRole("button", { name: "Expand" })).toBeVisible();
+    textarea.setSelectionRange(2, 2);
+    fireEvent.paste(textarea, { clipboardData: { getData: () => "ok", items: [], files: [] } });
+    expect(screen.getByRole("button", { name: "Expand" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Expand" }));
+    expect(textarea.selectionStart).toBe(2);
+    expect(textarea.selectionEnd).toBe(2);
+  });
+
+  it("keeps slash and mention triggers available while collapsed and handles text paste while busy", () => {
+    const view = render(<I18nProvider initialLocale="en"><ChatComposer {...props()} input="/model" setInput={vi.fn()} /></I18nProvider>);
+    const textarea = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "chatMessage" });
+    paste(textarea, longText);
+    expect(screen.getByRole("listbox", { name: "Chat commands" })).toBeInTheDocument();
+
+    view.rerender(<I18nProvider initialLocale="en"><ChatComposer {...props()} phase="decoding" input="" setInput={vi.fn()} /></I18nProvider>);
+    fireEvent.paste(textarea, { clipboardData: { getData: () => longText, items: [], files: [] } });
+    expect(screen.getByRole("button", { name: "Expand" })).toBeVisible();
+  });
 });

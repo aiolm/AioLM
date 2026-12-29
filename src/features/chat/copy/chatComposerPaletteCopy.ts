@@ -114,7 +114,7 @@ export const chatComposerPaletteCopy: Record<Locale, ChatComposerPaletteCopy> = 
       },
       continue: {
         title: "/continue",
-        description: "Continue the truncated assistant response",
+        description: "Continue the truncated, stopped, or failed assistant response",
         keywords: "continue more 이어서 계속",
       },
       settings: {
@@ -200,7 +200,7 @@ export const chatComposerPaletteCopy: Record<Locale, ChatComposerPaletteCopy> = 
       },
       continue: {
         title: "/continue",
-        description: "길어서 멈춘 마지막 응답을 이어서 생성합니다",
+        description: "길어서 멈추거나 중단·실패한 마지막 응답을 이어서 생성합니다",
         keywords: "continue more 이어서 계속 생성",
       },
       settings: {
@@ -286,7 +286,7 @@ export const chatComposerPaletteCopy: Record<Locale, ChatComposerPaletteCopy> = 
       },
       continue: {
         title: "/continue",
-        description: "途中で止まった最後の応答の続きを生成",
+        description: "途中で止まった、または中断・失敗した最後の応答の続きを生成",
         keywords: "continue more 続き 生成",
       },
       settings: {
@@ -372,7 +372,7 @@ export const chatComposerPaletteCopy: Record<Locale, ChatComposerPaletteCopy> = 
       },
       continue: {
         title: "/continue",
-        description: "继续生成被截断的回复",
+        description: "继续生成被截断、已停止或失败的回复",
         keywords: "continue more 继续",
       },
       settings: {

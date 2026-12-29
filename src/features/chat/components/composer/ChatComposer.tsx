@@ -28,7 +28,7 @@ import ModelIcon from "@/shared/components/model/ModelIcon";
 import type { ChatSessionOption } from "../../hooks/conversation/useChatSession";
 import ChatComposerPalette, { type ComposerPaletteItem, type ComposerPaletteMode, type ComposerPaletteNotice } from "./ChatComposerPalette";
 import { detectComposerTrigger, parseSlashSubcommand, replaceTriggerToken } from "../../lib/composer/composerTriggers";
-import { shouldCollapsePaste } from "../../lib/composer/pastedBlocks";
+import { isLongPasteDraft, shouldCollapsePaste } from "../../lib/composer/pastedBlocks";
 import { formatComposerPathTrigger, matchPathEntries, parseComposerPath } from "../../lib/composer/composerPaths";
 import { useComposerDirectoryListing } from "../../hooks/composer/useComposerDirectoryListing";
 import ChatToolApprovalCard from "../tools/ChatToolApprovalCard";
@@ -205,22 +205,32 @@ export default function ChatComposer({
   }));
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
   const [pasteCollapsed, setPasteCollapsed] = useState(false);
+  const sawLongDraftRef = useRef(false);
   const [pickerMode, setPickerMode] = useState<PickerMode>(null);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const inlineMcpRequestedRef = useRef(false);
   const inlineSkillsRequestedRef = useRef(false);
 
   useEffect(() => {
-    if (!input) setPasteCollapsed(false);
-  }, [input]);
+    if (isLongPasteDraft(input)) {
+      sawLongDraftRef.current = true;
+      return;
+    }
+    if (pasteCollapsed && sawLongDraftRef.current) {
+      sawLongDraftRef.current = false;
+      setPasteCollapsed(false);
+    } else if (!input) {
+      sawLongDraftRef.current = false;
+    }
+  }, [input, pasteCollapsed]);
 
   const controlsLocked = phase !== 'idle' || pendingToolCall !== null || toolCheckpoint !== null;
   const caretSynced = caretState.value === input;
   const effectiveCaret = caretSynced ? Math.min(caretState.caret, input.length) : input.length;
   const effectiveHasSelection = caretSynced ? caretState.hasSelection : false;
   const rawTrigger = useMemo(
-    () =>     (controlsLocked || pickerMode !== null || pasteCollapsed ? null : detectComposerTrigger(input, effectiveCaret, effectiveHasSelection)),
-    [controlsLocked, pickerMode, pasteCollapsed, input, effectiveCaret, effectiveHasSelection],
+    () => (controlsLocked || pickerMode !== null ? null : detectComposerTrigger(input, effectiveCaret, effectiveHasSelection)),
+    [controlsLocked, pickerMode, input, effectiveCaret, effectiveHasSelection],
   );
   const triggerKey = rawTrigger ? `${rawTrigger.kind}:${rawTrigger.start}` : null;
   const autocompleteOpen = rawTrigger !== null && triggerKey !== dismissedKey;
@@ -967,7 +977,7 @@ export default function ChatComposer({
   const isSlashActive = pickerMode === null && activeMode === "slash" && activePalette !== null;
   const activeSlashItem = isSlashActive && effectiveHighlightIndex >= 0 ? paletteItems[effectiveHighlightIndex] : undefined;
   const canRunActiveSlash = Boolean(activeSlashItem && !activeSlashItem.disabled);
-  const hasUnescapedSlashDraft = pickerMode === null && !controlsLocked && !pasteCollapsed && dismissedKey === null
+  const hasUnescapedSlashDraft = pickerMode === null && !controlsLocked && dismissedKey === null
     && detectComposerTrigger(input, input.length, false)?.kind === "slash";
 
   const hasQueued = queue.length > 0 || steering !== null;
@@ -998,7 +1008,7 @@ export default function ChatComposer({
   </button>;
 
   const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
-    if (controlsLocked || !event.clipboardData) return;
+    if (!event.clipboardData) return;
     const clipboard = event.clipboardData;
     const files: File[] = [];
     if (clipboard.items) {
@@ -1014,7 +1024,7 @@ export default function ChatComposer({
         if (file.type.startsWith('image/')) files.push(file);
       }
     }
-    if (files.length > 0 && onPasteImages) {
+    if (files.length > 0 && onPasteImages && !controlsLocked) {
       event.preventDefault();
       onPasteImages(files);
       return;
@@ -1024,11 +1034,13 @@ export default function ChatComposer({
     const value = textarea.value;
     const selectionStart = textarea.selectionStart ?? value.length;
     const selectionEnd = textarea.selectionEnd ?? selectionStart;
-    setPasteCollapsed(shouldCollapsePaste(
+    if (shouldCollapsePaste(
       clipboard.getData('text/plain'),
       value.slice(0, selectionStart),
       value.slice(selectionEnd),
-    ));
+    )) {
+      setPasteCollapsed(true);
+    }
   };
 
   const activeDescendantId = activePalette && effectiveHighlightIndex >= 0 && paletteItems[effectiveHighlightIndex]
@@ -1171,9 +1183,6 @@ export default function ChatComposer({
           onSelect={(event) => syncCaret(event.currentTarget)}
           onClick={(event) => syncCaret(event.currentTarget)}
           onPaste={handlePaste}
-          onKeyDownCapture={(event) => {
-            compositionRef.current = event.nativeEvent.isComposing || event.keyCode === 229;
-          }}
           onCompositionStartCapture={() => { compositionRef.current = true; }}
           onCompositionEndCapture={() => { compositionRef.current = false; }}
           onBlurCapture={() => { compositionRef.current = false; }}
@@ -1192,13 +1201,10 @@ export default function ChatComposer({
           className={`app-textarea min-w-0 flex-1${pasteCollapsed ? ' is-paste-collapsed' : ''}`}
         />
         {pasteCollapsed && <button type="button" className="app-button app-button--secondary app-button--sm chat-paste-expand"
+          aria-expanded={false}
           onClick={() => {
             setPasteCollapsed(false);
-            const textarea = resolvedTextareaRef.current;
-            if (!textarea) return;
-            textarea.focus();
-            const caret = textarea.value.length;
-            textarea.setSelectionRange(caret, caret);
+            resolvedTextareaRef.current?.focus();
           }}>{interactionCopy.expandCode}</button>}
         <div className="chat-composer-toolbar">
           <div className="chat-composer-tools">
