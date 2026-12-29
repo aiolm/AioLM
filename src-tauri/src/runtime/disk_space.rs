@@ -88,16 +88,27 @@ pub(crate) fn same_volume(first: &Path, second: &Path) -> Option<bool> {
 /// as Windows compares paths.
 #[cfg(windows)]
 fn platform_volume_id(path: &Path) -> Option<String> {
-    use windows_sys::Win32::Storage::FileSystem::GetVolumePathNameW;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetVolumeNameForVolumeMountPointW, GetVolumePathNameW,
+    };
 
     let wide = wide_path(path);
-    let mut volume = vec![0_u16; 32_768];
-    let ok = unsafe { GetVolumePathNameW(wide.as_ptr(), volume.as_mut_ptr(), volume.len() as u32) };
+    let mut mount = vec![0_u16; 32_768];
+    let ok = unsafe { GetVolumePathNameW(wide.as_ptr(), mount.as_mut_ptr(), mount.len() as u32) };
     if ok == 0 {
         return None;
     }
-    let length = volume.iter().position(|&unit| unit == 0)?;
-    Some(String::from_utf16_lossy(&volume[..length]).to_lowercase())
+    let length = mount.iter().position(|&unit| unit == 0)?;
+    let mut guid = vec![0_u16; 64];
+    let guid_ok = unsafe {
+        GetVolumeNameForVolumeMountPointW(mount.as_ptr(), guid.as_mut_ptr(), guid.len() as u32)
+    };
+    if guid_ok != 0 {
+        if let Some(guid_len) = guid.iter().position(|&unit| unit == 0) {
+            return Some(String::from_utf16_lossy(&guid[..guid_len]).to_lowercase());
+        }
+    }
+    Some(String::from_utf16_lossy(&mount[..length]).to_lowercase())
 }
 
 #[cfg(unix)]
@@ -111,11 +122,21 @@ fn platform_volume_id(_path: &Path) -> Option<()> {
     None
 }
 
-fn readable_size(bytes: u64) -> String {
+fn readable_size_ceil(bytes: u64) -> String {
     if bytes >= GIB {
-        format!("{:.1} GB", bytes as f64 / GIB as f64)
+        format!("{:.1} GB", (bytes as f64 / GIB as f64 * 10.0).ceil() / 10.0)
     } else {
-        format!("{} MB", bytes.div_ceil(MIB))
+        format!("{} MB", bytes.div_ceil(MIB).max(1))
+    }
+}
+
+fn readable_size_floor(bytes: u64) -> String {
+    if bytes >= GIB {
+        format!("{:.1} GB", (bytes as f64 / GIB as f64 * 10.0).floor() / 10.0)
+    } else if bytes > 0 && bytes < MIB {
+        "< 1 MB".to_owned()
+    } else {
+        format!("{} MB", bytes / MIB)
     }
 }
 
@@ -135,8 +156,8 @@ pub(crate) fn free_space_error(
     }
     Some(format!(
         "not enough free disk space for the {label}: it needs about {}, but only {} is free on {}. Free some space, or choose a location on a larger drive, then try again.",
-        readable_size(required),
-        readable_size(available),
+        readable_size_ceil(required),
+        readable_size_floor(available),
         path.display()
     ))
 }

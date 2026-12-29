@@ -103,7 +103,7 @@ pub async fn install_with(
         let complete = tokio::fs::symlink_metadata(path)
             .await
             .is_ok_and(|metadata| metadata.is_file() && metadata.len() == *bytes);
-        if complete && partial_matches_digest(path, &archive.digest).await {
+        if complete && partial_matches_digest(path, &archive.digest, &cancel).await {
             verified_archives.insert(path.clone());
         }
     }
@@ -325,8 +325,8 @@ pub async fn install_with(
 /// published size less the partial bytes an interrupted install left at its
 /// deterministic partial path, which the next transfer continues from.
 /// Only a strict partial prefix or a digest-verified complete file is
-/// subtracted. Complete or oversized files without that proof are counted in
-/// full; links are not followed.
+/// subtracted. Complete or oversized unverified files are removed so they do
+/// not deadlock a tight disk; links are not followed.
 pub(super) fn release_download_bytes(
     partials: &[(PathBuf, u64)],
     verified: &HashSet<PathBuf>,
@@ -342,10 +342,26 @@ pub(super) fn release_download_bytes(
         {
             staged
         } else {
+            if staged >= *bytes && !verified.contains(partial) {
+                let _ = fs::remove_file(partial);
+            }
             0
         };
         (*bytes, reusable)
     }))
+}
+
+/// Estimated extraction space for prebuilt runtime archives (avoiding the
+/// multi-GiB source-build reserve on small prebuilt downloads).
+fn estimated_extracted_bytes(partials: &[(PathBuf, u64)], verified: &HashSet<PathBuf>) -> u64 {
+    partials.iter().fold(0_u64, |sum, (path, bytes)| {
+        let extracted = if verified.contains(path) {
+            zip_file_declared_bytes(path).unwrap_or_else(|| bytes.saturating_mul(3))
+        } else {
+            bytes.saturating_mul(3)
+        };
+        sum.saturating_add(extracted)
+    })
 }
 
 /// The archives land in `download_root` and the extracted runtime in `root`;
@@ -356,9 +372,11 @@ pub(super) fn ensure_release_space(
     partials: &[(PathBuf, u64)],
     verified: &HashSet<PathBuf>,
 ) -> Result<(), AppError> {
+    let download_needed = release_download_bytes(partials, verified);
+    let install_needed = estimated_extracted_bytes(partials, verified);
     for (path, bytes) in volume_requirements(
-        (download_root, release_download_bytes(partials, verified)),
-        (root, INSTALLED_RUNTIME_BYTES),
+        (download_root, download_needed),
+        (root, install_needed),
         same_volume(download_root, root),
     ) {
         if bytes == 0 {
@@ -405,7 +423,8 @@ async fn install_pr_artifact_with(
     let complete = tokio::fs::symlink_metadata(&archive_path)
         .await
         .is_ok_and(|metadata| metadata.is_file() && metadata.len() == artifact.bytes);
-    if complete && partial_matches_digest(&archive_path, &artifact.sha256).await {
+    let already_verified = complete && partial_matches_digest(&archive_path, &artifact.sha256, &cancel).await;
+    if already_verified {
         verified_archives.insert(archive_path.clone());
     }
     let partials = [(archive_path.clone(), artifact.bytes)];
@@ -443,7 +462,7 @@ async fn install_pr_artifact_with(
         // A complete archive left by an interrupted import needs no network
         // at all; `import_bundle_with_digest` below re-checks the digest and
         // the embedded manifest, so the same hash answers "skip the fetch".
-        if !partial_matches_digest(&archive_path, &artifact.sha256).await {
+        if !already_verified {
             download_to_file_resumable(
                 progress,
                 "downloading",
@@ -509,7 +528,11 @@ async fn install_pr_artifact_with(
 /// digest is what makes the leftover trustworthy either way. Any read or
 /// hash failure simply means "download it"; the transfer or the digest check
 /// after it reports the real problem.
-async fn partial_matches_digest(path: &Path, expected: &str) -> bool {
+async fn partial_matches_digest(
+    path: &Path,
+    expected: &str,
+    cancel: &Arc<AtomicBool>,
+) -> bool {
     if !tokio::fs::symlink_metadata(path)
         .await
         .is_ok_and(|metadata| metadata.is_file())
@@ -518,11 +541,30 @@ async fn partial_matches_digest(path: &Path, expected: &str) -> bool {
     }
     let hash_path = path.to_path_buf();
     let expected = expected.to_owned();
-    tokio::task::spawn_blocking(move || sha256_file(&hash_path))
-        .await
-        .ok()
-        .and_then(|digest| digest.ok())
-        .is_some_and(|digest| digest == expected)
+    let cancel = Arc::clone(cancel);
+    tokio::task::spawn_blocking(move || {
+        use sha2::{Digest, Sha256};
+        use std::io::Read;
+
+        let mut file = fs::File::open(&hash_path).ok()?;
+        let mut hasher = Sha256::new();
+        let mut buffer = [0_u8; 64 * 1024];
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            let read = file.read(&mut buffer).ok()?;
+            if read == 0 {
+                break;
+            }
+            hasher.update(&buffer[..read]);
+        }
+        Some(format!("{:x}", hasher.finalize()) == expected)
+    })
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or(false)
 }
 
 /// Fetch one release archive to its deterministic partial path, first
@@ -542,7 +584,7 @@ pub(super) async fn fetch_verified_archive(
     cancel: &Arc<AtomicBool>,
     note_total: impl Fn(u64) + Send + Sync,
 ) -> Result<(), AppError> {
-    if partial_matches_digest(path, &plan.digest).await {
+    if partial_matches_digest(path, &plan.digest, cancel).await {
         return Ok(());
     }
     download_to_file_resumable(progress, phase, &plan.url, path, cancel, note_total).await?;
@@ -669,23 +711,17 @@ pub async fn install_pr_with(
     let (root, workspace) = tokio::task::spawn_blocking(move || {
         fs::create_dir_all(&root).map_err(|error| AppError::from_io(&error))?;
         fs::create_dir_all(&download_root).map_err(|error| AppError::from_io(&error))?;
-        // Check before downloading, and include the separate runtime volume:
+        // Check before downloading, and account for a shared or separate runtime volume:
         // activation needs space for the staged runtime and outgoing backup.
-        if let Some(error) = free_space_error(
-            "PR source build",
-            &download_root,
-            required_bytes,
-            available_bytes(&download_root),
+        for (path, bytes) in volume_requirements(
+            (&download_root, required_bytes),
+            (&root, INSTALLED_RUNTIME_BYTES),
+            same_volume(&download_root, &root),
         ) {
-            return Err(error.into());
-        }
-        if let Some(error) = free_space_error(
-            "installed runtime",
-            &root,
-            INSTALLED_RUNTIME_BYTES,
-            available_bytes(&root),
-        ) {
-            return Err(error.into());
+            if bytes == 0 {
+                continue;
+            }
+            ensure_free_space("PR source build", path, bytes)?;
         }
         fs::create_dir(&workspace).map_err(|error| AppError::from_io(&error))?;
         Ok::<_, AppError>((root, workspace))

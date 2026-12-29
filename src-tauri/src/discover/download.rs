@@ -399,7 +399,8 @@ where
         cancel,
         &mut progress,
     )
-    .await?;
+    .await
+    .map_err(|error| crate::runtime::disk_full_error("model download", error))?;
     if cancel.load(Ordering::Acquire) {
         // The complete, verified bytes stay staged; the next attempt only
         // re-reads them before activating.
@@ -408,7 +409,7 @@ where
     }
     if let Err(error) = activate_download(&part, &target).await {
         let _ = tokio::fs::remove_file(&part).await;
-        return Err(error);
+        return Err(crate::runtime::disk_full_error("model download", error));
     }
     note_download(&target, repo_id, file_path, oid);
     Ok(DownloadedModel {

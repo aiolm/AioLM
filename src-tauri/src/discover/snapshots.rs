@@ -230,10 +230,11 @@ pub(super) async fn download_gguf_companions(
                 )
             },
         )
-        .await?;
+        .await
+        .map_err(|error| crate::runtime::disk_full_error("model download", error))?;
         if let Err(error) = activate_download(&part, &target).await {
             let _ = tokio::fs::remove_file(&part).await;
-            return Err(error);
+            return Err(crate::runtime::disk_full_error("model download", error));
         }
         note_download(&target, repo, &file.path, oid);
         completed += file.size;
@@ -899,11 +900,12 @@ where
             cancel,
             |phase, received, _| progress(&file.path, phase, completed + received, total),
         )
-        .await?;
+        .await
+        .map_err(|error| crate::runtime::disk_full_error("model download", error))?;
         // Activation never replaces a file that appeared at the destination.
         if let Err(error) = activate_download(&part, &target).await {
             let _ = tokio::fs::remove_file(&part).await;
-            return Err(error);
+            return Err(crate::runtime::disk_full_error("model download", error));
         }
         if let Some(oid) = file.oid.as_deref() {
             record(receipts, &target, &manifest.repository, file, oid);

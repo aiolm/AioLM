@@ -85,9 +85,10 @@ pub(super) fn staged_parts(target: &Path) -> Vec<PathBuf> {
 
 /// Bytes already on disk toward `target` of `total` bytes: all of them when a
 /// file is in place (it is reused or verified, never fetched again), otherwise
-/// the staged prefix [`fetch`] would continue. A complete staged file counts
-/// only after its digest has been verified. A staged file without a published
-/// digest always starts over, so it counts for nothing.
+/// the staged prefix [`fetch`] would continue. Purely read-only: never deletes
+/// staged files during inspection. A complete staged file counts only when its
+/// digest matches.
+#[cfg(test)]
 pub(super) async fn bytes_on_disk(
     target: &Path,
     total: u64,
@@ -109,24 +110,42 @@ pub(super) async fn bytes_on_disk(
     let Ok(metadata) = tokio::fs::symlink_metadata(&part).await else {
         return Ok(0);
     };
-    if !metadata.is_file() || metadata.len() > total {
+    if !metadata.is_file() || metadata.len() > total || total == 0 {
         return Ok(0);
     }
     let length = metadata.len();
     if length < total {
         return Ok(length);
     }
-    let mut progress = |_: &'static str, _: u64, _: u64| {};
-    let (offset, digest) = staged_prefix(&part, total, Some(oid), cancel, &mut progress).await?;
-    if offset == total && digest.is_some_and(FileDigest::matches) {
-        Ok(total)
-    } else {
-        Ok(0)
+    let mut digest = FileDigest::new(oid, total)?;
+    let mut input = tokio::fs::File::open(&part)
+        .await
+        .map_err(|error| io_error(&error, format!("cannot read staged download: {error}")))?;
+    let mut buffer = vec![0_u8; DOWNLOAD_BUFFER_BYTES];
+    let mut read = 0_u64;
+    while read < length {
+        if cancel.load(Ordering::Acquire) {
+            return Err(AppError::cancelled(DOWNLOAD_CANCELLED));
+        }
+        let want = usize::try_from(length - read)
+            .unwrap_or(usize::MAX)
+            .min(buffer.len());
+        let count = input
+            .read(&mut buffer[..want])
+            .await
+            .map_err(|error| io_error(&error, format!("cannot read staged download: {error}")))?;
+        if count == 0 {
+            return Ok(0);
+        }
+        digest.update(&buffer[..count]);
+        read += count as u64;
     }
+    Ok(if digest.matches() { total } else { 0 })
 }
 
 /// Bytes a model transfer still has to write. `files` are destinations with
 /// their declared size and published digest.
+#[cfg(test)]
 pub(super) async fn remaining_bytes(
     files: Vec<(PathBuf, u64, Option<String>)>,
     cancel: &AtomicBool,
@@ -141,14 +160,49 @@ pub(super) async fn remaining_bytes(
 
 /// Refuse a model transfer when the volume holding `directory` - where the
 /// files are staged and then activated in place - has less free space than
-/// the bytes still to be written.
+/// the bytes still to be written. Stale, unverifiable, or oversized `.part`
+/// files are removed first so they cannot deadlock a retry on a tight disk.
+/// A matching full-length `.part` file counts provisionally without hashing
+/// twice: if its digest later fails, `fetch` deletes it before re-downloading,
+/// so net additional space needed is zero.
 pub(super) async fn ensure_room(
     label: &str,
     directory: &Path,
     files: Vec<(PathBuf, u64, Option<String>)>,
     cancel: &AtomicBool,
 ) -> Result<(), AppError> {
-    let remaining = remaining_bytes(files, cancel).await?;
+    let mut remaining = 0_u64;
+    for (target, size, oid) in files {
+        if cancel.load(Ordering::Acquire) {
+            return Err(AppError::cancelled(DOWNLOAD_CANCELLED));
+        }
+        if tokio::fs::symlink_metadata(&target)
+            .await
+            .is_ok_and(|metadata| metadata.is_file())
+        {
+            continue;
+        }
+        let valid_oid = oid.as_deref().filter(|value| digests::valid_oid(Some(value)));
+        let expected_part = valid_oid.and_then(|value| part_path(&target, size, Some(value)).ok());
+        for part in staged_parts(&target) {
+            if expected_part.as_ref() != Some(&part) {
+                let _ = remove_part(&part).await;
+            }
+        }
+        let on_disk = if let Some(part) = expected_part {
+            match tokio::fs::symlink_metadata(&part).await {
+                Ok(metadata) if metadata.is_file() && metadata.len() > size => {
+                    let _ = remove_part(&part).await;
+                    0
+                }
+                Ok(metadata) if metadata.is_file() => metadata.len(),
+                _ => 0,
+            }
+        } else {
+            0
+        };
+        remaining = remaining.saturating_add(size.saturating_sub(on_disk));
+    }
     crate::runtime::ensure_free_space(label, directory, remaining)
 }
 
@@ -731,6 +785,36 @@ mod tests {
         )
         .await
         .is_ok());
+        // A matching full-length `.part` file also passes provisionally without
+        // requiring 2x free space, and stale/oversized `.part` files are removed.
+        assert!(ensure_room(
+            "model download",
+            &root,
+            vec![(complete.clone(), 6, Some(oid.to_string()))],
+            &cancel,
+        )
+        .await
+        .is_ok());
+        let stale = root.join("stale.gguf");
+        let stale_part = part_path(&stale, 99, Some(oid)).unwrap();
+        std::fs::write(&stale_part, b"old").unwrap();
+        let _ = ensure_room(
+            "model download",
+            &root,
+            vec![(stale.clone(), 6, Some(oid.to_string()))],
+            &cancel,
+        )
+        .await;
+        assert!(!stale_part.exists());
+        assert!(ensure_room(
+            "model download",
+            &root,
+            vec![(oversized.clone(), 2, Some(oid.to_string()))],
+            &cancel,
+        )
+        .await
+        .is_ok());
+        assert!(!part_path(&oversized, 2, Some(oid)).unwrap().exists());
         // No volume holds 8 EiB; the refusal names the work, not an engine.
         if crate::runtime::available_bytes(&root).is_some() {
             let refused = ensure_room(
