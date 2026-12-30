@@ -910,6 +910,7 @@ fn the_initial_default_profile_launches_a_model_on_llama_cpp_defaults() {
             "4096",
             "--cont-batching",
             "--no-webui",
+            "--metrics",
         ]
         .map(String::from)
     );

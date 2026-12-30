@@ -2699,7 +2699,7 @@ impl AuxiliaryPlan {
                 self.draft.clone(),
             ]);
         }
-        result.extend(["--cont-batching".into(), "--no-webui".into()]);
+        result.extend(["--cont-batching", "--no-webui", "--metrics"].map(str::to_owned));
         result.extend(self.raw.clone());
         result.extend(
             [
