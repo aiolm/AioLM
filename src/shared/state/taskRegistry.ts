@@ -12,6 +12,8 @@ export interface AppTask {
   state: TaskState;
   received?: number;
   total?: number;
+  /** What `received` and `total` count: transferred bytes unless the work reports finished steps. */
+  progressUnit?: "bytes" | "count";
   detail?: string;
   /** Bytes per second, when the work reports a transfer rate. */
   speedBps?: number;

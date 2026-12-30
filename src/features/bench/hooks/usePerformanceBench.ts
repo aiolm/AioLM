@@ -340,7 +340,7 @@ export function usePerformanceBench({ store, active = true }: { store: AppStore;
     cancelRequestedRef.current = false;
     rowsRef.current = [];
     setPhase("running"); setProgress(null); setRows([]); setResult(null); setRecord(null); setSelectedHistory(""); setError(null); resetCopied(); setStorageError(false); setExportNotice(null); setHistoryNotice(null);
-    registerTask({ id: TASK_ID, kind: "benchmark", label: copy.title, phase: copy.starting, received: 0, total, interruptible: true, cancel });
+    registerTask({ id: TASK_ID, kind: "benchmark", label: copy.title, phase: copy.starting, received: 0, total, progressUnit: "count", interruptible: true, cancel });
     let unlisten: (() => void) | undefined;
     let finalResult: api.PerformanceBenchmarkResult;
     let executionReturned = false;

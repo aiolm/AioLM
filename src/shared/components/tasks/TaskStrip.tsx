@@ -28,12 +28,16 @@ export interface TransferParts {
 
 /**
  * Structured transfer fields for a task that reports bytes so fixed-track UIs
- * can place moved bytes, speed, and countdown without shifting siblings.
+ * can place moved bytes, speed, and countdown without shifting siblings. A task
+ * that counts steps reads as plain numbers, with no rate or countdown.
  */
 export function transferParts(task: AppTask, remaining: (time: string) => string): TransferParts | null {
   if (task.received === undefined) return null;
   const hasTotal = Boolean(task.total && task.total > 0);
   if (!hasTotal && task.received <= 0) return null;
+  if (task.progressUnit === "count") {
+    return { moved: hasTotal ? `${task.received} / ${task.total}` : String(task.received), speed: null, remaining: null };
+  }
   const moved = hasTotal
     ? `${formatBytes(task.received)} / ${formatBytes(task.total!)}`
     : formatBytes(task.received);
@@ -52,8 +56,8 @@ export function transferParts(task: AppTask, remaining: (time: string) => string
 
 /**
  * Transfer detail for a task that reports bytes:
- * "1.20 GiB / 4.00 GiB · 88.0 MiB/s · 35s left". `remaining` words the
- * countdown for the current language.
+ * "1.20 GiB / 4.00 GiB · 88.0 MiB/s · 35s left", or "3 / 18" for one that
+ * counts steps. `remaining` words the countdown for the current language.
  */
 export function transferLabel(task: AppTask, remaining: (time: string) => string): string | null {
   const parts = transferParts(task, remaining);

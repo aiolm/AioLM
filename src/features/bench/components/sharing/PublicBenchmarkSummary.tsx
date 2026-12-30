@@ -29,7 +29,8 @@ export function ServingResultTable({ points, copy, label = copy.servingResults }
     tpot_ms: [copy.tableTpot, copy.tableTpotSub, copy.milliseconds, copy.tpot],
     reported_tokens_per_second: [copy.tableReportedRate, copy.tableReportedRateSub, copy.tokens, copy.reportedRate],
     e2e_ms: [copy.tableE2e, copy.tableE2eSub, copy.milliseconds, copy.e2e],
-    peak_memory_bytes: [copy.tableMemory, copy.tableMemorySub, copy.bytes, copy.memory],
+    // Each memory cell carries its own binary unit, so the heading names none.
+    peak_memory_bytes: [copy.tableMemory, copy.tableMemorySub, '', copy.memory],
   };
   return <section className="app-card app-card--flush performance-card performance-results" aria-label={label}>
     <div className="performance-card-heading"><h3>{label}</h3></div>
@@ -42,7 +43,7 @@ export function ServingResultTable({ points, copy, label = copy.servingResults }
         {SERVING_METRIC_KEYS.map(key => {
           const [heading, sub, unit, full] = metrics[key];
           return <Fragment key={key}>
-            <th scope="col" title={full}>{heading}{sub && <span className="performance-th-sub">{sub}</span>}<small>{unit}</small></th>
+            <th scope="col" title={full}>{heading}{sub && <span className="performance-th-sub">{sub}</span>}{unit && <small>{unit}</small>}</th>
             {key === 'decode_tokens_per_second_total' && <th scope="col" title={copy.decodeSpeedup}>{copy.tableDecodeSpeedup}<span className="performance-th-sub">{copy.tableDecodeSpeedupSub}</span><small>×</small></th>}
           </Fragment>;
         })}

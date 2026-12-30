@@ -694,6 +694,7 @@ describe("Performance benchmark workflow", () => {
     const request = defined(mocked.runPerformanceBench.mock.calls[0])[1];
     rerender(page(true));
     act(() => emit({ run_id: request.run_id, phase: "single", completed: 1, total: 6, row: row() }));
+    expect(getTaskSnapshot().find((task) => task.id === "performance-benchmark-active")).toMatchObject({ received: 1, total: 6, progressUnit: "count" });
     rerender(page(false));
     expect(mocked.runPerformanceBench).toHaveBeenCalledOnce();
     expect(screen.getByRole("table", { name: "API serving results" })).toBeInTheDocument();

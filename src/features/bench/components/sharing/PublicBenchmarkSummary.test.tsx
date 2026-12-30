@@ -16,7 +16,7 @@ describe('serving result metrics', () => {
       'Inputbytes', 'Conc.',
       'TTFTms', 'Prefilltok/s', 'Prefilltotaltok/s',
       'Decodeper reqtok/s', 'Decodetotaltok/s', 'Speedupvs 1××', 'TPOTms',
-      'Throughputtok/s', 'E2Ems', 'Peak memoryRAM + GPUbytes',
+      'Throughputtok/s', 'E2Ems', 'Peak memoryRAM + GPU',
     ]);
     expect(headers[0]).toHaveAttribute('title', 'Input UTF-8 bytes');
     expect(headers[3]).toHaveAttribute('title', 'Prompt processing per request (Prefill)');
@@ -73,7 +73,7 @@ describe('serving result metrics', () => {
       '입력bytes', '동시',
       'TTFT첫 출력ms', 'Prefill입력 처리tok/s', 'Prefill총합tok/s',
       'Decode요청당tok/s', 'Decode총합tok/s', '배수단일 대비×', 'TPOT토큰당ms',
-      'Throughput전체 토큰tok/s', 'E2E전체 시간ms', '최대 메모리RAM + GPUbytes',
+      'Throughput전체 토큰tok/s', 'E2E전체 시간ms', '최대 메모리RAM + GPU',
     ]);
     expect(headerElements[3]).toHaveAttribute('title', '요청당 입력 처리 속도 (Prefill)');
     expect(headerElements[4]).toHaveAttribute('title', '전체 입력 처리 속도 (Prefill 총합)');

@@ -281,6 +281,14 @@ describe("task cancellation ownership", () => {
     expect(transferParts({ ...activeDownload, received: 0, total: 0 }, left)).toBeNull();
     expect(transferParts({ ...activeDownload, received: undefined }, left)).toBeNull();
   });
+  it("shows step counts as plain numbers instead of byte sizes", () => {
+    registerTask({ id: "performance-benchmark-active", kind: "benchmark", label: "Benchmark", phase: "Measuring", received: 0, total: 18, progressUnit: "count", interruptible: true });
+    render(<View taskId="performance-benchmark-active" />);
+    const transfer = screen.getByTestId("task-transfer-performance-benchmark-active");
+    expect(transfer).toHaveTextContent(/^0 \/ 18$/);
+    act(() => updateTask("performance-benchmark-active", { received: 3 }));
+    expect(transfer).toHaveTextContent(/^3 \/ 18$/);
+  });
   it("keeps model launch progress and saved-settings recovery outside ordinary activity details", () => {
     const cancel = vi.fn();
     const recover = vi.fn();
