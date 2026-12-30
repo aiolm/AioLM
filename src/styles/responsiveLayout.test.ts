@@ -235,4 +235,14 @@ describe("model settings single-column option layout", () => {
     expect(rule(modelSettings, "@container model-editor (min-width: 560px)", ".model-settings-body .tuning-slider-field,\n  .model-settings-body .tuning-option-row")["grid-template-columns"])
       .toBe("minmax(0, 1fr) var(--option-control-width, 220px) var(--option-reset-width, 28px)");
   });
+
+  it("starts runtime-reported options and schema controls on the same line as the tuning controls", () => {
+    const wide = "@container model-editor (min-width: 560px)";
+    expect(rule(modelSettings, null, ".model-settings-body")["--option-control-span"])
+      .toBe("calc(var(--option-control-width) + var(--option-reset-width) + 12px)");
+    expect(rule(modelSettings, wide, ".model-settings-option > p")["grid-template-columns"])
+      .toBe("minmax(0, 1fr) var(--option-control-span)");
+    expect(rule(modelSettings, wide, ".model-settings-body .schema-option:has(> .schema-option__info):has(> .schema-option__control)")["grid-template-columns"])
+      .toBe("minmax(0, 1fr) var(--option-control-span)");
+  });
 });

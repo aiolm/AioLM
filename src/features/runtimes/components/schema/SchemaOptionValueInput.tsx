@@ -1,8 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { inNumericRange, type OptionSchemaDefinition } from '@/shared/api/runtimeHelp';
+import ResetIcon from '@/shared/components/controls/ResetIcon';
 import { CustomSelect } from '@/shared/components/controls/CustomSelect';
 import { runtimeOptionsCopy } from '@/shared/i18n/copy/runtimeOptionsCopy';
 import { JsonOptionNumberError, parseJsonOption } from '@/shared/runtime/schema/jsonOptionNumbers';
+import { documentedSlider, type KnownSlider } from '@/shared/config/tuning/sliderScale';
 import { unquotePastedPath } from '../../lib/pastedPath';
 import { display, kindOf, supported } from '@/shared/runtime/schema/optionPresentation';
 
@@ -62,6 +64,9 @@ export function needsWideCard(option: OptionSchemaDefinition): boolean {
 interface ValueInputProps {
   /** Set when a visible label element names this input. */
   inputId?: string;
+  /** Pair a bounded number with a slider; row editors stay compact without one. */
+  withSlider?: boolean;
+  slider?: KnownSlider;
   option: OptionSchemaDefinition;
   value: unknown;
   label: string;
@@ -75,7 +80,7 @@ interface ValueInputProps {
   onInvalid: (invalid: boolean) => void;
 }
 
-export function ValueInput({ inputId, option, value, label, disabled, emptyMeans, copy, describedBy, validationDescription, onValue, onInvalid }: ValueInputProps) {
+export function ValueInput({ inputId, withSlider = false, slider: known, option, value, label, disabled, emptyMeans, copy, describedBy, validationDescription, onValue, onInvalid }: ValueInputProps) {
   const generated = useId();
   const id = inputId ?? generated;
   const ariaLabel = inputId ? undefined : label;
@@ -145,8 +150,21 @@ export function ValueInput({ inputId, option, value, label, disabled, emptyMeans
     onValue(parsed.value);
   };
   const hide = sensitive && !revealed;
+  const slider = withSlider && !sensitive && (kind === 'integer' || kind === 'number')
+    ? documentedSlider(kind === 'integer', supported(option.range), known) : null;
+  // An unset option has no position of its own: the thumb rests on the
+  // documented default, and only moving it saves a value.
+  const inherited = draft.trim() === '';
+  const defaultText = slider ? display(supported(option.runtime_default)?.literal) : '';
+  const shownNumber = inherited ? Number(defaultText || NaN) : Number(draft);
   return (
-    <span className="schema-option__value">
+    <span className={`schema-option__value${slider ? ' schema-option__value--slider' : ''}${slider && inherited ? ' is-inherited' : ''}`}>
+      {slider && (
+        <input type="range" className="tuning-slider-field__range" min={slider.min} max={slider.max} step={slider.step} disabled={disabled}
+          value={slider.positionOf(Number.isFinite(shownNumber) ? shownNumber : slider.min)}
+          aria-label={`${copy.slider}: ${label}`} aria-describedby={describedBy} aria-valuetext={inherited ? copy.inherit : draft}
+          onChange={event => commit(slider.valueAt(event.target.value))} />
+      )}
       {kind === 'json' ? (
         hide ? (
           <input id={id} className="app-input" type="password" value={draft} disabled={disabled} aria-label={ariaLabel} aria-describedby={describedByIds} aria-invalid={ariaInvalid} readOnly placeholder={copy.hidden} />
@@ -156,17 +174,23 @@ export function ValueInput({ inputId, option, value, label, disabled, emptyMeans
             onChange={event => commit(event.target.value)} />
         )
       ) : (
-        <input id={id} name={label} className="app-input" value={draft} disabled={disabled} aria-label={ariaLabel}
+        <input id={id} name={label} className={slider ? 'app-input tuning-slider-field__number' : 'app-input'} value={draft} disabled={disabled} aria-label={ariaLabel}
           type={hide ? 'password' : 'text'} inputMode={kind === 'integer' || kind === 'number' ? 'decimal' : 'text'}
-          autoCorrect="off" autoCapitalize="off" spellCheck={false}
+          autoCorrect="off" autoCapitalize="off" spellCheck={false} placeholder={defaultText || undefined}
           aria-describedby={describedByIds} aria-invalid={ariaInvalid}
           onChange={event => commit(event.target.value)} />
+      )}
+      {slider && (
+        <button type="button" className="app-icon-button app-icon-button--sm" disabled={disabled || inherited}
+          aria-label={`${copy.useDefault}: ${label}`} title={copy.useDefault} onClick={() => commit('')}>
+          <ResetIcon />
+        </button>
       )}
       {sensitive && (
         <button type="button" className="app-button app-button--secondary" aria-pressed={revealed} disabled={disabled}
           onClick={() => setRevealed(current => !current)}>{revealed ? copy.hide : copy.show}</button>
       )}
-      {invalid && <span id={errorId} role="alert">{jsonNumberError ? copy.jsonNumberRange : copy.invalid}</span>}
+      {invalid && <span id={errorId} role="alert" className="schema-option__error">{jsonNumberError ? copy.jsonNumberRange : copy.invalid}</span>}
     </span>
   );
 }

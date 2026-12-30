@@ -1,9 +1,10 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as api from '@/shared/api';
 import { useI18n } from '@/shared/i18n/i18n';
 import { providerCopy } from '@/shared/i18n/copy/providerCopy';
 import FeedbackBanner from '@/shared/components/feedback/FeedbackBanner';
 import { automaticProviderTelemetry, providerTelemetryCopy } from '../../lib/providerTelemetry';
+import { optionSections, sharedPresentation } from '../../lib/optionPresentation';
 import { optionRelevance, type ProviderOptionEntry } from '../../lib/optionRelevance';
 import { supported } from '@/shared/runtime/schema/optionPresentation';
 import type { ConfirmedSyntax, EffectiveSchema, OptionSchemaDefinition } from '@/shared/api/runtimeHelp';
@@ -32,6 +33,21 @@ import { useProviderCommandTools } from '../../hooks/useProviderCommandTools';
 
 export { ProviderRuntimeControl } from './ProviderRuntimeControl';
 
+/** A titled panel like the option topics, or plain content inside a host's own panel. */
+function Topic({ titled, title, children }: { titled: boolean; title: string; children: ReactNode }) {
+  return titled ? (
+    <section className="model-settings-section" aria-label={title}>
+      <h4>{title}</h4>
+      {children}
+    </section>
+  ) : (
+    <>
+      {title && <h3>{title}</h3>}
+      {children}
+    </>
+  );
+}
+
 export function ProviderOptions({
   cfg,
   disabled,
@@ -56,9 +72,14 @@ export function ProviderOptions({
   /** A custom host owns primary controls and command import; discovered options remain available. */
   editor?: 'schema' | 'custom';
 }) {
-  const { locale } = useI18n();
+  const { t, locale } = useI18n();
   const copy = providerCopy[locale];
   const provider = api.providerOf(cfg);
+  // The complete editor lists options under the same topics for every engine;
+  // a host that asks for one section already supplies its title.
+  const topical = editor === 'schema' && !section;
+  const sectionOf = useMemo(() => (topical ? optionSections(modelSettingsCopy[locale]) : undefined), [topical, locale]);
+  const presentation = useCallback((option: OptionSchemaDefinition) => sharedPresentation(option, t), [t]);
   const external = api.isExternalProvider(provider);
   const selectedRuntime =
     provider === 'llama.cpp'
@@ -417,8 +438,6 @@ export function ProviderOptions({
       )}
       {loadingSchema && <p role="status">{copy.loading}</p>}
       {runtimeNeeded && <p className="app-section-hint">{copy.choose}</p>}
-      {/* Collapsed tools hide everything else; pasting and copying a command stay in view. */}
-      {collapseTools && advanced && commandTools}
       {issues.map((issue, index) => (
         <div key={`${issue.key}:${index}`} id={`${issueId}-${index}`}>
           <FeedbackBanner tone="error">{issue.message}</FeedbackBanner>
@@ -438,7 +457,9 @@ export function ProviderOptions({
           <RuntimeOptionSchemaForm
             key={defaultsRevision}
             compact
-            showAll={external}
+            showAll={external || topical}
+            sectionOf={sectionOf}
+            presentation={presentation}
             showNoMatch={hasSchemaOptions}
             schema={formEffective.schema}
             values={values}
@@ -502,119 +523,126 @@ export function ProviderOptions({
           )}
         </>
       )}
-      {adapters && (showLora || showBinding) && <h3>{copy.adapters}</h3>}
-      {adapters && showLora && (
-        <OptionField
-          option={{ key: 'lora_adapters', target: 'launch', group: 'adapters', kind: { type: 'json' } }}
-          value={values.lora_adapters}
-          disabled={disabled}
-          onChange={(value) => update('lora_adapters', value)}
-          onInvalid={onInvalid}
-        />
-      )}
-      {adapters && showBinding && (
-        <OptionField
-          option={{
-            key: bindingKey,
-            target: provider === 'vllm' ? 'request' : 'launch',
-            group: 'adapters',
-            kind: { type: 'text' },
-          }}
-          value={values[bindingKey]}
-          disabled={disabled}
-          onChange={(value) => update(bindingKey, value)}
-          onInvalid={onInvalid}
-        />
-      )}
-      {advanced && external && effective && effective.supports_launch_args !== false && (
-        <div>
-          <p id={rawArgumentsHintId} className="app-section-hint">
-            {rawArgumentsCopy[locale].hint}
-          </p>
-          <RuntimeArgumentList
-            label={rawArgumentsCopy[locale].title}
-            descriptionId={rawArgumentsHintId}
-            tokens={
-              Array.isArray(values.extra_args)
-                ? values.extra_args.filter((value): value is string => typeof value === 'string')
-                : []
-            }
-            disabled={disabled}
-            onChange={(tokens) => update('extra_args', tokens.length ? tokens : undefined)}
-          />
-        </div>
-      )}
-      {advanced && (
-        <OptionTools collapsed={collapseTools} label={modelSettingsCopy[locale].optionTools}>
-          {managedOptions.length > 0 && (
-            <section aria-label={modelSettingsCopy[locale].managedArguments}>
-              <h4>{modelSettingsCopy[locale].managedArguments}</h4>
-              <dl className="model-settings-managed-arguments">
-                {managedOptions.map((option) => (
-                  <div key={option.key}>
-                    <dt><code>{optionLabel(option)}</code></dt>
-                    <dd>{managedNote(option, runtimeOptionsCopy[locale])}</dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          )}
-          {provider !== 'llama.cpp' && !api.isExternalProvider(provider) && (
+      {adapters && (showLora || showBinding) && (
+        <Topic titled={topical} title={copy.adapters}>
+          {showLora && (
             <OptionField
-              option={{ key: 'extra_args', target: 'launch', group: 'advanced', kind: { type: 'json' } }}
-              value={values.extra_args}
+              option={{ key: 'lora_adapters', target: 'launch', group: 'adapters', kind: { type: 'json' } }}
+              value={values.lora_adapters}
               disabled={disabled}
-              onChange={(value) => update('extra_args', value)}
+              onChange={(value) => update('lora_adapters', value)}
               onInvalid={onInvalid}
             />
           )}
-          {!collapseTools && commandTools}
-          {effective && (
-            <OccurrenceOrder
-              values={values}
+          {showBinding && (
+            <OptionField
+              option={{
+                key: bindingKey,
+                target: provider === 'vllm' ? 'request' : 'launch',
+                group: 'adapters',
+                kind: { type: 'text' },
+              }}
+              value={values[bindingKey]}
               disabled={disabled}
-              onChange={(next) => onChange({ provider_options: { ...cfg.provider_options, [provider]: next } })}
+              onChange={(value) => update(bindingKey, value)}
+              onInvalid={onInvalid}
             />
           )}
-          {effective && (
-            <ConfirmedSyntaxReview
-              effective={effective}
-              disabled={disabled || syntaxBusy}
-              onSave={(options) => {
-                const fingerprint = effective.accepted_fingerprint;
-                if (fingerprint) saveSyntax(() => api.runtimeHelpConfirmSyntax(cfg, fingerprint, options));
-              }}
-              onDiscard={() => saveSyntax(() => api.runtimeHelpClearConfirmedSyntax(cfg))}
-            />
+        </Topic>
+      )}
+      {advanced && (
+        <Topic titled={collapseTools} title={collapseTools ? modelSettingsCopy[locale].advanced : ''}>
+          {/* Collapsed tools hide everything else; pasting and copying a command stay in view. */}
+          {collapseTools && commandTools}
+          {external && effective && effective.supports_launch_args !== false && (
+            <div>
+              <p id={rawArgumentsHintId} className="app-section-hint">
+                {rawArgumentsCopy[locale].hint}
+              </p>
+              <RuntimeArgumentList
+                label={rawArgumentsCopy[locale].title}
+                descriptionId={rawArgumentsHintId}
+                tokens={
+                  Array.isArray(values.extra_args)
+                    ? values.extra_args.filter((value): value is string => typeof value === 'string')
+                    : []
+                }
+                disabled={disabled}
+                onChange={(tokens) => update('extra_args', tokens.length ? tokens : undefined)}
+              />
+            </div>
           )}
-          {effective && (
-            <PositionalLayout
-              effective={effective}
-              disabled={disabled || syntaxBusy}
-              onSave={(options) => {
-                const fingerprint = effective.accepted_fingerprint;
-                if (fingerprint) saveSyntax(() => api.runtimeHelpConfirmSyntax(cfg, fingerprint, options));
-              }}
-              onDraftSecrets={reportDraftSecrets}
-            />
-          )}
-          {effective && (
-            <RuntimeFactDifferences conflicts={effective.conflicts} metadata={effective.metadata} schema={effective.schema} />
-          )}
-          {effective && (
-            <RuntimeHelpReview
-              key={`${provider}:${selectedRuntime}`}
-              cfg={cfg}
-              effective={effective}
-              disabled={disabled}
-              draftPrefixSecrets={draftSecretIndices}
-              onAccepted={() => {
-                setEffectiveRevision((current) => current + 1);
-                checkedSchema.retry();
-              }}
-            />
-          )}
-        </OptionTools>
+          <OptionTools collapsed={collapseTools} label={modelSettingsCopy[locale].optionTools}>
+            {managedOptions.length > 0 && (
+              <section aria-label={modelSettingsCopy[locale].managedArguments}>
+                <h4>{modelSettingsCopy[locale].managedArguments}</h4>
+                <dl className="model-settings-managed-arguments">
+                  {managedOptions.map((option) => (
+                    <div key={option.key}>
+                      <dt><code>{optionLabel(option)}</code></dt>
+                      <dd>{managedNote(option, runtimeOptionsCopy[locale])}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            )}
+            {provider !== 'llama.cpp' && !api.isExternalProvider(provider) && (
+              <OptionField
+                option={{ key: 'extra_args', target: 'launch', group: 'advanced', kind: { type: 'json' } }}
+                value={values.extra_args}
+                disabled={disabled}
+                onChange={(value) => update('extra_args', value)}
+                onInvalid={onInvalid}
+              />
+            )}
+            {!collapseTools && commandTools}
+            {effective && (
+              <OccurrenceOrder
+                values={values}
+                disabled={disabled}
+                onChange={(next) => onChange({ provider_options: { ...cfg.provider_options, [provider]: next } })}
+              />
+            )}
+            {effective && (
+              <ConfirmedSyntaxReview
+                effective={effective}
+                disabled={disabled || syntaxBusy}
+                onSave={(options) => {
+                  const fingerprint = effective.accepted_fingerprint;
+                  if (fingerprint) saveSyntax(() => api.runtimeHelpConfirmSyntax(cfg, fingerprint, options));
+                }}
+                onDiscard={() => saveSyntax(() => api.runtimeHelpClearConfirmedSyntax(cfg))}
+              />
+            )}
+            {effective && (
+              <PositionalLayout
+                effective={effective}
+                disabled={disabled || syntaxBusy}
+                onSave={(options) => {
+                  const fingerprint = effective.accepted_fingerprint;
+                  if (fingerprint) saveSyntax(() => api.runtimeHelpConfirmSyntax(cfg, fingerprint, options));
+                }}
+                onDraftSecrets={reportDraftSecrets}
+              />
+            )}
+            {effective && (
+              <RuntimeFactDifferences conflicts={effective.conflicts} metadata={effective.metadata} schema={effective.schema} />
+            )}
+            {effective && (
+              <RuntimeHelpReview
+                key={`${provider}:${selectedRuntime}`}
+                cfg={cfg}
+                effective={effective}
+                disabled={disabled}
+                draftPrefixSecrets={draftSecretIndices}
+                onAccepted={() => {
+                  setEffectiveRevision((current) => current + 1);
+                  checkedSchema.retry();
+                }}
+              />
+            )}
+          </OptionTools>
+        </Topic>
       )}
       {!validating && !loadingSchema && !error && !schemaError && !runtimeNeeded && !advanced && !hasSchemaOptions && !(adapters && (showLora || showBinding)) && (
         <p className="app-section-hint">{copy.noOptions}</p>

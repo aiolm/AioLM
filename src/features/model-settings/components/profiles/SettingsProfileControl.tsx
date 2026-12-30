@@ -240,8 +240,10 @@ export default function SettingsProfileControl({ items, state, activeId, basedOn
 
   if (!active) return null;
 
+  const resetHint = benchmark ? copy.benchmarkResetHint : copy.resetHint;
+
   const draftActions = <>
-    {(full || lockSelection) && <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="reset" disabled={mutationLocked || resetDisabled} aria-describedby={`${labelId}-reset-hint`} onClick={() => { const changed = onReset(); if (changed === undefined) return; setResetFeedback({ changed, sequence: ++resetSequence.current }); setPreviewId(null); setError(''); }}>{copy.resetAll}</button>}
+    {(full || lockSelection) && <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="reset" disabled={mutationLocked || resetDisabled} title={resetHint} aria-describedby={`${labelId}-reset-hint`} onClick={() => { const changed = onReset(); if (changed === undefined) return; setResetFeedback({ changed, sequence: ++resetSequence.current }); setPreviewId(null); setError(''); }}>{copy.resetAll}</button>}
     {saveAction}
     <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="add" disabled={mutationLocked || blocked} onClick={event => openAction({ kind: 'create', name: '', scope: 'global', model: modelPath }, event.currentTarget)}>{copy.saveAs}</button>
   </>;
@@ -272,7 +274,8 @@ export default function SettingsProfileControl({ items, state, activeId, basedOn
   // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
   return <section className={`settings-profile-control${full ? ' settings-profile-control--full' : ''}`} aria-label={copy.profiles} onKeyDown={handleEscape} aria-busy={pending}>
     {showBanner && !selectionOnly && (bannerTarget ? createPortal(banner, bannerTarget) : banner)}
-    {(full || lockSelection) && <p id={`${labelId}-reset-hint`} className="app-section-hint">{benchmark ? copy.benchmarkResetHint : copy.resetHint}</p>}
+    {/* The compact banner sits apart from this text, where it reads as a note on the options below. */}
+    {(full || lockSelection) && <p id={`${labelId}-reset-hint`} className={full ? 'app-section-hint' : 'sr-only'}>{resetHint}</p>}
 
     {action && action.kind !== 'delete' && <div className="settings-profile-action app-card app-card--tight" role="group" aria-label={action.kind === 'create' ? copy.saveAs : copy.rename}>
       <>

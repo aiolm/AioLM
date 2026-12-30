@@ -868,7 +868,7 @@ export default {
     "tuningFieldCtxSizeTooltipTitle": "Context size",
     "tuningFieldCtxSizeTooltipDesc": "Maximum prompt and response tokens. 0 uses the model context size; this app accepts explicit sizes of at least 512 tokens. Reload to apply.",
     "tuningFieldNCpuMoeLabel": "CPU MoE (n-cpu-moe)",
-    "tuningFieldNCpuMoeHint": "MoE weights of the first 0–64 layers kept on CPU.",
+    "tuningFieldNCpuMoeHint": "MoE weights of the first N layers kept on CPU.",
     "tuningFieldNCpuMoeTooltipTitle": "CPU MoE",
     "tuningFieldNCpuMoeTooltipDesc": "Keep the MoE weights of the first N layers on the CPU, not N individual experts.",
     "tuningFieldThreadsLabel": "Threads",

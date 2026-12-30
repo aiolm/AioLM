@@ -80,7 +80,16 @@ export function ProviderRuntimeControl({
   // Engines AioLM installs itself (MLX, vLLM) install right here.
   const installable =
     description?.availability.supported === true && !!description.managed_version && !api.isExternalProvider(provider);
-  const engines = [...new Set([...api.PROVIDERS, ...descriptions.map((item) => item.id), provider])];
+  // Engines this device cannot run stay reachable but folded, except the one
+  // already selected: hiding it would leave the choice looking empty.
+  const engines = api.orderedProviderIds(descriptions, [provider]);
+  const unavailable = new Set(
+    engines.filter(
+      (engine) =>
+        engine !== provider &&
+        descriptions.find((item) => item.id === engine)?.availability.supported === false,
+    ),
+  );
   const selectRuntime = useCallback(
     (item?: api.RuntimeInstance) =>
       onChange(
@@ -106,30 +115,38 @@ export function ProviderRuntimeControl({
 
   useEffect(() => onReady(ready), [ready, onReady]);
 
+  const engineChoice = (engine: api.ProviderId) => {
+    const metadata = descriptions.find((item) => item.id === engine);
+    const label = api.providerDisplayName(engine, metadata);
+    return (
+      <label key={engine} className={`runtime-choice${engine === provider ? ' is-selected' : ''}`}>
+        <input
+          type="radio"
+          name={`${groupId}-engine`}
+          checked={engine === provider}
+          onChange={() => onProvider(engine)}
+        />
+        <span>
+          <strong>{label}</strong>
+          {metadata?.availability.detail && <small>{normalizeDisplayText(metadata.availability.detail)}</small>}
+        </span>
+      </label>
+    );
+  };
+
   return (
     <div className="model-settings-fields runtime-selection-cards">
       <fieldset disabled={disabled} className="runtime-choice-group">
         <legend>{copy.engine}</legend>
-        {engines.map((engine) => {
-          const metadata = descriptions.find((item) => item.id === engine);
-          const label = api.providerDisplayName(engine, metadata);
-          return (
-            <label key={engine} className={`runtime-choice${engine === provider ? ' is-selected' : ''}`}>
-              <input
-                type="radio"
-                name={`${groupId}-engine`}
-                checked={engine === provider}
-                onChange={() => onProvider(engine)}
-              />
-              <span>
-                <strong>{label}</strong>
-                {metadata?.availability.detail && (
-                  <small>{normalizeDisplayText(metadata.availability.detail)}</small>
-                )}
-              </span>
-            </label>
-          );
-        })}
+        {engines.filter((engine) => !unavailable.has(engine)).map(engineChoice)}
+        {unavailable.size > 0 && (
+          <details className="runtime-choice-unavailable">
+            <summary>
+              {copy.unavailableEngines} ({unavailable.size})
+            </summary>
+            <div className="runtime-choice-group">{engines.filter((engine) => unavailable.has(engine)).map(engineChoice)}</div>
+          </details>
+        )}
       </fieldset>
       <fieldset disabled={disabled || description?.availability.supported === false} className="runtime-choice-group">
         <legend>{copy.runtime}</legend>

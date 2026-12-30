@@ -277,7 +277,7 @@ describe("buildCommandPaletteItems", () => {
       { id: "renamed", name: "Large-Coder-Q8_0.gguf", models: shared, gpu, enabled: true, execution },
       { id: "auto", name: "Mini-Chat-Q4_K_M.gguf", models: shared, gpu, enabled: true, execution },
     ] };
-    const engines = [{ id: "custom.connected", engine: "Synthetic server" }] as unknown as BuildCommandPaletteItemsOptions["data"]["engines"];
+    const engines = [{ id: "custom.connected", engine: "Synthetic server", availability: { supported: true, detail: "" } }] as unknown as BuildCommandPaletteItemsOptions["data"]["engines"];
     const items = buildCommandPaletteItems({ ...opts, cfg, data: { ...opts.data, engines } });
     const loads = items.filter((item) => item.id.startsWith("session-load:")).map((item) => [item.label, item.subtitle]);
     expect(loads).toEqual([

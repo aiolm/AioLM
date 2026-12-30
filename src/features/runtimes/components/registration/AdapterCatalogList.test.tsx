@@ -20,20 +20,30 @@ function renderList(onOpen = vi.fn()) {
   return onOpen;
 }
 
-it('lists built-in and registered adapters in one name-ordered inventory with install, registration and support states', () => {
+it('lists every engine in one name-ordered inventory and folds only those this device cannot run', () => {
   renderList();
   const rows = within(screen.getByRole('region', { name: 'Inference engines' })).getAllByRole('listitem').filter(item => item.classList.contains('adapter-row'));
   expect(rows.map(row => within(row).getAllByRole('button')[0])).toEqual([
-    screen.getByRole('button', { name: 'llama.cpp' }), screen.getByRole('button', { name: 'MLX' }),
-    screen.getByRole('button', { name: 'Synthetic' }), screen.getByRole('button', { name: 'vLLM' }),
+    screen.getByRole('button', { name: 'llama.cpp' }), screen.getByRole('button', { name: 'Synthetic' }),
+    screen.getByRole('button', { name: 'vLLM' }), screen.getByRole('button', { name: 'MLX' }),
   ]);
-  expect(screen.getByRole('button', { name: 'llama.cpp' })).toHaveAccessibleDescription(/llama-server Built-in 1 runtime\(s\) installed/);
-  expect(screen.getByRole('button', { name: 'Synthetic' })).toHaveAccessibleDescription(/Custom 1 runtime\(s\) registered Runtime needs attention/);
+  expect(screen.getByRole('button', { name: 'MLX' })).not.toBeVisible();
+  fireEvent.click(screen.getByText('Unavailable on this device (1)'));
+  expect(screen.getByRole('button', { name: 'MLX' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'llama.cpp' })).toHaveAccessibleDescription(/llama-server Installs in AioLM 1 runtime\(s\) installed/);
+  expect(screen.getByRole('button', { name: 'Synthetic' })).toHaveAccessibleDescription(/Connected 1 runtime\(s\) registered Runtime needs attention/);
   expect(screen.getByRole('button', { name: 'MLX' })).toHaveAccessibleDescription(/Unavailable on this device/);
   expect(screen.getByRole('button', { name: 'vLLM' })).toHaveAccessibleDescription(/No runtime installed/);
   // Registration says nothing about whether a model is Ready.
   expect(screen.queryByText(/^Ready$/)).not.toBeInTheDocument();
   expect(screen.getByText(/choose a model in an execution profile/)).toBeVisible();
+});
+
+it('shows an unavailable engine directly when a search finds it', () => {
+  renderList();
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Search engines' }), { target: { value: 'mlx' } });
+  expect(screen.getByRole('button', { name: 'MLX' })).toBeVisible();
+  expect(screen.queryByText(/^Unavailable on this device \(/)).not.toBeInTheDocument();
 });
 
 it('filters an engine unknown to the app, expands its details with the keyboard and opens it explicitly', () => {

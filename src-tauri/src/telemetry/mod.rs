@@ -516,35 +516,14 @@ fn reconcile_session_queue(
     }
 }
 
-fn provider_name(state: &ServerState) -> Option<String> {
-    state
-        .engine
-        .as_ref()
-        .map(|engine| engine.provider.as_str().to_owned())
-        .or_else(|| {
-            state
-                .execution
-                .as_ref()
-                .map(|cfg| cfg.active_provider.trim().to_owned())
-                .filter(|value| !value.is_empty())
-        })
-}
-
-/// Collect loopback engine targets eligible for non-blocking `/slots` or `/metrics` polling.
-pub(crate) fn collect_probe_targets(
-    sources: &SnapshotSources,
-) -> Vec<EngineProbeTarget> {
+/// Collect loopback engine targets for non-blocking `/slots` and `/metrics`
+/// polling. Every ready engine qualifies; what it answers decides what is shown.
+pub(crate) fn collect_probe_targets(sources: &SnapshotSources) -> Vec<EngineProbeTarget> {
     let mut targets = Vec::new();
     let push_if_eligible = |targets: &mut Vec<EngineProbeTarget>,
                             id: &str,
                             state: &ServerState| {
         if state.lifecycle != Lifecycle::Ready || state.url.is_empty() {
-            return;
-        }
-        let Some(provider) = provider_name(state) else {
-            return;
-        };
-        if !matches!(provider.as_str(), "llama.cpp" | "vllm") {
             return;
         }
         let base_url = strip_v1_suffix(&state.url);
@@ -553,7 +532,6 @@ pub(crate) fn collect_probe_targets(
         }
         targets.push(EngineProbeTarget {
             session_id: id.to_owned(),
-            provider,
             base_url,
             api_key: state.api_key.clone(),
             active_requests: state.active_requests,

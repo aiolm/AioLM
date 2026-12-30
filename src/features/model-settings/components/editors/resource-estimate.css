@@ -11,7 +11,7 @@
 .resource-estimate-status { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 24px; margin-top: 4px; color: var(--ui-muted); }
 .resource-estimate-warning { margin: 0; font-size: var(--ui-text-caption); font-weight: 500; overflow-wrap: anywhere; }
 .resource-estimate-details { width: 100%; min-width: 0; }
-.resource-estimate-details summary { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; width: fit-content; padding-block: 2px; color: var(--ui-ink); cursor: pointer; }
+.resource-estimate-details summary { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; width: fit-content; padding-block: 2px; color: var(--ui-ink); cursor: pointer; }
 .resource-estimate-accuracy { color: var(--ui-muted); font-size: var(--ui-text-caption); }
 .resource-estimate-details dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; margin: 8px 0; }
 .resource-estimate-details dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; }

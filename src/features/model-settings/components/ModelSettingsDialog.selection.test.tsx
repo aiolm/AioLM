@@ -284,7 +284,7 @@ describe('model settings editor', { timeout: 45000 }, () => {
     await act(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
     expect(picker).toHaveFocus();
   });
-  it('shows external schema options together without assuming performance or reasoning categories', async () => {
+  it('places options by the group the engine declares, keeping the name of a group it does not know', async () => {
     const provider = 'custom.unfamiliar';
     const options = [
       schemaOption({ key: 'fresh-cache', flag: '--fresh-cache', target: 'launch', group: 'memory', kind: { type: 'integer' } }),
@@ -299,6 +299,30 @@ describe('model settings editor', { timeout: 45000 }, () => {
     expect(screen.getByRole('textbox', { name: 'Default system prompt' })).toBeVisible();
     expect(screen.getByText(/AioLM conversation instructions/)).toBeVisible();
     for (const flag of ['--fresh-cache', '--fresh-policy', '--fresh-budget']) expect(await screen.findByLabelText(new RegExp(`^${flag}`))).toBeVisible();
+    expect(within(screen.getByRole('region', { name: 'Performance & memory' })).getByLabelText(/^--fresh-cache/)).toBeVisible();
+    expect(within(screen.getByRole('region', { name: 'Reasoning' })).getByLabelText(/^--fresh-budget/)).toBeVisible();
+    expect(within(screen.getByRole('region', { name: 'engine-specific' })).getByLabelText(/^--fresh-policy/)).toBeVisible();
+  });
+  it.each(['vllm', 'custom.unfamiliar'] as const)('gives %s the same first panel, topics, names and sliders', async provider => {
+    vi.mocked(api.providerOptionSchema).mockResolvedValueOnce(effectiveSchema([], [
+      schemaOption({ key: 'temperature', target: 'request', group: 'sampling', kind: { type: 'number', min: 0, max: Number.MAX_VALUE } }),
+      schemaOption({ key: 'max_model_len', flag: '--max-model-len', target: 'launch', group: 'context', kind: { type: 'integer', min: 1, max: 2_147_483_647 } }),
+    ]));
+    vi.spyOn(api, 'providerOptionIssues').mockResolvedValue([]);
+    mount({ initialConfig: { ...cfg, active_provider: provider, active_runtime: 'specific-build', provider_options: {} }, initialSection: 'tuning' });
+    const generation = await screen.findByRole('region', { name: 'Generation' });
+    expect(within(generation).getByRole('textbox', { name: 'temperature Temperature' })).toHaveValue('');
+    const slider = within(generation).getByRole('slider', { name: 'Slider: temperature' });
+    expect(slider).toHaveAttribute('max', '2');
+    expect(slider).toHaveAttribute('aria-valuetext', 'Runtime default');
+    fireEvent.change(slider, { target: { value: '0.7' } });
+    expect(within(generation).getByRole('textbox', { name: 'temperature Temperature' })).toHaveValue('0.7');
+    fireEvent.click(within(generation).getByRole('button', { name: 'Use runtime default: temperature' }));
+    expect(within(generation).getByRole('textbox', { name: 'temperature Temperature' })).toHaveValue('');
+    expect(within(screen.getByRole('region', { name: 'Performance & memory' })).getByRole('textbox', { name: '--max-model-len Context size' })).toBeVisible();
+    const headings = Array.from(document.querySelectorAll('.model-settings-options-stack h4'), heading => heading.textContent);
+    expect(headings.slice(0, 3)).toEqual(['Conversation instructions', 'Performance & memory', 'Generation']);
+    expect(headings).toContain('Advanced');
   });
   it('opens external runtime setup at selection and keeps runtime management beside the selectors', async () => {
     mount({ initialConfig: { ...cfg, active_provider: 'custom.unfamiliar', active_runtime: 'specific-build' }, initialSection: 'setup', onManageRuntimes: vi.fn() });
@@ -474,7 +498,6 @@ describe('model settings editor', { timeout: 45000 }, () => {
     fireEvent.change(numeric('ctx_size'), { target: { value: '8192' } });
     fireEvent.click(fieldReset);
     expect(numeric('ctx_size')).toHaveValue(4096);
-    fireEvent.click(screen.getByText('Advanced · Command paste & runtime flags'));
     expect(screen.queryByRole('button', { name: 'Import command' })).not.toBeInTheDocument();
     const paste = document.querySelector<HTMLTextAreaElement>('#model-settings-paste')!;
     expect(paste).toBeVisible();

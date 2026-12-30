@@ -2,6 +2,10 @@ import { memo } from 'react';
 import type { ConfirmedSyntax, OptionSchema, OptionSchemaDefinition } from '@/shared/api/runtimeHelp';
 import { RuntimeOptionSchemaFormView } from './RuntimeOptionSchemaFormView';
 import { useRuntimeOptionSchemaForm } from '../../hooks/useRuntimeOptionSchemaForm';
+import type { KnownSlider } from '@/shared/config/tuning/sliderScale';
+
+/** The topic a declared option group is listed under. */
+export type OptionSectionOf = (group: string) => { id: string; title: string; order: number };
 
 export interface RuntimeOptionSchemaFormProps {
   schema: OptionSchema;
@@ -21,6 +25,10 @@ export interface RuntimeOptionSchemaFormProps {
   readOnlyForOption?: (option: OptionSchemaDefinition) => boolean;
   inheritLabel?: (option: OptionSchemaDefinition) => string | undefined;
   hint?: (option: OptionSchemaDefinition) => string | undefined;
+  /** Lists options under titled topics instead of one flat list. */
+  sectionOf?: OptionSectionOf;
+  /** A plain-language name and slider the host knows for an option. */
+  presentation?: (option: OptionSchemaDefinition) => { meaning?: string; slider?: KnownSlider } | undefined;
   onInvalid?: (key: string, invalid: boolean) => void;
   /** Message IDs from a host that validates the complete configuration. */
   validationDescriptions?: ReadonlyMap<string, string>;

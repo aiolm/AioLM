@@ -419,11 +419,11 @@ describe('context size bounds', () => {
     expect(screen.getByRole('textbox', { name: 'Default system prompt' })).toBeVisible();
     expect(screen.getByRole('combobox', { name: /^--mmproj\b/ })).toBeVisible();
 
-    const advancedDetails = document.querySelector<HTMLDetailsElement>('details.model-settings-advanced-disclosure')!;
+    const advancedDetails = screen.getByText(modelSettingsCopy.en.advancedSummary).closest('details')!;
     expect(advancedDetails.open).toBe(false);
     expect(screen.getByText(modelSettingsCopy.en.advancedSummary)).toBeVisible();
 
-    const search = screen.getByRole('searchbox', { name: modelSettingsCopy.en.optionFilter });
+    const search = screen.getByRole('searchbox', { name: 'Search options' });
     fireEvent.change(search, { target: { value: '--min-p' } });
     expect(numeric('min_p')).toBeVisible();
     expect(numeric('ctx_size')).not.toBeVisible();
@@ -438,8 +438,23 @@ describe('context size bounds', () => {
     expect(numeric('temperature')).toBeVisible();
     expect(numeric('min_p')).toHaveValue(0.15);
 
+    const chooseGroup = (name: string) => {
+      fireEvent.click(screen.getByRole('combobox', { name: 'Group' }));
+      fireEvent.click(screen.getByRole('option', { name }));
+    };
+    chooseGroup('Generation');
+    expect(numeric('temperature')).toBeVisible();
+    expect(numeric('ctx_size')).not.toBeVisible();
+    expect(screen.getByRole('textbox', { name: 'Apply a llama-server command', hidden: true })).toBeVisible();
+    fireEvent.change(search, { target: { value: '--ctx-size' } });
+    expect(numeric('temperature')).not.toBeVisible();
+    expect(screen.getByText(modelSettingsCopy.en.optionFilterEmpty)).toBeVisible();
+    chooseGroup('All groups');
+    expect(numeric('ctx_size')).toBeVisible();
+    expect(numeric('min_p')).toHaveValue(0.15);
+
     cleanup();
     mount({ initialSection: 'advanced' });
-    expect(document.querySelector<HTMLDetailsElement>('details.model-settings-advanced-disclosure')!.open).toBe(true);
+    expect(screen.getByText(modelSettingsCopy.en.advancedSummary).closest('details')!.open).toBe(true);
   });
 });

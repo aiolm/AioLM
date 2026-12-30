@@ -953,7 +953,10 @@ describe('neutral inference engine inventory', () => {
     const saved = { ...store, cfg: { active_provider: 'llama.cpp', active_backend: 'cuda', active_build: 'b10638' }, updateConfig } as unknown as AppStore;
     render(panel({ store: saved }));
     expect(await screen.findByRole('button', { name: 'llama.cpp' })).toBeVisible();
-    for (const name of ['MLX', 'vLLM']) expect(screen.getByRole('button', { name })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'vLLM' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'MLX' })).not.toBeVisible();
+    fireEvent.click(screen.getByText('Unavailable on this device (1)'));
+    expect(screen.getByRole('button', { name: 'MLX' })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Add an inference engine' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Add inference engine' })).toBeVisible();
     expect(screen.getByText(/Start by finding a running engine or choosing an installation folder/)).toBeVisible();
@@ -1101,7 +1104,7 @@ describe('neutral inference engine inventory', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'llama.cpp' })).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'Synthetic' }));
     expect(screen.getByRole('heading', { name: 'Synthetic' })).toHaveFocus();
-    expect(screen.getByText(/Registered engine · openai-v1/)).toBeVisible();
+    expect(screen.getByText(/Connected engine · openai-v1/)).toBeVisible();
     const runtimes = await screen.findByRole('group', { name: 'custom.synthetic · Runtime' });
     expect(within(runtimes).getByText('Runtime found')).toBeVisible();
     expect(within(runtimes).queryByText('Ready')).not.toBeInTheDocument();
@@ -1117,7 +1120,7 @@ describe('neutral inference engine inventory', () => {
     mocked.providerRuntimes.mockResolvedValue([]);
     act(() => notifyRuntimeInventoryChanged());
     expect(await screen.findByText(/This engine is no longer listed/)).toBeVisible();
-    expect(screen.queryByText(/^(?:Built-in adapter|Registered engine · openai-v1)$/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^(?:Engine installed in AioLM|Connected engine) · /)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'All inference engines' }));
     expect(screen.getByRole('searchbox', { name: "Search engines" })).toHaveValue('synth');
   });

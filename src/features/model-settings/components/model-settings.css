@@ -304,6 +304,8 @@
 .model-settings-body {
   --option-control-width: min(22rem, 42cqi);
   --option-reset-width: 28px;
+  /* Control and reset tracks plus the gap between them, for rows without a reset. */
+  --option-control-span: calc(var(--option-control-width) + var(--option-reset-width) + 12px);
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -313,6 +315,13 @@
   overscroll-behavior: contain;
   scroll-padding-block: 1em;
   container: model-editor / inline-size;
+}
+
+/* Kerning in the interface font and ligatures in the code font both join "--"
+   into one long dash, which misprints flags. */
+.model-settings-body {
+  font-kerning: none;
+  font-variant-ligatures: none;
 }
 
 .model-settings-body [hidden] {
@@ -328,7 +337,7 @@
 }
 
 .model-settings-body > h3 + .app-section-hint {
-  margin: 4px 0 16px;
+  margin: 2px 0 12px;
 }
 
 .model-settings-body .settings-profile-editor {
@@ -384,6 +393,13 @@
   color: var(--ui-ink);
   font-size: var(--ui-text-group);
   font-weight: 650;
+}
+
+.runtime-choice-unavailable > summary {
+  padding: 8px 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-support);
+  cursor: pointer;
 }
 
 .runtime-choice-group .runtime-choice {
@@ -677,6 +693,7 @@
 .model-settings-gpus {
   display: grid;
   gap: 6px;
+  margin-top: 8px;
 }
 
 .model-settings-gpus:empty {
@@ -733,9 +750,9 @@
 /* Adapters */
 .model-settings-lora {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 96px auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
   align-items: center;
-  gap: 12px;
+  gap: 12px 16px;
 }
 
 .model-settings-lora-info {
@@ -750,6 +767,16 @@
   gap: 6px;
   font-size: var(--ui-text-support);
   overflow-wrap: anywhere;
+}
+
+.model-settings-lora > label {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.model-settings-lora > label > .app-input {
+  width: 96px;
 }
 
 .model-settings-lora-toggle,
@@ -778,9 +805,9 @@
 .model-settings-option {
   display: grid;
   align-content: start;
-  gap: 6px;
+  gap: 2px;
   min-width: 0;
-  padding: 8px 0;
+  padding: 10px 0;
   border-bottom: 1px solid color-mix(in oklab, var(--ui-border) 65%, transparent);
 }
 
@@ -809,18 +836,17 @@
 }
 
 .model-settings-option > .app-section-hint {
-  margin: 6px 0 0;
+  margin: 0;
+}
+
+.model-settings-option > p {
+  display: grid;
+  gap: 2px 16px;
 }
 
 .model-settings-option label > .app-input,
 .model-settings-option label > .app-custom-select-container {
   max-inline-size: 32rem;
-}
-
-.model-settings-option-format,
-.model-settings-option-default {
-  display: block;
-  margin-top: 4px;
 }
 
 .model-settings-option-choices {
@@ -845,9 +871,11 @@
 .model-settings-paste {
   display: grid;
   gap: 6px;
-  margin-bottom: 4px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--ui-border);
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-panel);
+  background: var(--ui-panel);
 }
 
 .model-settings-paste > label {
@@ -1021,20 +1049,48 @@
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: 6px 16px;
-  padding: 8px 0;
+  padding: 10px 0;
   border: 0;
   border-bottom: 1px solid color-mix(in oklab, var(--ui-border) 65%, transparent);
   border-radius: 0;
 }
 
-.model-settings-body .schema-option:last-child {
+/* Schema forms wrap each option, so the last row is found through its wrapper. */
+.model-settings-body .schema-option-grid > .schema-option:last-child,
+.model-settings-body .schema-option-grid > :last-child > .schema-option {
   border-bottom: 0;
+}
+
+/* Every option list shares the title, explanation and default sizes below. */
+.model-settings-body .schema-option__name {
+  font-size: var(--ui-text);
+}
+
+.model-settings-body .schema-option__info {
+  gap: 2px;
+}
+
+.model-settings-body .schema-option :is(.app-section-hint, small) {
+  margin: 0;
+  font-size: var(--ui-text-support);
+  line-height: 1.45;
+}
+
+.model-settings-body .schema-option__facts-list {
+  margin: 0;
 }
 
 .model-settings-body .schema-option__control > :is(.app-input, .app-textarea, .app-custom-select-container, .schema-option__single, .schema-option__value) {
   inline-size: 100%;
   max-inline-size: none;
   min-inline-size: 0;
+}
+
+/* A lone list or text field ends where the number fields end, leaving the
+   reset column free as the fields of llama.cpp do. */
+.model-settings-options-stack .schema-option__control > .app-custom-select-container,
+.model-settings-options-stack .schema-option__single > :is(.app-custom-select-container, .schema-option__value:not(.schema-option__value--slider, :has(textarea))) {
+  inline-size: calc(100% - var(--option-reset-width, 28px) - 12px);
 }
 
 .model-settings-body .schema-option > .app-button {
@@ -1056,30 +1112,54 @@
   min-width: 0;
 }
 
-.model-settings-options-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.model-settings-options-search > .app-input {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
+/* One panel per topic, titled by a tinted bar so topics stand apart from the
+   options inside them. */
 .model-settings-section {
+  --section-inset: 16px;
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
-  padding-top: 14px;
-  border-top: 1px solid var(--ui-border);
+  padding: 0 var(--section-inset) 8px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-panel);
 }
 
-.model-settings-options-stack > .model-settings-section:first-of-type {
-  padding-top: 0;
-  border-top: 0;
+.model-settings-fields:has(> .model-settings-section) {
+  gap: 16px;
+}
+
+.model-settings-section > h4,
+.model-settings-section > .model-settings-fields > h3:first-child,
+.model-settings-section > .model-settings-section-heading {
+  min-height: 40px;
+  margin-inline: calc(-1 * var(--section-inset));
+  padding: 4px var(--section-inset);
+  border-bottom: 1px solid var(--ui-border);
+  border-radius: calc(var(--ui-radius-panel) - 1px) calc(var(--ui-radius-panel) - 1px) 0 0;
+  background: var(--ui-surface-muted);
+}
+
+.model-settings-section > h4,
+.model-settings-section > .model-settings-fields > h3:first-child {
+  display: flex;
+  align-items: center;
+}
+
+.model-settings-section > h4,
+.model-settings-section > .model-settings-fields > h3:first-child,
+.model-settings-section > .model-settings-section-heading > h4 {
+  margin-block: 0;
+  color: var(--ui-ink);
+  font-size: var(--ui-text);
+  font-weight: 650;
+}
+
+.model-settings-section .tuning-section > .app-section-hint,
+.model-settings-section .tuning-section > p:first-child {
+  margin: 0 0 4px;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-support);
 }
 
 .model-settings-subsection-title {
@@ -1090,7 +1170,7 @@
 }
 
 .model-settings-option-list > .tuning-option-row {
-  padding: 8px 0;
+  padding: 10px 0;
   border-bottom: 1px solid color-mix(in oklab, var(--ui-border) 65%, transparent);
 }
 
@@ -1099,14 +1179,42 @@
 }
 
 .model-settings-body .tuning-default-field {
-  padding: 8px 0;
+  gap: 2px;
+  padding: 10px 0;
   border-bottom: 1px solid color-mix(in oklab, var(--ui-border) 65%, transparent);
 }
 
-.model-settings-body .tuning-field-list > .tuning-default-field:last-child {
+.model-settings-body :is(.tuning-field-list, .model-settings-option-list) > .tuning-default-field:last-child {
   border-bottom: 0;
 }
 
+/* The default, its source and any note about it read as one line. */
+.model-settings-body .tuning-option-metadata {
+  flex-flow: row wrap;
+  gap: 0 12px;
+}
+
+.model-settings-body .tuning-option-metadata :is(.option-default-value, .tuning-option-note) {
+  margin: 0;
+  font-size: var(--ui-text-caption);
+  line-height: 1.5;
+}
+
+/* Topics inside a panel: LoRA and speculative decoding. */
+.model-settings-lora-block,
+.model-settings-section .tuning-subgroup {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ui-border);
+}
+
+.model-settings-lora-block > .app-section-hint,
+.model-settings-section .tuning-subgroup > .app-section-hint {
+  margin: 0;
+}
+
+.model-settings-lora-block h5,
 .model-settings-body .tuning-subgroup > .app-section-title,
 .tuning-subgroup-title {
   margin: 0;
@@ -1115,32 +1223,26 @@
   font-weight: 650;
 }
 
-.model-settings-advanced-disclosure {
-  padding-top: 14px;
-  border-top: 1px solid var(--ui-border);
-  min-width: 0;
-}
-
-.model-settings-advanced-disclosure > summary,
 .model-settings-body .tuning-disclosure > summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 4px 0;
   color: var(--ui-ink);
-  font-size: var(--ui-text-support);
-  font-weight: 600;
+  font-size: var(--ui-text);
+  font-weight: 650;
   cursor: pointer;
   list-style: none;
 }
 
-.model-settings-advanced-disclosure > summary::-webkit-details-marker,
+.model-settings-body .tuning-disclosure > summary {
+  padding: 4px 0;
+}
+
 .model-settings-body .tuning-disclosure > summary::-webkit-details-marker {
   display: none;
 }
 
-.model-settings-advanced-disclosure > summary::after,
 .model-settings-body .tuning-disclosure > summary::after {
   float: none;
   margin-inline-start: auto;
@@ -1151,25 +1253,28 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding-top: 10px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .model-settings-advanced-disclosure,
   .model-settings-body .tuning-disclosure {
     interpolate-size: allow-keywords;
   }
 
-  .model-settings-advanced-disclosure::details-content,
   .model-settings-body .tuning-disclosure::details-content {
     block-size: 0;
     overflow: hidden;
     transition: block-size 160ms var(--ui-ease), content-visibility 160ms allow-discrete;
   }
 
-  .model-settings-advanced-disclosure[open]::details-content,
   .model-settings-body .tuning-disclosure[open]::details-content {
     block-size: auto;
+  }
+}
+
+/* Stacked rows need room between the explanation and the control under it. */
+@container model-editor (max-width: 559.98px) {
+  .model-settings-body :is(.tuning-slider-field__controls, .tuning-slider-field__action, .tuning-option-row__control, .tuning-option-row__action) {
+    margin-top: 6px;
   }
 }
 
@@ -1188,7 +1293,6 @@
   .model-settings-body .tuning-slider-field__hint {
     grid-column: 1;
     grid-row: 2;
-    margin-top: -2px;
   }
 
   .model-settings-body .tuning-slider-field__controls,
@@ -1196,13 +1300,27 @@
   .model-settings-body .tuning-option-row__control,
   .model-settings-body .tuning-option-row:not(:has(> .tuning-option-row__action)) > .tuning-option-row__control {
     grid-column: 2;
-    grid-row: 1;
+    grid-row: 1 / span 2;
   }
 
   .model-settings-body .tuning-slider-field__action,
   .model-settings-body .tuning-option-row__action {
     grid-column: 3;
-    grid-row: 1;
+    grid-row: 1 / span 2;
+  }
+
+  .model-settings-body :is(.tuning-slider-field, .tuning-option-row) > .text-error {
+    grid-column: 2 / -1;
+  }
+
+  /* Runtime options line their defaults up on the control column. */
+  .model-settings-option > p {
+    grid-template-columns: minmax(0, 1fr) var(--option-control-span);
+  }
+
+  .model-settings-option-default {
+    grid-column: 2;
+    grid-row: 1 / span 2;
   }
 
   .model-settings-body .tuning-default-field > :is(.tuning-option-metadata, .tuning-option-inactive-note) {
@@ -1210,15 +1328,11 @@
   }
 
   .model-settings-body .schema-option:has(> .schema-option__info):has(> .schema-option__control) {
-    grid-template-columns: minmax(0, 1fr) calc(var(--option-control-width, 220px) + var(--option-reset-width, 28px));
+    grid-template-columns: minmax(0, 1fr) var(--option-control-span);
   }
 }
 
 @media (pointer: fine) {
-  .model-settings-options-stack :is(.app-input, .app-custom-select-trigger) {
-    min-height: 30px;
-  }
-
   .model-settings-options-stack .app-icon-button--sm {
     min-width: 26px;
     min-height: 26px;

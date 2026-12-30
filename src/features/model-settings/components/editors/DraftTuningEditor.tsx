@@ -27,17 +27,17 @@ export type DraftPatch = (patch: Partial<AppConfig>) => void;
 /** All handlers edit an in-memory draft. Persistence belongs to the dialog's caller. */
 export default function DraftTuningEditor({
   cfg, section = 'all', disabled, benchmark = false, runtime, onChange, onInvalid,
-  systemPromptSlot, adaptersSlot, draftModelSlot, sectionLabels, extraSamplingMatch = false, extraAdaptersMatch = false,
+  adaptersSlot, draftModelSlot, sectionLabels, onlySection = '', extraAdaptersMatch = false,
   moreSamplingOpen, onMoreSamplingOpenChange,
 }: {
   cfg: AppConfig; section?: string; disabled: boolean; benchmark?: boolean;
   runtime: ReturnType<typeof useServerOptions>; onChange: DraftPatch;
   onInvalid: (key: string, invalid: boolean) => void;
-  systemPromptSlot?: ReactNode;
   adaptersSlot?: ReactNode;
   draftModelSlot?: ReactNode;
   sectionLabels?: { tuning: string; sampling: string; reasoning: string; adapters: string };
-  extraSamplingMatch?: boolean;
+  /** Shows one of the listed sections; the others keep their drafts while hidden. */
+  onlySection?: string;
   extraAdaptersMatch?: boolean;
   moreSamplingOpen?: boolean;
   onMoreSamplingOpenChange?: (open: boolean) => void;
@@ -242,25 +242,25 @@ export default function DraftTuningEditor({
     ...Object.entries(selectModes).filter(([, mode]) => mode === 'custom').map(([name]) => name),
   ]);
   const sectionMatches = tuningSectionMatches(query, t, locale, benchmark);
+  const sectionHidden = (name: string, matches: boolean) => (hasQuery && !matches) || (onlySection !== '' && onlySection !== name) || undefined;
   return <TuningIdScope.Provider value={id}><TuningOptionsContext.Provider value={runtime}><TuningDefaultsContext.Provider value={{ cfg, disabled, reset, activeDraftKeys }}>
     {section === 'all' ? (
       <>
-        <section className="model-settings-section" data-settings-section="tuning" hidden={(hasQuery && !sectionMatches.tuning) || undefined}>
+        <section className="model-settings-section" data-settings-section="tuning" hidden={sectionHidden('tuning', sectionMatches.tuning)}>
           {sectionLabels?.tuning && <h4>{sectionLabels.tuning}</h4>}
           <TuningServerSection {...serverProps} fields={fields} showFlashAttention showCacheTypes showProjector={false} showSpeculative={false} showDraftBindings={false} />
         </section>
         {!benchmark && (
-          <section className="model-settings-section" data-settings-section="sampling" hidden={(hasQuery && !sectionMatches.sampling && !extraSamplingMatch) || undefined}>
+          <section className="model-settings-section" data-settings-section="sampling" hidden={sectionHidden('sampling', sectionMatches.sampling)}>
             {sectionLabels?.sampling && <h4>{sectionLabels.sampling}</h4>}
-            {systemPromptSlot}
             {samplingNode}
           </section>
         )}
-        <section className="model-settings-section" data-settings-section="reasoning" hidden={(hasQuery && !sectionMatches.reasoning) || undefined}>
+        <section className="model-settings-section" data-settings-section="reasoning" hidden={sectionHidden('reasoning', sectionMatches.reasoning)}>
           {sectionLabels?.reasoning && <h4>{sectionLabels.reasoning}</h4>}
           {reasoningNode}
         </section>
-        <section className="model-settings-section" data-settings-section="adapters" hidden={(hasQuery && !sectionMatches.speculative && !extraAdaptersMatch) || undefined}>
+        <section className="model-settings-section" data-settings-section="adapters" hidden={sectionHidden('adapters', sectionMatches.speculative || extraAdaptersMatch)}>
           {sectionLabels?.adapters && <h4>{sectionLabels.adapters}</h4>}
           {adaptersSlot}
           <TuningServerSection {...serverProps} fields={[]} showFlashAttention={false} showCacheTypes={false} showProjector={false} showSpeculative showDraftBindings={false} draftModelSlot={draftModelSlot} />

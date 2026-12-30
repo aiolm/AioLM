@@ -113,6 +113,13 @@
   border-top: 1px solid var(--ui-border);
 }
 
+.adapter-unavailable > summary {
+  padding: 8px;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-support);
+  cursor: pointer;
+}
+
 .adapter-list__empty,
 .adapter-ready-note {
   margin: 0;

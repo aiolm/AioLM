@@ -42,7 +42,7 @@ Temperature controls sampling randomness, not a probability. Values above `1` ar
 | --- | --- |
 | Top-k | `0` disables filtering; positive values limit the candidate pool. |
 | Keep tokens | `-1` retains the entire initial prompt; `0` remains the app's default. |
-| Repetition penalty | Strictly positive; `1` is neutral. Positive values smaller than the slider step remain valid typed input. |
+| Repetition penalty | Strictly positive; `1` is neutral. The slider covers `0.8–1.5`; any other positive value remains valid typed input. |
 | Repeat and DRY windows | Nonnegative in the pinned request schema; `0` disables the corresponding window. `-1` is not advertised as a context-sized repeat window. |
 | Idle sleep | `-1` disables sleep; positive seconds enable it. `0` is rejected by the supported launch parser. |
 | Context size | `0` uses the model context; explicit positive sizes start at `512` under the existing app policy. This minimum is not an upstream llama.cpp limit. |
@@ -51,6 +51,15 @@ Temperature controls sampling randomness, not a probability. Values above `1` ar
 Guided edits and command imports reject values that would otherwise be silently changed on save, including fractional integer settings. Benchmark imports validate the final batch pair, using a known destination runtime default when only microbatch is imported; an unknown default is reported as an omission rather than guessed.
 
 Existing advanced numeric overrides are displayed as stored and are not rewritten by opening or blurring the editor. Editing a request option also clears competing aliases, so a hidden canonical Mirostat or completion-token key cannot override the visible edit. Slider increments do not impose a rounding requirement on typed values.
+
+Each slider covers the values people normally choose, separately from the valid range (`slider` in `src/features/tuning/lib/tuningFields.ts`):
+
+- Sizes, token budgets, durations and thread or slot counts move between listed stops spaced evenly along the track, so `512 → 1024` takes the same travel as `65536 → 131072`. Special values such as `0` or `-1` are the first stops, and values the setting rejects are never offered.
+- Probabilities and penalties move linearly in increments of `0.01–0.5` depending on the setting.
+- A bound set by another field, such as the batch size above a microbatch, becomes the end of the slider.
+- Identifiers (`--seed`, slot id) have no slider.
+
+A stored or typed value off the slider's stops keeps its exact value; the thumb rests at the nearest position. In the number field, arrow keys move by the setting's own increment.
 
 These rules were checked against the pinned [request schema](https://github.com/ggml-org/llama.cpp/blob/fa6769818708afd9807b22183ccda112fd563427/tools/server/server-schema.cpp), [sampler validation](https://github.com/ggml-org/llama.cpp/blob/fa6769818708afd9807b22183ccda112fd563427/common/sampling.cpp), and [launch argument parser](https://github.com/ggml-org/llama.cpp/blob/fa6769818708afd9807b22183ccda112fd563427/common/arg.cpp).
 

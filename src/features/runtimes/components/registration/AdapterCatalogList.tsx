@@ -1,5 +1,5 @@
 import { memo, useDeferredValue, useId, useMemo, useState, type ReactNode } from 'react';
-import { type ProviderDescription, type ProviderId, type RuntimeInstance } from '@/shared/api/providers';
+import { orderedProviderIds, type ProviderDescription, type ProviderId, type RuntimeInstance } from '@/shared/api/providers';
 import { runtimeInstanceParts } from '@/shared/i18n/copy/runtimeInstanceCopy';
 import { useI18n } from '@/shared/i18n/i18n';
 import { adapterCatalogCopy, fillAdapterCopy } from '../../copy/adapterCatalogCopy';
@@ -13,13 +13,13 @@ function AdapterRow({ item, runtimes, selected, disabled, copy, onOpen }: {
   const { locale } = useI18n();
   const id = useId();
   const [expanded, setExpanded] = useState(false);
-  const builtin = item.kind !== 'external-process';
+  const installsInApp = item.kind !== 'external-process';
   const attention = runtimes.some(runtime => !runtime.available);
   const state = !item.availability.supported
     ? { tone: 'warning' as const, label: copy.unsupported }
     : runtimes.length === 0
       ? { tone: 'neutral' as const, label: copy.notInstalled }
-      : { tone: 'info' as const, label: fillAdapterCopy(builtin ? copy.installed : copy.registered, { count: runtimes.length }) };
+      : { tone: 'info' as const, label: fillAdapterCopy(installsInApp ? copy.installed : copy.registered, { count: runtimes.length }) };
   return (
     <li className={`adapter-row${selected ? ' is-selected' : ''}`}>
       <div className="adapter-row__head">
@@ -30,7 +30,7 @@ function AdapterRow({ item, runtimes, selected, disabled, copy, onOpen }: {
           <span id={`${id}-meta`} className="adapter-row__meta" aria-hidden="true">{item.managed_variant ?? item.server}</span>
         </button>
         <span id={`${id}-state`} className="adapter-row__badges">
-          <Badge>{builtin ? copy.builtin : copy.custom}</Badge>{' '}
+          <Badge>{installsInApp ? copy.installsInApp : copy.connected}</Badge>{' '}
           <Badge tone={state.tone}>{state.label}</Badge>
           {attention && <>{' '}<Badge tone="warning">{copy.attention}</Badge></>}
         </span>
@@ -74,8 +74,9 @@ function AdapterRow({ item, runtimes, selected, disabled, copy, onOpen }: {
   );
 }
 
-/** One neutral inventory of every adapter the backend describes: built-in
- * and registered engines are listed, searched and opened the same way.
+/** One neutral inventory of every adapter the backend describes: engines
+ * installed in the app and connected ones are listed, searched and opened the
+ * same way. Those this device cannot run are folded until a search finds them.
  * Opening an adapter browses it; it never changes execution selection.
  * `action` sits beside the search as the inventory's one primary action. */
 export default memo(function AdapterCatalogList({
@@ -108,11 +109,17 @@ export default memo(function AdapterCatalogList({
       if (owned) owned.push(runtime);
       else runtimeByProvider.set(runtime.provider, [runtime]);
     }
+    const position = new Map(orderedProviderIds(catalog).map((id, index) => [id, index]));
     return catalog
       .filter(item => !query || `${item.id} ${item.engine} ${item.server} ${item.managed_variant ?? ''}`.toLowerCase().includes(query))
       .map(item => ({ item, runtimes: runtimeByProvider.get(item.id) ?? [] }))
-      .sort((a, b) => a.item.engine.localeCompare(b.item.engine, undefined, { sensitivity: 'base' }) || a.item.id.localeCompare(b.item.id));
+      .sort((a, b) => (position.get(a.item.id) ?? 0) - (position.get(b.item.id) ?? 0));
   }, [catalog, runtimes, deferred]);
+  const folded = (row: (typeof rows)[number]) => !deferred.trim() && !row.item.availability.supported && row.item.id !== selectedId;
+  const unavailable = rows.filter(folded);
+  const renderRow = ({ item, runtimes: owned }: (typeof rows)[number]) => (
+    <AdapterRow key={item.id} item={item} runtimes={owned} selected={selectedId === item.id} disabled={disabled} copy={copy} onOpen={onOpen} />
+  );
 
   return (
     <section className="app-card adapter-inventory" aria-labelledby={headingId}>
@@ -140,10 +147,14 @@ export default memo(function AdapterCatalogList({
         {action}
       </div>
       <ul className="adapter-list">
-        {rows.map(({ item, runtimes: owned }) => (
-          <AdapterRow key={item.id} item={item} runtimes={owned} selected={selectedId === item.id} disabled={disabled} copy={copy} onOpen={onOpen} />
-        ))}
+        {rows.filter(row => !folded(row)).map(renderRow)}
       </ul>
+      {unavailable.length > 0 && (
+        <details className="adapter-unavailable">
+          <summary>{fillAdapterCopy(copy.unavailable, { count: unavailable.length })}</summary>
+          <ul className="adapter-list">{unavailable.map(renderRow)}</ul>
+        </details>
+      )}
       {!loading && rows.length === 0 && catalog.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="app-section-hint adapter-list__empty">{copy.empty}</p>

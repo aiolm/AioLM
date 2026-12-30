@@ -1,7 +1,8 @@
 //! Non-blocking loopback probes for engine-native request queue depth and
-//! slot-level prompt/decode progress (`llama-server` `/slots` + `/metrics`,
-//! `vLLM` `/metrics`). Unsupported endpoints are cached per `(url, api_key)`
-//! so dashboards never spam 404/501 responses or stall frames.
+//! slot-level prompt/decode progress. Every engine is asked the same way
+//! (`/slots` + `/metrics`) and recognized by what it answers, never by its
+//! name. Unsupported endpoints are cached per `(url, api_key)` so dashboards
+//! never spam refusals or stall frames.
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
@@ -13,6 +14,11 @@ const PROBE_TIMEOUT: Duration = Duration::from_millis(2500);
 const PROBE_AWAIT_BUDGET: Duration = Duration::from_millis(180);
 const CACHE_TTL: Duration = Duration::from_millis(750);
 const ERROR_FALLBACK_MAX_AGE: Duration = Duration::from_secs(3);
+/// How long an endpoint that answered without queue facts is left alone. An
+/// engine may publish its gauges only after its first request, so it is asked
+/// again rather than written off.
+const UNRECOGNIZED_RETRY: Duration = Duration::from_secs(10);
+const RESPONSE_LIMIT: usize = 4 * 1024 * 1024;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -46,7 +52,6 @@ pub struct SessionQueueTelemetry {
 #[derive(Clone, Debug)]
 pub struct EngineProbeTarget {
     pub session_id: String,
-    pub provider: String,
     /// Loopback server base URL without trailing `/v1`.
     pub base_url: String,
     pub api_key: String,
@@ -61,6 +66,36 @@ pub struct EngineProbeSample {
     pub slots: Vec<SlotProgress>,
 }
 
+/// Whether one endpoint is still worth asking.
+#[derive(Clone, Copy, Default)]
+enum EndpointState {
+    #[default]
+    Ask,
+    Unsupported,
+    AskAfter(Instant),
+}
+
+impl EndpointState {
+    fn should_ask(self) -> bool {
+        match self {
+            Self::Ask => true,
+            Self::Unsupported => false,
+            Self::AskAfter(at) => Instant::now() >= at,
+        }
+    }
+
+    fn after<T>(self, outcome: Option<&ProbeOutcome<T>>) -> Self {
+        match outcome {
+            None => self,
+            Some(ProbeOutcome::Value(_) | ProbeOutcome::Failed) => Self::Ask,
+            Some(ProbeOutcome::Unsupported) => Self::Unsupported,
+            Some(ProbeOutcome::Unrecognized) => {
+                Self::AskAfter(Instant::now() + UNRECOGNIZED_RETRY)
+            }
+        }
+    }
+}
+
 #[derive(Default)]
 struct SessionProbeCache {
     base_url: String,
@@ -69,8 +104,8 @@ struct SessionProbeCache {
     last_active_requests: u32,
     last_sample: Option<EngineProbeSample>,
     known_slot_capacity: Option<u32>,
-    metrics_supported: Option<bool>,
-    slots_supported: Option<bool>,
+    metrics: EndpointState,
+    slots: EndpointState,
     in_flight: bool,
 }
 
@@ -126,6 +161,13 @@ fn positive_u64(value: Option<&Value>) -> Option<u64> {
 /// as well as `prompt_progress` and top-level `n_prompt_tokens*` fields.
 pub(crate) fn parse_llama_slots(value: &Value) -> Option<(u32, Vec<SlotProgress>)> {
     let array = value.as_array()?;
+    // Another server may answer this path with an unrelated list.
+    if !array.iter().all(|item| {
+        item.get("is_processing").is_some_and(Value::is_boolean)
+            || item.get("state").is_some_and(Value::is_number)
+    }) {
+        return None;
+    }
     let slot_capacity = u32::try_from(array.len()).unwrap_or(u32::MAX);
     let mut active = Vec::new();
     for (idx, item) in array.iter().enumerate() {
@@ -241,76 +283,79 @@ pub(crate) fn parse_prometheus_gauge(text: &str, metric_name: &str) -> Option<u3
     })
 }
 
-pub(crate) fn parse_llama_metrics(text: &str) -> (Option<u32>, Option<u32>) {
-    (
-        parse_prometheus_gauge(text, "llamacpp:requests_processing"),
-        parse_prometheus_gauge(text, "llamacpp:requests_deferred"),
-    )
-}
+/// Gauges engines publish for requests being processed and requests waiting.
+/// The names are the engines' own; an engine that reuses one is read as well.
+const QUEUE_GAUGES: [(&str, &str); 4] = [
+    ("llamacpp:requests_processing", "llamacpp:requests_deferred"),
+    ("vllm:num_requests_running", "vllm:num_requests_waiting"),
+    ("sglang:num_running_reqs", "sglang:num_queue_reqs"),
+    ("tgi_batch_current_size", "tgi_queue_size"),
+];
 
-pub(crate) fn parse_vllm_metrics(text: &str) -> (Option<u32>, Option<u32>) {
-    (
-        parse_prometheus_gauge(text, "vllm:num_requests_running"),
-        parse_prometheus_gauge(text, "vllm:num_requests_waiting"),
-    )
+/// Running and waiting request counts from the first known pair of gauges the
+/// text contains, or `None` when it has none of them.
+pub(crate) fn parse_queue_metrics(text: &str) -> Option<(Option<u32>, Option<u32>)> {
+    QUEUE_GAUGES.iter().find_map(|(running, queued)| {
+        let counts = (
+            parse_prometheus_gauge(text, running),
+            parse_prometheus_gauge(text, queued),
+        );
+        (counts.0.is_some() || counts.1.is_some()).then_some(counts)
+    })
 }
 
 enum ProbeOutcome<T> {
     Value(T),
+    /// The engine does not offer the endpoint, or refuses it.
     Unsupported,
+    /// The engine answered, but not with queue facts this module reads.
+    Unrecognized,
     Failed,
 }
 
-async fn fetch_llama_slots(
+async fn fetch(
     client: &reqwest::Client,
     base_url: &str,
+    path: &str,
     api_key: &str,
-) -> ProbeOutcome<(u32, Vec<SlotProgress>)> {
-    let mut req = client.get(format!("{base_url}/slots"));
+) -> ProbeOutcome<Vec<u8>> {
+    let mut req = client.get(format!("{base_url}{path}"));
     if !api_key.is_empty() {
         req = req.bearer_auth(api_key);
     }
-    let Ok(response) = req.send().await else {
+    let Ok(mut response) = req.send().await else {
         return ProbeOutcome::Failed;
     };
-    let status = response.status().as_u16();
-    if matches!(status, 404 | 501) {
+    if matches!(
+        response.status().as_u16(),
+        300..=399 | 401 | 403 | 404 | 405 | 501
+    ) {
         return ProbeOutcome::Unsupported;
     }
     if !response.status().is_success() {
         return ProbeOutcome::Failed;
     }
-    let Ok(value) = response.json::<Value>().await else {
-        return ProbeOutcome::Failed;
-    };
-    match parse_llama_slots(&value) {
-        Some(parsed) => ProbeOutcome::Value(parsed),
-        None => ProbeOutcome::Failed,
+    let mut bytes = Vec::new();
+    loop {
+        match response.chunk().await {
+            Ok(Some(chunk)) if bytes.len() + chunk.len() > RESPONSE_LIMIT => {
+                return ProbeOutcome::Unrecognized;
+            }
+            Ok(Some(chunk)) => bytes.extend_from_slice(&chunk),
+            Ok(None) => return ProbeOutcome::Value(bytes),
+            Err(_) => return ProbeOutcome::Failed,
+        }
     }
 }
 
-async fn fetch_metrics_text(
-    client: &reqwest::Client,
-    base_url: &str,
-    api_key: Option<&str>,
-) -> ProbeOutcome<String> {
-    let mut req = client.get(format!("{base_url}/metrics"));
-    if let Some(key) = api_key.filter(|k| !k.is_empty()) {
-        req = req.bearer_auth(key);
-    }
-    let Ok(response) = req.send().await else {
-        return ProbeOutcome::Failed;
-    };
-    let status = response.status().as_u16();
-    if matches!(status, 404 | 501) {
-        return ProbeOutcome::Unsupported;
-    }
-    if !response.status().is_success() {
-        return ProbeOutcome::Failed;
-    }
-    match response.text().await {
-        Ok(text) => ProbeOutcome::Value(text),
-        Err(_) => ProbeOutcome::Failed,
+impl<T> ProbeOutcome<T> {
+    fn read<U>(self, parse: impl FnOnce(T) -> Option<U>) -> ProbeOutcome<U> {
+        match self {
+            Self::Value(value) => parse(value).map_or(ProbeOutcome::Unrecognized, ProbeOutcome::Value),
+            Self::Unsupported => ProbeOutcome::Unsupported,
+            Self::Unrecognized => ProbeOutcome::Unrecognized,
+            Self::Failed => ProbeOutcome::Failed,
+        }
     }
 }
 
@@ -395,13 +440,11 @@ impl EngineQueueSampler {
         self: &std::sync::Arc<Self>,
         target: &EngineProbeTarget,
     ) -> (String, Option<EngineProbeSample>) {
-        let is_llama = target.provider == "llama.cpp";
-        let is_vllm = target.provider == "vllm";
-        if (!is_llama && !is_vllm) || target.base_url.is_empty() {
+        if target.base_url.is_empty() {
             return (target.session_id.clone(), None);
         }
 
-        let (slots_supported, metrics_supported, fallback_now) = {
+        let (slots_state, metrics_state, fallback_now) = {
             let mut guard = self.cache.lock().unwrap_or_else(|e| e.into_inner());
             let entry = guard
                 .entry(target.session_id.clone())
@@ -425,7 +468,7 @@ impl EngineQueueSampler {
                 return (target.session_id.clone(), fallback);
             }
             entry.in_flight = true;
-            (entry.slots_supported, entry.metrics_supported, fallback)
+            (entry.slots, entry.metrics, fallback)
         };
 
         let (tx, rx) = tokio::sync::oneshot::channel();
@@ -440,87 +483,51 @@ impl EngineQueueSampler {
                 armed: true,
             };
 
-            let result = if is_llama {
-                let slots_fut = async {
-                    if slots_supported == Some(false) {
-                        None
-                    } else {
-                        Some(
-                            fetch_llama_slots(
-                                &sampler.client,
-                                &owned_target.base_url,
-                                &owned_target.api_key,
-                            )
-                            .await,
-                        )
+            let ask = |state: EndpointState, path: &'static str| {
+                let sampler = &sampler;
+                let target = &owned_target;
+                async move {
+                    if !state.should_ask() {
+                        return None;
                     }
-                };
-                let metrics_fut = async {
-                    if metrics_supported == Some(false) {
-                        None
-                    } else {
-                        Some(
-                            fetch_metrics_text(
-                                &sampler.client,
-                                &owned_target.base_url,
-                                Some(owned_target.api_key.as_str()),
-                            )
-                            .await,
-                        )
-                    }
-                };
-                let (slots_outcome, metrics_outcome) = tokio::join!(slots_fut, metrics_fut);
-                let mut next_sample = EngineProbeSample::default();
-                let mut got_any = false;
-                let mut next_slots_supported = slots_supported;
-                let mut next_metrics_supported = metrics_supported;
-
-                if let Some(outcome) = slots_outcome {
-                    match outcome {
-                        ProbeOutcome::Value((cap, slots)) => {
-                            next_slots_supported = Some(true);
-                            next_sample.slot_capacity = Some(cap);
-                            next_sample.running =
-                                Some(u32::try_from(slots.len()).unwrap_or(u32::MAX));
-                            next_sample.slots = slots;
-                            got_any = true;
-                        }
-                        ProbeOutcome::Unsupported => {
-                            next_slots_supported = Some(false);
-                        }
-                        ProbeOutcome::Failed => {}
-                    }
+                    Some(fetch(&sampler.client, &target.base_url, path, &target.api_key).await)
                 }
-                if let Some(outcome) = metrics_outcome {
-                    match outcome {
-                        ProbeOutcome::Value(text) => {
-                            next_metrics_supported = Some(true);
-                            let (running, queued) = parse_llama_metrics(&text);
-                            if running.is_some() || queued.is_some() {
-                                if let Some(r) = running {
-                                    next_sample.running = Some(r);
-                                }
-                                if let Some(q) = queued {
-                                    next_sample.queued = Some(q);
-                                }
-                                got_any = true;
-                            }
-                        }
-                        ProbeOutcome::Unsupported => {
-                            next_metrics_supported = Some(false);
-                        }
-                        ProbeOutcome::Failed => {}
-                    }
-                }
+            };
+            let (slots_answer, metrics_answer) =
+                tokio::join!(ask(slots_state, "/slots"), ask(metrics_state, "/metrics"));
+            let slots_outcome = slots_answer.map(|answer| {
+                answer.read(|bytes| parse_llama_slots(&serde_json::from_slice(&bytes).ok()?))
+            });
+            let metrics_outcome = metrics_answer.map(|answer| {
+                answer.read(|bytes| parse_queue_metrics(&String::from_utf8_lossy(&bytes)))
+            });
+            let next_slots = slots_state.after(slots_outcome.as_ref());
+            let next_metrics = metrics_state.after(metrics_outcome.as_ref());
 
+            let mut next_sample = EngineProbeSample::default();
+            let mut got_any = false;
+            if let Some(ProbeOutcome::Value((cap, slots))) = slots_outcome {
+                next_sample.slot_capacity = Some(cap);
+                next_sample.running = Some(u32::try_from(slots.len()).unwrap_or(u32::MAX));
+                next_sample.slots = slots;
+                got_any = true;
+            }
+            if let Some(ProbeOutcome::Value((running, queued))) = metrics_outcome {
+                next_sample.running = running.or(next_sample.running);
+                next_sample.queued = queued;
+                got_any = true;
+            }
+
+            let result = {
                 let mut guard = sampler.cache.lock().unwrap_or_else(|e| e.into_inner());
-                let response_sample = if let Some(entry) = guard.get_mut(&owned_target.session_id) {
-                    if entry.base_url == owned_target.base_url
-                        && entry.api_key == owned_target.api_key
+                match guard.get_mut(&owned_target.session_id) {
+                    Some(entry)
+                        if entry.base_url == owned_target.base_url
+                            && entry.api_key == owned_target.api_key =>
                     {
                         entry.in_flight = false;
-                        entry.slots_supported = next_slots_supported;
-                        entry.metrics_supported = next_metrics_supported;
+                        entry.slots = next_slots;
+                        entry.metrics = next_metrics;
                         entry.known_slot_capacity = next_sample
                             .slot_capacity
                             .filter(|&c| c > 0)
@@ -536,68 +543,11 @@ impl EngineQueueSampler {
                         } else {
                             cache_fallback(entry, owned_target.active_requests)
                         }
-                    } else {
-                        got_any.then_some(next_sample)
                     }
-                } else {
-                    got_any.then_some(next_sample)
-                };
-                inflight_guard.disarm();
-                response_sample
-            } else {
-                // vLLM exempts `/metrics` from API-key middleware.
-                let outcome = if metrics_supported == Some(false) {
-                    None
-                } else {
-                    Some(fetch_metrics_text(&sampler.client, &owned_target.base_url, None).await)
-                };
-                let mut next_metrics_supported = metrics_supported;
-                let mut got_sample = None;
-                if let Some(outcome) = outcome {
-                    match outcome {
-                        ProbeOutcome::Value(text) => {
-                            next_metrics_supported = Some(true);
-                            let (running, queued) = parse_vllm_metrics(&text);
-                            if running.is_some() || queued.is_some() {
-                                got_sample = Some(EngineProbeSample {
-                                    running,
-                                    queued,
-                                    slot_capacity: None,
-                                    slots: Vec::new(),
-                                });
-                            }
-                        }
-                        ProbeOutcome::Unsupported => {
-                            next_metrics_supported = Some(false);
-                        }
-                        ProbeOutcome::Failed => {}
-                    }
+                    _ => got_any.then_some(next_sample),
                 }
-
-                let mut guard = sampler.cache.lock().unwrap_or_else(|e| e.into_inner());
-                let response_sample = if let Some(entry) = guard.get_mut(&owned_target.session_id) {
-                    if entry.base_url == owned_target.base_url
-                        && entry.api_key == owned_target.api_key
-                    {
-                        entry.in_flight = false;
-                        entry.metrics_supported = next_metrics_supported;
-                        if let Some(sample) = got_sample {
-                            entry.last_sampled_at = Some(Instant::now());
-                            entry.last_active_requests = owned_target.active_requests;
-                            entry.last_sample = Some(sample.clone());
-                            Some(sample)
-                        } else {
-                            cache_fallback(entry, owned_target.active_requests)
-                        }
-                    } else {
-                        got_sample
-                    }
-                } else {
-                    got_sample
-                };
-                inflight_guard.disarm();
-                response_sample
             };
+            inflight_guard.disarm();
 
             let _ = tx.send(result);
         });
@@ -679,15 +629,104 @@ mod tests {
 llamacpp:requests_processing 2\n\
 llamacpp:requests_processing_total 99\n\
 llamacpp:requests_deferred 3\n";
-        assert_eq!(parse_llama_metrics(llama), (Some(2), Some(3)));
+        assert_eq!(parse_queue_metrics(llama), Some((Some(2), Some(3))));
 
         let vllm = "\
 # HELP vllm:num_requests_running Number of requests in model execution batches.\n\
 vllm:num_requests_running{engine=\"0\",model_name=\"qwen\"} 1.0\n\
 vllm:num_requests_running{engine=\"1\",model_name=\"qwen\"} 2.0\n\
 vllm:num_requests_waiting{engine=\"0\",model_name=\"qwen\"} 4\n";
-        assert_eq!(parse_vllm_metrics(vllm), (Some(3), Some(4)));
+        assert_eq!(parse_queue_metrics(vllm), Some((Some(3), Some(4))));
         assert_eq!(parse_prometheus_gauge(vllm, "vllm:missing"), None);
+
+        let sglang = "sglang:num_running_reqs{model_name=\"m\"} 5.0\nsglang:num_queue_reqs{model_name=\"m\"} 6.0\n";
+        assert_eq!(parse_queue_metrics(sglang), Some((Some(5), Some(6))));
+        let tgi = "tgi_batch_current_size 7\ntgi_queue_size 8\n";
+        assert_eq!(parse_queue_metrics(tgi), Some((Some(7), Some(8))));
+        assert_eq!(parse_queue_metrics("process_cpu_seconds_total 4\n"), None);
+        assert_eq!(parse_queue_metrics("<!doctype html>"), None);
+    }
+
+    #[test]
+    fn unrelated_lists_are_not_read_as_slots() {
+        assert_eq!(parse_llama_slots(&json!([{"id": 1, "name": "other"}])), None);
+        assert_eq!(parse_llama_slots(&json!({"slots": []})), None);
+    }
+
+    /// Answers every request with `respond(path)` until dropped, counting them.
+    async fn serve(
+        respond: fn(&str) -> (&'static str, &'static str),
+    ) -> (String, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let hits = Arc::new(AtomicUsize::new(0));
+        let seen = Arc::clone(&hits);
+        let task = tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let mut buf = [0u8; 1024];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                seen.fetch_add(1, Ordering::SeqCst);
+                let request = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let (status, body) = respond(request.split(' ').nth(1).unwrap_or_default());
+                let response = format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes()).await;
+            }
+        });
+        (base, hits, task)
+    }
+
+    fn target(base_url: String) -> EngineProbeTarget {
+        EngineProbeTarget {
+            session_id: "default".into(),
+            base_url,
+            api_key: String::new(),
+            active_requests: 0,
+        }
+    }
+
+    #[tokio::test]
+    async fn sampler_reads_any_engine_that_publishes_a_known_queue_gauge() {
+        let (base, hits, task) = serve(|path| match path {
+            "/metrics" => (
+                "200 OK",
+                "sglang:num_running_reqs 2\nsglang:num_queue_reqs 1\n",
+            ),
+            _ => ("404 Not Found", ""),
+        })
+        .await;
+        let sampler = Arc::new(EngineQueueSampler::default());
+        let target = target(base);
+        let samples = sampler.sample_sessions(std::slice::from_ref(&target)).await;
+        let sample = samples.get("default").expect("sample");
+        assert_eq!((sample.running, sample.queued), (Some(2), Some(1)));
+        assert_eq!(sample.slot_capacity, None);
+        assert_eq!(hits.load(Ordering::SeqCst), 2);
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn sampler_stops_asking_engines_that_refuse_or_answer_something_else() {
+        for respond in [
+            (|_: &str| ("401 Unauthorized", "")) as fn(&str) -> (&'static str, &'static str),
+            |_: &str| ("302 Found", ""),
+            |_: &str| ("200 OK", "<!doctype html><title>Synthetic</title>"),
+        ] {
+            let (base, hits, task) = serve(respond).await;
+            let sampler = Arc::new(EngineQueueSampler::default());
+            let target = target(base);
+            for _ in 0..3 {
+                assert!(sampler
+                    .sample_sessions(std::slice::from_ref(&target))
+                    .await
+                    .is_empty());
+            }
+            assert_eq!(hits.load(Ordering::SeqCst), 2);
+            task.abort();
+        }
     }
 
     #[tokio::test]
@@ -730,7 +769,6 @@ vllm:num_requests_waiting{engine=\"0\",model_name=\"qwen\"} 4\n";
         let sampler = Arc::new(EngineQueueSampler::default());
         let target = EngineProbeTarget {
             session_id: "default".into(),
-            provider: "llama.cpp".into(),
             base_url: format!("http://{addr}"),
             api_key: "secret".into(),
             active_requests: 1,
@@ -797,7 +835,6 @@ vllm:num_requests_waiting{engine=\"0\",model_name=\"qwen\"} 4\n";
         let sampler = Arc::new(EngineQueueSampler::default());
         let idle_target = EngineProbeTarget {
             session_id: "default".into(),
-            provider: "llama.cpp".into(),
             base_url: format!("http://{addr}"),
             api_key: String::new(),
             active_requests: 0,
@@ -810,7 +847,6 @@ vllm:num_requests_waiting{engine=\"0\",model_name=\"qwen\"} 4\n";
         // capacity-only fallback immediately rather than the stale idle count.
         let busy_target = EngineProbeTarget {
             session_id: "default".into(),
-            provider: "llama.cpp".into(),
             base_url: format!("http://{addr}"),
             api_key: String::new(),
             active_requests: 3,

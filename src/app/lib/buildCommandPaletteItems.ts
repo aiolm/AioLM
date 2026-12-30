@@ -1,6 +1,6 @@
 import type { SettingsNavigationRequest } from "@/features/settings/Settings";
 import { displayChatTitle } from "@/features/chat/lib/history/chatThreadTitle";
-import { PROVIDERS, isExternalProvider, providerDisplayName, providerOf, type ProviderId } from "@/shared/api/providers";
+import { isExternalProvider, orderedProviderIds, providerDisplayName, providerOf, type ProviderId } from "@/shared/api/providers";
 import type { AppConfig } from "@/shared/api/types";
 import type { AppPreferences } from "@/shared/config/preferences";
 import type { CommandPaletteCopy } from "../copy/commandPaletteCopy";
@@ -218,22 +218,7 @@ export function buildCommandPaletteItems({
     };
   });
 
-  const engineIds: ProviderId[] = [];
-  const seenEngines = new Set<ProviderId>();
-  for (const entry of data.engines) {
-    if (!seenEngines.has(entry.id)) {
-      seenEngines.add(entry.id);
-      engineIds.push(entry.id);
-    }
-  }
-  for (const builtin of PROVIDERS) {
-    if (!seenEngines.has(builtin)) {
-      seenEngines.add(builtin);
-      engineIds.push(builtin);
-    }
-  }
-
-  const engineItems: CommandPaletteItem[] = engineIds.map((engineId) => {
+  const engineItems: CommandPaletteItem[] = orderedProviderIds(data.engines).map((engineId) => {
     const described = data.engines.find((entry) => entry.id === engineId);
     const matchingRuntimes = data.runtimes.filter((rt) => rt.provider === engineId && rt.available);
     const displayName = providerDisplayName(engineId, described);

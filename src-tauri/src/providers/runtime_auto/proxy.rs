@@ -19,6 +19,9 @@ const STREAM_LIMIT: usize = 64 * 1024 * 1024;
 const REQUEST_BUDGET: Duration = Duration::from_secs(3600);
 const READ_BUDGET: Duration = Duration::from_secs(60);
 const MAX_CONNECTIONS: usize = 16;
+// Queue facts are polled for display, so a slow answer is worth less than none.
+const STATUS_BUDGET: Duration = Duration::from_secs(2);
+const STATUS_LIMIT: usize = 4 * 1024 * 1024;
 
 /// Credentials are intentionally not serializable or printable.
 pub struct ProxyConfig {
@@ -341,10 +344,37 @@ async fn dispatch(
         };
         return json_response(socket, 200, &value, started, origin.as_deref()).await;
     }
+    if request.method == "GET" && matches!(request.path.as_str(), "/slots" | "/metrics") {
+        if request.length != 0 || !request.prefix.is_empty() {
+            return Err(failure(400, "this endpoint does not accept a request body"));
+        }
+        let status = tokio::select! {
+            status = timeout(STATUS_BUDGET.min(state.budget), queue_status(state, &request.path)) => {
+                status.map_err(|_| failure(504, "upstream queue status timed out"))??
+            }
+            closed = client_closed(socket) => return Err(closed),
+        };
+        return match status {
+            QueueStatus::Slots(slots) => {
+                json_response(socket, 200, &slots, started, origin.as_deref()).await
+            }
+            QueueStatus::Metrics(text) => {
+                response(
+                    socket,
+                    200,
+                    "text/plain; version=0.0.4",
+                    text.as_bytes(),
+                    started,
+                    origin.as_deref(),
+                )
+                .await
+            }
+        };
+    }
     if request.path != "/v1/chat/completions" {
         return Err(failure(
             404,
-            "this proxy supports only health, model listing and verified chat completions",
+            "this proxy supports only health, model listing, queue status and verified chat completions",
         ));
     }
     if request.method != "POST" {
@@ -510,6 +540,100 @@ async fn dispatch(
     }
 }
 
+enum QueueStatus {
+    Slots(Value),
+    Metrics(String),
+}
+
+/// Ask the engine for its own request counts. Servers publish these beside
+/// `/v1`, not under it. Anything the engine does not offer is a plain 404, so
+/// the caller can stop asking.
+async fn queue_status(state: &State, path: &str) -> Result<QueueStatus, Failure> {
+    let mut endpoint = state.upstream.clone();
+    endpoint.set_path(path);
+    let mut upstream = state.client.get(endpoint);
+    // Incoming headers, including the app credential, never enter this request.
+    if let Some(key) = &state.upstream_api_key {
+        upstream = upstream.bearer_auth(key);
+    }
+    let mut response = upstream
+        .send()
+        .await
+        .map_err(|_| failure(502, "upstream queue status request failed"))?;
+    let status = response.status();
+    if status.is_redirection() || matches!(status.as_u16(), 401 | 403 | 404 | 405 | 501) {
+        return Err(failure(404, "the engine does not report its queue here"));
+    }
+    if !status.is_success() {
+        return Err(failure(502, "upstream queue status request failed"));
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| failure(502, "upstream queue status failed"))?
+    {
+        if bytes.len().saturating_add(chunk.len()) > STATUS_LIMIT {
+            return Err(failure(404, "the engine does not report its queue here"));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    if path == "/metrics" {
+        let text = String::from_utf8_lossy(&bytes).into_owned();
+        return Ok(QueueStatus::Metrics(redact_secrets(text, state)));
+    }
+    serde_json::from_slice::<Value>(&bytes)
+        .ok()
+        .as_ref()
+        .and_then(Value::as_array)
+        .map(|slots| QueueStatus::Slots(slots.iter().map(slot_progress).collect()))
+        .ok_or_else(|| failure(404, "the engine does not report its queue here"))
+}
+
+/// The progress counters of one slot. A slot may also carry the text of the
+/// conversation it is serving, which has no place in a status answer.
+fn slot_progress(slot: &Value) -> Value {
+    const COUNTERS: [&str; 9] = [
+        "id",
+        "id_task",
+        "is_processing",
+        "state",
+        "n_ctx",
+        "n_prompt_tokens",
+        "n_prompt_tokens_processed",
+        "n_prompt_tokens_cache",
+        "n_decoded",
+    ];
+    let counters = |value: &Value, names: &[&str]| -> Value {
+        names
+            .iter()
+            .filter_map(|name| {
+                let counter = value.get(name)?;
+                (counter.is_number() || counter.is_boolean())
+                    .then(|| ((*name).to_owned(), counter.clone()))
+            })
+            .collect::<serde_json::Map<_, _>>()
+            .into()
+    };
+    let mut progress = counters(slot, &COUNTERS);
+    for (name, fields) in [
+        ("prompt_progress", &["total", "processed", "cache"][..]),
+        ("params", &["n_predict"][..]),
+    ] {
+        if let Some(value) = slot.get(name).filter(|value| value.is_object()) {
+            progress[name] = counters(value, fields);
+        }
+    }
+    let next_token = match slot.get("next_token") {
+        Some(Value::Array(items)) => items.first(),
+        other => other,
+    };
+    if let Some(value) = next_token.filter(|value| value.is_object()) {
+        progress["next_token"] = counters(value, &["n_decoded"]);
+    }
+    progress
+}
+
 fn redact_secrets(mut text: String, state: &State) -> String {
     if let Some(key) = &state.upstream_api_key {
         if !key.is_empty() {
@@ -563,19 +687,30 @@ async fn json_response(
 ) -> Result<(), Failure> {
     let bytes =
         serde_json::to_vec(value).map_err(|_| failure(500, "cannot encode proxy response"))?;
+    response(socket, status, "application/json", &bytes, started, origin).await
+}
+
+async fn response(
+    socket: &mut TcpStream,
+    status: u16,
+    content_type: &str,
+    bytes: &[u8],
+    started: &mut bool,
+    origin: Option<&str>,
+) -> Result<(), Failure> {
     let auth = if status == 401 {
         "WWW-Authenticate: Bearer\r\n"
     } else {
         ""
     };
-    let header = format!("HTTP/1.1 {status} Response\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{auth}{}Connection: close\r\n\r\n", bytes.len(), cors_lines(origin));
+    let header = format!("HTTP/1.1 {status} Response\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n{auth}{}Connection: close\r\n\r\n", bytes.len(), cors_lines(origin));
     socket
         .write_all(header.as_bytes())
         .await
         .map_err(|_| failure(502, "cannot send proxy response headers"))?;
     *started = true;
     socket
-        .write_all(&bytes)
+        .write_all(bytes)
         .await
         .map_err(|_| failure(502, "cannot send proxy response"))
 }
@@ -660,6 +795,7 @@ mod tests {
     const MODEL: &str = "synthetic-model";
 
     struct Recorded {
+        path: String,
         headers: HashMap<String, String>,
         value: Value,
     }
@@ -715,7 +851,7 @@ mod tests {
                             let value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
                             let sequence = {
                                 let mut recorded = recorded.lock().await;
-                                recorded.push(Recorded { headers: request.headers, value });
+                                recorded.push(Recorded { path: request.path.clone(), headers: request.headers, value });
                                 recorded.len()
                             };
                             if request.path == "/v1/models" {
@@ -870,6 +1006,90 @@ mod tests {
         assert!(response.contains(MODEL));
         assert!(!response.contains("context_length"));
         assert!(upstream.recorded.lock().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn queue_status_uses_the_upstream_credential_and_omits_conversation_text() {
+        let slots = json!([{
+            "id": 0, "id_task": 3, "is_processing": true, "n_ctx": 4096, "n_prompt_tokens": 90,
+            "prompt": "synthetic conversation", "generated": "synthetic answer",
+            "params": {"n_predict": 32, "grammar": "synthetic grammar"},
+            "next_token": [{"n_decoded": 7, "text": "synthetic token"}],
+        }]);
+        let upstream = upstream(Answer::Error {
+            status: 200,
+            content_type: "application/json".into(),
+            body: slots.to_string(),
+        })
+        .await;
+        let proxy = proxy(&upstream, Duration::from_secs(2), Some("upstream-secret")).await;
+        for key in [None, Some("wrong-key")] {
+            assert!(exchange(proxy.address, &get("/slots", key))
+                .await
+                .starts_with("HTTP/1.1 401 "));
+        }
+        assert!(upstream.recorded.lock().await.is_empty());
+
+        let response = exchange(proxy.address, &get("/slots", Some(APP_KEY))).await;
+        assert!(response.starts_with("HTTP/1.1 200 "));
+        assert!(!response.contains("synthetic"));
+        let (_, body) = response.split_once("\r\n\r\n").unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(body).unwrap(),
+            json!([{
+                "id": 0, "id_task": 3, "is_processing": true, "n_ctx": 4096, "n_prompt_tokens": 90,
+                "params": {"n_predict": 32}, "next_token": {"n_decoded": 7},
+            }])
+        );
+        let recorded = upstream.recorded.lock().await;
+        assert_eq!(recorded.len(), 1);
+        assert_eq!(recorded[0].path, "/slots");
+        assert_eq!(
+            recorded[0].headers.get("authorization").map(String::as_str),
+            Some("Bearer upstream-secret")
+        );
+    }
+
+    #[tokio::test]
+    async fn metrics_text_is_forwarded_with_credentials_removed() {
+        let upstream = upstream(Answer::Error {
+            status: 200,
+            content_type: "text/plain".into(),
+            body: "vllm:num_requests_running{key=\"upstream-secret\"} 2\n".into(),
+        })
+        .await;
+        let proxy = proxy(&upstream, Duration::from_secs(2), Some("upstream-secret")).await;
+        let response = exchange(proxy.address, &get("/metrics", Some(APP_KEY))).await;
+        assert!(response.starts_with("HTTP/1.1 200 "));
+        assert!(response.contains("Content-Type: text/plain"));
+        assert!(response.ends_with("vllm:num_requests_running{key=\"[redacted]\"} 2\n"));
+        assert_eq!(upstream.recorded.lock().await[0].path, "/metrics");
+    }
+
+    #[tokio::test]
+    async fn engines_without_queue_status_answer_not_found() {
+        let refusal = |status| Answer::Error {
+            status,
+            content_type: "text/plain".into(),
+            body: "synthetic".into(),
+        };
+        for answer in [
+            refusal(200),
+            refusal(401),
+            refusal(404),
+            refusal(501),
+            Answer::Redirect("http://127.0.0.1:9/slots".into()),
+        ] {
+            let upstream = upstream(answer).await;
+            let proxy = proxy(&upstream, Duration::from_secs(2), None).await;
+            let response = exchange(proxy.address, &get("/slots", Some(APP_KEY))).await;
+            assert!(response.starts_with("HTTP/1.1 404 "), "{response}");
+        }
+        let upstream = upstream(refusal(503)).await;
+        let proxy = proxy(&upstream, Duration::from_secs(2), None).await;
+        assert!(exchange(proxy.address, &get("/metrics", Some(APP_KEY)))
+            .await
+            .starts_with("HTTP/1.1 502 "));
     }
 
     #[tokio::test]

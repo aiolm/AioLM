@@ -19,7 +19,18 @@ const catalogListeners = new Set<() => void>();
 export const runtimeCatalogSnapshot = () => catalogSnapshot;
 export const subscribeRuntimeCatalog = (listener: () => void) => { catalogListeners.add(listener); return () => { catalogListeners.delete(listener); }; };
 export function publishRuntimeCatalog(catalog: ProviderDescription[]) { catalogSnapshot = catalog; for (const listener of catalogListeners) listener(); }
-export const registeredProviderIds = (): ProviderId[] => [...new Set<ProviderId>([...PROVIDERS, ...catalogSnapshot.map(item => item.id)])];
+/** Every known engine in the one order all screens use: those this device can run
+ * first, then by display name. How an engine is installed never moves it.
+ * Engines AioLM installs are listed even before the catalog has loaded. */
+export function orderedProviderIds(catalog: readonly ProviderDescription[] = catalogSnapshot, include: readonly ProviderId[] = []): ProviderId[] {
+  const rows = [...new Set<ProviderId>([...PROVIDERS, ...catalog.map(item => item.id), ...include])].map(id => {
+    const description = catalog.find(item => item.id === id);
+    return { id, name: providerDisplayName(id, description), unavailable: description?.availability.supported === false };
+  });
+  return rows.sort((a, b) => Number(a.unavailable) - Number(b.unavailable)
+    || a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id)).map(row => row.id);
+}
+export const registeredProviderIds = (): ProviderId[] => orderedProviderIds();
 export function providerDisplayName(provider: ProviderId, description = catalogSnapshot.find(item => item.id === provider)): string {
   if (provider === 'vllm') {
     if (description) return description.engine === 'vllm-mlx' || description.managed_variant === 'vllm-metal' ? 'vllm-mlx' : 'vLLM';

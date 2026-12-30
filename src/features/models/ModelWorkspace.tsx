@@ -1,4 +1,4 @@
-import { registeredProviderIds, modelLoadable, modelSelectable, providerOf } from '@/shared/api/providers';
+import { providerOf } from '@/shared/api/providers';
 import { useEffect, useState } from 'react';
 import * as api from '@/shared/api/index';
 import type { AppStore } from '@/shared/state/store';
@@ -12,6 +12,7 @@ import { useModelSettings } from '@/shared/state/modelSettingsContext';
 import { modelChoiceRequest, projectorChoiceRequest } from '@/shared/state/modelSettingsContext';
 import { previewExecution } from '@/shared/state/modelExecutionState';
 import ModelsPanel from './Models';
+import { engineForModel } from './lib/modelEngine';
 import LoadedModels, { type SessionPoll } from './components/LoadedModels';
 
 export type ExecutionSection = 'setup' | 'tuning' | 'profiles' | 'lora' | 'gpu';
@@ -40,12 +41,12 @@ export default function ModelWorkspace({ store, onSelectModel, onNavigate, activ
         // A supporting file never loads as the primary model; its row attaches
         // it to the default slot's model instead.
         if (model.is_vision) { settings.open(projectorChoiceRequest(store.cfg, model.path)); return; }
-        const provider = providerOf(store.cfg);
-        const selectable = modelSelectable(model, provider);
-        const active_provider = selectable ? provider : registeredProviderIds().find(candidate => modelLoadable(model, candidate)) ?? provider;
-        const selected = { ...store.cfg, active_provider };
-        settings.open(modelChoiceRequest(store.cfg, store.status.state, { ...selected, ...previewExecution(selected, model.path), active_model: model.path,
-          active_runtime: selectable ? store.cfg.active_runtime : '' }));
+        const cfg = store.cfg;
+        const engine = engineForModel(cfg, model);
+        const active_provider = typeof engine === 'string' ? engine : await engine;
+        const selected = { ...cfg, active_provider };
+        settings.open(modelChoiceRequest(cfg, store.status.state, { ...selected, ...previewExecution(selected, model.path), active_model: model.path,
+          active_runtime: active_provider === providerOf(cfg) ? cfg.active_runtime : '' }));
       }
       else await onSelectModel(model.path);
     } catch (cause) { setError(String(cause)); }

@@ -19,7 +19,7 @@ const ko: Copy = {
   batch: '배치 / 마이크로배치', cache: 'KV 캐시 (K / V)', flash: 'Flash Attention',
   automatic: '자동', cpuOnly: 'CPU 전용', unknown: '확인 불가', loading: '장치 사양 확인 중…',
   automaticGpu: '실행 시 런타임이 GPU 선택', missingGpu: '장치 사양 확인 불가',
-  main: '주 GPU', draft: '초안', allLayers: '전체', hardware: '하드웨어',
+  main: '주 GPU', draft: '드래프트', allLayers: '전체', hardware: '하드웨어',
   context: '컨텍스트 토큰', parallel: '서버 요청 수용량',
   profileHint: '선택한 실행 설정을 유지합니다. 요청 대상 프로필 값은 보존하되 실제 요청은 공통 벤치마크가 결정합니다.',
   hostHint: '아래 하드웨어는 AioLM 호스트이며 엔진·컨테이너의 실제 자원과 다를 수 있습니다. 관측한 식별 정보와 메모리 범위는 완료 결과에 기록합니다.',

@@ -414,6 +414,26 @@
     min-inline-size: 0;
   }
 
+  /* A bounded number moves by slider or by typing, laid out like the same
+     setting of any other engine: slider, value, reset. */
+  .schema-option__value--slider {
+    grid-template-columns: minmax(0, 1fr) minmax(84px, 108px) calc(var(--option-reset-width, 28px) + 2px);
+    align-items: center;
+    gap: 6px 10px;
+  }
+
+  .schema-option__value--slider > .app-icon-button {
+    justify-self: end;
+  }
+
+  .schema-option__value--slider.is-inherited > .tuning-slider-field__range {
+    opacity: 0.55;
+  }
+
+  .schema-option__value--slider > .schema-option__error {
+    grid-column: 1 / -1;
+  }
+
   .schema-option__row {
     display: flex;
     flex-wrap: wrap;
@@ -1446,10 +1466,10 @@
   }
 
   .tuning-option-label__identifier {
-    color: var(--ui-muted);
+    color: var(--ui-ink);
     font-family: var(--font-mono);
-    font-size: var(--ui-text-caption);
-    font-weight: 550;
+    font-size: var(--ui-text);
+    font-weight: 650;
     line-height: 1.4;
     overflow-wrap: anywhere;
   }
@@ -1473,8 +1493,8 @@
     display: grid;
     min-width: 0;
     grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 6px 12px;
+    align-items: start;
+    gap: 2px 12px;
   }
 
   .tuning-slider-field__header,
@@ -1482,8 +1502,8 @@
   .tuning-option-row__header {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 8px;
+    align-items: baseline;
+    gap: 0 8px;
     min-width: 0;
   }
 
@@ -1510,9 +1530,9 @@
   .tuning-slider-field__hint,
   .tuning-option-row__hint {
     grid-column: 1 / -1;
-    font-size: var(--ui-text-caption);
+    font-size: var(--ui-text-support);
     color: var(--ui-muted);
-    line-height: 1.4;
+    line-height: 1.45;
   }
 
   .tuning-slider-field > .text-error,
@@ -1521,11 +1541,27 @@
     font-size: var(--ui-text-caption);
   }
 
+  /* The explanation always sits under its title; the control follows both. */
+  .tuning-slider-field__hint {
+    grid-row: 2;
+  }
+
+  .tuning-slider-field__controls,
+  .tuning-slider-field__action {
+    grid-row: 3;
+  }
+
+  .tuning-slider-field__controls,
+  .tuning-slider-field__action,
+  .tuning-option-row__action {
+    min-height: var(--ui-control);
+  }
+
   .tuning-slider-field__controls {
     grid-column: 1;
     min-width: 0;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(68px, 84px);
+    grid-template-columns: minmax(0, 1fr) minmax(84px, 108px);
     align-items: center;
     gap: 10px;
   }
@@ -1564,6 +1600,11 @@
     accent-color: var(--ui-accent);
   }
 
+  /* A setting without a slider gives its number field the whole control. */
+  .tuning-slider-field__number:only-child {
+    grid-column: 1 / -1;
+  }
+
   .tuning-slider-field__number {
     width: 100%;
     min-width: 0;
@@ -1585,7 +1626,6 @@
     .tuning-slider-field__hint {
       grid-column: 1;
       grid-row: 2;
-      margin-top: -2px;
     }
 
     .tuning-slider-field__controls,
@@ -1593,13 +1633,18 @@
     .tuning-option-row__control,
     .tuning-option-row:not(:has(> .tuning-option-row__action)) > .tuning-option-row__control {
       grid-column: 2;
-      grid-row: 1;
+      grid-row: 1 / span 2;
     }
 
     .tuning-slider-field__action,
     .tuning-option-row__action {
       grid-column: 3;
-      grid-row: 1;
+      grid-row: 1 / span 2;
+    }
+
+    .tuning-slider-field > .text-error,
+    .tuning-option-row > .text-error {
+      grid-column: 2 / -1;
     }
   }
 

@@ -262,7 +262,7 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, en
             {backButton(busy)}
             <div className="adapter-context__identity">
               <h2 ref={contextHeading} tabIndex={-1} className="app-section-title">{description?.engine ?? providerDisplayName(selected)}</h2>
-              {description && <p className="app-section-hint">{description.kind === 'external-process' ? copy.customContext : copy.builtinContext}{` · ${description.managed_variant ?? description.server}`}</p>}
+              {description && <p className="app-section-hint">{description.kind === 'external-process' ? copy.connectedContext : copy.installsInAppContext}{` · ${description.managed_variant ?? description.server}`}</p>}
             </div>
           </div>
           {inventory.loaded && !inventory.error && !description && isExternalProvider(selected)

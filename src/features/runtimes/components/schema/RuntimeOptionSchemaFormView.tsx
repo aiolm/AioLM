@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 import type { OptionSchemaDefinition } from '@/shared/api/runtimeHelp';
 import FeedbackBanner from '@/shared/components/feedback/FeedbackBanner';
-import { CustomSelect } from '@/shared/components/controls/CustomSelect';
+import { OptionFilterBar } from './OptionFilterBar';
 import { OccurrenceOrder } from './OccurrenceOrder';
 import { formatCommandLine, hostCommandLineSyntax } from '@/shared/lib/commandLine';
 import CopyTextButton from '@/shared/components/controls/CopyTextButton';
@@ -26,7 +26,7 @@ export function RuntimeOptionSchemaFormView({ controller }: { controller: Contro
   const { locale } = useI18n();
   const relevanceCopy = optionRelevanceCopy[locale];
   const { values, scope, disabled, onChange, compact, showAll, showNoMatch,
-    inactive, readOnlyForOption, inheritLabel, hint, onInvalid, onConfirmSyntax, confirmSyntaxFor,
+    inactive, sectionOf, sectionFor, presentation, readOnlyForOption, inheritLabel, hint, onInvalid, onConfirmSyntax, confirmSyntaxFor,
     copy, formId, search, group, groups, limit, visible, showInactive, inactiveCount, changeSearch, changeGroup, toggleShowInactive, showMore,
     issues, error, masked, unknownKeys, issueDescriptions, update } = controller;
 
@@ -42,29 +42,29 @@ export function RuntimeOptionSchemaFormView({ controller }: { controller: Contro
     </button>
   );
 
-  const fields = (showAll ? visible : visible.slice(0, limit)).map((option, index) => (
+  const shown = showAll ? visible : visible.slice(0, limit);
+  const fields = shown.map((option, index) => (
     <div key={option.key} className={needsWideCard(option) ? 'schema-option-grid__wide' : undefined} style={index >= DEFERRED_FROM ? deferredStyle : undefined}>
       <SchemaOptionField option={option} stored={values[option.key]} disabled={disabled} readOnly={readOnlyForOption?.(option)} applicable={isApplicable(option, scope)}
+        meaning={presentation?.(option)?.meaning} slider={presentation?.(option)?.slider}
         inheritLabel={inheritLabel?.(option)} hint={optionHint(option)} validationDescription={issueDescriptions.get(option.key)} onStore={(next, origins) => update(option.key, next, origins)} onInvalid={onInvalid}
         onConfirmSyntax={onConfirmSyntax && (!confirmSyntaxFor || confirmSyntaxFor(option)) ? syntax => onConfirmSyntax(option, syntax) : undefined} />
     </div>
   ));
-  const navigation = (
-        <fieldset className="schema-option-filter">
-          <legend>{copy.legend}</legend>
-          <label htmlFor={`${formId}-search`}>{copy.search}
-            <input id={`${formId}-search`} name="schema-search" className="app-input" type="search" value={search}
-              autoCorrect="off" autoCapitalize="off" spellCheck={false} onChange={event => changeSearch(event.target.value)} />
-          </label>
-          <label>{copy.group}
-            <CustomSelect ariaLabel={copy.group} value={group}
-              options={[{ value: '', label: copy.allGroups }, ...groups.map(name => ({ value: name, label: name }))]} onChange={changeGroup} />
-          </label>
-        </fieldset>
-  );
+  const navigation = <OptionFilterBar search={search} group={group} groups={groups} onSearch={changeSearch} onGroup={changeGroup} />;
   const more = !showAll && visible.length > limit && <button type="button" className="app-button app-button--secondary"
     onClick={showMore}>{copy.more} ({visible.length - limit})</button>;
-  const fieldGrid = fields.length > 0 && <div className="schema-option-grid">{fields}</div>;
+  const fieldGrid = fields.length > 0 && (sectionOf
+    ? groups.map(section => {
+      const items = fields.filter((_, index) => sectionFor(shown[index]!.group || 'runtime').id === section.id);
+      return items.length > 0 && (
+        <section key={section.id} className="model-settings-section" aria-label={section.title}>
+          <h4>{section.title}</h4>
+          <div className="schema-option-grid">{items}</div>
+        </section>
+      );
+    })
+    : <div className="schema-option-grid">{fields}</div>);
   if (compact) return <div className="model-settings-fields schema-option-form">{navigation}{inactiveToggle}{fieldGrid}{more}{showNoMatch && visible.length === 0 && (showInactive || inactiveCount === 0) && <p>{copy.noMatch}</p>}</div>;
 
   return (

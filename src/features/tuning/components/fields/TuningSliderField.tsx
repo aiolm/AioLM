@@ -3,6 +3,7 @@ import { useI18n } from '@/shared/i18n/i18n';
 import { executionText } from '@/shared/i18n/copy/executionCopy';
 import { TuningOptionLabel } from './TuningOptionMetadata';
 import { formatAcceptedRange } from '@/shared/config/tuning/acceptedRange';
+import { resolveSlider, typedStep, type SliderScale } from '@/shared/config/tuning/sliderScale';
 
 export interface TuningSliderFieldDescriptor {
   key?: string;
@@ -24,8 +25,8 @@ export interface TuningSliderFieldProps {
   label?: string;
   min?: number;
   max?: number;
-  /** Upper end of the slider when lower than `max`; typing still accepts up to `max`. */
-  sliderMax?: number;
+  /** What the slider covers and how it moves; typing still accepts `min` to `max`. */
+  slider?: SliderScale;
   step?: number;
   minExclusive?: boolean;
   excludedValues?: readonly number[];
@@ -49,7 +50,7 @@ function finiteValue(value: string, fallback: number): number {
 /**
  * A range input paired with a text-friendly numeric input.  The text input is
  * deliberately controlled by the caller so intermediate values such as `-`
- * remain editable; the range falls back to the nearest valid endpoint until a
+ * remain editable; the range falls back to the nearest position it has until a
  * completed value is entered.
  */
 export default function TuningSliderField({
@@ -59,7 +60,7 @@ export default function TuningSliderField({
   label,
   min,
   max,
-  sliderMax,
+  slider: scale,
   step,
   minExclusive = false,
   excludedValues,
@@ -77,21 +78,25 @@ export default function TuningSliderField({
   const resolvedLabel = label ?? field?.label ?? field?.key ?? "Value";
   const resolvedMin = min ?? field?.min ?? 0;
   const resolvedMax = max ?? field?.max ?? 100;
-  const rangeMax = Math.min(resolvedMax, sliderMax ?? resolvedMax);
   const resolvedStep = step ?? field?.step ?? 1;
+  const slider = resolveSlider(scale, { min: resolvedMin, max: resolvedMax, step: resolvedStep, allowZero });
   const inputId = id ?? `tuning-${field?.key ?? "value"}`;
   const labelId = `${inputId}-label`;
+  const position = slider?.positionOf(finiteValue(value, resolvedMin));
   const resolvedHint = hint ?? field?.hint;
   const hintId = resolvedHint ? `${inputId}-hint` : undefined;
-  const rangeValue = Math.min(rangeMax, Math.max(resolvedMin, finiteValue(value, resolvedMin)));
   const invalid = !value.trim() || !Number.isFinite(Number(value)) || (resolvedStep >= 1 && !Number.isInteger(Number(value))) || (!(allowZero && Number(value) === 0) && (minExclusive ? Number(value) <= resolvedMin : Number(value) < resolvedMin)) || Number(value) > resolvedMax || excludedValues?.includes(Number(value));
   const errorId = `${inputId}-error`;
   const pendingValue = useRef<string | null>(null);
 
+  /** The setting value an input holds; a slider holds a position on its scale. */
+  const valueOf = (input: HTMLInputElement) => input.type === "range" && slider ? slider.valueAt(input.value) : input.value;
+
   const commit = (event: FocusEvent<HTMLInputElement> | PointerEvent<HTMLInputElement>) => {
-    if (pendingValue.current === null || pendingValue.current !== event.currentTarget.value) return;
+    const next = valueOf(event.currentTarget);
+    if (pendingValue.current === null || pendingValue.current !== next) return;
     pendingValue.current = null;
-    const pending = onCommit(event.currentTarget.value);
+    const pending = onCommit(next);
     if (pending) {
       void pending.catch((error: unknown) => {
         console.error("Tuning value could not be committed", error);
@@ -106,8 +111,9 @@ export default function TuningSliderField({
   };
 
   const update = (event: ChangeEvent<HTMLInputElement>) => {
-    pendingValue.current = event.currentTarget.value;
-    onChange(event.currentTarget.value);
+    const next = valueOf(event.currentTarget);
+    pendingValue.current = next;
+    onChange(next);
   };
 
   return (
@@ -120,13 +126,13 @@ export default function TuningSliderField({
         </div>
       </div>
       <div className="tuning-slider-field__controls">
-        <input
+        {slider && <input
           id={`${inputId}-range`}
           type="range"
-          min={resolvedMin}
-          max={rangeMax}
-          step={resolvedStep}
-          value={rangeValue}
+          min={slider.min}
+          max={slider.max}
+          step={slider.step}
+          value={position}
           onChange={update}
           onBlur={commit}
           onPointerUp={commit}
@@ -134,8 +140,9 @@ export default function TuningSliderField({
           disabled={disabled}
           aria-labelledby={labelId}
           aria-describedby={hintId}
+          aria-valuetext={value.trim() || slider.valueAt(String(position))}
           className="tuning-slider-field__range"
-        />
+        />}
         <input
           id={inputId}
           type="number"
@@ -143,7 +150,7 @@ export default function TuningSliderField({
           value={value}
           min={allowZero ? 0 : resolvedMin}
           max={resolvedMax}
-          step={resolvedStep >= 1 ? 1 : "any"}
+          step={typedStep(value, allowZero ? 0 : resolvedMin, resolvedStep)}
           onChange={update}
           onBlur={commit}
           onKeyDown={commitOnEnter}

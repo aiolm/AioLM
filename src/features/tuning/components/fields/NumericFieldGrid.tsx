@@ -44,7 +44,7 @@ export default function NumericFieldGrid({ fields, cfg, drafts, disabled, onChan
             label={label}
             min={field.min}
             max={field.max}
-            sliderMax={field.sliderMax}
+            slider={field.slider}
             step={field.step}
             excludedValues={field.excludedValues}
             allowZero={field.allowZero}

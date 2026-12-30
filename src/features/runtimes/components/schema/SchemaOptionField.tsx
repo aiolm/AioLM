@@ -7,6 +7,7 @@ import { readStored, writeStored } from '@/shared/runtime/schema/optionOrder';
 import { display, supported } from '@/shared/runtime/schema/optionPresentation';
 import { isSwitch, optionLabel, optionName, textual, ValueInput } from './SchemaOptionValueInput';
 import { TYPE_BOUND_FROM } from '@/shared/config/tuning/acceptedRange';
+import type { KnownSlider } from '@/shared/config/tuning/sliderScale';
 
 type Copy = (typeof runtimeOptionsCopy)['en'];
 
@@ -30,6 +31,10 @@ export interface SchemaOptionFieldProps {
   /** Preserve a saved value while still allowing an explicit clear. */
   readOnly?: boolean;
   applicable?: boolean;
+  /** What the setting is called in plain language, beside its flag. */
+  meaning?: string;
+  /** The slider this setting has elsewhere in the app. */
+  slider?: KnownSlider;
   /** Label for "no saved value" (e.g. an automatic capability default). */
   inheritLabel?: string;
   hint?: string;
@@ -43,7 +48,7 @@ export interface SchemaOptionFieldProps {
 }
 
 /** One schema option: the same editor for catalog, manifest and help options. */
-export const SchemaOptionField = memo(function SchemaOptionField({ option, stored, disabled, readOnly = false, applicable = true, inheritLabel, hint, validationDescription, onStore, onInvalid, onConfirmSyntax }: SchemaOptionFieldProps) {
+export const SchemaOptionField = memo(function SchemaOptionField({ option, stored, disabled, readOnly = false, applicable = true, meaning, slider, inheritLabel, hint, validationDescription, onStore, onInvalid, onConfirmSyntax }: SchemaOptionFieldProps) {
   const { locale } = useI18n();
   const copy = runtimeOptionsCopy[locale];
   const id = useId();
@@ -90,7 +95,10 @@ export const SchemaOptionField = memo(function SchemaOptionField({ option, store
   if (option.arity.certainty === 'unknown' && option.target === 'launch') facts.push({ text: copy.unconfirmedArity, warn: true });
   // Aliases are listed together instead of offered as a choice; an imported
   // alias stays saved.
-  const header = <code id={`${id}-name`} className="schema-option__name">{optionLabel(option)}</code>;
+  const identifier = <code id={`${id}-name`} className="schema-option__name">{optionLabel(option)}</code>;
+  const header = meaning
+    ? <span className="tuning-option-label">{identifier}{' '}<span className="tuning-option-label__meaning">{meaning}</span></span>
+    : identifier;
   const metadata = facts.length > 0 ? (
     <ul className="schema-option__facts-list">
       {facts.map((fact, index) => (
@@ -175,7 +183,7 @@ export const SchemaOptionField = memo(function SchemaOptionField({ option, store
             </span>
           ) : (
             <SingleValue option={option} value={value} label={name} disabled={locked} copy={copy} describedBy={describedBy} validationDescription={validationDescription}
-              inputId={`${id}-single`}
+              inputId={`${id}-single`} slider={slider}
               onValue={next => onStore(next === undefined ? undefined : writeStored([[next]], current?.spelling ?? null))}
               onInvalid={invalid => report('single', invalid)} />
           )}
@@ -228,14 +236,14 @@ export const SchemaOptionField = memo(function SchemaOptionField({ option, store
   );
 });
 
-function SingleValue({ option, value, label, disabled, copy, describedBy, validationDescription, inputId, onValue, onInvalid }: {
+function SingleValue({ option, value, label, disabled, copy, describedBy, validationDescription, inputId, slider, onValue, onInvalid }: {
   option: OptionSchemaDefinition; value: unknown; label: string; disabled: boolean; copy: Copy; describedBy?: string; validationDescription?: string;
-  inputId: string; onValue: (value: unknown) => void; onInvalid: (invalid: boolean) => void;
+  inputId: string; slider?: KnownSlider; onValue: (value: unknown) => void; onInvalid: (invalid: boolean) => void;
 }) {
   // The label element points at the first focusable control rendered below.
   return (
     <span className="schema-option__single">
-      <ValueInput inputId={inputId} option={option} value={value} label={label} disabled={disabled} emptyMeans="inherit" copy={copy}
+      <ValueInput inputId={inputId} withSlider slider={slider} option={option} value={value} label={label} disabled={disabled} emptyMeans="inherit" copy={copy}
         describedBy={describedBy} validationDescription={validationDescription} onValue={onValue} onInvalid={onInvalid} />
     </span>
   );

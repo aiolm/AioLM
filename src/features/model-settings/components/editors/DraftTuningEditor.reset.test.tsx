@@ -83,6 +83,35 @@ describe('fixed numeric settings', () => {
     expect(screen.getByRole('spinbutton', { name: /^--ubatch-size\b/ })).not.toHaveAttribute('aria-invalid');
   });
 
+  it('moves size sliders between their stops and stores the setting value, not the position', () => {
+    const { config, onInvalid } = mount('tuning', { ...testConfig, ctx_size: 40000, batch_size: 2048, ubatch_size: 512, runtime_defaults: [] });
+    const context = screen.getByRole('slider', { name: /^--ctx-size\b/ });
+    expect(context).toHaveAttribute('aria-valuetext', '40000');
+    fireEvent.pointerUp(context);
+    fireEvent.blur(context);
+    expect(config().ctx_size).toBe(40000);
+    fireEvent.change(context, { target: { value: '0' } });
+    fireEvent.pointerUp(context);
+    expect(config().ctx_size).toBe(0);
+    expect(context).toHaveAttribute('aria-valuetext', '0');
+
+    const microbatch = screen.getByRole('slider', { name: /^--ubatch-size\b/ });
+    fireEvent.change(microbatch, { target: { value: microbatch.getAttribute('max') } });
+    fireEvent.pointerUp(microbatch);
+    expect(config()).toMatchObject({ batch_size: 2048, ubatch_size: 2048 });
+    expect(onInvalid).toHaveBeenLastCalledWith('ubatch_size', false);
+  });
+
+  it('offers no slider for identifiers and steps decimals by their own increment', () => {
+    mount('sampling', { ...testConfig, top_p: 0.95, runtime_defaults: [] });
+    fireEvent.click(screen.getByText('More llama.cpp sampling controls'));
+    expect(screen.getByRole('spinbutton', { name: /^--seed\b/ })).toBeInTheDocument();
+    expect(screen.queryByRole('slider', { name: /^--seed\b/ })).not.toBeInTheDocument();
+    const topP = screen.getByRole<HTMLInputElement>('spinbutton', { name: /^--top-p\b/ });
+    topP.stepUp();
+    expect(topP.value).toBe('0.96');
+  });
+
   it('accepts the keep-all sentinel without changing the default keep policy', () => {
     const { config, onInvalid } = mount('tuning', { ...testConfig, keep: 0, runtime_defaults: [] });
     const keep = screen.getByRole('spinbutton', { name: /^--keep\b/ });

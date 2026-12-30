@@ -19,11 +19,13 @@ import DraftTuningEditor from './DraftTuningEditor';
 import '../model-settings.css';
 import { ProviderOptions } from '../provider/ProviderControls';
 import SettingsPasteBox from '../SettingsPasteBox';
+import { OptionFilterBar } from '@/features/runtimes/components/schema/OptionFilterBar';
 import type { ModelSettingsDialogController } from '../../hooks/useModelSettingsDialogController';
 
 export default function ModelSettingsEditors({ controller }: { controller: ModelSettingsDialogController }) {
-  const { t, locale, onManageRuntimes, copy, help, profileCopy, id, cfg, provider, llama, external, latest, initialFocusSection, setError, setProviderOptionsPending, editorRevision, resourceError, setResourceRevision, runtime, catalog, disabled, benchmark, profiles, manageRuntimes, setFieldInvalid, change, device, editorKey } = controller;
+  const { t, locale, onManageRuntimes, copy, help, profileCopy, id, cfg, provider, llama, latest, initialFocusSection, setError, setProviderOptionsPending, editorRevision, resourceError, setResourceRevision, runtime, catalog, disabled, benchmark, profiles, manageRuntimes, setFieldInvalid, change, device, editorKey } = controller;
   const [optionQuery, setOptionQuery] = useState('');
+  const [optionGroup, setOptionGroup] = useState('');
   const [moreSamplingOpen, setMoreSamplingOpen] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(() => initialFocusSection === 'advanced');
   const [advancedVisited, setAdvancedVisited] = useState(() => initialFocusSection === 'advanced');
@@ -79,47 +81,28 @@ export default function ModelSettingsEditors({ controller }: { controller: Model
     );
   };
 
-  if (external) {
-    return (
-      <div className="model-settings-fields">
-        {!benchmark && (
-          <section className="model-settings-section" data-settings-section="prompt">
-            <h4>{copy.promptSection}</h4>
-            <div className="model-settings-prompt">
-              <label htmlFor={`${id}-system-prompt`}>{profileCopy.prompt}</label>
-              <textarea id={`${id}-system-prompt`} className="app-textarea" value={profiles.systemPrompt} disabled={disabled} rows={3} onChange={event => profiles.setSystemPrompt(event.target.value)} />
-              <small className="app-section-hint">{copy.promptScope}</small>
-            </div>
-          </section>
-        )}
-        <section className="model-settings-section" data-settings-section="options">
-          <h4>{copy.options}</h4>
-          <p className="app-section-hint">{copy.externalOptions}</p>
-          <ProviderOptions benchmark={benchmark} collapseTools hideDefaultsReset key={`${provider}:${editorRevision}`} cfg={cfg} disabled={disabled} onChange={change} onInvalid={setFieldInvalid} onChecking={setProviderOptionsPending} />
-        </section>
+  // Every engine opens on the same first panel: these instructions belong to
+  // the conversation, so they sit outside the options and their search.
+  const promptSection = !benchmark && (
+    <section className="model-settings-section" data-settings-section="prompt">
+      <h4>{copy.promptSection}</h4>
+      <div className="model-settings-prompt">
+        <label htmlFor={`${id}-system-prompt`}>{profileCopy.prompt}</label>
+        <textarea id={`${id}-system-prompt`} className="app-textarea" value={profiles.systemPrompt} disabled={disabled} rows={3} onChange={event => profiles.setSystemPrompt(event.target.value)} />
+        <small className="app-section-hint">{copy.promptScope} {profileCopy.promptHint}</small>
       </div>
-    );
-  }
+    </section>
+  );
 
   if (!llama) {
     return (
-      <div className="model-settings-fields">
-        {!benchmark && (
-          <section className="model-settings-section" data-settings-section="prompt">
-            <h4>{copy.sampling}</h4>
-            <div className="model-settings-prompt">
-              <label htmlFor={`${id}-system-prompt`}>{profileCopy.prompt}</label>
-              <textarea id={`${id}-system-prompt`} className="app-textarea" value={profiles.systemPrompt} disabled={disabled} rows={3} onChange={event => profiles.setSystemPrompt(event.target.value)} />
-              <small className="app-section-hint">{profileCopy.promptHint}</small>
-            </div>
-          </section>
-        )}
-        <ProviderOptions benchmark={benchmark} key={`${provider}:${editorRevision}`} cfg={cfg} disabled={disabled} onChange={change} onInvalid={setFieldInvalid} onChecking={setProviderOptionsPending} />
+      <div className="model-settings-options-stack">
+        {promptSection}
+        <ProviderOptions benchmark={benchmark} collapseTools hideDefaultsReset key={`${provider}:${editorRevision}`} cfg={cfg} disabled={disabled} onChange={change} onInvalid={setFieldInvalid} onChecking={setProviderOptionsPending} />
       </div>
     );
   }
 
-  const promptMatch = !benchmark && matchesOptionFilter(normalizedQuery, profileCopy.prompt, profileCopy.promptHint, 'system_prompt');
   const projectorMatch = matchesOptionFilter(normalizedQuery, serverTextSearchText(t, 'mmproj', [copy.projector, help.projector]));
   const loraMatch = matchesOptionFilter(normalizedQuery, 'lora', help.loraPath, help.loraEnabled, help.loraScale, copy.addLora);
   const adaptersExtraMatch = projectorMatch || loraMatch;
@@ -159,22 +142,14 @@ export default function ModelSettingsEditors({ controller }: { controller: Model
     copy.rawChat,
     copy.options,
   );
-  const hasAnyMatch = runtimeMatch
-    || tuningMatches.tuning
-    || tuningMatches.sampling
-    || promptMatch
-    || tuningMatches.reasoning
-    || tuningMatches.speculative
-    || adaptersExtraMatch
-    || advancedMatch;
-
-  const systemPromptSlot = !benchmark ? (
-    <div className="model-settings-prompt" hidden={!promptMatch || undefined}>
-      <label htmlFor={`${id}-system-prompt`}>{profileCopy.prompt}</label>
-      <textarea id={`${id}-system-prompt`} className="app-textarea" value={profiles.systemPrompt} disabled={disabled} rows={2} onChange={event => profiles.setSystemPrompt(event.target.value)} />
-      <small className="app-section-hint" hidden={hasQuery || undefined}>{profileCopy.promptHint}</small>
-    </div>
-  ) : null;
+  const optionGroups = [
+    { id: 'runtime', title: copy.runtime, matches: runtimeMatch },
+    { id: 'tuning', title: copy.tuning, matches: tuningMatches.tuning },
+    ...(benchmark ? [] : [{ id: 'sampling', title: copy.sampling, matches: tuningMatches.sampling }]),
+    { id: 'reasoning', title: copy.reasoning, matches: tuningMatches.reasoning },
+    { id: 'adapters', title: copy.adapters, matches: tuningMatches.speculative || adaptersExtraMatch },
+  ];
+  const hasAnyMatch = advancedMatch || optionGroups.some(item => item.matches && (!optionGroup || item.id === optionGroup));
 
   const draftModelSlot = sidecar('spec_draft_model', copy.draftModel, false, draftModelInactiveReason);
 
@@ -199,26 +174,12 @@ export default function ModelSettingsEditors({ controller }: { controller: Model
 
   return (
     <div className="model-settings-options-stack">
-      <div role="search" className="model-settings-options-search">
-        <input
-          type="search"
-          className="app-input"
-          aria-label={copy.optionFilter}
-          placeholder={copy.optionFilterPlaceholder}
-          autoCorrect="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          value={optionQuery}
-          onChange={event => setOptionQuery(event.target.value)}
-        />
-        {optionQuery && (
-          <button type="button" className="app-button app-button--ghost app-button--sm" onClick={() => setOptionQuery('')}>
-            {copy.cancel}
-          </button>
-        )}
+      {promptSection}
+      <div className="schema-option-form">
+        <OptionFilterBar search={optionQuery} group={optionGroup} groups={optionGroups} onSearch={setOptionQuery} onGroup={setOptionGroup} />
       </div>
       <OptionFilterContext.Provider value={normalizedQuery}>
-        <section className="model-settings-section" data-settings-section="runtime" hidden={!runtimeMatch || undefined}>
+        <section className="model-settings-section" data-settings-section="runtime" hidden={!runtimeMatch || (optionGroup !== '' && optionGroup !== 'runtime') || undefined}>
           <div className="model-settings-section-heading">
             <h4>{copy.runtime}</h4>
             {onManageRuntimes && <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="settings" onClick={manageRuntimes}>{copy.manageRuntime}</button>}
@@ -239,39 +200,40 @@ export default function ModelSettingsEditors({ controller }: { controller: Model
           onChange={change}
           onInvalid={setFieldInvalid}
           sectionLabels={{ tuning: copy.tuning, sampling: copy.sampling, reasoning: copy.reasoning, adapters: copy.adapters }}
-          systemPromptSlot={systemPromptSlot}
           adaptersSlot={adaptersSlot}
           draftModelSlot={draftModelSlot}
-          extraSamplingMatch={promptMatch}
+          onlySection={optionGroup}
           extraAdaptersMatch={adaptersExtraMatch}
           moreSamplingOpen={moreSamplingOpen}
           onMoreSamplingOpenChange={setMoreSamplingOpen}
         />
 
-        <details
-          className="model-settings-advanced-disclosure"
-          open={advancedOpen}
-          hidden={!advancedMatch || undefined}
-          onToggle={event => setAdvancedOpen(event.currentTarget.open)}
-        >
-          <summary
-            onClick={event => {
-              event.preventDefault();
-              setAdvancedOpen(current => !current);
-            }}
+        <section className="model-settings-section" data-settings-section="advanced" hidden={!advancedMatch || undefined}>
+          <h4>{copy.advanced}</h4>
+          <SettingsPasteBox cfg={cfg} options={runtime.options} disabled={disabled} benchmark={benchmark} onChange={change} />
+          <details
+            className="model-settings-tools"
+            open={advancedOpen}
+            onToggle={event => setAdvancedOpen(event.currentTarget.open)}
           >
-            {copy.advancedSummary}
-          </summary>
-          {advancedVisited && (
-            <div className="model-settings-advanced-body model-settings-fields" hidden={!advancedOpen || undefined}>
-              <SettingsPasteBox cfg={cfg} options={runtime.options} disabled={disabled} benchmark={benchmark} onChange={change} />
-              <DraftAdvancedEditor key={editorKey} cfg={cfg} options={runtime.options} verified={runtime.verified} disabled={disabled} benchmark={benchmark} onChange={change} onInvalid={setFieldInvalid} />
-              {/* llama.cpp has its own typed settings; probing advanced options
-                  must not gate saves before the advanced editor is opened. */}
-              {advancedOpen && <ProviderOptions benchmark={benchmark} editor="custom" key={`${provider}:${editorRevision}`} cfg={cfg} disabled={disabled} onChange={change} onInvalid={setFieldInvalid} onChecking={setProviderOptionsPending} />}
-            </div>
-          )}
-        </details>
+            <summary
+              onClick={event => {
+                event.preventDefault();
+                setAdvancedOpen(current => !current);
+              }}
+            >
+              {copy.advancedSummary}
+            </summary>
+            {advancedVisited && (
+              <div className="model-settings-advanced-body model-settings-fields" hidden={!advancedOpen || undefined}>
+                <DraftAdvancedEditor key={editorKey} cfg={cfg} options={runtime.options} verified={runtime.verified} disabled={disabled} benchmark={benchmark} onChange={change} onInvalid={setFieldInvalid} />
+                {/* llama.cpp has its own typed settings; probing advanced options
+                    must not gate saves before the advanced editor is opened. */}
+                {advancedOpen && <ProviderOptions benchmark={benchmark} editor="custom" key={`${provider}:${editorRevision}`} cfg={cfg} disabled={disabled} onChange={change} onInvalid={setFieldInvalid} onChecking={setProviderOptionsPending} />}
+              </div>
+            )}
+          </details>
+        </section>
 
         {hasQuery && !hasAnyMatch && <p className="app-section-hint" role="status">{copy.optionFilterEmpty}</p>}
       </OptionFilterContext.Provider>
