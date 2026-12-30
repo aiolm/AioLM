@@ -18,11 +18,26 @@ export function assertJsonOptionNumbers(value: unknown): void {
   }
 }
 
+/** Native JSON parsing refuses 128 nested levels, and the settings around an
+ * option value take a few of them. */
+const MAX_JSON_OPTION_DEPTH = 100;
+
+function assertJsonOptionDepth(value: unknown): void {
+  const pending: [unknown, number][] = [[value, 1]];
+  for (let next = pending.pop(); next; next = pending.pop()) {
+    const [current, depth] = next;
+    if (current === null || typeof current !== 'object') continue;
+    if (depth > MAX_JSON_OPTION_DEPTH) throw new RangeError('JSON is nested too deeply');
+    for (const child of Object.values(current)) pending.push([child, depth + 1]);
+  }
+}
+
 export function parseJsonOption(text: string): unknown {
   const value: unknown = JSON.parse(text);
   assertJsonOptionNumbers(value);
   // Parsing can accept more nesting than the editor or native IPC can encode.
-  // Reject it before committing a value that would throw during rendering.
-  JSON.stringify(value);
+  // Reject it before committing a value that would throw during rendering;
+  // whether JSON.stringify itself throws depends on the JavaScript engine.
+  assertJsonOptionDepth(value);
   return value;
 }

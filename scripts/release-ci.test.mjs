@@ -86,7 +86,7 @@ function inputArtifacts(t) {
   for (const [os, arch] of /** @type {[string, string][]} */ ([["Windows", "X64"], ["Linux", "X64"], ["macOS", "ARM64"], ["macOS", "X64"]])) {
     const input = {
       formatVersion: 1, sourceSha: sha, runner: { os, arch }, benchmarkOriginSha256: "b".repeat(64),
-      rustcVersion: "rustc 1.98.0 (synthetic 2026-08-18)",
+      rustcVersion: "rustc 1.99.1 (synthetic 2026-10-13)",
       sourceInputs: BUILD_INPUT_FILES.map(path => ({ path, sha256: "c".repeat(64) })),
     };
     for (const directory of Object.values(directories)) {
@@ -225,7 +225,7 @@ test("recording observes checkout, compiler and raw origin without storing the o
   /** @type {import("./release-ci.mjs").IdentitySpawn} */
   const spawn = (name, args) => {
     calls.push([name, args]);
-    return { status: 0, stdout: name === "git" ? sha + "\n" : "rustc 1.98.0 (synthetic 2026-08-18)\n" };
+    return { status: 0, stdout: name === "git" ? sha + "\n" : "rustc 1.99.1 (synthetic 2026-10-13)\n" };
   };
   const input = recordBuildInputs({ sha, root, env, spawn });
   assert.deepEqual(calls, [["git", ["rev-parse", "HEAD"]], ["rustc", ["--version"]]]);

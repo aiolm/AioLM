@@ -28,7 +28,7 @@ const changeCiJob = (source, name, change) => {
 };
 
 test("all seven cached jobs preserve compiler isolation, cache purposes and matching effective environments", () => {
-  assert.deepEqual(verify(), { guardedJobs: 7, rustPin: "1.98.0" });
+  assert.deepEqual(verify(), { guardedJobs: 7, rustPin: "1.99.1" });
 });
 
 test("the historical release/package backtrace mismatch is rejected", () => {
@@ -110,7 +110,7 @@ test("each cache requires an unconditional pinned toolchain guard after its inst
     sources.packages.replace("      - name: Install Rust\n", "      - name: Install Rust\n        continue-on-error: true\n"),
     sources.packages.replace("      - name: Install Rust\n", "      - name: Install Rust\n        if: runner.os == 'macOS'\n"),
     sources.packages.replace("      - name: Install Rust\n", "      - name: Install Rust\n        env:\n          CARGO_INCREMENTAL: 1\n"),
-    sources.packages.replace('          toolchain: "1.98.0"', '          toolchain: "stable"'),
+    sources.packages.replace('          toolchain: "1.99.1"', '          toolchain: "stable"'),
   ]) assert.throws(() => verify({ packages }), /toolchain guard|manifest pin|installer/i);
 });
 

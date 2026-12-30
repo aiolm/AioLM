@@ -21,7 +21,7 @@ const INPUTS = ["vitest.config.ts", "vitest.ci.config.ts", "vitest.setup.ts", "s
  * @typedef {{success: boolean, numFailedTests: number, numFailedTestSuites: number, numTotalTests: number, numPassedTests: number, testResults: FileReport[]}} Report
  * @typedef {Record<string, string | undefined>} Options
  */
-/** @param {import("node:crypto").BinaryLike} value */
+/** @param {string | NodeJS.ArrayBufferView} value */
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 /** @template T @param {string} path @returns {T} */
 const json = (path) => JSON.parse(readFileSync(path, "utf8"));
@@ -120,13 +120,13 @@ function checkSourceFiles(plan, output) {
   same(discoverFiles(output).map((entry) => entry.path), plan.files.map((entry) => entry.path).sort(), "Current source file inventory");
 }
 
-/** @param {import("node:crypto").BinaryLike} bytes @param {unknown} expected */
+/** @param {string | NodeJS.ArrayBufferView} bytes @param {unknown} expected */
 export function verifyPlanDigest(bytes, expected) {
   requireThat(typeof expected === "string" && /^[a-f0-9]{64}$/i.test(expected), "Expected frontend plan digest must be 64 hexadecimal characters");
   requireThat(hash(bytes) === expected.toLowerCase(), "Frontend plan does not match the trusted producer digest");
 }
 
-/** @param {import("node:crypto").BinaryLike} bytes @param {unknown} expected */
+/** @param {string | NodeJS.ArrayBufferView} bytes @param {unknown} expected */
 export function verifyCaseDigest(bytes, expected) {
   requireThat(typeof expected === "string" && /^[a-f0-9]{64}$/i.test(expected), "Expected frontend case digest must be 64 hexadecimal characters");
   requireThat(hash(bytes) === expected.toLowerCase(), "Frontend cases do not match the trusted producer digest");

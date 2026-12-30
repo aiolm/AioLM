@@ -117,8 +117,8 @@ AioLM 的数据保存在 `~/.aiolm`，替换或删除应用都会保留。应用
 ### 要求
 
 - Windows 10/11 x64、Linux x86_64（Ubuntu 24.04 或更新版本）或 macOS 13.3 或更新版本（Apple Silicon 或 Intel，需 Xcode 命令行工具）
-- Node `22.23.2` 和 npm `12.0.2`（`.node-version`、`package.json#engines`）
-- Rust `1.98.0`（`rust-toolchain.toml`；rustup 会自动使用固定版本）
+- Node `26.15.1` 和 npm `12.2.3`（`.node-version`、`package.json#engines`）
+- Rust `1.99.1`（`rust-toolchain.toml`；rustup 会自动使用固定版本）
 - 对应操作系统的 [Tauri v2 前置条件](https://v2.tauri.app/start/prerequisites/)
 
 在 Debian/Ubuntu 上安装原生构建和 AppImage 运行时构建所需的软件包。这些软件包仅用于构建；运行构建出的 AppImage 还需要 [Linux](#linux) 一节列出的软件包:

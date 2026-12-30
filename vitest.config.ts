@@ -14,6 +14,9 @@ export default defineConfig({
     // Leave capacity for the Vite coordinator and DOM updates so worker
     // processes do not starve ordinary async waits on small CI runners.
     maxWorkers: Math.min(4, Math.max(1, Math.floor(availableParallelism() / 2))),
+    // Node 25+ defines its own localStorage, undefined without a backing file,
+    // which hides the jsdom one that components and tests rely on.
+    execArgv: ["--no-experimental-webstorage"],
     environment: "jsdom",
     globals: true,
     setupFiles: ["./vitest.setup.ts"],

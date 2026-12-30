@@ -6,7 +6,7 @@
 //
 // Cargo's `trim-paths` profile option would express this declaratively, but it
 // is still nightly-only: the pinned stable toolchain (rust-toolchain.toml,
-// 1.98.0) rejects it with "feature `trim-paths` is required ... not stabilized
+// 1.99.1) rejects it with "feature `trim-paths` is required ... not stabilized
 // in this version of Cargo". The stable equivalent is rustc's
 // `--remap-path-prefix`, which this module computes from the current machine's
 // directories so that no developer path is ever hardcoded in the repository.

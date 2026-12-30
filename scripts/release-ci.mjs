@@ -20,7 +20,7 @@ export const BUILD_INPUT_FILES = [
  * @typedef {(command: string, args: string[], options: import("node:child_process").SpawnSyncOptionsWithStringEncoding) => {status: number | null, stdout: string, error?: Error}} IdentitySpawn
  * @typedef {Record<string, string>} ReleaseArguments
  */
-/** @param {import("node:crypto").BinaryLike} value */
+/** @param {string | NodeJS.ArrayBufferView} value */
 const digest = value => createHash("sha256").update(value).digest("hex");
 /** @type {(condition: unknown, message: string) => asserts condition} */
 const failUnless = (condition, message) => { if (!condition) throw new Error(message); };

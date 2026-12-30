@@ -19,6 +19,13 @@ describe('runtime JSON option numbers', () => {
     expect(() => parseJsonOption('{unfinished')).toThrow(SyntaxError);
   });
 
+  it('limits nesting explicitly instead of relying on the engine to overflow', () => {
+    const nested = (depth: number) => '['.repeat(depth) + '0' + ']'.repeat(depth);
+    expect(parseJsonOption(nested(100))).toEqual(JSON.parse(nested(100)));
+    for (const depth of [101, 50000]) expect(() => parseJsonOption(nested(depth))).toThrow(RangeError);
+    expect(() => parseJsonOption(`{"a":${nested(100)}}`)).toThrow(RangeError);
+  });
+
   it('checks deeply nested transported values without recursive stack growth or mutation', () => {
     let value: unknown = { number: Infinity };
     for (let i = 0; i < 20000; i++) value = [value];

@@ -165,7 +165,7 @@ it.each(['moved', 'hidden', 'unmounted'] as const)('does not take help-save focu
     const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
     const kept = screen.getByTestId('kept-wizard');
     if (mode === 'moved') { elsewhere.focus(); expect(elsewhere).toHaveFocus(); }
-    if (mode === 'hidden') { kept.hidden = true; retry.blur(); }
+    if (mode === 'hidden') { retry.blur(); kept.hidden = true; }
     if (mode === 'unmounted') view.unmount();
     await act(async () => { reject('Synthetic help write still refused'); });
     expect(focus).not.toHaveBeenCalled(); expect(onRegistered).not.toHaveBeenCalled(); expect(onPublished).toHaveBeenCalledOnce();

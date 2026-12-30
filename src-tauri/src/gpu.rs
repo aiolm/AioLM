@@ -370,7 +370,7 @@ pub fn remap_runtime_devices(
     let old = from_prefix.map(|prefix| parse_runtime_devices(from_devices, prefix));
     let new = to_prefix.map(|prefix| parse_runtime_devices(to_devices, prefix));
     let scope = format!("runtime:{from_backend}:");
-    let mut convert = |id: &str| -> Option<String> {
+    let convert = |id: &str| -> Option<String> {
         // A hardware stable id already identifies the card itself, so it needs
         // no translation; only a runtime-scoped name is backend-specific.
         let Some(name) = id.strip_prefix(&scope) else {
@@ -389,8 +389,8 @@ pub fn remap_runtime_devices(
             None => dropped.push(id.clone()),
         }
     }
-    next.main_gpu = placement.main_gpu.as_deref().and_then(&mut convert);
-    next.draft_gpu_id = placement.draft_gpu_id.as_deref().and_then(&mut convert);
+    next.main_gpu = placement.main_gpu.as_deref().and_then(convert);
+    next.draft_gpu_id = placement.draft_gpu_id.as_deref().and_then(convert);
     if placement.main_gpu.is_some() && next.main_gpu.is_none() {
         dropped.extend(placement.main_gpu.clone());
     }
