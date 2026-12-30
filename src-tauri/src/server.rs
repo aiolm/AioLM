@@ -614,6 +614,26 @@ impl ServerState {
             .unwrap_or_else(|| self.model.trim())
     }
 
+    /// Record that the ready process ended on its own. Readiness replaced
+    /// `model` with the id the runtime reports, so the launched path is taken
+    /// back from `execution` before that is dropped: the crashed session keeps
+    /// the name it ran, recorded its speeds and can be loaded again under.
+    fn mark_crashed(&mut self) {
+        if let Some(execution) = self.execution.take() {
+            if !execution.active_model.trim().is_empty() {
+                self.model = execution.active_model;
+            }
+        }
+        self.api_key.clear();
+        self.redaction_secret.clear();
+        self.mmproj.clear();
+        self.lifecycle = Lifecycle::Crashed;
+        self.ready_since = None;
+        self.active_requests = 0;
+        self.frontend_active_requests = 0;
+        self.configured_capacity = None;
+    }
+
     /// Whether the session's process output describes this target. Until a
     /// launch attaches its own process, that output is the replaced process's,
     /// which keeps writing to it while it stops.
@@ -1105,15 +1125,7 @@ pub fn reap_if_exited(state: &mut ServerState, err: &Arc<ErrBuf>) -> Option<Tear
             Err(error) => {
                 let tail = err.tail();
                 let teardown = state.take_child_clearing(err);
-                state.api_key.clear();
-                state.redaction_secret.clear();
-                state.mmproj.clear();
-                state.lifecycle = Lifecycle::Crashed;
-                state.ready_since = None;
-                state.active_requests = 0;
-                state.frontend_active_requests = 0;
-                state.configured_capacity = None;
-                state.execution = None;
+                state.mark_crashed();
                 state.last_error = Some(if tail.trim().is_empty() {
                     format!("failed to inspect server process: {error}")
                 } else {
@@ -1127,15 +1139,7 @@ pub fn reap_if_exited(state: &mut ServerState, err: &Arc<ErrBuf>) -> Option<Tear
     };
     let status = exited?;
     let teardown = state.take_child();
-    state.api_key.clear();
-    state.redaction_secret.clear();
-    state.mmproj.clear();
-    state.lifecycle = Lifecycle::Crashed;
-    state.ready_since = None;
-    state.active_requests = 0;
-    state.frontend_active_requests = 0;
-    state.configured_capacity = None;
-    state.execution = None;
+    state.mark_crashed();
     let tail = err.tail();
     let code = status
         .code()

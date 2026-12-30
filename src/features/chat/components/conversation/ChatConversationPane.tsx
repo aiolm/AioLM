@@ -12,7 +12,7 @@ import { formatModelLabel, isModelFilePath, normalizeDisplayPath, normalizeDispl
 import { chatRetryCopy, chatRetryToolsCopy } from "../../copy/chatRetryCopy";
 import { dismissPersonalizationWarnings } from "../../lib/context/personalizationWarningDismissal";
 import { useVisiblePersonalizationWarnings } from "../../hooks/context/useVisiblePersonalizationWarnings";
-import { embeddingSessionPath } from '../../lib/context/embeddingTarget';
+import { embeddingSessionModel, embeddingSessionPath } from '../../lib/context/embeddingTarget';
 import { embeddingTargetCopy } from '../../copy/embeddingTargetCopy';
 import { mediaPreparationCopy } from '../../copy/mediaPreparationCopy';
 import { fillSidebarCopy, chatSidebarCopy } from "../../copy/chatSidebarCopy";
@@ -24,6 +24,7 @@ import type { ChatProject } from "@/shared/api/chatTools";
 import type { AppPreferences } from "@/shared/config/preferences";
 import { useChatConversationController, type ChatConversationShared } from '../../hooks/conversation/useChatConversationController';
 import ChatAddMenu from '../tools/ChatAddMenu';
+import { loadedModelPath } from '@/shared/runtime/loadedModel';
 import { ChatFileBaseContext } from '../message/FileReference';
 
 /** The panel's own parts of a conversation's column, shown around it. */
@@ -225,7 +226,7 @@ export default function ChatConversationPane({ thread, visible, project, shared,
           options: [{ value: 'auto', label: embeddingCopy.auto }, { value: 'lexical', label: embeddingCopy.lexical },
             ...availableEmbeddingSessions.map(session => {
               const sessionName = normalizeDisplayText(session.name || session.id);
-              const modelName = formatModelLabel(session.engine?.embedding_model ?? session.model ?? '');
+              const modelName = formatModelLabel(embeddingSessionModel(session));
               const parts = [modelName, session.name && session.name !== session.id ? session.id : null].filter(Boolean);
               const pathHint = embeddingSessionPath(session);
               return {
@@ -249,7 +250,7 @@ export default function ChatConversationPane({ thread, visible, project, shared,
                 onChange={setAudioSessionId} ariaLabel={mediaCopy.audio}
                 options={[{ value: '', label: mediaCopy.native },
                   ...speechSessions.map(session => {
-                    const rawModel = session.model ?? '';
+                    const rawModel = loadedModelPath(session);
                     const shortened = isModelFilePath(rawModel);
                     const modelLabel = formatModelLabel(rawModel) || rawModel;
                     return {

@@ -1080,6 +1080,77 @@ mod tests {
     }
 
     #[test]
+    fn crashed_session_keeps_the_model_name_its_speeds_were_recorded_under() {
+        let state = AppState::default();
+        let child = if cfg!(windows) {
+            std::process::Command::new("cmd")
+                .args(["/C", "exit 1"])
+                .spawn()
+                .unwrap()
+        } else {
+            std::process::Command::new("sh")
+                .args(["-c", "exit 1"])
+                .spawn()
+                .unwrap()
+        };
+        state
+            .telemetry
+            .set_session_model(DEFAULT_SESSION_ID, "synthetic.gguf");
+        {
+            let mut server = state.server.lock().unwrap();
+            server.begin_launch();
+            // Readiness replaced the launched path with the id the engine reports.
+            server.attach_starting(
+                child,
+                "http://127.0.0.1:1/v1".into(),
+                "secret".into(),
+                "synthetic".into(),
+                String::new(),
+                String::new(),
+            );
+            server.mark_ready();
+            server.execution = Some(crate::config::AppConfig {
+                active_model: "models/synthetic.gguf".into(),
+                ..Default::default()
+            });
+        }
+        state.telemetry.record_inference(InferenceReport {
+            session_id: DEFAULT_SESSION_ID.into(),
+            source: "chat".into(),
+            phase: "complete".into(),
+            prompt_tps: Some(100.0),
+            decode_tps: Some(20.0),
+            prompt_tokens: Some(10),
+            decode_tokens: Some(20),
+            ttft_ms: Some(100.0),
+            context_tokens: None,
+        });
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let snapshot = loop {
+            let snapshot = build_dashboard_snapshot(&state);
+            if snapshot.sessions[0].state == "crashed" {
+                break snapshot;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "exit was never noticed"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        };
+        assert_eq!(
+            snapshot.sessions[0].model.as_deref(),
+            Some("synthetic.gguf")
+        );
+        assert_eq!(snapshot.model_throughput.len(), 1);
+        assert_eq!(snapshot.model_throughput[0].model, "synthetic.gguf");
+        assert_eq!(
+            state.server.lock().unwrap().loaded_model(),
+            "models/synthetic.gguf"
+        );
+    }
+
+    #[test]
     fn cancel_launch_clears_engine_execution_and_model_from_dashboard_snapshot() {
         let state = AppState::default();
         {

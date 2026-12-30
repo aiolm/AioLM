@@ -312,6 +312,18 @@ describe("dashboard formatting helpers", () => {
       throughput: { completedRequests: 1 },
     });
 
+    // A crashed or failed session adds no row, even under a name its speeds were not recorded with.
+    for (const state of ["crashed", "failed"]) {
+      const ended = buildModelThroughputRows({
+        ...snapshot,
+        sessions: [{ ...s1, state, model: "Synthetic-Model-7B" }],
+      });
+      expect(ended.map((r) => [r.model, r.loaded])).toEqual([
+        ["Historical-32B.gguf", false],
+        ["Synthetic-Model-7B.gguf", false],
+      ]);
+    }
+
     // Legacy / partial snapshots without `modelThroughput` still derive per-model stats.
     const { modelThroughput: _omitted, ...legacySnapshot } = snapshot;
     const derivedRows = buildModelThroughputRows(legacySnapshot);

@@ -20,6 +20,17 @@ describe('document embedding target', () => {
     expect(embeddingSessionPath(local)).toBe(String.raw`C:\models\a\encoder.gguf`);
     expect(embeddingSessionPath(session('hosted'))).toBeUndefined();
   });
+  it('names a session embedding with its own model after the loaded file, not the id the engine reports', () => {
+    const own = session('own');
+    own.model = 'encoder';
+    own.engine = { ...own.engine!, embedding_model: 'encoder' };
+    own.execution = { active_model: String.raw`C:\models\a\encoder.gguf` };
+    expect(embeddingSessionLabel(own)).toBe('own · encoder.gguf');
+    expect(embeddingSessionPath(own)).toBe(String.raw`C:\models\a\encoder.gguf`);
+    own.engine = { ...own.engine, embedding_model: 'org/other-encoder' };
+    expect(embeddingSessionLabel(own)).toBe('own · org/other-encoder');
+    expect(embeddingSessionPath(own)).toBeUndefined();
+  });
   it.each([
     ['org/encoder-00001-of-00004.gguf', 'org/encoder.gguf'],
     ['encoder-00004-of-00004', 'encoder'],
