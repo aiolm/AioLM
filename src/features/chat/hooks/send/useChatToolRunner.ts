@@ -27,22 +27,18 @@ export { MAX_TOOL_ROUNDS };
 const ACTIVITY_OUTPUT_LIMIT = 8 * 1024;
 
 const WEB_PROVIDER_FAILURE_CODES = new Set([
-  "web_search_duckduckgo_refused",
   "web_search_disabled",
   "web_search_key_missing",
   "web_search_key_refused",
   "web_search_rate_limited",
-  "web_search_searxng_missing",
 ]);
 
 function webToolDisplayError(caught: unknown, copy: (typeof chatToolCopy)[Locale]): string {
   switch (ipcErrorCode(caught)) {
-    case "web_search_duckduckgo_refused": return copy.webErrors.duckduckgoRefused;
     case "web_search_disabled": return copy.webErrors.webDisabled;
     case "web_search_key_missing": return copy.webErrors.keyMissing;
     case "web_search_key_refused": return copy.webErrors.keyRefused;
     case "web_search_rate_limited": return copy.webErrors.rateLimited;
-    case "web_search_searxng_missing": return copy.webErrors.searxngMissing;
     default: return errorText(caught);
   }
 }
@@ -290,7 +286,7 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
         finishRow(generation, id, startedAt, { status: "failed", durationMs: 0, error: unavailable.display });
         return { kind: "result", content: webUnavailableModelContent(name, unavailable.model), displayError: unavailable.display };
       }
-      // Web search runs without asking once the user turned it on.
+      // Web tools run without asking once the user turned web access on.
       return runNative(batch, index, turn, signal, generation, async (argumentsValue, callId) => {
         const outcome = await chatWebCall(name, argumentsValue, callId);
         return { content: outcome.content, patch: outcome.links.length ? { links: outcome.links } : {} };

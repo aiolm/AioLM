@@ -31,12 +31,12 @@ vi.mock("@/shared/api/personalization", () => ({
   readSkill: vi.fn(),
   PERSONALIZATION_CHANGED_EVENT: "aiolm-personalization-changed",
 }));
-// The chat reads its native web search setting and the conversation's work
-// folder when it opens; web search stays off and no folder is chosen here.
+// The chat reads its native web access setting and the conversation's work
+// folder when it opens; web access stays off and no folder is chosen here.
 vi.mock("@/shared/api/transport", () => ({
   isNativeRuntimeAvailable: vi.fn(() => true),
   invoke: vi.fn(async (command: string) => command === "chat_web_settings"
-    ? { enabled: false, provider: "duckduckgo", searxngUrl: null, keys: [] }
+    ? { enabled: false, provider: null, keys: [] }
     : command === "chat_workspace_trusted" ? [] : null),
 }));
 

@@ -77,7 +77,7 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
   branchThreadRef.current = threads.branchThread;
 
   // Shared by every conversation: the sessions to answer with, the tools and
-  // skills on offer, web search settings and project folders.
+  // skills on offer, web access settings and project folders.
   const modelSettings = useModelSettings();
   const sessionList = useChatSessionList(active);
   const autoTitle = useChatAutoTitle({

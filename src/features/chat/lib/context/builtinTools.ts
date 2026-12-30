@@ -16,7 +16,7 @@ export function isFileTool(name: string): boolean {
   return fileToolNames.has(name);
 }
 
-/** Names of the web tools the native side runs while web search is on. */
+/** Names of the web tools the native side runs while web access is on. */
 export const WEB_TOOL_NAMES = ["aiolm_web_search", "aiolm_web_fetch"] as const;
 
 const webToolNames = new Set<string>(WEB_TOOL_NAMES);
@@ -68,13 +68,13 @@ export function fileToolDefinitions(): api.ChatToolDefinition[] {
   ];
 }
 
-/** The web tools as offered to the model. */
-export function webToolDefinitions(): api.ChatToolDefinition[] {
+/** The web tools as offered to the model; searching only when a provider is set up. */
+export function webToolDefinitions(canSearch: boolean): api.ChatToolDefinition[] {
   return [
-    tool("aiolm_web_search", "Search the web. Returns titles, URLs and snippets; read a page with aiolm_web_fetch before relying on it, and cite the URLs you use.", {
+    ...(canSearch ? [tool("aiolm_web_search", "Search the web. Returns titles, URLs and snippets; read a page with aiolm_web_fetch before relying on it, and cite the URLs you use.", {
       query: { type: "string", description: "The search query." },
       max_results: { type: "integer", description: "Number of results, 1 to 10. Defaults to 5." },
-    }, ["query"]),
+    }, ["query"])] : []),
     tool("aiolm_web_fetch", "Read a public web page as Markdown text, a window at a time. Pages on this computer or a private network cannot be read.", {
       url: { type: "string", description: "The http or https URL to read." },
       offset: { type: "integer", description: "Character to start from, for reading further into a long page. Defaults to 0." },

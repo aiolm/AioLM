@@ -29,8 +29,10 @@ interface UseChatSendOptions {
   modelProfile?: ModelProfile | null;
   sessionId?: string;
   preferences?: AppPreferences;
-  /** Web search is turned on natively, so its tools are offered. */
+  /** Web access is turned on natively, so its tools are offered. */
   webTools?: boolean;
+  /** A search provider is set up, so web access includes searching. */
+  webSearch?: boolean;
   /** Whether the conversation has a work folder for the file and command tools. */
   fileTools?: boolean;
   baseUrl: string | null;
@@ -82,8 +84,10 @@ export interface ChatTurnSnapshot {
   threadId?: string;
   /** The file and command tools were offered with this turn. */
   fileTools: boolean;
-  /** Web search and page reading were offered with this turn. */
+  /** Page reading was offered with this turn. */
   webTools: boolean;
+  /** Web search was offered as well. */
+  webSearch: boolean;
   /** Tool rounds this turn has run, so a looping model is stopped. */
   toolRounds: number;
   /** Configured rounds added per continuation checkpoint (`0` means unlimited). */

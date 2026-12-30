@@ -436,11 +436,10 @@ pub(crate) async fn chat_web_settings() -> Result<web_tools::WebSettings, AppErr
 #[tauri::command]
 pub(crate) async fn chat_web_update_settings(
     enabled: bool,
-    provider: web_tools::search::Provider,
-    searxng_url: Option<String>,
+    provider: Option<web_tools::search::Provider>,
 ) -> Result<web_tools::WebSettings, AppError> {
     let store = web_tools::store()?;
-    tokio::task::spawn_blocking(move || store.update(enabled, provider, searxng_url))
+    tokio::task::spawn_blocking(move || store.update(enabled, provider))
         .await
         .map_err(|error| AppError::internal(format!("web settings task failed: {error}")))?
 }
@@ -467,7 +466,7 @@ pub(crate) async fn chat_web_clear_key(
         .map_err(|error| AppError::internal(format!("web settings task failed: {error}")))?
 }
 
-/// Run one web search or page read. Refused while web search is off.
+/// Run one web search or page read. Refused while web access is off.
 #[tauri::command]
 pub(crate) async fn chat_web_call(
     name: String,

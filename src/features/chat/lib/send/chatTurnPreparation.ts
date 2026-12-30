@@ -60,7 +60,7 @@ function turnTools(turn: ChatTurnSnapshot) {
   if (turn.engine?.tools_auto === false) return null;
   const skills = !!(turn.personalization?.catalog.length || turn.personalization?.invoked.length);
   if (!turn.fileTools && !turn.webTools && !skills) return null;
-  return { fileTools: turn.fileTools, webTools: turn.webTools, skills };
+  return { fileTools: turn.fileTools, webTools: turn.webTools, webSearch: turn.webSearch, skills };
 }
 
 type ChatStream = (baseUrl: string, apiKey: string, model: string, messages: ChatMessage[], sampling: ChatSampling, onDelta: () => void, signal?: AbortSignal) => Promise<string>;

@@ -9,7 +9,7 @@ export interface ChatWebState {
   busy: boolean;
   error: string | null;
   clearError?: () => void;
-  update: (patch: Partial<Pick<ChatWebSettings, "enabled" | "provider" | "searxngUrl">>) => Promise<boolean>;
+  update: (patch: Partial<Pick<ChatWebSettings, "enabled" | "provider">>) => Promise<boolean>;
   /** Applies what the settings window collected in one go; resolves false when any part failed. */
   save: (draft: ChatWebDraft) => Promise<boolean>;
   clearKey: (provider: ChatWebProvider) => Promise<boolean>;
@@ -17,13 +17,16 @@ export interface ChatWebState {
 
 export interface ChatWebDraft {
   provider: ChatWebProvider;
-  searxngUrl: string | null;
   /** A new key for `provider`, stored before the provider is switched to it. */
   key?: string;
 }
 
+/** Whether web access includes searching: a provider is chosen and its key is saved. */
+export const chatWebCanSearch = (settings: ChatWebSettings) =>
+  settings.provider !== null && settings.keys.includes(settings.provider);
+
 /**
- * Web search settings, kept natively. They are read once the chat opens;
+ * Web access settings, kept natively. They are read once the chat opens;
  * the browser build never asks.
  */
 export function useChatWebSettings(enabled: boolean): ChatWebState {
@@ -63,9 +66,9 @@ export function useChatWebSettings(enabled: boolean): ChatWebState {
     update: (patch) => {
       if (!settings) return Promise.resolve(false);
       const next = { ...settings, ...patch };
-      return run(() => chatWebUpdateSettings(next.enabled, next.provider, next.searxngUrl));
+      return run(() => chatWebUpdateSettings(next.enabled, next.provider));
     },
-    save: ({ provider, searxngUrl, key }) => {
+    save: ({ provider, key }) => {
       if (!settings) return Promise.resolve(false);
       return run(async () => {
         const trimmed = key?.trim();
@@ -75,7 +78,7 @@ export function useChatWebSettings(enabled: boolean): ChatWebState {
           activeSettings = await chatWebSetKey(provider, trimmed);
           setSettings(activeSettings);
         }
-        return chatWebUpdateSettings(activeSettings.enabled, provider, searxngUrl);
+        return chatWebUpdateSettings(activeSettings.enabled, provider);
       });
     },
     clearKey: (provider) => run(() => chatWebClearKey(provider)),

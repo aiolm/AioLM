@@ -33,7 +33,7 @@ vi.mock('@/shared/api/chatTools', async (importOriginal) => ({
   chatWorkspaceInfo: vi.fn(async () => null),
   chatWorkspaceUse: vi.fn(async () => undefined),
   chatWorkspaceForget: vi.fn(async () => undefined),
-  chatWebSettings: vi.fn(async () => ({ enabled: false, provider: 'duckduckgo', searxngUrl: null, keys: [] })),
+  chatWebSettings: vi.fn(async () => ({ enabled: false, provider: null, keys: [] })),
 }));
 
 vi.mock('@/shared/api/conversations', () => ({
@@ -119,7 +119,7 @@ describe('Chat UX improvements', () => {
     vi.mocked(chatTools.chatWorkspaceInfo).mockResolvedValue(null);
     vi.mocked(chatTools.chatWorkspaceUse).mockReset().mockResolvedValue(undefined as never);
     vi.mocked(chatTools.chatWorkspaceForget).mockReset().mockResolvedValue(undefined);
-    vi.mocked(chatTools.chatWebSettings).mockResolvedValue({ enabled: false, provider: 'duckduckgo', searxngUrl: null, keys: [] });
+    vi.mocked(chatTools.chatWebSettings).mockResolvedValue({ enabled: false, provider: null, keys: [] });
     vi.mocked(getChatPersonalization).mockResolvedValue({ instructions: [], skills: [], warnings: [], skill_warnings: [] });
     await clearChatWorkspace();
     vi.mocked(api.mcpListServers).mockResolvedValue([

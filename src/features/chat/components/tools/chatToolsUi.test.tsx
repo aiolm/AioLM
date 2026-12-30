@@ -34,7 +34,7 @@ function builtin(toolName: string, argumentsValue: Record<string, unknown>, outs
 }
 
 const makeWebState = (over: Partial<ChatWebState["settings"] & object> = {}): ChatWebState => ({
-  settings: { enabled: false, provider: "duckduckgo", searxngUrl: null, keys: [], ...over }, busy: false, error: null,
+  settings: { enabled: false, provider: null, keys: [], ...over }, busy: false, error: null,
   update: vi.fn(async () => true), save: vi.fn(async () => true), clearKey: vi.fn(async () => true),
 });
 
@@ -67,14 +67,14 @@ describe("ChatAddMenu automatic skills", () => {
     expect(screen.queryByRole("button", { name: "스킬 자동 사용 끄기" })).toBeNull();
   });
 
-  it("shows both automatic skills and web search chips in order when both are on", () => {
+  it("shows both automatic skills and web access chips in order when both are on", () => {
     const onToggle = vi.fn();
     const state = makeWebState({ enabled: true });
     render(<ChatAddMenu locale="en" attach={{ label: "Attach file", disabled: false, onAttach: vi.fn() }} web={state} skills={{ on: true, onToggle }} />);
     const skillsChip = screen.getByRole("button", { name: "Turn off automatic skills" });
-    const webChip = screen.getByRole("button", { name: "Turn off web search" });
+    const webChip = screen.getByRole("button", { name: "Turn off web access" });
     expect(skillsChip).toHaveTextContent("Automatic skills");
-    expect(webChip).toHaveTextContent("Web search");
+    expect(webChip).toHaveTextContent("Web access");
     expect(skillsChip.compareDocumentPosition(webChip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     fireEvent.click(skillsChip);
@@ -227,7 +227,7 @@ describe("ChatAddMenu", () => {
   const attach = () => ({ label: "Attach file", disabled: false, onAttach: vi.fn() });
   const openMenu = () => fireEvent.click(screen.getByRole("button", { name: "Add files and tools" }));
 
-  it("attaches a file and turns web search on from the + menu", () => {
+  it("attaches a file and turns web access on from the + menu", () => {
     const state = web();
     const files = attach();
     render(<ChatAddMenu locale="en" attach={files} web={state} />);
@@ -235,25 +235,25 @@ describe("ChatAddMenu", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Attach file" }));
     expect(files.onAttach).toHaveBeenCalled();
     openMenu();
-    const toggle = screen.getByRole("menuitemcheckbox", { name: "Web search" });
+    const toggle = screen.getByRole("menuitemcheckbox", { name: "Web access" });
     expect(toggle).toHaveAttribute("aria-checked", "false");
     fireEvent.click(toggle);
     expect(state.update).toHaveBeenCalledWith({ enabled: true });
     expect(screen.getByRole("menu")).toBeInTheDocument();
-    // Nothing shows that search is on until it is.
-    expect(screen.queryByRole("button", { name: "Turn off web search" })).toBeNull();
+    // Nothing shows that web access is on until it is.
+    expect(screen.queryByRole("button", { name: "Turn off web access" })).toBeNull();
   });
 
-  it("shows a chip while web search is on that turns it off", () => {
+  it("shows a chip while web access is on that turns it off", () => {
     const state = web({ enabled: true });
     render(<ChatAddMenu locale="en" attach={attach()} web={state} />);
-    const chip = screen.getByRole("button", { name: "Turn off web search" });
-    expect(chip).toHaveTextContent("Web search");
+    const chip = screen.getByRole("button", { name: "Turn off web access" });
+    expect(chip).toHaveTextContent("Web access");
     fireEvent.click(chip);
     expect(state.update).toHaveBeenCalledWith({ enabled: false });
   });
 
-  it("offers only attaching where web search is unavailable", () => {
+  it("offers only attaching where web access is unavailable", () => {
     render(<ChatAddMenu locale="en" attach={attach()} />);
     openMenu();
     expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Attach file"]);
@@ -263,29 +263,48 @@ describe("ChatAddMenu", () => {
   const openSettings = (state: ChatWebState) => {
     const view = render(<ChatAddMenu locale="en" attach={attach()} web={state} />);
     openMenu();
-    fireEvent.click(screen.getByRole("menuitem", { name: /^Web search settings/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Web access settings/ }));
     return view;
   };
 
-  it("puts the search settings under web search and names the provider in use", () => {
-    render(<ChatAddMenu locale="en" attach={attach()} web={web({ provider: "tavily" })} />);
-    openMenu();
-    const names = Array.from(screen.getByRole("menu").querySelectorAll('[role^="menuitem"]')).map((item) => item.textContent);
-    expect(names.indexOf("Web search settingsTavily")).toBe(names.indexOf("Web search") + 1);
-    expect(screen.getByRole("menuitem", { name: /Web search settings/ })).toHaveClass("is-nested");
+  it("puts the settings under web access and names the provider only once it can search", () => {
+    const items = (state: ChatWebState) => {
+      const view = render(<ChatAddMenu locale="en" attach={attach()} web={state} />);
+      openMenu();
+      expect(screen.getByRole("menuitem", { name: /Web access settings/ })).toHaveClass("is-nested");
+      const names = Array.from(screen.getByRole("menu").querySelectorAll('[role^="menuitem"]')).map((item) => item.textContent);
+      view.unmount();
+      return names.slice(names.indexOf("Web access"));
+    };
+    expect(items(web({ provider: "tavily", keys: ["tavily"] }))).toEqual(["Web access", "Web access settingsTavily"]);
+    expect(items(web({ provider: "tavily" }))).toEqual(["Web access", "Web access settingsPage reading only"]);
+    expect(items(web())).toEqual(["Web access", "Web access settingsPage reading only"]);
   });
 
-  it("describes every provider with tags, a sentence and a link to its own page", () => {
+  it("offers only providers with an official API, each with tags, a sentence and a link to its plans", () => {
     openSettings(web());
-    const dialog = screen.getByRole("dialog", { name: "Web search settings" });
-    expect(dialog).toHaveTextContent("When web search is on in the + menu");
+    const dialog = screen.getByRole("dialog", { name: "Web access settings" });
+    expect(dialog).toHaveTextContent("the model can read web pages without any setup");
+    expect(screen.getAllByRole("radio").map((radio) => (radio as HTMLInputElement).value)).toEqual(["brave", "tavily"]);
     const brave = screen.getByRole("radio", { name: /Brave Search/ });
     expect(brave).toHaveAccessibleDescription(/own web index/);
     expect(brave.closest("label")).toHaveTextContent("API key");
+    const tavily = screen.getByRole("radio", { name: /Tavily/ });
+    expect(tavily.closest("label")).toHaveTextContent("Used for AI training");
+    expect(tavily).toHaveAccessibleDescription(/search terms and results are used to train AI models/);
     const pricing = screen.getByRole("link", { name: "Brave Search: Pricing and sign-up (opens in your browser)" });
     expect(pricing).toHaveAttribute("href", "https://brave.com/search/api/");
-    expect(screen.getByRole("link", { name: /^DuckDuckGo: Learn more/ })).toHaveAttribute("href", "https://duckduckgo.com/privacy");
-    expect(screen.getAllByRole("link")).toHaveLength(4);
+    expect(screen.getAllByRole("link")).toHaveLength(2);
+  });
+
+  it("starts with no provider chosen, on the first one, and asks for a key once one is", () => {
+    openSettings(web());
+    for (const radio of screen.getAllByRole("radio")) expect(radio).not.toBeChecked();
+    expect(screen.getByRole("radio", { name: /Brave Search/ })).toHaveFocus();
+    expect(screen.queryByLabelText("API key")).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: /Tavily/ }));
+    expect(screen.getByLabelText("API key")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
   it("saves a new key with the provider and never shows a saved key", async () => {
@@ -295,26 +314,25 @@ describe("ChatAddMenu", () => {
     expect(save).toBeDisabled();
     fireEvent.change(screen.getByLabelText("API key"), { target: { value: "synthetic-key" } });
     fireEvent.click(save);
-    expect(state.save).toHaveBeenCalledWith({ provider: "brave", searxngUrl: null, key: "synthetic-key" });
+    expect(state.save).toHaveBeenCalledWith({ provider: "brave", key: "synthetic-key" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     const saved = web({ provider: "brave", keys: ["brave"] });
     rerender(<ChatAddMenu locale="en" attach={attach()} web={saved} />);
     openMenu();
-    fireEvent.click(screen.getByRole("menuitem", { name: /^Web search settings/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Web access settings/ }));
     expect(screen.queryByLabelText("API key")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Remove key" }));
     expect(saved.clearKey).toHaveBeenCalledWith("brave");
   });
 
-  it("keeps provider and address changes until Save applies them together", async () => {
-    const state = web();
+  it("keeps a provider change until Save applies it, reusing the key saved for it", async () => {
+    const state = web({ provider: "brave", keys: ["brave", "tavily"] });
     openSettings(state);
-    fireEvent.click(screen.getByRole("radio", { name: /SearXNG/ }));
-    fireEvent.change(screen.getByLabelText("SearXNG address"), { target: { value: " https://search.example/ " } });
+    fireEvent.click(screen.getByRole("radio", { name: /Tavily/ }));
     expect(state.update).not.toHaveBeenCalled();
     expect(state.save).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    expect(state.save).toHaveBeenCalledWith({ provider: "searxng", searxngUrl: "https://search.example/", key: undefined });
+    expect(state.save).toHaveBeenCalledWith({ provider: "tavily", key: undefined });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
@@ -323,9 +341,10 @@ describe("ChatAddMenu", () => {
     vi.mocked(state.save).mockResolvedValueOnce(false);
     openSettings(state);
     fireEvent.click(screen.getByRole("radio", { name: /Tavily/ }));
+    fireEvent.change(screen.getByLabelText("API key"), { target: { value: "synthetic-key" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(state.save).toHaveBeenCalled());
-    expect(screen.getByRole("dialog", { name: "Web search settings" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Web access settings" })).toBeInTheDocument();
   });
 
   it("closes from the x at the top without saving and has no footer close button", () => {
@@ -350,7 +369,7 @@ describe("ChatAddMenu", () => {
   });
 
   it("ignores concurrent web settings updates while busy and keeps enabled returned from chatWebSetKey", async () => {
-    const initial = { enabled: false, provider: "duckduckgo" as const, searxngUrl: null, keys: [] };
+    const initial = { enabled: false, provider: null, keys: [] };
     vi.mocked(chatToolsApi.chatWebSettings).mockResolvedValue(initial);
     let resolveUpdate!: (next: chatToolsApi.ChatWebSettings) => void;
     vi.mocked(chatToolsApi.chatWebUpdateSettings).mockImplementationOnce(() => new Promise((resolve) => { resolveUpdate = resolve; }));
@@ -370,10 +389,10 @@ describe("ChatAddMenu", () => {
     await act(async () => { resolveUpdate({ ...initial, enabled: true }); });
     expect(await first).toBe(true);
 
-    vi.mocked(chatToolsApi.chatWebSetKey).mockResolvedValueOnce({ enabled: false, provider: "brave", searxngUrl: null, keys: ["brave"] });
-    vi.mocked(chatToolsApi.chatWebUpdateSettings).mockResolvedValueOnce({ enabled: false, provider: "brave", searxngUrl: null, keys: ["brave"] });
-    await act(async () => { await result.current.save({ provider: "brave", searxngUrl: null, key: "synthetic-key" }); });
-    expect(chatToolsApi.chatWebUpdateSettings).toHaveBeenLastCalledWith(false, "brave", null);
+    vi.mocked(chatToolsApi.chatWebSetKey).mockResolvedValueOnce({ enabled: false, provider: "brave", keys: ["brave"] });
+    vi.mocked(chatToolsApi.chatWebUpdateSettings).mockResolvedValueOnce({ enabled: false, provider: "brave", keys: ["brave"] });
+    await act(async () => { await result.current.save({ provider: "brave", key: "synthetic-key" }); });
+    expect(chatToolsApi.chatWebUpdateSettings).toHaveBeenLastCalledWith(false, "brave");
   });
 });
 

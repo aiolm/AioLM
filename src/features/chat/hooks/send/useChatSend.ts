@@ -127,7 +127,7 @@ function reportChatTelemetry(
 // bubble alone. The draft flushes into `msgs` once per stream (completion, tool
 // call, or error), with pending animation frames cancelled at each transition.
 export function useChatSend({
-  store, effectiveConfig, modelProfile, engine, engineInstance, embeddingTarget, mediaPreprocessing, sessionId = "default", preferences, webTools: webToolsOn = false, fileTools: fileToolsOn = false, baseUrl, apiKey, model, activeThread, msgs, setMsgs,
+  store, effectiveConfig, modelProfile, engine, engineInstance, embeddingTarget, mediaPreprocessing, sessionId = "default", preferences, webTools: webToolsOn = false, webSearch: webSearchOn = false, fileTools: fileToolsOn = false, baseUrl, apiKey, model, activeThread, msgs, setMsgs,
   input, setInput, attachments, documents, setAttachments, setDocuments,
   mcpEntryByFunctionName, mcpDefinitions, atBottomRef, phase, setPhase,
   selectedSkillIds = [], onSkillsAccepted, onQueuedNotSent, onTurnCompleted, locale = "en",
@@ -420,6 +420,7 @@ export function useChatSend({
       // The file tools run natively in the folder the conversation started in.
       const fileTools = fileToolsOn && !!activeThread?.id && api.isNativeRuntimeAvailable();
       const webTools = webToolsOn && api.isNativeRuntimeAvailable();
+      const webSearch = webTools && webSearchOn;
       const offered = retryToolsReady?.kind === "ready" ? retryToolsReady.tools : mcpDefinitions;
       const configuredLimit = preferences?.chat.toolRoundLimit ?? DEFAULT_CHAT_TOOL_ROUND_LIMIT;
       turnRef.current = {
@@ -432,12 +433,13 @@ export function useChatSend({
         baseUrl: baseUrl!, apiKey, model, sessionId,
         systemPrompt: activeThread?.systemPrompt.trim() || profile?.system_prompt.trim() || (activeThread?.useDefaultSystemPrompt === false ? "" : "You are a helpful assistant."),
         mediaBeforeText: activeThread?.mediaBeforeText === true,
-        tools: [...structuredClone(offered), ...(fileTools ? fileToolDefinitions() : []), ...(webTools ? webToolDefinitions() : [])],
+        tools: [...structuredClone(offered), ...(fileTools ? fileToolDefinitions() : []), ...(webTools ? webToolDefinitions(webSearch) : [])],
         toolEntries: new Map(retryToolsReady?.kind === "ready" ? retryToolsReady.entries : mcpEntryByFunctionName),
         personalization: null,
         threadId: activeThread?.id,
         fileTools,
         webTools,
+        webSearch,
         toolRounds: priorRoundCount,
         toolRoundLimit: configuredLimit,
         toolRoundBudget: configuredLimit > 0 ? priorRoundCount + configuredLimit : 0,

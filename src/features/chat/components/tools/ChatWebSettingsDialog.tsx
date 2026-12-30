@@ -5,22 +5,19 @@ import type { Locale } from "@/shared/i18n/i18nCatalog";
 import { chatToolCopy, fillToolCopy } from "../../copy/chatToolCopy";
 import type { ChatWebState } from "../../hooks/tools/useChatWebSettings";
 
-/** `pricing` marks a paid service whose link leads to its plans rather than an overview. */
-export const PROVIDERS: { id: ChatWebProvider; label: string; url: string; pricing: boolean }[] = [
-  { id: "duckduckgo", label: "DuckDuckGo", url: "https://duckduckgo.com/privacy", pricing: false },
-  { id: "brave", label: "Brave Search", url: "https://brave.com/search/api/", pricing: true },
-  { id: "tavily", label: "Tavily", url: "https://www.tavily.com/pricing", pricing: true },
-  { id: "searxng", label: "SearXNG", url: "https://docs.searxng.org/", pricing: false },
+/** Search services with an official API; the link leads to plans and sign-up. */
+export const PROVIDERS: { id: ChatWebProvider; label: string; url: string }[] = [
+  { id: "brave", label: "Brave Search", url: "https://brave.com/search/api/" },
+  { id: "tavily", label: "Tavily", url: "https://www.tavily.com/pricing" },
 ];
-const KEYED = new Set<ChatWebProvider>(["brave", "tavily"]);
 
 /**
- * Where web search goes: the provider and what it needs, a key or an
- * address. Choices stay in this window until Save applies them together;
- * closing it without saving leaves the settings as they were. Removing a
- * saved key is the one action that takes effect at once. Turning search on
- * and off stays in the composer's + menu. A saved key is never shown again,
- * only replaced or removed.
+ * Where web search goes: a provider and the user's key for it. Pages can be
+ * read without either. Choices stay in this window until Save applies them
+ * together; closing it without saving leaves the settings as they were.
+ * Removing a saved key is the one action that takes effect at once. Turning
+ * web access on and off stays in the composer's + menu. A saved key is never
+ * shown again, only replaced or removed.
  */
 export default function ChatWebSettingsDialog({ locale, web, onClose }: { locale: Locale; web: ChatWebState; onClose: () => void }) {
   const copy = chatToolCopy[locale];
@@ -31,8 +28,7 @@ export default function ChatWebSettingsDialog({ locale, web, onClose }: { locale
   const clearErrorRef = useRef(web.clearError);
   clearErrorRef.current = web.clearError;
   const settings = web.settings;
-  const [provider, setProvider] = useState<ChatWebProvider>(() => settings?.provider ?? "duckduckgo");
-  const [address, setAddress] = useState(() => settings?.searxngUrl ?? "");
+  const [provider, setProvider] = useState<ChatWebProvider | null>(() => settings?.provider ?? null);
   const [key, setKey] = useState("");
 
   useEffect(() => {
@@ -41,8 +37,8 @@ export default function ChatWebSettingsDialog({ locale, web, onClose }: { locale
     clearErrorRef.current?.();
     const invoker = document.activeElement as HTMLElement | null;
     if (!dialog.open) dialog.showModal();
-    // Start on the provider in use rather than the close button at the top.
-    dialog.querySelector<HTMLInputElement>('input[type="radio"]:checked')?.focus();
+    // Start on the provider in use, or the first one, rather than the close button at the top.
+    (dialog.querySelector<HTMLInputElement>('input[type="radio"]:checked') ?? dialog.querySelector<HTMLInputElement>('input[type="radio"]'))?.focus();
     return () => {
       if (dialog.open) dialog.close();
       if (invoker?.isConnected) invoker.focus();
@@ -51,14 +47,13 @@ export default function ChatWebSettingsDialog({ locale, web, onClose }: { locale
   }, []);
 
   if (!settings) return null;
-  const hasKey = settings.keys.includes(provider);
-  const needsKey = KEYED.has(provider) && !hasKey;
-  const searxngUrl = provider === "searxng" ? address.trim() || null : settings.searxngUrl;
-  const dirty = provider !== settings.provider || searxngUrl !== settings.searxngUrl || (needsKey && key.trim() !== "");
+  const hasKey = provider !== null && settings.keys.includes(provider);
+  // A provider without a key cannot search, so it is not saved without one.
+  const canSave = provider !== null && (hasKey ? provider !== settings.provider : key.trim() !== "");
 
   const save = async () => {
-    if (!dirty || web.busy) return;
-    const saved = await web.save({ provider, searxngUrl, key: needsKey ? key : undefined });
+    if (provider === null || !canSave || web.busy) return;
+    const saved = await web.save({ provider, key: hasKey ? undefined : key });
     if (saved) onCloseRef.current();
   };
 
@@ -80,7 +75,6 @@ export default function ChatWebSettingsDialog({ locale, web, onClose }: { locale
           <legend className="chat-tools-section-label">{copy.searchProvider}</legend>
           {PROVIDERS.map((item) => {
             const info = copy.providers[item.id];
-            const link = item.pricing ? copy.providerLink : copy.providerMore;
             return (
               <div key={item.id} className={`chat-web-provider${provider === item.id ? " is-selected" : ""}`}>
                 <label className="chat-web-provider-choice">
@@ -94,12 +88,12 @@ export default function ChatWebSettingsDialog({ locale, web, onClose }: { locale
                 </label>
                 <p id={`${id}-${item.id}-detail`} className="chat-web-provider-detail">{info.detail}</p>
                 <a className="chat-web-provider-link" href={item.url} target="_blank" rel="noreferrer"
-                  aria-label={fillToolCopy(copy.providerLinkLabel, { name: item.label, link })}>{link} ↗</a>
+                  aria-label={fillToolCopy(copy.providerLinkLabel, { name: item.label, link: copy.providerLink })}>{copy.providerLink} ↗</a>
               </div>
             );
           })}
         </fieldset>
-        {KEYED.has(provider) && (hasKey
+        {provider !== null && (hasKey
           ? <div className="chat-tools-actions">
               <span className="chat-tools-hint">{copy.keySaved}</span>
               <button type="button" className="app-button app-button--ghost app-button--sm" onClick={() => void web.clearKey(provider)} disabled={web.busy}>{copy.removeKey}</button>
@@ -109,14 +103,9 @@ export default function ChatWebSettingsDialog({ locale, web, onClose }: { locale
               <input id={`${id}-key`} type="password" autoComplete="off" spellCheck={false} className="app-input chat-tools-input"
                 value={key} onChange={(event) => setKey(event.target.value)} disabled={web.busy} />
             </div>)}
-        {provider === "searxng" && <div className="chat-tools-field">
-          <label className="chat-tools-section-label" htmlFor={`${id}-searxng`}>{copy.searxngAddress}</label>
-          <input id={`${id}-searxng`} type="url" inputMode="url" spellCheck={false} placeholder="https://" className="app-input chat-tools-input"
-            value={address} onChange={(event) => setAddress(event.target.value)} disabled={web.busy} />
-        </div>}
         {web.error && <p className="chat-tools-error" role="alert">{fillToolCopy(copy.webFailed, { error: web.error })}</p>}
         <div className="chat-web-dialog__actions">
-          <button type="submit" className="app-button app-button--primary" data-icon="save" disabled={web.busy || !dirty}>{copy.save}</button>
+          <button type="submit" className="app-button app-button--primary" data-icon="save" disabled={web.busy || !canSave}>{copy.save}</button>
         </div>
       </form>
     </dialog>,

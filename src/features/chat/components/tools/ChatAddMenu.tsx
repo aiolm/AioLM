@@ -3,7 +3,7 @@ import type { Locale } from "@/shared/i18n/i18nCatalog";
 import { chatToolCopy, fillToolCopy } from "../../copy/chatToolCopy";
 import RowMenu, { type RowMenuItem } from "../sidebar/RowMenu";
 import ChatWebSettingsDialog, { PROVIDERS } from "./ChatWebSettingsDialog";
-import type { ChatWebState } from "../../hooks/tools/useChatWebSettings";
+import { chatWebCanSearch, type ChatWebState } from "../../hooks/tools/useChatWebSettings";
 
 export interface ChatAttachAction {
   label: string;
@@ -36,9 +36,9 @@ export const GlobeIcon = () => (
 
 /**
  * The composer's + button: attach a file, turn automatic skills and web
- * search on or off, and reach the search settings. While automatic skills or
- * web search is on, a chip beside the button says so and turns it off in one
- * click.
+ * access on or off, and reach the web access settings. While automatic skills
+ * or web access is on, a chip beside the button says so and turns it off in
+ * one click.
  */
 export default function ChatAddMenu({ locale, attach, web, skills }: { locale: Locale; attach: ChatAttachAction; web?: ChatWebState; skills?: ChatSkillsSwitch }) {
   const copy = chatToolCopy[locale];
@@ -55,10 +55,10 @@ export default function ChatAddMenu({ locale, attach, web, skills }: { locale: L
     ] : []),
     ...(web && settings ? [
       { kind: "separator" as const, id: "s1" },
-      { kind: "check" as const, id: "web", label: copy.webSearchToggle, hint: copy.webSearchHint, icon: <GlobeIcon />, checked: on,
+      { kind: "check" as const, id: "web", label: copy.webAccess, hint: copy.webAccessHint, icon: <GlobeIcon />, checked: on,
         disabled: web.busy, onSelect: () => void web.update({ enabled: !on }) },
-      { id: "settings", label: copy.webSearchSettings, nested: true,
-        detail: PROVIDERS.find((item) => item.id === settings.provider)?.label, onSelect: () => setSettingsOpen(true) },
+      { id: "settings", label: copy.webSettingsTitle, nested: true,
+        detail: chatWebCanSearch(settings) ? PROVIDERS.find((item) => item.id === settings.provider)?.label : copy.webPagesOnly, onSelect: () => setSettingsOpen(true) },
     ] : []),
   ];
 
@@ -75,9 +75,9 @@ export default function ChatAddMenu({ locale, attach, web, skills }: { locale: L
     )}
     {web && on && (
       <button type="button" className="chat-tool-chip" disabled={web.busy} onClick={() => void web.update({ enabled: false })}
-        aria-label={copy.webSearchOff} title={copy.webSearchOff}>
+        aria-label={copy.webAccessOff} title={copy.webAccessOff}>
         <GlobeIcon />
-        <span>{copy.webSearchToggle}</span>
+        <span>{copy.webAccess}</span>
         <ChipCloseIcon />
       </button>
     )}

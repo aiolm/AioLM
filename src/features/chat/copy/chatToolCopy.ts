@@ -60,35 +60,32 @@ interface ChatToolCopy {
   workFailed: string;
   statusOpenFolder: string;
   addMenu: string;
-  webSearchSettings: string;
-  webSearchOff: string;
+  webAccessOff: string;
   webSettingsTitle: string;
   webSettingsHint: string;
   close: string;
-  webSearchToggle: string;
-  webSearchHint: string;
+  webAccess: string;
+  webAccessHint: string;
+  /** Shown in place of a provider while searching is not set up. */
+  webPagesOnly: string;
   autoSkills: string;
   autoSkillsOff: string;
   autoSkillsHint: string;
   searchProvider: string;
   /** What sets each search provider apart: short tags, then a sentence or two. */
-  providers: Record<"duckduckgo" | "brave" | "tavily" | "searxng", { tags: string[]; detail: string }>;
+  providers: Record<"brave" | "tavily", { tags: string[]; detail: string }>;
   providerLink: string;
-  providerMore: string;
   providerLinkLabel: string;
   apiKey: string;
   removeKey: string;
   keySaved: string;
-  searxngAddress: string;
   save: string;
   webFailed: string;
   webErrors: {
-    duckduckgoRefused: string;
     webDisabled: string;
     keyMissing: string;
     keyRefused: string;
     rateLimited: string;
-    searxngMissing: string;
   };
 }
 
@@ -160,39 +157,33 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     workFailed: '{count} failed',
     statusOpenFolder: 'Open {path}',
     addMenu: 'Add files and tools',
-    webSearchSettings: 'Web search settings',
-    webSearchOff: 'Turn off web search',
-    webSettingsTitle: 'Web search settings',
-    webSettingsHint: 'When web search is on in the + menu, the model searches with the service chosen here. Your search terms are sent to that service.',
+    webAccessOff: 'Turn off web access',
+    webSettingsTitle: 'Web access settings',
+    webSettingsHint: 'With web access on in the + menu, the model can read web pages without any setup. To let it search as well, choose a service and add your API key. Your search terms are sent to that service.',
     close: 'Close',
-    webSearchToggle: 'Web search',
-    webSearchHint: 'Let the model search the web and read pages; queries leave this computer',
+    webAccess: 'Web access',
+    webAccessHint: 'Let the model read web pages, and search once a search service is set up. Page requests and search terms leave this computer',
+    webPagesOnly: 'Page reading only',
     autoSkills: 'Automatic skills',
     autoSkillsOff: 'Turn off automatic skills',
     autoSkillsHint: 'Let the model look through your skills and read the ones it needs in this conversation. Off, only skills chosen with /skills apply',
     searchProvider: 'Search provider',
     providers: {
-      duckduckgo: { tags: ['Free', 'No key', 'Privacy-minded'], detail: 'Reads DuckDuckGo\'s results page rather than an official API, so it works right away. Searching many times in a short while can get searches refused for a time.' },
-      brave: { tags: ['API key', 'Own index', 'Monthly free credit'], detail: 'Brave\'s official API, backed by its own web index; steady and quick. Signing up asks for a card; use beyond the monthly free credit is billed.' },
-      tavily: { tags: ['API key', 'Built for AI', 'Free plan'], detail: 'A search API made for AI agents that returns the relevant passage of each page with the result. The free plan needs no card and gives monthly credits; a basic search uses one.' },
-      searxng: { tags: ['Free', 'Self-hosted', 'Many engines'], detail: 'Open-source metasearch that combines results from many engines. Needs the address of a server you run, with the JSON format turned on in its settings; most public servers turn it off.' },
+      brave: { tags: ['API key', 'Own index', 'Monthly free credit'], detail: 'Brave\'s official API, backed by its own web index; steady and quick. Signing up asks for a card; use beyond the monthly free credit is billed. Search logs are kept for up to 90 days.' },
+      tavily: { tags: ['API key', 'Built for AI', 'Free plan', 'Used for AI training'], detail: 'A search API made for AI agents that returns the relevant passage of each page with the result. The free plan needs no card and gives monthly credits; a basic search uses one. Under its terms, your search terms and results are used to train AI models by Tavily and its AI providers.' },
     },
     providerLink: 'Pricing and sign-up',
-    providerMore: 'Learn more',
     providerLinkLabel: '{name}: {link} (opens in your browser)',
     apiKey: 'API key',
     removeKey: 'Remove key',
     keySaved: 'A key is saved in the system credential store.',
-    searxngAddress: 'SearXNG address',
     save: 'Save',
-    webFailed: 'The web search setting could not be changed: {error}',
+    webFailed: 'The web access setting could not be changed: {error}',
     webErrors: {
-      duckduckgoRefused: 'DuckDuckGo refused the automated search. Try again later or choose another provider in Web search settings under the + menu.',
-      webDisabled: 'Web search is turned off. Turn on Web search in the + menu beside the message box.',
-      keyMissing: 'The search provider API key is missing. Add it in Web search settings under the + menu.',
-      keyRefused: 'The search provider refused the API key. Check it in Web search settings under the + menu.',
-      rateLimited: 'The search provider is rate limiting searches. Try again later or choose another provider in Web search settings under the + menu.',
-      searxngMissing: 'Set the SearXNG address in Web search settings under the + menu.',
+      webDisabled: 'Web access is turned off. Turn on Web access in the + menu beside the message box.',
+      keyMissing: 'The search provider API key is missing. Add it in Web access settings under the + menu.',
+      keyRefused: 'The search provider refused the API key. Check it in Web access settings under the + menu.',
+      rateLimited: 'The search provider is rate limiting searches. Try again later or choose another provider in Web access settings under the + menu.',
     },
   },
   ko: {
@@ -261,39 +252,33 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     workFailed: '{count}개 실패',
     statusOpenFolder: '{path} 열기',
     addMenu: '파일·도구 추가',
-    webSearchSettings: '웹 검색 설정',
-    webSearchOff: '웹 검색 끄기',
-    webSettingsTitle: '웹 검색 설정',
-    webSettingsHint: '＋ 메뉴에서 웹 검색을 켜면 모델이 여기서 고른 서비스로 검색합니다. 검색어는 그 서비스로 전송됩니다.',
+    webAccessOff: '웹 접근 끄기',
+    webSettingsTitle: '웹 접근 설정',
+    webSettingsHint: '＋ 메뉴에서 웹 접근을 켜면 모델이 별도 설정 없이 웹페이지를 읽을 수 있습니다. 검색까지 하려면 서비스를 고르고 API 키를 추가하세요. 검색어는 그 서비스로 전송됩니다.',
     close: '닫기',
-    webSearchToggle: '웹 검색',
-    webSearchHint: '모델이 웹을 검색하고 페이지를 읽도록 허용합니다. 검색어가 외부로 전송됩니다',
+    webAccess: '웹 접근',
+    webAccessHint: '모델이 웹페이지를 읽고, 검색 서비스를 설정하면 검색도 하도록 허용합니다. 페이지 요청과 검색어가 외부로 전송됩니다',
+    webPagesOnly: '페이지 읽기만',
     autoSkills: '스킬 자동 사용',
     autoSkillsOff: '스킬 자동 사용 끄기',
     autoSkillsHint: '이 대화에서 모델이 스킬 목록을 훑어보고 필요한 스킬을 스스로 읽습니다. 끄면 /skills로 고른 스킬만 적용됩니다',
     searchProvider: '검색 제공자',
     providers: {
-      duckduckgo: { tags: ['무료', '키 불필요', '개인정보 보호'], detail: '공식 API 대신 DuckDuckGo 검색 결과 페이지를 읽어서 바로 쓸 수 있습니다. 짧은 시간에 여러 번 검색하면 한동안 거부될 수 있습니다.' },
-      brave: { tags: ['API 키', '자체 색인', '매달 무료 크레딧'], detail: 'Brave가 자체 웹 색인으로 제공하는 공식 API로, 결과가 안정적이고 빠릅니다. 가입할 때 카드 등록이 필요하고, 매달 주는 무료 크레딧을 넘으면 요금이 청구됩니다.' },
-      tavily: { tags: ['API 키', 'AI 전용', '무료 요금제'], detail: 'AI 에이전트용으로 만든 검색 API로, 결과마다 페이지의 관련 본문을 함께 돌려줍니다. 무료 요금제는 카드 없이 매달 크레딧을 주며, 기본 검색 한 번에 1크레딧을 씁니다.' },
-      searxng: { tags: ['무료', '직접 운영', '여러 검색 엔진'], detail: '여러 검색 엔진의 결과를 모아 주는 오픈 소스 메타 검색입니다. 직접 운영하는 서버 주소가 필요하고, 그 서버 설정에서 JSON 형식을 켜야 합니다. 대부분의 공개 서버는 이를 꺼 둡니다.' },
+      brave: { tags: ['API 키', '자체 색인', '매달 무료 크레딧'], detail: 'Brave가 자체 웹 색인으로 제공하는 공식 API로, 결과가 안정적이고 빠릅니다. 가입할 때 카드 등록이 필요하고, 매달 주는 무료 크레딧을 넘으면 요금이 청구됩니다. 검색 기록은 최대 90일 동안 보관됩니다.' },
+      tavily: { tags: ['API 키', 'AI 전용', '무료 요금제', 'AI 학습에 활용'], detail: 'AI 에이전트용으로 만든 검색 API로, 결과마다 페이지의 관련 본문을 함께 돌려줍니다. 무료 요금제는 카드 없이 매달 크레딧을 주며, 기본 검색 한 번에 1크레딧을 씁니다. 이용약관에 따라 검색어와 검색 결과가 Tavily와 협력 AI 업체의 AI 모델 학습에 활용됩니다.' },
     },
     providerLink: '요금·가입 안내',
-    providerMore: '자세히 보기',
     providerLinkLabel: '{name}: {link} (브라우저에서 열림)',
     apiKey: 'API 키',
     removeKey: '키 삭제',
     keySaved: '키가 시스템 자격 증명 저장소에 저장되어 있습니다.',
-    searxngAddress: 'SearXNG 주소',
     save: '저장',
-    webFailed: '웹 검색 설정을 바꾸지 못했습니다: {error}',
+    webFailed: '웹 접근 설정을 바꾸지 못했습니다: {error}',
     webErrors: {
-      duckduckgoRefused: 'DuckDuckGo가 자동 검색 요청을 거부했습니다. 잠시 후 다시 시도하거나 + 메뉴의 웹 검색 설정에서 다른 제공자를 선택하세요.',
-      webDisabled: '웹 검색이 꺼져 있습니다. 입력창 옆의 + 메뉴에서 웹 검색을 켜세요.',
-      keyMissing: '검색 제공자의 API 키가 설정되지 않았습니다. + 메뉴의 웹 검색 설정에서 API 키를 추가하세요.',
-      keyRefused: '검색 제공자가 API 키를 거부했습니다. + 메뉴의 웹 검색 설정에서 키를 확인하세요.',
-      rateLimited: '검색 제공자의 요청 한도를 초과했습니다. 잠시 후 다시 시도하거나 + 메뉴의 웹 검색 설정에서 다른 제공자를 선택하세요.',
-      searxngMissing: '+ 메뉴의 웹 검색 설정에서 SearXNG 주소를 입력하세요.',
+      webDisabled: '웹 접근이 꺼져 있습니다. 입력창 옆의 + 메뉴에서 웹 접근을 켜세요.',
+      keyMissing: '검색 제공자의 API 키가 설정되지 않았습니다. + 메뉴의 웹 접근 설정에서 API 키를 추가하세요.',
+      keyRefused: '검색 제공자가 API 키를 거부했습니다. + 메뉴의 웹 접근 설정에서 키를 확인하세요.',
+      rateLimited: '검색 제공자의 요청 한도를 초과했습니다. 잠시 후 다시 시도하거나 + 메뉴의 웹 접근 설정에서 다른 제공자를 선택하세요.',
     },
   },
   ja: {
@@ -362,39 +347,33 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     workFailed: '{count} 件失敗',
     statusOpenFolder: '{path} を開く',
     addMenu: 'ファイル・ツールを追加',
-    webSearchSettings: 'ウェブ検索の設定',
-    webSearchOff: 'ウェブ検索をオフ',
-    webSettingsTitle: 'ウェブ検索の設定',
-    webSettingsHint: '＋ メニューでウェブ検索をオンにすると、モデルはここで選んだサービスで検索します。検索語はそのサービスに送信されます。',
+    webAccessOff: 'ウェブアクセスをオフ',
+    webSettingsTitle: 'ウェブアクセスの設定',
+    webSettingsHint: '＋ メニューでウェブアクセスをオンにすると、モデルは設定なしでウェブページを読めます。検索も使うには、サービスを選んで API キーを追加してください。検索語はそのサービスに送信されます。',
     close: '閉じる',
-    webSearchToggle: 'ウェブ検索',
-    webSearchHint: 'モデルにウェブ検索とページの読み取りを許可します。検索語は外部に送信されます',
+    webAccess: 'ウェブアクセス',
+    webAccessHint: 'モデルにウェブページの読み取りを許可し、検索サービスを設定すると検索も許可します。ページへのリクエストと検索語は外部に送信されます',
+    webPagesOnly: 'ページの読み取りのみ',
     autoSkills: 'スキルの自動使用',
     autoSkillsOff: 'スキルの自動使用をオフ',
     autoSkillsHint: 'この会話でモデルがスキル一覧を確認し、必要なスキルを自分で読み込みます。オフにすると/skillsで選んだスキルだけを適用します',
     searchProvider: '検索プロバイダー',
     providers: {
-      duckduckgo: { tags: ['無料', 'キー不要', 'プライバシー重視'], detail: '公式 API ではなく DuckDuckGo の検索結果ページを読むため、すぐに使えます。短時間に何度も検索すると、しばらく拒否されることがあります。' },
-      brave: { tags: ['API キー', '独自インデックス', '毎月の無料クレジット'], detail: 'Brave が独自のウェブインデックスで提供する公式 API で、結果が安定していて高速です。登録時にカードが必要で、毎月の無料クレジットを超えると課金されます。' },
-      tavily: { tags: ['API キー', 'AI 向け', '無料プラン'], detail: 'AI エージェント向けに作られた検索 API で、結果ごとにページの関連する本文も返します。無料プランはカード不要で毎月クレジットがもらえ、基本の検索 1 回で 1 クレジットを使います。' },
-      searxng: { tags: ['無料', 'セルフホスト', '複数の検索エンジン'], detail: '複数の検索エンジンの結果をまとめるオープンソースのメタ検索です。自分で運用するサーバーのアドレスが必要で、そのサーバーの設定で JSON 形式を有効にする必要があります。多くの公開サーバーでは無効になっています。' },
+      brave: { tags: ['API キー', '独自インデックス', '毎月の無料クレジット'], detail: 'Brave が独自のウェブインデックスで提供する公式 API で、結果が安定していて高速です。登録時にカードが必要で、毎月の無料クレジットを超えると課金されます。検索ログは最長 90 日間保存されます。' },
+      tavily: { tags: ['API キー', 'AI 向け', '無料プラン', 'AI 学習に利用'], detail: 'AI エージェント向けに作られた検索 API で、結果ごとにページの関連する本文も返します。無料プランはカード不要で毎月クレジットがもらえ、基本の検索 1 回で 1 クレジットを使います。利用規約に基づき、検索語と検索結果は Tavily と提携 AI 事業者の AI モデルの学習に利用されます。' },
     },
     providerLink: '料金・登録案内',
-    providerMore: '詳しく見る',
     providerLinkLabel: '{name}: {link}（ブラウザーで開きます）',
     apiKey: 'API キー',
     removeKey: 'キーを削除',
     keySaved: 'キーはシステムの資格情報ストアに保存されています。',
-    searxngAddress: 'SearXNG のアドレス',
     save: '保存',
-    webFailed: 'ウェブ検索の設定を変更できませんでした: {error}',
+    webFailed: 'ウェブアクセスの設定を変更できませんでした: {error}',
     webErrors: {
-      duckduckgoRefused: 'DuckDuckGo が自動検索を拒否しました。しばらくしてから再試行するか、＋ メニューの「ウェブ検索の設定」で別のプロバイダーを選んでください。',
-      webDisabled: 'ウェブ検索がオフになっています。入力欄の横にある ＋ メニューでウェブ検索をオンにしてください。',
-      keyMissing: '検索プロバイダーの API キーが設定されていません。＋ メニューの「ウェブ検索の設定」でキーを追加してください。',
-      keyRefused: '検索プロバイダーが API キーを拒否しました。＋ メニューの「ウェブ検索の設定」でキーを確認してください。',
-      rateLimited: '検索プロバイダーのレート制限に達しました。しばらくしてから再試行するか、＋ メニューの「ウェブ検索の設定」で別のプロバイダーを選んでください。',
-      searxngMissing: '＋ メニューの「ウェブ検索の設定」で SearXNG のアドレスを設定してください。',
+      webDisabled: 'ウェブアクセスがオフになっています。入力欄の横にある ＋ メニューでウェブアクセスをオンにしてください。',
+      keyMissing: '検索プロバイダーの API キーが設定されていません。＋ メニューの「ウェブアクセスの設定」でキーを追加してください。',
+      keyRefused: '検索プロバイダーが API キーを拒否しました。＋ メニューの「ウェブアクセスの設定」でキーを確認してください。',
+      rateLimited: '検索プロバイダーのレート制限に達しました。しばらくしてから再試行するか、＋ メニューの「ウェブアクセスの設定」で別のプロバイダーを選んでください。',
     },
   },
   zh: {
@@ -463,39 +442,33 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     workFailed: '{count} 个失败',
     statusOpenFolder: '打开 {path}',
     addMenu: '添加文件和工具',
-    webSearchSettings: '网页搜索设置',
-    webSearchOff: '关闭网页搜索',
-    webSettingsTitle: '网页搜索设置',
-    webSettingsHint: '在 ＋ 菜单中开启网页搜索后，模型会使用这里选择的服务进行搜索。搜索词会发送到该服务。',
+    webAccessOff: '关闭网页访问',
+    webSettingsTitle: '网页访问设置',
+    webSettingsHint: '在 ＋ 菜单中开启网页访问后，模型无需任何设置即可读取网页。若还要搜索，请选择一项服务并添加 API 密钥。搜索词会发送到该服务。',
     close: '关闭',
-    webSearchToggle: '网页搜索',
-    webSearchHint: '允许模型搜索网页并读取页面；搜索词会发送到外部',
+    webAccess: '网页访问',
+    webAccessHint: '允许模型读取网页；设置搜索服务后还可以搜索。网页请求和搜索词会发送到外部',
+    webPagesOnly: '仅读取网页',
     autoSkills: '自动使用技能',
     autoSkillsOff: '关闭自动使用技能',
     autoSkillsHint: '在此对话中让模型浏览技能列表并自行读取需要的技能。关闭后只应用用 /skills 选择的技能',
     searchProvider: '搜索服务',
     providers: {
-      duckduckgo: { tags: ['免费', '无需密钥', '注重隐私'], detail: '不使用官方 API，而是读取 DuckDuckGo 的搜索结果页面，因此可以直接使用。短时间内搜索太多次可能会暂时被拒绝。' },
-      brave: { tags: ['API 密钥', '自有索引', '每月免费额度'], detail: 'Brave 基于自有网页索引提供的官方 API，结果稳定且快速。注册时需要绑定银行卡，超出每月免费额度后会计费。' },
-      tavily: { tags: ['API 密钥', '专为 AI', '免费套餐'], detail: '专为 AI 代理打造的搜索 API，每条结果都会附带页面中的相关正文。免费套餐无需银行卡，每月提供额度，一次基础搜索消耗 1 个额度。' },
-      searxng: { tags: ['免费', '自行部署', '多个搜索引擎'], detail: '汇总多个搜索引擎结果的开源元搜索。需要你自己运行的服务器地址，并在其设置中开启 JSON 格式；大多数公共服务器都关闭了它。' },
+      brave: { tags: ['API 密钥', '自有索引', '每月免费额度'], detail: 'Brave 基于自有网页索引提供的官方 API，结果稳定且快速。注册时需要绑定银行卡，超出每月免费额度后会计费。搜索记录最多保留 90 天。' },
+      tavily: { tags: ['API 密钥', '专为 AI', '免费套餐', '用于 AI 训练'], detail: '专为 AI 代理打造的搜索 API，每条结果都会附带页面中的相关正文。免费套餐无需银行卡，每月提供额度，一次基础搜索消耗 1 个额度。根据其服务条款，搜索词和搜索结果会被 Tavily 及其 AI 服务商用于训练 AI 模型。' },
     },
     providerLink: '价格与注册说明',
-    providerMore: '了解更多',
     providerLinkLabel: '{name}：{link}（在浏览器中打开）',
     apiKey: 'API 密钥',
     removeKey: '删除密钥',
     keySaved: '密钥已保存在系统凭据存储中。',
-    searxngAddress: 'SearXNG 地址',
     save: '保存',
-    webFailed: '无法更改网页搜索设置：{error}',
+    webFailed: '无法更改网页访问设置：{error}',
     webErrors: {
-      duckduckgoRefused: 'DuckDuckGo 拒绝了自动搜索请求。请稍后重试，或在 ＋ 菜单的“网页搜索设置”中选择其他搜索服务。',
-      webDisabled: '网页搜索已关闭。请在输入框旁的 ＋ 菜单中开启网页搜索。',
-      keyMissing: '尚未设置搜索服务的 API 密钥。请在 ＋ 菜单的“网页搜索设置”中添加密钥。',
-      keyRefused: '搜索服务拒绝了 API 密钥。请在 ＋ 菜单的“网页搜索设置”中检查密钥。',
-      rateLimited: '搜索服务触发了频率限制。请稍后重试，或在 ＋ 菜单的“网页搜索设置”中选择其他搜索服务。',
-      searxngMissing: '请在 ＋ 菜单的“网页搜索设置”中设置 SearXNG 地址。',
+      webDisabled: '网页访问已关闭。请在输入框旁的 ＋ 菜单中开启网页访问。',
+      keyMissing: '尚未设置搜索服务的 API 密钥。请在 ＋ 菜单的“网页访问设置”中添加密钥。',
+      keyRefused: '搜索服务拒绝了 API 密钥。请在 ＋ 菜单的“网页访问设置”中检查密钥。',
+      rateLimited: '搜索服务触发了频率限制。请稍后重试，或在 ＋ 菜单的“网页访问设置”中选择其他搜索服务。',
     },
   },
 };

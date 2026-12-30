@@ -12,7 +12,7 @@ import { useChatAttachments } from '../composer/useChatAttachments';
 import { useNativeAttachmentDrop } from '../composer/useNativeAttachmentDrop';
 import type { useChatMcpTools } from './useChatMcpTools';
 import { useChatSend } from '../send/useChatSend';
-import type { ChatWebState } from '../tools/useChatWebSettings';
+import { chatWebCanSearch, type ChatWebState } from '../tools/useChatWebSettings';
 import { useChatWorkspace } from '../tools/useChatWorkspace';
 import { isNativeRuntimeAvailable } from '@/shared/api/transport';
 import { canContinueChatResponse, type ChatPhase, type QueuedChatMessage } from '../../lib/send/chatSendTypes';
@@ -204,7 +204,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     embeddingTarget: embeddingChoice ? { model: embeddingChoice.engine!.embedding_model!, baseUrl: embeddingChoice.url!, apiKey: embeddingChoice.api_key ?? '',
       namespace: embeddingChoice.engine!.embedding_namespace ?? `${embeddingChoice.engine!.provider}:${embeddingChoice.model}` }
       : selectedStatus.engine || embeddingSelection !== 'auto' ? { model: '', baseUrl: '', apiKey: '', namespace: '' } : undefined,
-    sessionId: selectedSessionId, preferences, webTools: webSearch.settings?.enabled ?? false, fileTools: toolWorkspace.info !== null, baseUrl, apiKey, model, activeThread: thread, msgs, setMsgs,
+    sessionId: selectedSessionId, preferences, webTools: webSearch.settings?.enabled ?? false, webSearch: !!webSearch.settings && chatWebCanSearch(webSearch.settings), fileTools: toolWorkspace.info !== null, baseUrl, apiKey, model, activeThread: thread, msgs, setMsgs,
     modelProfile: effectiveConfig ? modelSettings?.getRequestProfile(selectedSessionId, effectiveConfig) : undefined,
     input, setInput, attachments, documents, setAttachments, setDocuments,
     mcpEntryByFunctionName, mcpDefinitions, atBottomRef, phase, setPhase,

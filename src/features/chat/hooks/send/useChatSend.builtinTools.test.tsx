@@ -35,8 +35,8 @@ const thread: ChatThread = {
 };
 
 function setup({
-  fileTools = true, webTools = false, locale = "en", toolRoundLimit,
-}: { fileTools?: boolean; webTools?: boolean; locale?: Locale; toolRoundLimit?: ChatToolRoundLimit } = {}) {
+  fileTools = true, webTools = false, webSearch = webTools, locale = "en", toolRoundLimit,
+}: { fileTools?: boolean; webTools?: boolean; webSearch?: boolean; locale?: Locale; toolRoundLimit?: ChatToolRoundLimit } = {}) {
   const store = createTestStore();
   const basePrefs = defaultPreferences();
   const preferences = toolRoundLimit !== undefined
@@ -50,7 +50,7 @@ function setup({
     const [documents, setDocuments] = useState<DocumentAttachment[]>([]);
     const atBottomRef = useRef(true);
     const send = useChatSend({
-      store, effectiveConfig: store.cfg, modelProfile: null, preferences, webTools, fileTools, locale,
+      store, effectiveConfig: store.cfg, modelProfile: null, preferences, webTools, webSearch, fileTools, locale,
       sessionId: "tools-session", baseUrl: "http://127.0.0.1:8080", apiKey: "test-key", model: "model.gguf",
       activeThread: thread, msgs, setMsgs, input, setInput, phase, setPhase,
       attachments, setAttachments, documents, setDocuments, atBottomRef,
@@ -213,7 +213,7 @@ describe("built-in tool calls", () => {
     if (typeof system !== "string") throw new Error("expected a text system message");
     expect(system).toContain("You are a helpful assistant.\n\n# Tools in this conversation");
     expect(system).toContain("- Files and commands: available.");
-    expect(system).toContain("- Web search: off.");
+    expect(system).toContain("- Web access: off.");
 
     // A plain chat without tools or skills keeps its prompt as it was.
     streamMock.mockResolvedValueOnce("Hi");
@@ -468,8 +468,8 @@ describe("built-in tool calls", () => {
 });
 
 describe("web tool calls", () => {
-  it("offers the web tools only while web search is on", async () => {
-    streamMock.mockResolvedValueOnce("Hi").mockResolvedValueOnce("Hi");
+  it("offers the web tools only while web access is on, and search only with a provider", async () => {
+    streamMock.mockResolvedValueOnce("Hi").mockResolvedValueOnce("Hi").mockResolvedValueOnce("Hi");
     const off = setup({ fileTools: false });
     await act(async () => { await off.result.current.send(); });
     const on = setup({ fileTools: false, webTools: true });
@@ -477,6 +477,9 @@ describe("web tool calls", () => {
     const names = (call: number) => defined(streamMock.mock.calls[call])[4].tools?.map((tool) => tool.function.name);
     expect(names(0)).toEqual(["lookup"]);
     expect(names(1)).toEqual(["lookup", "aiolm_web_search", "aiolm_web_fetch"]);
+    const pagesOnly = setup({ fileTools: false, webTools: true, webSearch: false });
+    await act(async () => { await pagesOnly.result.current.send(); });
+    expect(names(2)).toEqual(["lookup", "aiolm_web_fetch"]);
   });
 
   it("searches without asking and keeps the pages it found on the row", async () => {
@@ -491,14 +494,14 @@ describe("web tool calls", () => {
     expect(result.current.msgs.at(-1)?.tools?.[0]).toMatchObject({ source: "web", summary: "river levels", status: "done", links: [{ title: "River", url: "https://r.example/" }] });
   });
 
-  it("tells the model when web search was turned off natively", async () => {
+  it("tells the model when web access was turned off natively", async () => {
     streamsCalls([{ id: "call-a", name: "aiolm_web_fetch", arguments: JSON.stringify({ url: "https://r.example/" }) }]);
-    webMock.mockRejectedValueOnce(new IpcError("denied", "web search is turned off"));
-    streamMock.mockResolvedValueOnce("Please turn on web search.");
+    webMock.mockRejectedValueOnce(new IpcError("denied", "web access is turned off"));
+    streamMock.mockResolvedValueOnce("Please turn on web access.");
     const { result } = setup({ fileTools: false, webTools: true });
     await act(async () => { await result.current.send(); });
-    expect(sentMessages(1).at(-1)).toMatchObject({ content: "Error: web search is turned off" });
-    expect(result.current.msgs.at(-1)?.content).toBe("Please turn on web search.");
+    expect(sentMessages(1).at(-1)).toMatchObject({ content: "Error: web access is turned off" });
+    expect(result.current.msgs.at(-1)?.content).toBe("Please turn on web access.");
   });
 
   it("preserves each earlier round's reasoning on the first row of its tool batch across multi-round web search", async () => {
@@ -559,17 +562,17 @@ describe("web tool calls", () => {
     expect(reply.tools?.[0]?.reasoning).toBe("Round 1 reasoning.");
   });
 
-  it("stops repeated web searches after DuckDuckGo refusal, localizes the error, and short-circuits stubborn calls", async () => {
+  it("stops repeated web searches after the provider refuses them, localizes the error, and short-circuits stubborn calls", async () => {
     streamsCalls([
       { id: "search-1", name: "aiolm_web_search", arguments: JSON.stringify({ query: "topic a" }) },
       { id: "search-2", name: "aiolm_web_search", arguments: JSON.stringify({ query: "topic b" }) },
     ]);
     webMock.mockRejectedValueOnce(new IpcError(
-      "unavailable",
-      "DuckDuckGo refused the automated search; try again later or choose another provider in Web search settings under the + menu",
-      "web_search_duckduckgo_refused",
+      "busy",
+      "Tavily is rate limiting searches; try again later or choose another provider in Web access settings under the + menu",
+      "web_search_rate_limited",
     ));
-    streamMock.mockResolvedValueOnce("DuckDuckGo 검색이 거부되어 웹 검색 설정에서 다른 제공자를 선택해 주세요.");
+    streamMock.mockResolvedValueOnce("검색 한도를 넘어 웹 접근 설정에서 다른 제공자를 선택해 주세요.");
 
     const { result } = setup({ fileTools: false, webTools: true, locale: "ko" });
     await act(async () => { await result.current.send(); });
@@ -578,17 +581,17 @@ describe("web tool calls", () => {
     expect(defined(streamMock.mock.calls[1])[4].tools?.map((tool) => tool.function.name)).toEqual(["lookup", "aiolm_web_fetch"]);
     expect(result.current.error).toBeNull();
     expect(result.current.msgs.at(-1)?.tools?.map((row) => [row.status, row.error])).toEqual([
-      ["failed", chatToolCopy.ko.webErrors.duckduckgoRefused],
-      ["failed", chatToolCopy.ko.webErrors.duckduckgoRefused],
+      ["failed", chatToolCopy.ko.webErrors.rateLimited],
+      ["failed", chatToolCopy.ko.webErrors.rateLimited],
     ]);
 
     // If a stubborn model still emits aiolm_web_search on the next round, it stops immediately with the localized error.
     vi.clearAllMocks();
     streamsCalls([{ id: "search-3", name: "aiolm_web_search", arguments: JSON.stringify({ query: "retry a" }) }]);
     webMock.mockRejectedValueOnce(new IpcError(
-      "unavailable",
-      "DuckDuckGo refused the automated search; try again later or choose another provider in Web search settings under the + menu",
-      "web_search_duckduckgo_refused",
+      "busy",
+      "Tavily is rate limiting searches; try again later or choose another provider in Web access settings under the + menu",
+      "web_search_rate_limited",
     ));
     streamsCalls([{ id: "search-4", name: "aiolm_web_search", arguments: JSON.stringify({ query: "retry b" }) }]);
 
@@ -597,7 +600,7 @@ describe("web tool calls", () => {
 
     expect(webMock).toHaveBeenCalledTimes(1);
     expect(streamMock).toHaveBeenCalledTimes(2);
-    expect(stubborn.result.current.error).toBe(chatToolCopy.ko.webErrors.duckduckgoRefused);
+    expect(stubborn.result.current.error).toBe(chatToolCopy.ko.webErrors.rateLimited);
     expect(stubborn.result.current.msgs.at(-1)).toMatchObject({ toolRound: "failed" });
   });
 });

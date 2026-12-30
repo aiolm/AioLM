@@ -143,13 +143,14 @@ export const chatFileChanges = (threadId: string, turnId: string) =>
 export const chatUndo = (threadId: string, turnId: string, overwriteChanged: boolean) =>
   invoke<ChatUndoReport>("chat_undo", { threadId, turnId, overwriteChanged });
 
-export type ChatWebProvider = "duckduckgo" | "brave" | "tavily" | "searxng";
+/** Search services with an official API; each needs the user's own key. */
+export type ChatWebProvider = "brave" | "tavily";
 
-/** Web search settings as the native side keeps them; keys themselves never leave it. */
+/** Web access settings as the native side keeps them; keys themselves never leave it. */
 export interface ChatWebSettings {
   enabled: boolean;
-  provider: ChatWebProvider;
-  searxngUrl: string | null;
+  /** Null until a search provider is set up; pages can be read without one. */
+  provider: ChatWebProvider | null;
   /** Providers with an API key in the system credential store. */
   keys: string[];
 }
@@ -160,10 +161,10 @@ export interface ChatWebOutcome {
 }
 
 export const chatWebSettings = () => invoke<ChatWebSettings>("chat_web_settings");
-export const chatWebUpdateSettings = (enabled: boolean, provider: ChatWebProvider, searxngUrl: string | null) =>
-  invoke<ChatWebSettings>("chat_web_update_settings", { enabled, provider, searxngUrl });
+export const chatWebUpdateSettings = (enabled: boolean, provider: ChatWebProvider | null) =>
+  invoke<ChatWebSettings>("chat_web_update_settings", { enabled, provider });
 export const chatWebSetKey = (provider: ChatWebProvider, key: string) => invoke<ChatWebSettings>("chat_web_set_key", { provider, key });
 export const chatWebClearKey = (provider: ChatWebProvider) => invoke<ChatWebSettings>("chat_web_clear_key", { provider });
-/** Runs one web search or page read; refused natively while web search is off. Stop it with `mcpCancelToolCall(callId)`. */
+/** Runs one web search or page read; refused natively while web access is off. Stop it with `mcpCancelToolCall(callId)`. */
 export const chatWebCall = (name: string, argumentsValue: Record<string, unknown>, callId: string) =>
   invoke<ChatWebOutcome>("chat_web_call", { name, arguments: argumentsValue, callId });
