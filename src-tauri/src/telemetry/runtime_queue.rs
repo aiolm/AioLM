@@ -689,6 +689,28 @@ vllm:num_requests_waiting{engine=\"0\",model_name=\"qwen\"} 4\n";
         }
     }
 
+    /// Samples once the probe has stored its answer, however long that takes.
+    /// A single call gives up after `PROBE_AWAIT_BUDGET`, which a loaded
+    /// machine can outlast.
+    async fn sample_settled(
+        sampler: &Arc<EngineQueueSampler>,
+        target: &EngineProbeTarget,
+    ) -> Option<EngineProbeSample> {
+        let targets = std::slice::from_ref(target);
+        sampler.sample_sessions(targets).await;
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while sampler.cache.lock().unwrap()[&target.session_id].in_flight {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the probe finishes");
+        sampler
+            .sample_sessions(targets)
+            .await
+            .remove(&target.session_id)
+    }
+
     #[tokio::test]
     async fn sampler_reads_any_engine_that_publishes_a_known_queue_gauge() {
         let (base, hits, task) = serve(|path| match path {
@@ -701,8 +723,7 @@ vllm:num_requests_waiting{engine=\"0\",model_name=\"qwen\"} 4\n";
         .await;
         let sampler = Arc::new(EngineQueueSampler::default());
         let target = target(base);
-        let samples = sampler.sample_sessions(std::slice::from_ref(&target)).await;
-        let sample = samples.get("default").expect("sample");
+        let sample = sample_settled(&sampler, &target).await.expect("sample");
         assert_eq!((sample.running, sample.queued), (Some(2), Some(1)));
         assert_eq!(sample.slot_capacity, None);
         assert_eq!(hits.load(Ordering::SeqCst), 2);
@@ -720,10 +741,7 @@ vllm:num_requests_waiting{engine=\"0\",model_name=\"qwen\"} 4\n";
             let sampler = Arc::new(EngineQueueSampler::default());
             let target = target(base);
             for _ in 0..3 {
-                assert!(sampler
-                    .sample_sessions(std::slice::from_ref(&target))
-                    .await
-                    .is_empty());
+                assert_eq!(sample_settled(&sampler, &target).await, None);
             }
             assert_eq!(hits.load(Ordering::SeqCst), 2);
             task.abort();
@@ -774,8 +792,7 @@ vllm:num_requests_waiting{engine=\"0\",model_name=\"qwen\"} 4\n";
             api_key: "secret".into(),
             active_requests: 1,
         };
-        let first = sampler.sample_sessions(std::slice::from_ref(&target)).await;
-        let sample = first.get("default").expect("sample");
+        let sample = sample_settled(&sampler, &target).await.expect("sample");
         assert_eq!(sample.slot_capacity, Some(2));
         assert_eq!(sample.running, Some(1));
         assert_eq!(sample.queued, None);
@@ -789,8 +806,8 @@ vllm:num_requests_waiting{engine=\"0\",model_name=\"qwen\"} 4\n";
             guard.get_mut("default").unwrap().last_sampled_at =
                 Some(Instant::now() - CACHE_TTL - Duration::from_millis(50));
         }
-        let second = sampler.sample_sessions(&[target]).await;
-        assert_eq!(second.get("default").unwrap().slot_capacity, Some(2));
+        let second = sample_settled(&sampler, &target).await.expect("sample");
+        assert_eq!(second.slot_capacity, Some(2));
         assert_eq!(metrics_hits.load(Ordering::SeqCst), 1);
         assert_eq!(slots_hits.load(Ordering::SeqCst), 2);
         let _ = server.join();
@@ -802,6 +819,8 @@ vllm:num_requests_waiting{engine=\"0\",model_name=\"qwen\"} 4\n";
         let addr = listener.local_addr().unwrap();
         let slots_hits = Arc::new(AtomicUsize::new(0));
         let sh = slots_hits.clone();
+        // The second /slots answer is held back until the test releases it.
+        let (release, released) = std::sync::mpsc::channel::<()>();
 
         let server = std::thread::spawn(move || {
             for stream in listener.incoming().take(3) {
@@ -816,7 +835,7 @@ vllm:num_requests_waiting{engine=\"0\",model_name=\"qwen\"} 4\n";
                 } else if req.starts_with("GET /slots ") {
                     let hit = sh.fetch_add(1, Ordering::SeqCst) + 1;
                     if hit == 2 {
-                        std::thread::sleep(Duration::from_millis(350));
+                        let _ = released.recv();
                     }
                     let body = if hit == 1 {
                         r#"[{"id":0,"is_processing":false},{"id":1,"is_processing":false}]"#
@@ -840,9 +859,11 @@ vllm:num_requests_waiting{engine=\"0\",model_name=\"qwen\"} 4\n";
             api_key: String::new(),
             active_requests: 0,
         };
-        let first = sampler.sample_sessions(&[idle_target]).await;
-        assert_eq!(first.get("default").unwrap().slot_capacity, Some(2));
-        assert_eq!(first.get("default").unwrap().running, Some(0));
+        let first = sample_settled(&sampler, &idle_target)
+            .await
+            .expect("sample");
+        assert_eq!(first.slot_capacity, Some(2));
+        assert_eq!(first.running, Some(0));
 
         // Burst of active requests bypasses CACHE_TTL; slow background probe returns
         // capacity-only fallback immediately rather than the stale idle count.
@@ -861,9 +882,10 @@ vllm:num_requests_waiting{engine=\"0\",model_name=\"qwen\"} 4\n";
         assert_eq!(fallback.queued, None);
 
         // Once the background probe finishes, the next call sees fresh running counts.
-        tokio::time::sleep(Duration::from_millis(280)).await;
-        let settled = sampler.sample_sessions(&[busy_target]).await;
-        let fresh = settled.get("default").expect("fresh sample");
+        release.send(()).unwrap();
+        let fresh = sample_settled(&sampler, &busy_target)
+            .await
+            .expect("fresh sample");
         assert_eq!(fresh.slot_capacity, Some(2));
         assert_eq!(fresh.running, Some(1));
         assert_eq!(slots_hits.load(Ordering::SeqCst), 2);
