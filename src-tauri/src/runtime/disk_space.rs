@@ -132,7 +132,10 @@ fn readable_size_ceil(bytes: u64) -> String {
 
 fn readable_size_floor(bytes: u64) -> String {
     if bytes >= GIB {
-        format!("{:.1} GB", (bytes as f64 / GIB as f64 * 10.0).floor() / 10.0)
+        format!(
+            "{:.1} GB",
+            (bytes as f64 / GIB as f64 * 10.0).floor() / 10.0
+        )
     } else if bytes > 0 && bytes < MIB {
         "< 1 MB".to_owned()
     } else {
@@ -188,7 +191,11 @@ pub(crate) fn volume_requirements<'a>(
     } else {
         download.1.saturating_add(install.1)
     };
-    let install_bytes = if same_volume == Some(true) { 0 } else { install.1 };
+    let install_bytes = if same_volume == Some(true) {
+        0
+    } else {
+        install.1
+    };
     [(download.0, download_bytes), (install.0, install_bytes)]
 }
 

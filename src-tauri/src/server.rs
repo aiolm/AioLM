@@ -955,7 +955,9 @@ pub(crate) fn configured_request_capacity(
     provider: crate::providers::ProviderId,
 ) -> Option<u32> {
     match provider {
-        crate::providers::ProviderId::Llama => last_positive_flag_value(args, &["--parallel", "-np"]),
+        crate::providers::ProviderId::Llama => {
+            last_positive_flag_value(args, &["--parallel", "-np"])
+        }
         crate::providers::ProviderId::Vllm | crate::providers::ProviderId::MlxVlm => {
             last_positive_flag_value(args, &["--max-num-seqs"])
         }

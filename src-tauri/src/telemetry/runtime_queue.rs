@@ -89,9 +89,7 @@ impl EndpointState {
             None => self,
             Some(ProbeOutcome::Value(_) | ProbeOutcome::Failed) => Self::Ask,
             Some(ProbeOutcome::Unsupported) => Self::Unsupported,
-            Some(ProbeOutcome::Unrecognized) => {
-                Self::AskAfter(Instant::now() + UNRECOGNIZED_RETRY)
-            }
+            Some(ProbeOutcome::Unrecognized) => Self::AskAfter(Instant::now() + UNRECOGNIZED_RETRY),
         }
     }
 }
@@ -141,10 +139,8 @@ pub(crate) fn strip_v1_suffix(url: &str) -> String {
 
 fn non_negative_u64(value: Option<&Value>) -> Option<u64> {
     value.and_then(|v| {
-        v.as_u64().or_else(|| {
-            v.as_i64()
-                .and_then(|n| (n >= 0).then_some(n as u64))
-        })
+        v.as_u64()
+            .or_else(|| v.as_i64().and_then(|n| (n >= 0).then_some(n as u64)))
     })
 }
 
@@ -351,7 +347,9 @@ async fn fetch(
 impl<T> ProbeOutcome<T> {
     fn read<U>(self, parse: impl FnOnce(T) -> Option<U>) -> ProbeOutcome<U> {
         match self {
-            Self::Value(value) => parse(value).map_or(ProbeOutcome::Unrecognized, ProbeOutcome::Value),
+            Self::Value(value) => {
+                parse(value).map_or(ProbeOutcome::Unrecognized, ProbeOutcome::Value)
+            }
             Self::Unsupported => ProbeOutcome::Unsupported,
             Self::Unrecognized => ProbeOutcome::Unrecognized,
             Self::Failed => ProbeOutcome::Failed,
@@ -446,9 +444,7 @@ impl EngineQueueSampler {
 
         let (slots_state, metrics_state, fallback_now) = {
             let mut guard = self.cache.lock().unwrap_or_else(|e| e.into_inner());
-            let entry = guard
-                .entry(target.session_id.clone())
-                .or_default();
+            let entry = guard.entry(target.session_id.clone()).or_default();
             if entry.base_url != target.base_url || entry.api_key != target.api_key {
                 *entry = SessionProbeCache {
                     base_url: target.base_url.clone(),
@@ -649,7 +645,10 @@ vllm:num_requests_waiting{engine=\"0\",model_name=\"qwen\"} 4\n";
 
     #[test]
     fn unrelated_lists_are_not_read_as_slots() {
-        assert_eq!(parse_llama_slots(&json!([{"id": 1, "name": "other"}])), None);
+        assert_eq!(
+            parse_llama_slots(&json!([{"id": 1, "name": "other"}])),
+            None
+        );
         assert_eq!(parse_llama_slots(&json!({"slots": []})), None);
     }
 
@@ -658,7 +657,9 @@ vllm:num_requests_waiting{engine=\"0\",model_name=\"qwen\"} 4\n";
         respond: fn(&str) -> (&'static str, &'static str),
     ) -> (String, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let hits = Arc::new(AtomicUsize::new(0));
         let seen = Arc::clone(&hits);

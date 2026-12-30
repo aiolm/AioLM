@@ -265,14 +265,23 @@ fn a_release_install_counts_only_archive_bytes_it_still_has_to_fetch() {
     fs::write(&main, vec![0_u8; 300]).expect("write partial archive");
     let verified = HashSet::from([main.clone()]);
     assert_eq!(
-        release_download_bytes(&[(main.clone(), 1_000), (companion.clone(), 500)], &verified),
+        release_download_bytes(
+            &[(main.clone(), 1_000), (companion.clone(), 500)],
+            &verified
+        ),
         700 + 500
     );
     // A complete file is reused only after its digest is verified.
     assert_eq!(release_download_bytes(&[(main.clone(), 300)], &verified), 0);
-    assert_eq!(release_download_bytes(&[(main.clone(), 300)], &HashSet::new()), 300);
+    assert_eq!(
+        release_download_bytes(&[(main.clone(), 300)], &HashSet::new()),
+        300
+    );
     // Oversized files and links are never counted as reusable prefixes.
-    assert_eq!(release_download_bytes(&[(main.clone(), 200)], &verified), 200);
+    assert_eq!(
+        release_download_bytes(&[(main.clone(), 200)], &verified),
+        200
+    );
     assert_eq!(release_download_bytes(&[(companion, 500)], &verified), 500);
     #[cfg(unix)]
     {
@@ -307,7 +316,7 @@ fn a_release_install_is_refused_before_download_when_no_volume_can_hold_it() {
             &[(archive, u64::MAX / 2)],
             &HashSet::new(),
         )
-            .expect_err("no volume holds 8 EiB");
+        .expect_err("no volume holds 8 EiB");
         assert!(
             error
                 .message

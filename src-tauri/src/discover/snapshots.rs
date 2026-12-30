@@ -721,13 +721,7 @@ pub async fn download_snapshot(
     let files_to_check = pending_files
         .iter()
         .zip(&manifest.files)
-        .map(|(pending, file)| {
-            (
-                PathBuf::from(&pending.path),
-                file.size,
-                file.oid.clone(),
-            )
-        })
+        .map(|(pending, file)| (PathBuf::from(&pending.path), file.size, file.oid.clone()))
         .collect::<Vec<_>>();
     resume::ensure_room("model download", &snapshot, files_to_check, cancel).await?;
     let pending = pending::PendingDownload::new(

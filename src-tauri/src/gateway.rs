@@ -1175,9 +1175,10 @@ impl GatewayTelemetryTap {
                 self.last_guard_update_at = Some(now);
                 if let Some(guard) = self.request_guard.as_ref() {
                     guard.update(crate::telemetry::requests::RequestUpdate {
-                        decoded_tokens: self.decode_tokens.or(
-                            (self.streamed_token_chunks > 0).then_some(self.streamed_token_chunks),
-                        ),
+                        decoded_tokens: self
+                            .decode_tokens
+                            .or((self.streamed_token_chunks > 0)
+                                .then_some(self.streamed_token_chunks)),
                         live_tps: self.decode_tps,
                         ..crate::telemetry::requests::RequestUpdate::default()
                     });
@@ -1197,9 +1198,9 @@ impl GatewayTelemetryTap {
             self.last_live_report_at = Some(now);
             if let Some(guard) = self.request_guard.as_ref() {
                 guard.update(crate::telemetry::requests::RequestUpdate {
-                    decoded_tokens: self.decode_tokens.or(
-                        (self.streamed_token_chunks > 0).then_some(self.streamed_token_chunks),
-                    ),
+                    decoded_tokens: self
+                        .decode_tokens
+                        .or((self.streamed_token_chunks > 0).then_some(self.streamed_token_chunks)),
                     live_tps: self.decode_tps,
                     ..crate::telemetry::requests::RequestUpdate::default()
                 });
@@ -1864,8 +1865,11 @@ mod telemetry_tap_tests {
             None,
         );
         tap.observe_value(&json!({"choices":[{"delta":{"content":"Hel"}}]}), true);
-        tap.last_guard_update_at =
-            Some(std::time::Instant::now() - TELEMETRY_LIVE_INTERVAL - std::time::Duration::from_millis(5));
+        tap.last_guard_update_at = Some(
+            std::time::Instant::now()
+                - TELEMETRY_LIVE_INTERVAL
+                - std::time::Duration::from_millis(5),
+        );
         tap.observe_value(&json!({"choices":[{"delta":{"content":"lo"}}]}), true);
         let snap = telemetry.requests.snapshot_for_session("default");
         assert_eq!(snap[0].phase, "decoding");

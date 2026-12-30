@@ -965,7 +965,10 @@ fn server_status_response(state: &AppState) -> Result<serde_json::Value, AppErro
         .map_err(|_| "server state lock was poisoned".to_string())?;
     teardown = server::reap_if_exited(&mut server, &state.err);
     if teardown.is_some() {
-        state.telemetry.requests.clear_session(session::DEFAULT_SESSION_ID);
+        state
+            .telemetry
+            .requests
+            .clear_session(session::DEFAULT_SESSION_ID);
     }
     // An accepted load request is reported as starting before its process
     // exists. The previous attempt's diagnostics do not describe that load.

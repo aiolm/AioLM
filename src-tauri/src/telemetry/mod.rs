@@ -520,9 +520,7 @@ fn reconcile_session_queue(
 /// polling. Every ready engine qualifies; what it answers decides what is shown.
 pub(crate) fn collect_probe_targets(sources: &SnapshotSources) -> Vec<EngineProbeTarget> {
     let mut targets = Vec::new();
-    let push_if_eligible = |targets: &mut Vec<EngineProbeTarget>,
-                            id: &str,
-                            state: &ServerState| {
+    let push_if_eligible = |targets: &mut Vec<EngineProbeTarget>, id: &str, state: &ServerState| {
         if state.lifecycle != Lifecycle::Ready || state.url.is_empty() {
             return;
         }
@@ -647,7 +645,11 @@ fn collect_sessions(
             };
             let queue = reconcile_session_queue(
                 if is_ready { session.active_requests } else { 0 },
-                if is_ready { session.configured_capacity } else { None },
+                if is_ready {
+                    session.configured_capacity
+                } else {
+                    None
+                },
                 probe,
                 &mut session_reqs,
             );
@@ -865,8 +867,11 @@ mod tests {
         assert!(terminal.pending.is_empty());
 
         // No terminal is streamed unless a session is requested.
-        let without_terminal =
-            build_dashboard_frame_from(&sources, &DashboardStreamCursor::default(), &HashMap::new());
+        let without_terminal = build_dashboard_frame_from(
+            &sources,
+            &DashboardStreamCursor::default(),
+            &HashMap::new(),
+        );
         assert!(without_terminal.terminal.is_none());
     }
 
@@ -1395,7 +1400,10 @@ mod tests {
         assert_eq!(queue_mixed.queued, Some(1));
         assert_eq!(mixed_reqs[0].phase, "queued");
         assert_eq!(mixed_reqs[1].phase, "preparing");
-        assert_eq!(queue_mixed.request_phases.get("preparing").copied(), Some(1));
+        assert_eq!(
+            queue_mixed.request_phases.get("preparing").copied(),
+            Some(1)
+        );
     }
 
     #[test]

@@ -182,7 +182,9 @@ pub(super) async fn ensure_room(
         {
             continue;
         }
-        let valid_oid = oid.as_deref().filter(|value| digests::valid_oid(Some(value)));
+        let valid_oid = oid
+            .as_deref()
+            .filter(|value| digests::valid_oid(Some(value)));
         let expected_part = valid_oid.and_then(|value| part_path(&target, size, Some(value)).ok());
         for part in staged_parts(&target) {
             if expected_part.as_ref() != Some(&part) {
@@ -733,37 +735,67 @@ mod tests {
         std::fs::write(&complete_part, b"hello\n").unwrap();
         let fresh = root.join("fresh.gguf");
 
-        assert_eq!(bytes_on_disk(&done, 6, Some(oid), &cancel).await.unwrap(), 6);
-        assert_eq!(bytes_on_disk(&resumed, 6, Some(oid), &cancel).await.unwrap(), 3);
-        // Only bytes the next transfer actually continues count.
-        assert_eq!(bytes_on_disk(&unverifiable, 6, None, &cancel).await.unwrap(), 0);
-        assert_eq!(bytes_on_disk(&oversized, 2, Some(oid), &cancel).await.unwrap(), 0);
-        // A digest-verified complete staged file needs no further download.
-        assert_eq!(bytes_on_disk(&complete, 6, Some(oid), &cancel).await.unwrap(), 6);
         assert_eq!(
-            remaining_bytes(
-                vec![(complete.clone(), 6, Some(oid.to_string()))],
-                &cancel,
-            )
-            .await
-            .unwrap(),
+            bytes_on_disk(&done, 6, Some(oid), &cancel).await.unwrap(),
+            6
+        );
+        assert_eq!(
+            bytes_on_disk(&resumed, 6, Some(oid), &cancel)
+                .await
+                .unwrap(),
+            3
+        );
+        // Only bytes the next transfer actually continues count.
+        assert_eq!(
+            bytes_on_disk(&unverifiable, 6, None, &cancel)
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            bytes_on_disk(&oversized, 2, Some(oid), &cancel)
+                .await
+                .unwrap(),
+            0
+        );
+        // A digest-verified complete staged file needs no further download.
+        assert_eq!(
+            bytes_on_disk(&complete, 6, Some(oid), &cancel)
+                .await
+                .unwrap(),
+            6
+        );
+        assert_eq!(
+            remaining_bytes(vec![(complete.clone(), 6, Some(oid.to_string()))], &cancel,)
+                .await
+                .unwrap(),
             0
         );
         // A corrupt complete staged file still requires the full download.
         std::fs::write(&complete_part, b"xxxxx\n").unwrap();
-        assert_eq!(bytes_on_disk(&complete, 6, Some(oid), &cancel).await.unwrap(), 0);
         assert_eq!(
-            remaining_bytes(
-                vec![(complete.clone(), 6, Some(oid.to_string()))],
-                &cancel,
-            )
-            .await
-            .unwrap(),
+            bytes_on_disk(&complete, 6, Some(oid), &cancel)
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            remaining_bytes(vec![(complete.clone(), 6, Some(oid.to_string()))], &cancel,)
+                .await
+                .unwrap(),
             6
         );
-        assert_eq!(bytes_on_disk(&fresh, 6, Some(oid), &cancel).await.unwrap(), 0);
+        assert_eq!(
+            bytes_on_disk(&fresh, 6, Some(oid), &cancel).await.unwrap(),
+            0
+        );
         // Staged bytes for a different expected identity are not this file's.
-        assert_eq!(bytes_on_disk(&resumed, 7, Some(oid), &cancel).await.unwrap(), 0);
+        assert_eq!(
+            bytes_on_disk(&resumed, 7, Some(oid), &cancel)
+                .await
+                .unwrap(),
+            0
+        );
 
         let remaining = remaining_bytes(
             vec![

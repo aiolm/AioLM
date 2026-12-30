@@ -495,9 +495,7 @@ pub async fn check_token() -> Result<HfTokenCheck, AppError> {
     })
     .await
     .map_err(|error| AppError::internal(format!("token read task failed: {error}")))??
-    .ok_or_else(|| {
-        AppError::validation("save a Hugging Face access token before checking it")
-    })?;
+    .ok_or_else(|| AppError::validation("save a Hugging Face access token before checking it"))?;
     let response = client()?
         .get(format!("{HF_API}/whoami-v2"))
         .bearer_auth(token)

@@ -423,7 +423,8 @@ async fn install_pr_artifact_with(
     let complete = tokio::fs::symlink_metadata(&archive_path)
         .await
         .is_ok_and(|metadata| metadata.is_file() && metadata.len() == artifact.bytes);
-    let already_verified = complete && partial_matches_digest(&archive_path, &artifact.sha256, &cancel).await;
+    let already_verified =
+        complete && partial_matches_digest(&archive_path, &artifact.sha256, &cancel).await;
     if already_verified {
         verified_archives.insert(archive_path.clone());
     }
@@ -528,11 +529,7 @@ async fn install_pr_artifact_with(
 /// digest is what makes the leftover trustworthy either way. Any read or
 /// hash failure simply means "download it"; the transfer or the digest check
 /// after it reports the real problem.
-async fn partial_matches_digest(
-    path: &Path,
-    expected: &str,
-    cancel: &Arc<AtomicBool>,
-) -> bool {
+async fn partial_matches_digest(path: &Path, expected: &str, cancel: &Arc<AtomicBool>) -> bool {
     if !tokio::fs::symlink_metadata(path)
         .await
         .is_ok_and(|metadata| metadata.is_file())
@@ -654,9 +651,7 @@ pub(super) fn confirm_pull_request_head(
 }
 
 pub(super) fn map_runtime_install_error<T>(result: Result<T, AppError>) -> Result<T, AppError> {
-    result.map_err(|error| {
-        disk_full_error("runtime installation", error)
-    })
+    result.map_err(|error| disk_full_error("runtime installation", error))
 }
 
 pub async fn install_pr_with(

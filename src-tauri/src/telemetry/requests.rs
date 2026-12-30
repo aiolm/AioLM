@@ -106,7 +106,11 @@ impl InFlightRequestRegistry {
         if guard.len() >= MAX_TRACKED_REQUESTS && !guard.contains_key(&id) {
             if let Some(oldest_id) = guard
                 .values()
-                .min_by(|a, b| a.started_at.cmp(&b.started_at).then_with(|| a.id.cmp(&b.id)))
+                .min_by(|a, b| {
+                    a.started_at
+                        .cmp(&b.started_at)
+                        .then_with(|| a.id.cmp(&b.id))
+                })
                 .map(|entry| entry.id.clone())
             {
                 guard.remove(&oldest_id);

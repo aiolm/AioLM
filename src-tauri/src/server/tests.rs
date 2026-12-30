@@ -656,7 +656,10 @@ fn build_args_enables_metrics_once() {
     };
     let default_args = build_args(&default_cfg, "token");
     assert_eq!(
-        default_args.iter().filter(|arg| arg.as_str() == "--metrics").count(),
+        default_args
+            .iter()
+            .filter(|arg| arg.as_str() == "--metrics")
+            .count(),
         1
     );
 
@@ -667,7 +670,10 @@ fn build_args_enables_metrics_once() {
     };
     let custom_args = build_args(&custom_cfg, "token");
     assert_eq!(
-        custom_args.iter().filter(|arg| arg.as_str() == "--metrics").count(),
+        custom_args
+            .iter()
+            .filter(|arg| arg.as_str() == "--metrics")
+            .count(),
         1
     );
     assert!(custom_args.ends_with(&custom_cfg.server_args));
@@ -676,7 +682,12 @@ fn build_args_enables_metrics_once() {
 #[test]
 fn configured_request_capacity_reads_final_positive_concurrency_flag() {
     use crate::providers::ProviderId;
-    let to_args = |items: &[&str]| items.iter().map(|item| (*item).to_owned()).collect::<Vec<_>>();
+    let to_args = |items: &[&str]| {
+        items
+            .iter()
+            .map(|item| (*item).to_owned())
+            .collect::<Vec<_>>()
+    };
 
     assert_eq!(
         configured_request_capacity(&to_args(&["--parallel", "4"]), ProviderId::Llama),

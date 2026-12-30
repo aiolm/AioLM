@@ -208,13 +208,7 @@ pub async fn download(
     let files_to_check = pending_files
         .iter()
         .zip(digests)
-        .map(|(file, oid)| {
-            (
-                PathBuf::from(&file.path),
-                file.size,
-                oid.map(str::to_owned),
-            )
-        })
+        .map(|(file, oid)| (PathBuf::from(&file.path), file.size, oid.map(str::to_owned)))
         .collect::<Vec<_>>();
     resume::ensure_room("model download", directory, files_to_check, cancel.as_ref()).await?;
     // Both plans are known before any transfer, including flattened companions.
