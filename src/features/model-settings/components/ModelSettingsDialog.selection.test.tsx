@@ -629,14 +629,15 @@ describe('model settings editor', { timeout: 45000 }, () => {
     expect(onProfileCommit).not.toHaveBeenCalled();
   });
 
-  it('keeps the Model path input synced when change updates active_model', () => {
+  it('keeps the selected model when a pasted command names another file', () => {
     mount({ initialSection: 'advanced' });
     fireEvent.change(screen.getByLabelText('Apply a llama-server command'), {
       target: { value: '-m "\\\\?\\C:\\models\\pasted.gguf"' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Apply pasted settings' }));
+    expect(screen.getByText(/the model selected in this app is kept/)).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Back to model' }));
-    expect(screen.getByRole('textbox', { name: 'Model path' })).toHaveValue('C:\\models\\pasted.gguf');
+    expect(screen.getByRole('textbox', { name: 'Model path' })).toHaveValue('models/a.gguf');
   });
 
   it('keeps the selected profile and stays on Adjust options when choosing a model with a different saved profile, then launches with it', async () => {

@@ -37,7 +37,9 @@ describe('localized server option help', () => {
     expect(optionDefaultText('8192, -1 = unlimited', 'ko')).toBe('8192, -1 = 제한 없음');
     expect(optionDefaultText('0, 0 = loaded from model', 'ja')).toBe('0, 0 = モデルから読み込む');
     expect(optionDefaultText('same as --threads', 'zh')).toBe('与 --threads 相同');
-    expect(optionDefaultText("'auto'", 'ko')).toBe("'auto'");
+    expect(optionDefaultText("'auto'", 'ko')).toBe('auto');
+    expect(optionDefaultText("'auto' (detect from template)", 'ko')).toBe('auto (템플릿에서 감지)');
+    expect(optionDefaultText('""', 'ko')).toBe('""');
     expect(optionDefaultText('f16', 'ko')).toBe('f16');
     expect(optionDefaultText('0.95, 1.0 = disabled', 'en')).toBe('0.95, 1.0 = disabled');
   });

@@ -333,7 +333,7 @@ describe('settings profile workspace', () => {
     const card = within(screen.getByRole('region', { name: '현재 설정' }));
     expect(card.getByText('컨텍스트 크기').nextElementSibling).toHaveTextContent('4096 (앱 기본값 사용 중)');
     expect(card.getByText('배치 크기').nextElementSibling).toHaveTextContent('1024 (런타임 기본값 사용 중)');
-    expect(card.getByText('CPU 스레드').nextElementSibling).toHaveTextContent('-1 (자동 선택)');
+    expect(card.getByText('CPU 스레드').nextElementSibling).toHaveTextContent('0 (자동 선택)');
     expect(card.getByText('온도').nextElementSibling).toHaveTextContent('0.2');
     expect(card.getByText('온도').nextElementSibling).not.toHaveTextContent('사용 중');
     expect(card.getByText('컨텍스트 크기').nextElementSibling?.querySelector('.default-value-number')).toHaveTextContent('4096');

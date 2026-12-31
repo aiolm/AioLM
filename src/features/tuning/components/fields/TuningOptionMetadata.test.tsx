@@ -11,7 +11,7 @@ describe('visible setting defaults', () => {
   it('explains genuine automatic defaults while preserving the llama.cpp option value', () => {
     const options = parseRuntimeHelp("--flash-attn [on|off|auto]          attention (default: 'auto')");
     render(<I18nProvider initialLocale="ko"><ServerOptionDefault option={defined(options[0])} options={options} verified /></I18nProvider>);
-    expect(screen.getByText("'auto'")).toBeVisible();
+    expect(screen.getByText('auto')).toBeVisible();
     expect(screen.getByText('자동 선택 · 실제 값은 실행 환경에 따라 결정됩니다.')).toBeVisible();
   });
   it('labels a qualified automatic fallback from a deprecated server option', () => {

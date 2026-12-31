@@ -32,7 +32,7 @@ function label(defaults: OptionDefault, verified: boolean, locale: Locale, key?:
   const source = defaults.source === 'app' ? copy.defaultApp
     : verified && defaults.source === 'help' ? copy.inherited : `${copy.defaultValue} (${copy.defaultReference})`;
   const auto = /^auto$/i.test(defaults.value)
-    || ((key === 'threads' || key === 'parallel') && /^-1(?:\b|$)/.test(defaults.value));
+    || ((key === 'threads' || key === 'parallel') && /^(?:-1|0)(?:\b|$)/.test(defaults.value));
   const value = `${normalizeDisplayText(optionDefaultText(defaults.value, locale))}${auto ? ` (${automatic[locale]})` : ''}`;
   if (selected) {
     if (defaults.source === 'app') return `${value} (${usage[locale].app})`;
@@ -66,7 +66,10 @@ export function serverDefaultInfo(option: ServerOption, options: readonly Server
 
 /** Read documented defaults rather than stale persisted numbers beneath an inheritance marker. */
 export function settingDefaultInfo(key: string, options: readonly ServerOption[], verified: boolean, locale: Locale, display: DefaultDisplay = {}): DefaultValueInfo {
-  const format = (defaults: OptionDefault, confirmed: boolean) => info(defaults, confirmed, locale, display, key);
+  // The CPU and slot counts use zero for automatic, as their controls do; the runtime's own -1 means the same.
+  const automaticCount = (defaults: OptionDefault): OptionDefault =>
+    (key === 'threads' || key === 'parallel') && defaultScalar(defaults.value) === -1 ? { ...defaults, value: '0' } : defaults;
+  const format = (defaults: OptionDefault, confirmed: boolean) => info(automaticCount(defaults), confirmed, locale, display, key);
   const field = catalog.find(field => field.key === key);
   if (field?.appDefault) return format({ value: String(field.resetValue), source: 'app' }, true);
   const aliases = serverAliasesForRequest(key);

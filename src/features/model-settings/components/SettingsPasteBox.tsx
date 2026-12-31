@@ -11,6 +11,7 @@ import { formatAcceptedRange } from '@/shared/config/tuning/acceptedRange';
 function rejectionText(entry: RejectedSetting, copy: (typeof modelSettingsCopy)['en']): string {
   if (entry.reason === 'request') return `${entry.flag} — ${copy.benchmarkRequest}`;
   if (entry.reason === 'unknown') return `${entry.flag} — ${copy.pasteUnknown}`;
+  if (entry.reason === 'model') return `${entry.flag} ${entry.value ?? ''} — ${copy.pasteModelKept}`;
   if (entry.reason === 'missing') return `${entry.flag} — ${copy.pasteMissing}`;
   const range = entry.range ? ` (${formatAcceptedRange(entry.range)})` : '';
   return `${entry.flag} ${entry.value ?? ''} — ${copy.pasteBadValue}${range}`;

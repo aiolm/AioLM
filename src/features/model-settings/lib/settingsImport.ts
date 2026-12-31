@@ -16,7 +16,7 @@ import { tuningResetValues } from '@/shared/config/tuning/tuningResetValues';
  * command is how a model ends up running with settings nobody chose.
  */
 
-export type RejectionReason = 'unknown' | 'value' | 'missing' | 'request';
+export type RejectionReason = 'unknown' | 'value' | 'missing' | 'request' | 'model';
 
 export interface ImportedSetting {
   flag: string;
@@ -52,13 +52,17 @@ type Target =
 const EXTRA_TARGETS: Record<string, Target> = {
   '--flash-attn': { kind: 'text', key: 'flash_attn', label: 'Flash attention' },
   '-fa': { kind: 'text', key: 'flash_attn', label: 'Flash attention' },
-  '--model': { kind: 'text', key: 'active_model', label: 'Model' },
-  '-m': { kind: 'text', key: 'active_model', label: 'Model' },
   '--min-p': { kind: 'chat', key: 'min_p', label: 'Min-p', min: 0, max: 1 },
   '--predict': { kind: 'chat', key: 'max_tokens', label: 'Max tokens', min: -1, max: 2_147_483_647, integer: true },
   '--n-predict': { kind: 'chat', key: 'max_tokens', label: 'Max tokens', min: -1, max: 2_147_483_647, integer: true },
   '-n': { kind: 'chat', key: 'max_tokens', label: 'Max tokens', min: -1, max: 2_147_483_647, integer: true },
 };
+
+/**
+ * The model is chosen in this app, and a published command names a file on
+ * someone else's computer, so its model is reported instead of replacing it.
+ */
+const MODEL_FLAGS = new Set(['--model', '-m']);
 
 function buildTargets(): Map<string, Target> {
   const targets = new Map<string, Target>();
@@ -146,6 +150,12 @@ export function parseSettingsText(text: string, options: readonly ServerOption[]
     if (!flag.startsWith('-')) continue;
     const next = tokens[at + 1];
     const value = next !== undefined && !isFlagToken(next) ? next : undefined;
+
+    if (MODEL_FLAGS.has(flag)) {
+      if (value !== undefined) at += 1;
+      rejected.push({ flag, reason: 'model', ...(value !== undefined ? { value } : {}) });
+      continue;
+    }
 
     const target = TARGETS.get(flag);
     if (target) {

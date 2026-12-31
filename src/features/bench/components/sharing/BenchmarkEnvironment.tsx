@@ -111,7 +111,8 @@ export function BenchmarkEnvironment({ config, application, temporary = false, d
     // These dedicated controls are app-managed; launch filters their raw aliases.
     if (usesRuntimeDefault(config, key)) {
       const info = settingDefaultInfo(key, runtime.options, runtime.verified, locale, { selected: true });
-      return <span title={info.description}>{info.value} <small>{info.badge}</small></span>;
+      const shown = (key === 'threads' || key === 'parallel') && info.value === '0' ? copy.automatic : info.value;
+      return <span title={info.description}>{shown} <small>{info.badge}</small></span>;
     }
     const selected = config[key];
     if (selected === undefined || selected === '') return copy.unknown;

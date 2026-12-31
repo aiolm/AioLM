@@ -28,6 +28,14 @@ const PASTED = [
 ].join('\n');
 
 describe('pasted settings', () => {
+  it('reports a model path instead of replacing the selected model', () => {
+    for (const flag of ['-m', '--model']) {
+      const result = parseSettingsText(`llama-server ${flag} other/x.gguf -c 8192`, SERVER_OPTIONS, base);
+      expect(result.patch).toEqual({ ctx_size: 8192 });
+      expect(result.rejected).toEqual([{ flag, reason: 'model', value: 'other/x.gguf' }]);
+    }
+  });
+
   it('reads a whole llama-server command into the controls it belongs to', () => {
     const result = parseSettingsText(PASTED, SERVER_OPTIONS, base);
     expect(result.rejected).toEqual([]);

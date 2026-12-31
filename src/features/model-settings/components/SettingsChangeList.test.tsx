@@ -81,7 +81,7 @@ describe('profile save change list', () => {
     const before = (label: string) => description(rows.find(row => row.querySelector('dt')?.textContent === label)
       ?.querySelector('.settings-profile-change-before'));
     expect(after('컨텍스트 크기')).toBe('4096 (앱 기본값 사용 중)');
-    expect(after('CPU 스레드')).toBe('-1 (자동 선택) (런타임 기본값 사용 중)');
+    expect(after('CPU 스레드')).toBe('0 (자동 선택) (런타임 기본값 사용 중)');
     expect(after('CPU 전문가 레이어')).toBe('런타임 기본값 사용 중 (참고값: 0)');
     expect(before('Top K')).toBe('런타임 기본값 사용 중 (참고값: 40, 0 = 사용 안 함)');
   });

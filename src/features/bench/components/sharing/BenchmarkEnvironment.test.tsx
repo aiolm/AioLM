@@ -268,7 +268,7 @@ describe('benchmark execution environment', () => {
     expect(term('Context tokens')).toHaveTextContent('4096');
     expect(term('Context tokens')).toHaveTextContent('Default');
     expect(term('Context tokens')).not.toHaveTextContent('Automatic');
-    expect(term('Server request capacity')).toHaveTextContent('-1');
+    expect(term('Server request capacity')).toHaveTextContent('Automatic');
     expect(term('Server request capacity')).toHaveTextContent('Default');
 
     rendered.rerender(view({ ...cfg, ctx_size: 0, parallel: 0, runtime_defaults: [] }));

@@ -24,7 +24,9 @@ const phrases: readonly [RegExp, string, string, string][] = [
 const index = { ko: 1, ja: 2, zh: 3 } as const;
 
 /** Localize explanatory default clauses while preserving literal option values and flags. */
-export function optionDefaultText(value: string, locale: Locale): string {
+export function optionDefaultText(raw: string, locale: Locale): string {
+  // Help text quotes some one-word values, as in 'auto' or 'auto' (detect from template); the quotes are not part of them.
+  const value = raw.replace(/^(["'`])([\w.+-]+)\1(?=$|\s*\()/, '$2');
   if (locale === 'en' || /^(["'`]).*\1$/.test(value)) return value;
   const position = index[locale];
   let text = value.replace(/same as (--[\w-]+)/gi, (_, flag: string) => ({ ko: `${flag}와 동일`, ja: `${flag} と同じ`, zh: `与 ${flag} 相同` })[locale]);

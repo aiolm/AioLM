@@ -12,7 +12,7 @@ export default function SettingsFlowNav({ step, runtime, profile, model, canProf
   return <nav className="model-settings-flow" aria-label={copy.journey}>
     <ol>{(['runtime', 'profile', 'model', 'options'] as const).map((value, index) => {
       const summary = value === 'options' ? ''
-        : (value === 'runtime' ? runtime : value === 'profile' ? (canProfile ? profile : '') : (canModel ? model : '')) || copy.choose;
+        : (value === 'runtime' ? runtime : value === 'profile' ? (canProfile ? profile : '') : model) || copy.choose;
       return <li key={value}>
         <button type="button" aria-current={step === value ? 'step' : undefined}
           disabled={disabled || value === 'profile' && !canProfile || value === 'model' && !canModel || value === 'options' && !canOptions}
