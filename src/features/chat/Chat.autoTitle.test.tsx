@@ -442,7 +442,7 @@ describe("ChatPanel automatic and manual title generation", () => {
     }
   });
 
-  it("cancels an in-flight auto-title request when editing in place", async () => {
+  it("cancels an in-flight auto-title request once an edited message is sent", async () => {
     streamAnswer("First reply");
     const titleRequest = heldStream();
     await renderChat();
@@ -452,18 +452,22 @@ describe("ChatPanel automatic and manual title generation", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     await waitFor(() => expect(screen.getByRole("textbox", { name: "Chat message" })).toHaveValue("Original question"));
-    expect(titleRequest.signal?.aborted).toBe(true);
+    // Nothing has changed yet, so the title being written still fits.
+    expect(titleRequest.signal?.aborted).toBe(false);
 
+    const edited = heldStream();
+    sendFromComposer("Edited question");
+    await waitFor(() => expect(titleRequest.signal?.aborted).toBe(true));
     await titleRequest.finish("Original Topic Title");
+    await waitFor(() => expect(edited.signal).toBeDefined());
+    heldStream();
+    await edited.finish("Edited reply");
     await waitFor(() => {
-      const workspace = loadChatWorkspace();
-      expect(workspace.threads).toHaveLength(1);
-      expect(workspace.threads[0]?.title).toBe("New conversation");
-      expect(workspace.threads[0]?.titleSource).not.toBe("auto");
-      expect(workspace.threads[0]?.messages).toHaveLength(0);
+      const thread = loadChatWorkspace().threads[0];
+      expect(thread?.title).toBe("New conversation");
+      expect(thread?.messages[0]?.content).toBe("Edited question");
     });
-    expect(screen.queryByText("Naming…")).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "New conversation" })).toBeInTheDocument();
+    expect(screen.queryByText("Original Topic Title")).not.toBeInTheDocument();
   });
 
   it("keeps the original thread's in-flight auto-title request when explicitly branching", async () => {

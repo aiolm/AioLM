@@ -74,7 +74,7 @@ export default function ChatConversationPane({ thread, visible, project, shared,
     retry: { retryTools, restoreRetryTools },
     uiError, setUiError, requireIdle, incompatibleMedia, chatSupported, generates,
     chatUnavailable, canSend, canEditMessages, canRegenerate, disabled, loadingModel,
-    copyMessage, editUserMessage, branchFromMessage, regenerateLast, continueLast, sendMessage, selectChatSession, updateActiveThread,
+    copyMessage, editUserMessage, editing, cancelEdit, branchFromMessage, regenerateLast, continueLast, sendMessage, selectChatSession, updateActiveThread,
     settingsOpenRevision, openConversationSettings, composerNotice, copyConversation, compactConversation,
     canRegenerateLast, canContinueLast, canCompact, undo, namingTitle,
     enterToSend, onKeyDown, lastMessage, responseState, recoverable, queueState, context,
@@ -354,6 +354,8 @@ export default function ChatConversationPane({ thread, visible, project, shared,
         onStop={queueState.stopByUser}
         aborting={aborting}
         onSend={sendMessage}
+        editing={editing}
+        onCancelEdit={cancelEdit}
         canSend={canSend}
         msgsLength={msgs.length}
         contextMeter={<ContextMeter locale={locale} used={context.measured?.tokens ?? null} estimated={context.measured?.estimated === true} limit={context.limit}

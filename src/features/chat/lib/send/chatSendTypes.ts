@@ -34,6 +34,13 @@ export interface QueuedChatMessage {
   images: ImageAttachment[];
   documents: DocumentAttachment[];
   skillIds: string[];
+  /**
+   * Set for an edited message: it takes the place of the message at `index`
+   * and everything after it, once its request goes out. `total` is how many
+   * messages the conversation had, so a conversation that changed since is
+   * never cut at the wrong place.
+   */
+  replaces?: { index: number; total: number };
 }
 
 export interface RequestMetricsAccumulator {

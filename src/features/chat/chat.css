@@ -856,6 +856,16 @@
   background: var(--ui-surface-muted);
 }
 
+.chat-composer-editing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  min-width: 0;
+  color: var(--ui-muted);
+}
+
 .chat-queue-paused {
   display: flex;
   flex-wrap: wrap;

@@ -304,3 +304,76 @@ describe("composer queue and steering", () => {
     expect(mocked.chatStream).not.toHaveBeenCalled();
   });
 });
+
+describe("editing a sent message", () => {
+  const editing = /Editing a message/;
+  const startEditing = () => {
+    fireEvent.click(screen.getAllByRole("button", { name: "Edit" })[0]!);
+    expect(composer()).toHaveValue("First question");
+    expect(screen.getByText(editing)).toBeInTheDocument();
+  };
+
+  beforeEach(async () => {
+    localStorage.clear();
+    vi.clearAllMocks();
+    mocked.chatStream.mockReset();
+    vi.mocked(useModelSettings).mockReturnValue(null);
+    mocked.sessionList.mockResolvedValue([]);
+    render(panel(runningStore));
+    for (const turn of ["First", "Second"]) {
+      reply(`${turn} answer`);
+      type(`${turn} question`);
+      fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+      await log().findByText(`${turn} answer`);
+      await waitFor(() => expect(screen.getAllByRole("button", { name: "Edit" })[0]).toBeEnabled());
+    }
+  });
+
+  it("keeps the conversation and gives the draft back when cancelled", () => {
+    for (const cancel of [
+      () => fireEvent.click(screen.getByRole("button", { name: "Cancel edit" })),
+      () => fireEvent.keyDown(composer(), { key: "Escape" }),
+    ]) {
+      type("Unsent draft");
+      startEditing();
+      expect(screen.getByRole("button", { name: "Regenerate" })).toBeDisabled();
+      cancel();
+      expect(composer()).toHaveValue("Unsent draft");
+      expect(screen.queryByText(editing)).not.toBeInTheDocument();
+      expect(log().getByText("First answer")).toBeInTheDocument();
+      expect(log().getByText("Second answer")).toBeInTheDocument();
+    }
+  });
+
+  it("replaces the message and what followed it, asks without them, and gives the draft back", async () => {
+    type("Unsent draft");
+    startEditing();
+    type("Edited question");
+    reply("New answer");
+    fireEvent.keyDown(composer(), { key: "Enter" });
+    await log().findByText("New answer");
+    for (const gone of ["First question", "First answer", "Second question", "Second answer"]) {
+      expect(log().queryByText(gone)).not.toBeInTheDocument();
+    }
+    const sent = JSON.stringify(mocked.chatStream.mock.calls.at(-1)![3]);
+    expect(sent).toContain("Edited question");
+    expect(sent).not.toMatch(/First|Second/);
+    expect(composer()).toHaveValue("Unsent draft");
+  });
+
+  it("goes back to editing with the conversation intact when the request never went out", async () => {
+    let releaseActivity!: () => void;
+    mocked.serverActivity.mockImplementationOnce(() => new Promise<void>(resolve => { releaseActivity = resolve; }));
+    const asked = mocked.chatStream.mock.calls.length;
+    startEditing();
+    type("Edited question");
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Stop generation" }));
+    await act(async () => releaseActivity());
+
+    await screen.findByText(editing);
+    expect(composer()).toHaveValue("Edited question");
+    expect(log().getByText("Second answer")).toBeInTheDocument();
+    expect(mocked.chatStream).toHaveBeenCalledTimes(asked);
+  });
+});

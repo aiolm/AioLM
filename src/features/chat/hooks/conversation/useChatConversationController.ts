@@ -39,6 +39,9 @@ import { chatComposerPaletteCopy } from '../../copy/chatComposerPaletteCopy';
 import type { ChatThreadLive, ChatThreadPatch } from './useChatThreads';
 
 type Msg = ChatHistoryMessage;
+type ComposerDraft = Pick<QueuedChatMessage, 'images' | 'documents'> & { input: string };
+
+const EMPTY_DRAFT: ComposerDraft = { input: '', images: [], documents: [] };
 
 export interface ChatPanelProps {
   store: AppStore;
@@ -118,6 +121,10 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   const queuePaused = queuePauseReason !== null;
   const setQueuePaused = (paused: boolean) => setQueuePauseReason(paused ? 'turn' : null);
   const hasQueued = queue.length > 0 || steering !== null;
+  // The sent message being rewritten in the composer. The conversation keeps
+  // every message until the new text is sent, so cancelling loses nothing;
+  // `draft` is what the composer held before and gets back afterwards.
+  const [editing, setEditing] = useState<{ index: number; total: number; draft: ComposerDraft } | null>(null);
   const hasQueuedRef = useRef(hasQueued);
   hasQueuedRef.current = hasQueued;
   const pendingAutoTitleRef = useRef<ChatTitleTarget | null>(null);
@@ -224,6 +231,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     pendingAutoTitleRef.current = null;
     setUiError(null);
     setInput('');
+    setEditing(null);
     clearComposerAttachments();
     skills.clearSelectedSkills();
     setQueue([]);
@@ -261,7 +269,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   // The panel shows this conversation's turn in the sidebar, and keeps the
   // conversation open while it holds work that must outlive the reader leaving.
   const liveState = pendingToolCall !== null ? 'approval' : toolCheckpoint !== null ? 'paused' : phase !== 'idle' ? 'generating' : null;
-  const keepAlive = phase !== 'idle' || pendingToolCall !== null || toolCheckpoint !== null || toolCallInProgress || aborting || hasQueued || buffer !== null || startingSession || unseenError;
+  const keepAlive = phase !== 'idle' || pendingToolCall !== null || toolCheckpoint !== null || toolCallInProgress || aborting || hasQueued || editing !== null || buffer !== null || startingSession || unseenError;
   useEffect(() => {
     onLive(thread.id, { state: liveState, keepAlive, messages: buffer });
   }, [onLive, thread.id, liveState, keepAlive, buffer]);
@@ -326,7 +334,9 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   // never leave the queue. An instruction typed on an approval card steers past
   // it under the same conditions; only the queue needs a composer draft.
   const canInstruct = visible && !clearingWorkspace && !chatUnavailable && !modelUnavailable;
-  const canQueue = canInstruct && composerReady;
+  // An edited message is only ever sent, never queued: what runs before it
+  // would change the conversation it replaces a part of.
+  const canQueue = canInstruct && composerReady && !editing;
   const turnBusy = phase !== 'idle' || pendingToolCall !== null || toolCheckpoint !== null;
   const busySubmit: ChatBusySubmit = preferences?.chat.busySubmit ?? 'queue';
   const canEditMessages = visible && !clearingWorkspace && phase === 'idle' && !pendingToolCall && !toolCheckpoint && !toolCallInProgress && !aborting;
@@ -334,7 +344,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   const undo = useChatUndo({
     threadId: thread.id, msgs, setMsgs, canUndo: canEditMessages && !hasQueued && !writeBackPending, locale, notify: showComposerNotice,
   });
-  const canRegenerate = visible && serverOn && chatSupported && !startingSession && !clearingWorkspace && generates && !!apiKey && !!model && phase === 'idle' && !pendingToolCall && !toolCheckpoint && !toolCallInProgress && !aborting && !defaultSlotBusy;
+  const canRegenerate = !editing && visible && serverOn && chatSupported && !startingSession && !clearingWorkspace && generates && !!apiKey && !!model && phase === 'idle' && !pendingToolCall && !toolCheckpoint && !toolCallInProgress && !aborting && !defaultSlotBusy;
   const disabled = !serverOn || !model || !apiKey;
   const { isDragOver } = useNativeAttachmentDrop({ targetRef: composerDropRef, active: shown,
     enabled: shown && phase === 'idle' && pendingToolCall === null && toolCheckpoint === null && attachmentStatus !== 'reading',
@@ -370,17 +380,37 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     updateThread(thread.id, patch, true);
   };
 
-  // Editing truncates the conversation, so a title request for the pre-edit
-  // history must not land after it. Kept in the ref so the stable callback
-  // identity of editUserMessage does not depend on the thread.
-  const stopTitleRun = () => { pendingAutoTitleRef.current = null; cancelAutoTitle(thread.id); };
+  const fillComposer = (draft: ComposerDraft) => {
+    setInput(draft.input);
+    setAttachments(draft.images);
+    setDocuments(draft.documents);
+  };
+  const focusComposer = () => { window.requestAnimationFrame(() => composerTextareaRef.current?.focus()); };
+  const startEdit = (index: number) => {
+    const target = msgs[index];
+    if (!canEditMessages || target?.role !== 'user') return;
+    if (hasQueued) {
+      setUiError(queueCopy.clearQueueFirst);
+      return;
+    }
+    setUiError(null);
+    // Moving on to another message keeps the draft from before the first one.
+    setEditing({ index, total: msgs.length, draft: editing?.draft ?? { input, images: attachments, documents } });
+    fillComposer({ input: target.content, images: target.images ?? [], documents: target.documents ?? [] });
+    focusComposer();
+  };
+  const cancelEdit = () => {
+    if (!editing) return;
+    setUiError(null);
+    fillComposer(editing.draft);
+    setEditing(null);
+    focusComposer();
+  };
   const bubbleActionRef = useRef({
-    canEditMessages, canRegenerate, msgs, setMsgs, setInput, setAttachments, setDocuments,
-    resetChatState, setUiError, regenerate, continueResponse, stopTitleRun, branchConversation,
+    canEditMessages, canRegenerate, msgs, setUiError, regenerate, continueResponse, branchConversation, startEdit,
   });
   bubbleActionRef.current = {
-    canEditMessages, canRegenerate, msgs, setMsgs, setInput, setAttachments, setDocuments,
-    resetChatState, setUiError, regenerate, continueResponse, stopTitleRun, branchConversation,
+    canEditMessages, canRegenerate, msgs, setUiError, regenerate, continueResponse, branchConversation, startEdit,
   };
 
   // Stable identity (not the inline `ct` closure) so MessageBubble's memo bailout
@@ -396,20 +426,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     })();
   }, [t, showCopied]);
 
-  const editUserMessage = useCallback((index: number) => {
-    const state = bubbleActionRef.current;
-    if (!state.canEditMessages) return;
-    const target = state.msgs[index];
-    if (!target || target.role !== 'user') return;
-    state.resetChatState();
-    state.setUiError(null);
-    state.stopTitleRun();
-    state.setMsgs((current) => current.slice(0, index));
-    state.setInput(target.content);
-    state.setAttachments(target.images ?? []);
-    state.setDocuments(target.documents ?? []);
-    window.requestAnimationFrame(() => composerTextareaRef.current?.focus());
-  }, [composerTextareaRef]);
+  const editUserMessage = useCallback((index: number) => bubbleActionRef.current.startEdit(index), []);
 
   const regenerateLast = useCallback(() => {
     const state = bubbleActionRef.current;
@@ -459,10 +476,10 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   };
 
   const takeComposer = (): QueuedChatMessage => {
-    const item = { id: crypto.randomUUID(), text: input, images: attachments, documents, skillIds: skills.selectedSkillIds.slice() };
-    setInput('');
-    setAttachments([]);
-    setDocuments([]);
+    const item = { id: crypto.randomUUID(), text: input, images: attachments, documents, skillIds: skills.selectedSkillIds.slice(),
+      ...(editing ? { replaces: { index: editing.index, total: editing.total } } : {}) };
+    fillComposer(editing?.draft ?? EMPTY_DRAFT);
+    setEditing(null);
     skills.clearSelectedSkills();
     return item;
   };
@@ -479,6 +496,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   };
 
   const submitComposer = (mode: ChatBusySubmit) => {
+    if (editing) { sendMessage(); return; }
     // With messages already waiting, a new one goes behind them unless the
     // queue was paused, which hands the next turn back to the user.
     if (canSend && (!hasQueued || queuePaused)) { sendMessage(); return; }
@@ -497,11 +515,17 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   const restoreUnsentRef = useRef<(message: QueuedChatMessage) => void>(() => undefined);
   restoreUnsentRef.current = (message) => {
     const composer = composerRef.current;
+    if (message.replaces) {
+      // An edit goes back to being an edit, with anything typed since kept as its draft.
+      setEditing({ ...message.replaces, draft: { input: composer.input, images: composer.attachments, documents: composer.documents } });
+      composerRef.current = { input: message.text, attachments: message.images, documents: message.documents };
+      fillComposer({ input: message.text, images: message.images, documents: message.documents });
+      skills.setSelectedSkillIds(message.skillIds);
+      return;
+    }
     if (visibleRef.current && !composer.input.trim() && composer.attachments.length === 0 && composer.documents.length === 0) {
       composerRef.current = { input: message.text, attachments: message.images, documents: message.documents };
-      setInput(message.text);
-      setAttachments(message.images);
-      setDocuments(message.documents);
+      fillComposer({ input: message.text, images: message.images, documents: message.documents });
       skills.setSelectedSkillIds(message.skillIds);
       return;
     }
@@ -559,7 +583,8 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   dispatchRef.current = () => {
     // A steering message runs past a pause or an error; the queue does not.
     const next = steering ?? (!queuePaused && !error ? queue[0] : undefined);
-    if (!next) return;
+    // While a message is being edited, the queue waits for it to be sent or cancelled.
+    if (!next || editing) return;
     const modalitiesNow = modalities ?? { text: true, image: visionReady, audio: false, video: false };
     if (next.images.some(image => !canPrepareAttachment(image, modalitiesNow, mediaOptions))) {
       // Kept, not dropped: the user can remove it or switch to a capable session.
@@ -584,13 +609,18 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   // history is read from the workspace, not from the buffer being released.
   useEffect(() => {
     if (turnReady && !writeBackPending) dispatchRef.current();
-  }, [turnReady, writeBackPending, steering, queue, queuePaused, error]);
+  }, [turnReady, writeBackPending, steering, queue, queuePaused, error, editing]);
 
   const enterToSend = preferences?.chat.enterToSend ?? true;
   const otherSubmit: ChatBusySubmit = busySubmit === 'queue' ? 'steer' : 'queue';
   const onKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     // IME composition (including the keyCode 229 some engines report) must never send.
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Escape' && editing) {
+      event.preventDefault();
+      cancelEdit();
+      return;
+    }
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
       event.preventDefault();
       submitComposer(busySubmit);
@@ -612,7 +642,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
   const lastMessage = msgs.at(-1);
   const canRegenerateLast = canRegenerate && msgs.length >= 2 && lastMessage?.role === 'assistant';
   const canContinueLast = canRegenerate && canContinueChatResponse(lastMessage);
-  const canCompact = visible && turnReady && msgs.length >= 2;
+  const canCompact = visible && turnReady && !editing && msgs.length >= 2;
   const copyConversation = useCallback(async () => {
     if (msgs.length === 0) return;
     try {
@@ -624,7 +654,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     }
   }, [thread.title, ct, locale, showComposerNotice, t, msgs]);
   const compactConversation = async (focus?: string) => {
-    if (!visible || !turnReady || msgs.length < 2) return;
+    if (!canCompact) return;
     setUiError(null);
     rememberThreadSession(selectedSessionId);
     const compactedCount = await compact(focus);
@@ -637,7 +667,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     : lastMessage?.finishReason === 'tool_calls' || lastMessage?.toolRound ? 'tool-request'
     : lastMessage?.role === 'assistant' ? 'complete' : 'none';
   // Retry belongs to this conversation, once nothing is running or awaiting approval.
-  const recoverable = visible && phase === 'idle' && !pendingToolCall && !toolCheckpoint && !toolCallInProgress && unfinishedReply(lastMessage);
+  const recoverable = !editing && visible && phase === 'idle' && !pendingToolCall && !toolCheckpoint && !toolCallInProgress && unfinishedReply(lastMessage);
   const retry = useChatRetryTools({
     retryToolsMissing, mcpCatalog, selectedMcpTools, mcpCatalogLoaded,
     threadId: thread.id, reply: msgs.at(-1), viewingLiveThread: visible,
@@ -649,7 +679,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     session, sessionLoad, attachmentState, skills, msgs, turn, scroll, retry, toolWorkspace, nativeTools,
     uiError, setUiError, requireIdle, incompatibleMedia, chatSupported, generates,
     chatUnavailable, canSend, canEditMessages, canRegenerate, disabled, loadingModel,
-    copyMessage, editUserMessage, branchFromMessage, regenerateLast, continueLast, sendMessage, selectChatSession, updateActiveThread,
+    copyMessage, editUserMessage, editing: editing !== null, cancelEdit, branchFromMessage, regenerateLast, continueLast, sendMessage, selectChatSession, updateActiveThread,
     settingsOpenRevision, openConversationSettings, composerNotice, copyConversation, compactConversation,
     canRegenerateLast, canContinueLast, canCompact, undo,
     namingTitle: autoTitleNamingIds.has(thread.id),

@@ -500,12 +500,22 @@ describe('Chat UX improvements', () => {
     const editButtons = screen.getAllByRole('button', { name: 'Edit' });
     fireEvent.click(editButtons[0]!);
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'Chat message' })).toHaveValue('Original prompt'));
+    // The conversation stays whole until the edited message is sent.
+    expect(screen.getByText('Regenerated answer')).toBeInTheDocument();
+    expect(loadChatWorkspace().threads[0]?.messages.at(-1)?.content).toBe('Regenerated answer');
+    vi.mocked(api.chatStream).mockImplementationOnce(async (_u, _k, _m, _msgs, _s, onDelta) => {
+      onDelta({ content: 'Answer to the edit' });
+      return 'Answer to the edit';
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Chat message' }), { target: { value: 'Edited prompt' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    expect(await screen.findByText('Answer to the edit')).toBeInTheDocument();
     expect(screen.queryByText('Regenerated answer')).not.toBeInTheDocument();
     await waitFor(() => {
       const threads = loadChatWorkspace().threads;
       expect(threads).toHaveLength(1);
       expect(threads[0]?.id).toBe('seeded');
-      expect(threads[0]?.messages).toHaveLength(0);
+      expect(threads[0]?.messages.map(message => message.content)).toEqual(['Edited prompt', 'Answer to the edit']);
     });
   });
 

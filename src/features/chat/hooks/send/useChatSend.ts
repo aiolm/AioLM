@@ -364,6 +364,10 @@ export function useChatSend({
       ? msgs[msgs.length - 2]!
       : null;
     if (regenerate && !regeneratingUser) return;
+    // An edited message replaces the original and what followed it, but only
+    // when its request is issued; until then the conversation stays whole.
+    const replaces = queued?.replaces;
+    const replaceFrom = replaces && replaces.total === msgs.length && msgs[replaces.index]?.role === "user" ? replaces.index : undefined;
     const restored = retry && !failedRef.current && saved?.kind === "ready" ? saved.snapshot : null;
     const failed: FailedRequest | null = failedRef.current ?? (restored && structuredClone({
       text: restored.text, images: restored.images, documents: restored.documents, history: restored.history, personalization: null, tools: restored.tools,
@@ -525,7 +529,7 @@ export function useChatSend({
       const { documentContext, retrievalSources, retrievalCitations } = await retrieveTurnDocuments(turn, pendingDocuments, text, controller.signal);
       controller.signal.throwIfAborted();
       setContextSources(retrievalSources);
-      const historySourceMsgs = regenerate ? msgs.slice(0, -2) : msgs;
+      const historySourceMsgs = regenerate ? msgs.slice(0, -2) : replaceFrom !== undefined ? msgs.slice(0, replaceFrom) : msgs;
       const suppliedHistory = historyOverride ?? (retry && failed ? failed.history : undefined);
       const requestFor = (history: Msg[], supplied = suppliedHistory) => buildTurnRequest({
         turn, text, images, documentContext, suppliedHistory: supplied,
@@ -638,8 +642,9 @@ export function useChatSend({
       // Read once outside the updater, which React may call more than once.
       const sentAt = Date.now();
       const restoredMetrics = metricRoundsRef.current.length > 0 ? combineResponseMetrics(metricRoundsRef.current) : undefined;
-      setMsgs((current) => {
-        if (!isCurrent()) return current;
+      setMsgs((messages) => {
+        if (!isCurrent()) return messages;
+        const current = replaceFrom !== undefined ? messages.slice(0, replaceFrom) : messages;
         const last = current[current.length - 1];
         const replaceAssistant = (retry || toolFollowup || regenerate) && last?.role === "assistant";
         const withoutDanglingAssistant = replaceAssistant ? current.slice(0, -1) : current;
@@ -669,7 +674,7 @@ export function useChatSend({
         if (toolFollowup) return [...withoutDanglingAssistant, reply];
         const previous = withoutDanglingAssistant[withoutDanglingAssistant.length - 1];
         // A saved snapshot always follows its own user bubble, whose stored copy may be shortened.
-        const hasUserBubble = previous?.role === "user" && (!!restored || !!regenerate
+        const hasUserBubble = replaceFrom === undefined && previous?.role === "user" && (!!restored || !!regenerate
           || (previous.content === text && sameImages(previous.images, images) && sameDocuments(previous.documents, pendingDocuments)));
         return [...withoutDanglingAssistant, ...(hasUserBubble ? [] : [{ role: "user" as const, content: text, createdAt: sentAt, images, documents: pendingDocuments }]), reply];
       });

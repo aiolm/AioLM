@@ -16,6 +16,7 @@ import type { ChatMcpTool } from "../../hooks/conversation/useChatMcpTools";
 import type { PausedToolCheckpoint, PendingToolCall } from "../../hooks/send/useChatSend";
 import type { ChatPhase, QueuedChatMessage } from "../../lib/send/chatSendTypes";
 import type { ChatBusySubmit } from "@/shared/config/preferences";
+import { chatEditCopy } from '../../copy/chatEditCopy';
 import { chatQueueCopy } from '../../copy/chatQueueCopy';
 import { chatInteractionCopy } from '../../copy/chatInteractionCopy';
 import { chatToolCopy } from "../../copy/chatToolCopy";
@@ -165,6 +166,9 @@ interface ChatComposerProps {
   onResumeQueue?: () => void;
   /** Draws the + menu in place of the plain attach button, given what attaching needs. */
   addMenu?: (attach: ChatAttachAction) => ReactNode;
+  /** The composer holds a sent message being rewritten; sending replaces it. */
+  editing?: boolean;
+  onCancelEdit?: () => void;
   sessionTarget?: {
     label: string;
     options: Array<ChatSessionOption & { icon?: ReactNode }>;
@@ -185,8 +189,9 @@ export default function ChatComposer({
   skills, selectedSkills = [], onRemoveSkill, skillsLocked = false, selectedSkillsLabel, removeSkillLabel,
   onAttachPath, commands, composerNotice = null, addMenu,
   queue = [], steering = null, queuePaused = false, queuePauseReason = null, modelUnavailable = false, canQueue = false, busySubmit = 'queue',
-  onQueue, onSteer, onSteerQueued, onRemoveQueued, onResumeQueue, sessionTarget,
+  onQueue, onSteer, onSteerQueued, onRemoveQueued, onResumeQueue, sessionTarget, editing = false, onCancelEdit,
 }: ChatComposerProps) {
+  const editCopy = chatEditCopy[locale];
   const queueCopy = chatQueueCopy[locale];
   const interactionCopy = chatInteractionCopy[locale];
   const paletteCopy = chatComposerPaletteCopy[locale];
@@ -1164,6 +1169,10 @@ export default function ChatComposer({
               {onRemoveQueued && <button type="button" onClick={() => onRemoveQueued(item.id)} className="app-icon-button app-icon-button--sm app-icon-button--danger" aria-label={`${queueCopy.remove}: ${previewText(item)}`}><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 3 9 9M9 3 3 9" /></svg></button>}
             </QueuedRow>)}
           </ol>
+        </div>}
+        {editing && <div className="chat-composer-editing text-xs" role="status">
+          <span>{editCopy.editing}</span>
+          {onCancelEdit && <button type="button" onClick={onCancelEdit} className="app-button app-button--ghost app-button--sm">{editCopy.cancel}</button>}
         </div>}
         {/* The draft stays editable through replies, approvals and model loads;
             the actions below decide whether it is sent, queued or steers. */}
