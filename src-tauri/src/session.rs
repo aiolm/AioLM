@@ -1073,6 +1073,10 @@ mod tests {
             );
             state.lifecycle = Lifecycle::Ready;
         }
+        let telemetry = crate::telemetry::TelemetryHub::default();
+        entry
+            .err
+            .set_crash_sink(Some(telemetry.crash_sink(&entry.id)));
 
         // Give the short-lived child a moment to actually exit before the
         // status build reaps it; try_wait would otherwise still see it as
@@ -1090,6 +1094,22 @@ mod tests {
             "crashed sessions must not expose the api key"
         );
         assert!(status.error.is_some());
+
+        // The end is logged once, however many readers ask afterwards.
+        drop(build_status(
+            &entry.id,
+            &entry.display_name(),
+            &mut entry.state.lock().unwrap(),
+            &entry.err,
+        ));
+        let events = telemetry.events.list(None, None);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].level, "error");
+        assert_eq!(events[0].session_id.as_deref(), Some("s1"));
+        assert_eq!(
+            events[0].message,
+            "Model session ended unexpectedly: exit code 0"
+        );
     }
 
     #[test]

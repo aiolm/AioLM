@@ -25,6 +25,7 @@ describe('localized lifecycle errors', () => {
     ['verification_failed', 'configuration'],
     ['unknown_failure', 'unknown'],
     ['engine_exited_before_ready', 'exit'],
+    ['engine_crashed', 'crashed'],
     ['startup_timeout', 'timeout'],
     ['connection_timeout', 'connection'],
     ['connection_verification_failed', 'connection'],

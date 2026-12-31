@@ -308,6 +308,7 @@ pub(super) async fn start_on_target(
     state.telemetry.reset_session_throughput(session_id);
     state.telemetry.clear_terminal(session_id);
     err.set_terminal_sink(Some(state.telemetry.terminal_sink(session_id)));
+    err.set_crash_sink(Some(state.telemetry.crash_sink(session_id)));
     let display_model = crate::model_names::resolve_display_name(&saved.active_model);
     state
         .telemetry

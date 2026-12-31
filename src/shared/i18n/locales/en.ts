@@ -101,6 +101,7 @@ export default {
     "lifecycle.runtime": "The selected runtime is not installed or is not supported on this platform. Check its installation or registration.",
     "lifecycle.file": "The selected model file is missing or incomplete. Restore or download the model files, then try again.",
     "lifecycle.exit": "The engine exited before it became ready. Check the exit code and runtime log, then try again.",
+    "lifecycle.crashed": "The engine stopped unexpectedly while it was running. Check the exit code and runtime log, then load the model again.",
     "lifecycle.connection": "The engine connection could not be verified. Check the connection and runtime settings, then try again.",
     "lifecycle.openModels": "Check model files",
     "lifecycle.openRuntimes": "Check runtime installation",

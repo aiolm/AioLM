@@ -81,7 +81,9 @@ export function buildHeaderSessions(
   cfg: api.AppConfig | null | undefined,
 ): HeaderSession[] {
   const defaultLive = isLiveSessionState(status.state);
-  const defaultModel = defaultLive ? loadedModelPath(status) : cfg?.active_model ?? "";
+  // A failed or crashed slot keeps naming the model it ran, which the saved selection may no longer match.
+  const defaultModel = defaultLive ? loadedModelPath(status)
+    : (isErrorSessionState(status.state) && status.model) || (cfg?.active_model ?? "");
   const sessions: HeaderSession[] = [{
     id: DEFAULT_SESSION_ID,
     isDefault: true,

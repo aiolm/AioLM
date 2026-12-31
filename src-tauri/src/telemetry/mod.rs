@@ -119,7 +119,7 @@ pub struct DashboardStreamFrame {
 pub struct TelemetryHub {
     pub system: SystemSampler,
     pub throughput: ThroughputTracker,
-    pub events: EventLogRing,
+    pub events: Arc<EventLogRing>,
     pub terminals: TerminalRegistry,
     pub requests: Arc<InFlightRequestRegistry>,
     pub queue_sampler: Arc<EngineQueueSampler>,
@@ -144,6 +144,20 @@ impl TelemetryHub {
         let buffer = self.terminals.buffer_for(session_id);
         Arc::new(move |is_stdout, chunk| {
             buffer.push_chunk(is_stdout, chunk);
+        })
+    }
+
+    /// Records that a running model's engine ended on its own.
+    pub fn crash_sink(&self, session_id: &str) -> server::CrashSink {
+        let events = self.events.clone();
+        let session_id = session_id.to_owned();
+        Arc::new(move |reason| {
+            events.record(
+                "error",
+                "session",
+                Some(&session_id),
+                format!("Model session ended unexpectedly: {reason}"),
+            );
         })
     }
 

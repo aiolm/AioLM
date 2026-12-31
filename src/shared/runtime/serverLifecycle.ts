@@ -4,7 +4,7 @@ import { HttpError } from "../api/http.ts";
 import { translate, type UnifiedKey } from "../i18n/i18nUnified.ts";
 import type { Locale } from "../i18n/i18nCatalog.ts";
 
-export type LifecycleErrorKind = "active-response" | "busy" | "timeout" | "port" | "executable" | "runtime" | "model" | "file" | "exit" | "connection" | "memory" | "configuration" | "unknown";
+export type LifecycleErrorKind = "active-response" | "busy" | "timeout" | "port" | "executable" | "runtime" | "model" | "file" | "exit" | "crashed" | "connection" | "memory" | "configuration" | "unknown";
 
 /** Stable reasons emitted by the native launch/readiness layers. */
 const FAILURE_CODE_KINDS: Record<string, LifecycleErrorKind> = {
@@ -28,7 +28,7 @@ const FAILURE_CODE_KINDS: Record<string, LifecycleErrorKind> = {
   verification_failed: "configuration",
   unknown_failure: "unknown",
   engine_exited_before_ready: "exit",
-  engine_crashed: "exit",
+  engine_crashed: "crashed",
   startup_timeout: "timeout",
   connection_timeout: "connection",
   connection_config_invalid: "connection",
@@ -67,6 +67,7 @@ const LIFECYCLE_HINT_KEYS: Record<LifecycleErrorKind, UnifiedKey> = {
   model: "lifecycle.model",
   file: "lifecycle.file",
   exit: "lifecycle.exit",
+  crashed: "lifecycle.crashed",
   connection: "lifecycle.connection",
   memory: "lifecycle.memory",
   configuration: "lifecycle.configuration",

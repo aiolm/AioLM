@@ -98,6 +98,7 @@ export default {
     "lifecycle.runtime": "所选运行时未安装或不受此平台支持。请检查其安装或注册。",
     "lifecycle.file": "所选模型文件缺失或不完整。请恢复或下载模型文件后重试。",
     "lifecycle.exit": "引擎在准备完成前退出。请检查退出代码和运行时日志后重试。",
+    "lifecycle.crashed": "正在运行的引擎意外退出。请检查退出代码和运行时日志，然后重新加载模型。",
     "lifecycle.connection": "无法验证引擎连接。请检查连接和运行时设置后重试。",
     "lifecycle.openModels": "检查模型文件",
     "lifecycle.openRuntimes": "检查运行时安装",

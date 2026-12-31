@@ -36,6 +36,13 @@ describe("header session focus", () => {
     expect(headerStatusTone(focused, sessions)).toBe("neutral");
   });
 
+  it("names the model a crashed default was running, not the saved selection", () => {
+    const crashed = buildHeaderSessions({ state: "crashed", model: "models/ran.gguf" }, [], cfg);
+    expect(resolveFocusedSession(crashed, null)).toMatchObject({ isDefault: true, state: "crashed", model: "models/ran.gguf" });
+    const failed = buildHeaderSessions({ state: "failed" }, [], cfg);
+    expect(resolveFocusedSession(failed, null).model).toBe("models/default.gguf");
+  });
+
   it("focuses a named session running alone instead of the stopped default", () => {
     const sessions = buildHeaderSessions({ state: "stopped" }, [summary("default", "stopped"), summary("coder", "running")], cfg);
     expect(sessions.filter(session => session.isDefault)).toHaveLength(1);

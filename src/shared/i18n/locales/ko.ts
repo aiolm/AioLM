@@ -98,6 +98,7 @@ export default {
     "lifecycle.runtime": "선택한 런타임이 설치되지 않았거나 이 플랫폼에서 지원되지 않습니다. 설치나 등록을 확인하세요.",
     "lifecycle.file": "선택한 모델 파일이 없거나 불완전합니다. 모델 파일을 복원하거나 다운로드한 후 다시 시도하세요.",
     "lifecycle.exit": "엔진이 준비되기 전에 종료되었습니다. 종료 코드와 런타임 로그를 확인한 후 다시 시도하세요.",
+    "lifecycle.crashed": "실행 중이던 엔진이 예기치 않게 종료되었습니다. 종료 코드와 런타임 로그를 확인한 후 모델을 다시 로드하세요.",
     "lifecycle.connection": "엔진 연결을 확인할 수 없습니다. 연결과 런타임 설정을 확인한 후 다시 시도하세요.",
     "lifecycle.openModels": "모델 파일 확인",
     "lifecycle.openRuntimes": "런타임 설치 확인",

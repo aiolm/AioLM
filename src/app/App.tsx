@@ -423,8 +423,8 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   const headerSessions = useHeaderSessions({ store, active: api.isNativeRuntimeAvailable(), startDefault: startDefaultSession, stopDefault: stopDefaultSession });
   const focusedSession = headerSessions.focused;
   const focusedLive = isLiveSessionState(focusedSession.state);
-  // A stopped default keeps the "Choose model" prompt; a failed named session still names its model.
-  const liveModel = (focusedLive || (!focusedSession.isDefault && focusedSession.state !== "stopped")) ? focusedSession.model || undefined : undefined;
+  // A stopped default keeps the "Choose model" prompt; a failed or crashed session still names its model.
+  const liveModel = focusedSession.state !== "stopped" ? focusedSession.model || undefined : undefined;
   const liveModelName = useModelName(liveModel);
   const trayState = headerTrayState(serverState, focusedSession, headerSessions.liveSessions.length, liveModelName, headerSessions.trayTemplate);
   useEffect(() => {

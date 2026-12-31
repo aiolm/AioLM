@@ -752,6 +752,8 @@ impl ServerState {
 }
 
 pub type TerminalChunkSink = Arc<dyn Fn(bool, &str) + Send + Sync>;
+/// Told once when a ready engine process ends on its own.
+pub type CrashSink = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// Independent bounded output tails: a wrapper traceback on stderr must not
 /// erase a core error on stdout. Each stream retains at most 4 KiB.
@@ -760,6 +762,7 @@ pub struct ErrBuf {
     stdout: Mutex<OutputBuffer>,
     secret: Mutex<String>,
     terminal_sink: Mutex<Option<TerminalChunkSink>>,
+    crash_sink: Mutex<Option<CrashSink>>,
 }
 
 const CAP: usize = 4096;
@@ -771,6 +774,7 @@ impl Default for ErrBuf {
             stdout: Mutex::new(OutputBuffer::new(CAP, Retain::Tail)),
             secret: Mutex::new(String::new()),
             terminal_sink: Mutex::new(None),
+            crash_sink: Mutex::new(None),
         }
     }
 }
@@ -785,6 +789,21 @@ impl ErrBuf {
     pub fn clear_secret(&self) {
         if let Ok(mut guard) = self.secret.lock() {
             guard.clear();
+        }
+    }
+
+    pub(crate) fn set_crash_sink(&self, sink: Option<CrashSink>) {
+        if let Ok(mut guard) = self.crash_sink.lock() {
+            *guard = sink;
+        }
+    }
+
+    /// Whichever status reader notices the crash first reports it; the session
+    /// leaves `Ready` with that, so the others find nothing to report.
+    fn report_crash(&self, message: &str) {
+        let sink = self.crash_sink.lock().ok().and_then(|guard| guard.clone());
+        if let Some(sink) = sink {
+            sink(message);
         }
     }
 
@@ -1134,6 +1153,7 @@ pub fn reap_if_exited(state: &mut ServerState, err: &Arc<ErrBuf>) -> Option<Tear
                     format!("failed to inspect server process: {error}. {}", tail.trim())
                 });
                 state.last_error_code = Some("engine_crashed");
+                err.report_crash("the server process could not be inspected");
                 return teardown;
             }
         },
@@ -1160,6 +1180,7 @@ pub fn reap_if_exited(state: &mut ServerState, err: &Arc<ErrBuf>) -> Option<Tear
     } else {
         "engine_crashed"
     });
+    err.report_crash(&format!("exit code {code}"));
     teardown
 }
 
