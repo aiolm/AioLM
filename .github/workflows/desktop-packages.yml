@@ -162,6 +162,12 @@ jobs:
           path: tmp/native-model-cache
           enableCrossOsArchive: true
           key: native-model-v2-${{ hashFiles('src-tauri/tests/native_cpu.rs') }}
+      # Intel Macs compile the test library here for the first time, which takes
+      # longer than the limits of the checks below when no cache is available.
+      - name: Compile macOS native checks
+        if: (success() || failure()) && runner.os == 'macOS'
+        timeout-minutes: 20
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib --no-run
       - name: macOS Keychain roundtrip
         if: (success() || failure()) && runner.os == 'macOS'
         timeout-minutes: 5
