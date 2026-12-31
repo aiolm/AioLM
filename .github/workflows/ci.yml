@@ -156,6 +156,8 @@ jobs:
           name: frontend-shard-${{ matrix.os }}-${{ matrix.shard }}
           path: tmp/frontend-ci/shard-${{ matrix.shard }}
           if-no-files-found: error
+          # A rerun must replace the failed attempt's report, or the merge may read it.
+          overwrite: true
 
   frontend-merge:
     needs: [frontend-plan, frontend-shards]
