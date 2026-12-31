@@ -294,7 +294,11 @@ describe('MCP removal ownership', () => {
     } finally { frames.restore(); }
   });
 
-  it.each(['cancel', 'failed-removal'] as const)('retains normal %s focus restoration without a newer owner', async outcome => {
+  // A browser takes focus away from a control in a closed dialog at its next
+  // frame, which can come before the frame that restores focus.
+  it.each([
+    ['cancel', 'kept'], ['cancel', 'dropped'], ['failed-removal', 'kept'], ['failed-removal', 'dropped'],
+  ] as const)('retains normal %s focus restoration without a newer owner (dialog focus %s)', async (outcome, dialogFocus) => {
     const frames = holdAnimationFrames();
     const pending = deferred<api.McpServer[]>();
     vi.mocked(api.mcpRemoveServer).mockReturnValue(pending.promise);
@@ -313,6 +317,10 @@ describe('MCP removal ownership', () => {
         expect(screen.getByText('Synthetic ordinary removal failure')).toBeVisible();
       }
       expect(dialog).not.toHaveAttribute('open');
+      if (dialogFocus === 'dropped') {
+        act(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur(); });
+        expect(document.body).toHaveFocus();
+      }
       frames.flush();
       expect(screen.getByRole('button', { name: 'Remove alpha tools' })).toHaveFocus();
       expect(screen.getByText('alpha tools').closest('button')).toHaveAttribute('aria-current', 'true');

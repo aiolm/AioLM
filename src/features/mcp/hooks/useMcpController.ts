@@ -104,7 +104,9 @@ export function useMcpController(serverRequest: { id: string; revision: number }
     const focusOwner = document.activeElement;
     setPendingDelete(null);
     if (restoreFocus) window.requestAnimationFrame(() => {
-      if (deleteDialogRevision.current === revision && pendingDeleteRef.current === null && document.activeElement === focusOwner) deleteButtonRefs.current[confirmation.server.id]?.focus();
+      // The browser may already have moved focus from the closed dialog to the body.
+      const unclaimed = document.activeElement === focusOwner || document.activeElement === document.body;
+      if (deleteDialogRevision.current === revision && pendingDeleteRef.current === null && unclaimed) deleteButtonRefs.current[confirmation.server.id]?.focus();
     });
   };
   const closeDeleteDialog = () => closeDeleteConfirmation(pendingDeleteRef.current);
