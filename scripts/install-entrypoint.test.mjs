@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
@@ -109,7 +109,8 @@ exit 0
  * @param {number} exitCode
  */
 function runInstaller(t, installer, exitCode) {
-  const root = mkdtempSync(join(tmpdir(), "aiolm installer regression "));
+  // TEMP can hold an 8.3 name (RUNNER~1) that PowerShell reports expanded.
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "aiolm installer regression ")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const resultPath = join(root, "result.json");
   const assetName = installer === "msi" ? "AioLM_9.9.9_x64_en-US.msi" : "AioLM_9.9.9_x64-setup.exe";
