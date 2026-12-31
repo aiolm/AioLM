@@ -28,7 +28,7 @@ const report: BenchmarkReport = {
 async function reopen(input: BenchmarkReport = report): Promise<{ bytes: Uint8Array; sheet: Worksheet; workbook: Workbook }> {
   const bytes = await benchmarkWorkbook(input);
   const workbook = new Workbook();
-  await workbook.xlsx.load(bytes);
+  await workbook.xlsx.load(new Uint8Array(bytes).buffer);
   return { bytes, sheet: defined(workbook.worksheets[0]), workbook };
 }
 

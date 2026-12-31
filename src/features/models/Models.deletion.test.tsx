@@ -139,7 +139,7 @@ async function selectBeta() {
   const select = screen.getByRole('button', { name: 'Model settings: beta.gguf' });
   expect(select).toBeEnabled();
   fireEvent.click(select);
-  await waitFor(() => expect(JSON.parse(screen.getByTestId('saved-model-config').textContent!)).toMatchObject({ active_model: beta }));
+  await waitFor(() => expect(JSON.parse(screen.getByTestId('saved-model-config').textContent)).toMatchObject({ active_model: beta }));
 }
 
 beforeEach(() => {
@@ -296,7 +296,7 @@ describe('model deletion and current saved selection', () => {
     expect(f.removed.has(alpha)).toBe(true);
     expect(f.saved()).toEqual(selected);
     expect(f.writes).toEqual([{ ...f.initial, active_model: '' }, selected]);
-    expect(JSON.parse(screen.getByTestId('saved-model-config').textContent!)).toEqual(selected);
+    expect(JSON.parse(screen.getByTestId('saved-model-config').textContent)).toEqual(selected);
   });
 
   it('restores the released selection when the deletion fails before removing anything', async () => {
@@ -357,7 +357,7 @@ describe('model deletion and current saved selection', () => {
     await act(async () => { await held.started; });
     expect(f.saved()).toEqual(f.initial);
     fireEvent.click(screen.getByRole('button', { name: 'Model settings: beta.gguf' }));
-    expect(JSON.parse(screen.getByTestId('saved-model-config').textContent!)).toMatchObject({ active_model: alpha });
+    expect(JSON.parse(screen.getByTestId('saved-model-config').textContent)).toMatchObject({ active_model: alpha });
 
     await act(async () => { f.complete(); await defined(vi.mocked(api.deleteModel).mock.results[0]).value; });
     expect(f.removed.has(alpha)).toBe(true);
@@ -365,7 +365,7 @@ describe('model deletion and current saved selection', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete: alpha.gguf' })).not.toBeInTheDocument());
     const selected = { ...f.initial, active_model: beta };
     await waitFor(() => expect(f.saved()).toEqual(selected));
-    expect(JSON.parse(screen.getByTestId('saved-model-config').textContent!)).toEqual(selected);
+    expect(JSON.parse(screen.getByTestId('saved-model-config').textContent)).toEqual(selected);
   });
 
   it('clears a selection made again while the deletion ran once the file is gone', async () => {
@@ -628,7 +628,7 @@ describe('model deletion request ownership', () => {
       await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete: alpha.gguf' })).not.toBeInTheDocument());
       expect(f.removed).toEqual(new Set([alpha]));
       expect(f.saved()).toEqual(selected);
-      expect(JSON.parse(screen.getByTestId('saved-model-config').textContent!)).toEqual(selected);
+      expect(JSON.parse(screen.getByTestId('saved-model-config').textContent)).toEqual(selected);
       expect(f.writes).toEqual([released, selected]);
     });
   });

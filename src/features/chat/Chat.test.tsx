@@ -866,7 +866,7 @@ describe("ChatPanel document context warning", () => {
     let heading = await screen.findByRole('heading', { name: title });
     expect(heading).toHaveAttribute('title', title);
     expect(heading.textContent).toMatch(/^Synthetic long conversation prefix\./);
-    expect(heading.textContent!.length).toBeLessThanOrEqual(1025);
+    expect(heading.textContent.length).toBeLessThanOrEqual(1025);
     expect(heading.textContent).toMatch(/…$/);
     expect(defined(loadChatWorkspace().threads[0]).title).toBe(title);
 
@@ -878,14 +878,14 @@ describe("ChatPanel document context warning", () => {
     const preview = entry.querySelector('.chat-side-title')!;
     expect(entry).toHaveAttribute('title', title);
     expect(preview.textContent).toMatch(/^Synthetic long conversation prefix\./);
-    expect(preview.textContent!.length).toBeLessThanOrEqual(1025);
+    expect(preview.textContent.length).toBeLessThanOrEqual(1025);
     expect(preview.textContent).toMatch(/…$/);
     expect(defined(loadChatWorkspace().threads[0]).title).toBe(title);
     first.unmount();
 
     renderPanel();
     heading = await screen.findByRole('heading', { name: title });
-    expect(heading.textContent!.length).toBeLessThanOrEqual(1025);
+    expect(heading.textContent.length).toBeLessThanOrEqual(1025);
     expect(heading).toHaveAttribute('title', title);
     expect(defined(loadChatWorkspace().threads[0]).title).toBe(title);
     expect(defined(loadChatWorkspace().threads[0]).messages).toEqual(thread.messages);

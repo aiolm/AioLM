@@ -28,7 +28,7 @@ describe("MCP path presentation", () => {
     const afterPrepare = schemaSerializationCount();
     const schema = screen.getByLabelText("Required input format (JSON Schema)");
     const displayedSchema = schema.textContent;
-    expect(JSON.parse(displayedSchema!)).toEqual(tool.input_schema);
+    expect(JSON.parse(displayedSchema)).toEqual(tool.input_schema);
     expect(afterPrepare).toBeGreaterThan(beforePrepare);
     fireEvent.change(screen.getByLabelText("JSON arguments"), { target: { value: "invalid" } });
     expect(schema.textContent).toBe(displayedSchema);
@@ -120,7 +120,7 @@ describe("MCP path presentation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Approve and run once" }));
     await waitFor(() => expect(api.mcpCallTool).toHaveBeenCalledWith("files", "read", { path: rawDocument }, expect.any(String)));
     const result = await screen.findByLabelText("Tool result");
-    expect(JSON.parse(result.textContent!)).toEqual({ path: displayDocument, detail: `Read ${displayDocument}` });
+    expect(JSON.parse(result.textContent)).toEqual({ path: displayDocument, detail: `Read ${displayDocument}` });
     expect(server.command).toBe(raw);
   });
 });

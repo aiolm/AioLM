@@ -31,7 +31,7 @@ async function partText(bytes: Uint8Array, name: string): Promise<string> {
       const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
       const payload = bytes.slice(start, start + size);
       if (method === 0) return new TextDecoder().decode(payload);
-      const source = new ReadableStream<Uint8Array>({ start(controller) { controller.enqueue(payload); controller.close(); } });
+      const source = new ReadableStream<BufferSource>({ start(controller) { controller.enqueue(payload); controller.close(); } });
       const stream = source.pipeThrough(new DecompressionStream("deflate-raw"));
       return new Response(stream).text();
     }
@@ -42,7 +42,7 @@ async function partText(bytes: Uint8Array, name: string): Promise<string> {
 
 async function reopen(table: XlsxTable) {
   const workbook = new Workbook();
-  await workbook.xlsx.load(await xlsxTable(table));
+  await workbook.xlsx.load(new Uint8Array(await xlsxTable(table)).buffer);
   return workbook;
 }
 

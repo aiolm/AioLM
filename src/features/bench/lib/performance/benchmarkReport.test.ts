@@ -59,7 +59,7 @@ describe('benchmark report exports', () => {
     const csv = performanceCsv([record]).trim().split('\r\n').map(csvCells);
     const markdown = performanceMarkdown(record, 'en').split('\n').filter(line => line.startsWith('|')).map(markdownCells);
     const workbook = new Workbook();
-    await workbook.xlsx.load(await benchmarkWorkbook(report));
+    await workbook.xlsx.load(new Uint8Array(await benchmarkWorkbook(report)).buffer);
     const sheet = defined(workbook.worksheets[0]);
     for (const [key, value] of Object.entries({
       method: 'openai-chat-serving@6', 'workload.corpus': 'novel_en', 'workload.cache_policy': 'cold_prompt',
@@ -98,7 +98,7 @@ describe('benchmark report exports', () => {
     const csv = performanceCsv([record]).trim().split('\r\n').map(csvCells);
     const markdown = performanceMarkdown(record, 'en').split('\n').filter(line => line.startsWith('|')).map(markdownCells);
     const workbook = new Workbook();
-    await workbook.xlsx.load(await benchmarkWorkbook(report));
+    await workbook.xlsx.load(new Uint8Array(await benchmarkWorkbook(report)).buffer);
     const sheet = defined(workbook.worksheets[0]);
     const headers = defined(csv[0]);
     const csvValues = defined(csv[1]);

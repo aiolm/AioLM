@@ -28,7 +28,7 @@ describe('chat path presentation', () => {
     /></I18nProvider>);
     expect(container.textContent).toContain(`Cannot read ${display}`);
     expect(container.textContent).not.toContain('\\\\?\\');
-    expect(JSON.parse(container.querySelector('pre')!.textContent!)).toEqual({ path: display });
+    expect(JSON.parse(container.querySelector('pre')!.textContent)).toEqual({ path: display });
     fireEvent.click(screen.getByRole('button', { name: 'approveTool' }));
     expect(approved).toHaveBeenCalledWith({ path: raw });
     expect(screen.getByRole('img')).toHaveAttribute('alt', display);

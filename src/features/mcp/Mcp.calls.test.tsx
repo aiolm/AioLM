@@ -178,7 +178,7 @@ describe('MCP manual call ownership', () => {
     const response = { content: [{ type: 'text', text: 'Synthetic execution failure' }], isError: true };
     await act(async () => call.resolve(response));
     const result = await screen.findByLabelText('Tool result');
-    expect(JSON.parse(result.textContent!)).toEqual(response);
+    expect(JSON.parse(result.textContent)).toEqual(response);
     expect(defined(getTaskSnapshot()[0])).toEqual(expect.objectContaining({ state: 'failed', detail: 'Tool echo reported an execution error.' }));
     expect(screen.queryByText('Tool echo completed.')).not.toBeInTheDocument();
     expect(screen.getAllByText('Tool echo reported an execution error.').length).toBeGreaterThan(0);

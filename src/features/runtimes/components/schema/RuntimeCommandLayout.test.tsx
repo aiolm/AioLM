@@ -19,7 +19,7 @@ it('maps a repeated word as an option value and only the chosen token as a subco
   expect(screen.queryByLabelText('Role 2')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('combobox', { name: 'Role 3' }));
   fireEvent.click(screen.getByRole('option', { name: 'Subcommand' }));
-  expect(JSON.parse(screen.getByRole('status').textContent!)).toEqual({ version: 1, options: [{ index: 0, values: 1 }], subcommands: [2] });
+  expect(JSON.parse(screen.getByRole('status').textContent)).toEqual({ version: 1, options: [{ index: 0, values: 1 }], subcommands: [2] });
 });
 
 it('prunes conflicting subcommands/options covered by an expanded option value count', () => {
@@ -36,5 +36,5 @@ it('prunes conflicting subcommands/options covered by an expanded option value c
   fireEvent.click(screen.getByRole('combobox', { name: 'Role 1' }));
   fireEvent.click(screen.getByRole('option', { name: 'Fixed option' }));
   fireEvent.change(screen.getByLabelText('Following value count 1'), { target: { value: '2' } });
-  expect(JSON.parse(screen.getByRole('status').textContent!)).toEqual({ version: 1, options: [{ index: 0, values: 2 }], subcommands: [] });
+  expect(JSON.parse(screen.getByRole('status').textContent)).toEqual({ version: 1, options: [{ index: 0, values: 2 }], subcommands: [] });
 });
