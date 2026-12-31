@@ -58,6 +58,8 @@ export interface ChatMessageLogActions {
 
 export interface ChatMessageLogRecovery {
   error: string | null;
+  /** `error` reports a call the user rejected, which is not a failure. */
+  errorIsRejection: boolean;
   onDismissError?: () => void;
   canRetry: boolean;
   /** The last reply is unfinished and nothing is in flight or awaiting approval. */
@@ -157,6 +159,7 @@ function ChatMessageLog({
   } = messageActions;
   const {
     error,
+    errorIsRejection,
     onDismissError,
     canRetry,
     recoverable,
@@ -259,7 +262,7 @@ function ChatMessageLog({
           )}
 
           {error && (
-            <FeedbackBanner tone="error" title={ct("requestFailed")} onDismiss={onDismissError}>
+            <FeedbackBanner tone={errorIsRejection ? "info" : "error"} title={errorIsRejection ? undefined : ct("requestFailed")} onDismiss={onDismissError}>
               <div className="whitespace-pre-wrap break-words">{normalizeDisplayText(error)}</div>
               {canRetry && <button type="button" data-icon="refresh" onClick={onRetry} disabled={!serverOn || !canGenerate || phase !== "idle"} className="app-button app-button--danger app-button--sm mt-2.5">{ct("retry")}</button>}
             </FeedbackBanner>

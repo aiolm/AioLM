@@ -119,7 +119,7 @@ function isCancellation(caught: unknown, signal: AbortSignal): boolean {
  * once; an MCP call, or a built-in call the native side wants approved, waits
  * on the approval card and resumes the batch once answered.
  */
-export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, turnRef, releaseActivity, onPauseTelemetry, onResumeTelemetry, setAborting, setReplyInProgress, setPhase, setMsgs, setError, setContextWarning, sendFollowup, locale }: {
+export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, turnRef, releaseActivity, onPauseTelemetry, onResumeTelemetry, setAborting, setReplyInProgress, setPhase, setMsgs, setError, setRejectionNotice, setContextWarning, sendFollowup, locale }: {
   phase: ChatPhase;
   ctrlRef: MutableRefObject<AbortController | null>;
   turnGeneration: MutableRefObject<number>;
@@ -133,6 +133,7 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
   setPhase: Dispatch<SetStateAction<ChatPhase>>;
   setMsgs: Dispatch<SetStateAction<ChatHistoryMessage[]>>;
   setError: Dispatch<SetStateAction<string | null>>;
+  setRejectionNotice: Dispatch<SetStateAction<string | null>>;
   setContextWarning: Dispatch<SetStateAction<string | null>>;
   sendFollowup: (history: api.ChatMessage[]) => Promise<void>;
   locale: Locale;
@@ -577,7 +578,9 @@ export function useChatToolRunner({ phase, ctrlRef, turnGeneration, failedRef, t
       const { retry: _retry, ...rest } = last;
       return [...current.slice(0, -1), { ...rest, finishReason: undefined, createdAt: finishedAt, tools }];
     });
-    setError(keepRecord ? null : (kind === "builtin" ? copy.rejected : translate(locale, "chat.mcpCallRejected")));
+    const notice = keepRecord ? null : (kind === "builtin" ? copy.rejected : translate(locale, "chat.mcpCallRejected"));
+    setRejectionNotice(notice);
+    setError(notice);
     setPhase("idle");
   };
 

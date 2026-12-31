@@ -132,7 +132,7 @@ interface ChatComposerProps {
   msgsLength: number;
   /** How much of the context the conversation fills, beside the send button. */
   contextMeter?: ReactNode;
-  responseState: 'none' | 'complete' | 'failed' | 'interrupted' | 'tool-request';
+  responseState: 'none' | 'complete' | 'failed' | 'rejected' | 'interrupted' | 'tool-request';
   responseFinishReason?: string;
   /** The last reply ended before producing any text or reasoning. */
   responseWithoutOutput?: boolean;
@@ -969,6 +969,7 @@ export default function ChatComposer({
   };
 
   const responseStatus = responseState === 'failed' ? ct('requestFailed')
+    : responseState === 'rejected' ? chatToolCopy[locale].rejectedStatus
     : responseState === 'interrupted' ? (responseWithoutOutput ? chatReplyStateCopy[locale].stoppedEmpty : ct('interrupted'))
     : responseState === 'tool-request' ? ct('mcpResponseIncomplete')
     : responseState === 'complete' ? ct(responseFinishReason === 'length' ? 'responseLimited' : 'responseReady') : null;

@@ -229,6 +229,9 @@ describe("built-in tool calls", () => {
     await act(async () => { await result.current.send(); });
     act(() => result.current.rejectPendingTool());
     expect(result.current.error).toBe("The tool call was rejected.");
+    expect(result.current.errorIsRejection).toBe(true);
+    act(() => result.current.setError("Upstream error"));
+    expect(result.current.errorIsRejection).toBe(false);
     expect(result.current.msgs.at(-1)?.role).toBe("user");
     expect(streamMock).toHaveBeenCalledOnce();
   });

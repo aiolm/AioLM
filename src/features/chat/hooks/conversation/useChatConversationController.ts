@@ -222,7 +222,7 @@ export function useChatConversationController({ thread, visible, shared }: { thr
     },
   });
   const {
-    setError, error, aborting, pendingToolCall, toolCheckpoint, toolCallInProgress, retryToolsMissing, sendQueued, regenerate, continueResponse, compact, stop, rejectPendingTool, dismissToolCheckpoint, resetChatState,
+    setError, error, errorIsRejection, aborting, pendingToolCall, toolCheckpoint, toolCallInProgress, retryToolsMissing, sendQueued, regenerate, continueResponse, compact, stop, rejectPendingTool, dismissToolCheckpoint, resetChatState,
   } = turn;
 
   // Erasing every conversation ends this one's turn, queue and draft too.
@@ -662,7 +662,8 @@ export function useChatConversationController({ thread, visible, shared }: { thr
       showComposerNotice(chatComposerPaletteCopy[locale].compactedNotice.replace('{count}', String(compactedCount)));
     }
   };
-  const responseState: 'failed' | 'interrupted' | 'tool-request' | 'complete' | 'none' = error || lastMessage?.failed ? 'failed'
+  const responseState: 'failed' | 'rejected' | 'interrupted' | 'tool-request' | 'complete' | 'none' = errorIsRejection ? 'rejected'
+    : error || lastMessage?.failed ? 'failed'
     : lastMessage?.interrupted ? 'interrupted'
     : lastMessage?.finishReason === 'tool_calls' || lastMessage?.toolRound ? 'tool-request'
     : lastMessage?.role === 'assistant' ? 'complete' : 'none';

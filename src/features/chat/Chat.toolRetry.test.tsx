@@ -203,6 +203,9 @@ it.each(['approve', 'reject'] as const)('keeps a pending tool turn with its conv
   } else {
     fireEvent.click(screen.getByRole('button', { name: chatText.en.rejectTool }));
     expect(await log().findByText('MCP tool call rejected by the user.')).toBeInTheDocument();
+    // Rejecting is the user's choice, so nothing reports a failed request.
+    expect(screen.getByText('Tool call rejected')).toBeInTheDocument();
+    expect(screen.queryByText(chatText.en.requestFailed)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Approve once' })).not.toBeInTheDocument();
   }
 

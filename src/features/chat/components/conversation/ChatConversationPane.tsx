@@ -65,7 +65,7 @@ export default function ChatConversationPane({ thread, visible, project, shared,
     attachmentState: { attachments, documents, attachmentStatus, addAttachment, attachTypedPath, addPastedImages, removeAttachment, removeDocument },
     skills, msgs,
     turn: {
-      contextWarning, personalizationWarnings, contextSources, error, aborting, replyInProgress, pendingToolCall, toolCheckpoint, toolCallInProgress, streamingDraftStore,
+      contextWarning, personalizationWarnings, contextSources, error, errorIsRejection, aborting, replyInProgress, pendingToolCall, toolCheckpoint, toolCallInProgress, streamingDraftStore,
       canRetry, retryUnavailable, setError, send, approvePendingTool, rejectPendingTool,
       continueToolCheckpoint, wrapUpToolCheckpoint, dismissToolCheckpoint,
     },
@@ -189,6 +189,7 @@ export default function ChatConversationPane({ thread, visible, project, shared,
   const logRecovery = useMemo(
     () => ({
       error,
+      errorIsRejection,
       onDismissError: handleDismissError,
       canRetry,
       recoverable,
@@ -196,7 +197,7 @@ export default function ChatConversationPane({ thread, visible, project, shared,
       retryToolsAction,
       onRetry: handleRetry,
     }),
-    [error, handleDismissError, canRetry, recoverable, retryUnavailable, locale, retryToolsAction, handleRetry],
+    [error, errorIsRejection, handleDismissError, canRetry, recoverable, retryUnavailable, locale, retryToolsAction, handleRetry],
   );
 
   if (!visible) return null;

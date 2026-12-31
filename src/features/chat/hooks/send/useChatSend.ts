@@ -135,6 +135,10 @@ export function useChatSend({
   const onTurnCompletedRef = useRef(onTurnCompleted);
   onTurnCompletedRef.current = onTurnCompleted;
   const [error, setError] = useState<string | null>(null);
+  // The text shown for a call the user rejected. While `error` still holds it,
+  // the turn ended by the user's choice and not by a failure.
+  const [rejectionNotice, setRejectionNotice] = useState<string | null>(null);
+  const errorIsRejection = error !== null && error === rejectionNotice;
   const [contextWarning, setContextWarning] = useState<string | null>(null);
   const [personalizationWarnings, setPersonalizationWarnings] = useState<string[]>([]);
   const [contextSources, setContextSources] = useState<string[]>([]);
@@ -206,7 +210,7 @@ export function useChatSend({
     releaseActivity,
     onPauseTelemetry: pauseTelemetryRequest,
     onResumeTelemetry: resumeTelemetryRequest,
-    setAborting, setReplyInProgress, setPhase, setMsgs, setError, setContextWarning, locale,
+    setAborting, setReplyInProgress, setPhase, setMsgs, setError, setRejectionNotice, setContextWarning, locale,
     sendFollowup: history => send(false, history),
   });
   const cancelActiveTurnRef = useRef<() => void>(() => {});
@@ -1051,7 +1055,7 @@ export function useChatSend({
   };
 
   return {
-    error, setError, contextWarning, personalizationWarnings, contextSources,
+    error, errorIsRejection, setError, contextWarning, personalizationWarnings, contextSources,
     aborting, replyInProgress, pendingToolCall, toolCheckpoint, toolCallInProgress, streamingDraftStore, failedRef, canRetry, retryUnavailable, retryToolsMissing,
     send, sendQueued, regenerate, continueResponse, compact, approvePendingTool, rejectPendingTool,
     continueToolCheckpoint, wrapUpToolCheckpoint, dismissToolCheckpoint, stop, resetChatState,

@@ -26,6 +26,7 @@ interface ChatToolCopy {
   keepCommandPrefix: string;
   keepCommandExact: string;
   rejected: string;
+  rejectedStatus: string;
   instructOpen: string;
   instructLabel: string;
   instructPlaceholder: string;
@@ -121,6 +122,7 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     keepCommandPrefix: '“{prefix} …” commands in the work folder',
     keepCommandExact: 'running exactly “{prefix}” again',
     rejected: 'The tool call was rejected.',
+    rejectedStatus: 'Tool call rejected',
     instructOpen: 'Reject and instruct',
     instructLabel: 'What to do instead',
     instructPlaceholder: 'For example: list the files first instead of deleting them',
@@ -217,6 +219,7 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     keepCommandPrefix: '작업 폴더에서 실행하는 “{prefix} …” 명령',
     keepCommandExact: '“{prefix}” 명령을 그대로 다시 실행',
     rejected: '도구 호출을 거부했습니다.',
+    rejectedStatus: '도구 호출 거부됨',
     instructOpen: '거부하고 지시하기',
     instructLabel: '대신 할 일',
     instructPlaceholder: '예: 지우지 말고 먼저 파일 목록을 보여 줘',
@@ -313,6 +316,7 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     keepCommandPrefix: '作業フォルダーで実行する「{prefix} …」コマンド',
     keepCommandExact: '「{prefix}」をそのまま再実行',
     rejected: 'ツール呼び出しを拒否しました。',
+    rejectedStatus: 'ツール呼び出しを拒否',
     instructOpen: '拒否して指示する',
     instructLabel: '代わりにしてほしいこと',
     instructPlaceholder: '例: 削除せずに、まずファイル一覧を表示して',
@@ -409,6 +413,7 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     keepCommandPrefix: '在工作文件夹中运行的“{prefix} …”命令',
     keepCommandExact: '原样再次运行“{prefix}”',
     rejected: '已拒绝该工具调用。',
+    rejectedStatus: '已拒绝工具调用',
     instructOpen: '拒绝并给出指示',
     instructLabel: '改为执行',
     instructPlaceholder: '例如：先列出文件，不要删除',
