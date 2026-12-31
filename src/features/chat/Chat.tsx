@@ -221,7 +221,7 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
       canRegenerateTitle: autoTitle.canRegenerateTitle,
       liveLabels: {
         generating: ct('generating'),
-        approval: ct('mcpApprovalRequired'),
+        approval: ct('toolApprovalRequired'),
         paused: chatToolCopy[locale].checkpointStatus,
         naming: sideCopy.namingTitle,
       },

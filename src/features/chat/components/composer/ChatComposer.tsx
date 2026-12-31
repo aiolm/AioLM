@@ -973,7 +973,7 @@ export default function ChatComposer({
     : responseState === 'tool-request' ? ct('mcpResponseIncomplete')
     : responseState === 'complete' ? ct(responseFinishReason === 'length' ? 'responseLimited' : 'responseReady') : null;
   const conversationStatusLines = toolCallInProgress ? { state: ct('waitingMcpTool'), count: null }
-    : pendingToolCall ? { state: ct('mcpApprovalRequired'), count: null }
+    : pendingToolCall ? { state: ct(pendingToolCall.kind === 'builtin' ? 'toolApprovalRequired' : 'mcpApprovalRequired'), count: null }
     : toolCheckpoint ? { state: chatToolCopy[locale].checkpointStatus, count: null }
     : phase !== 'idle' ? { state: ct(phase), count: null }
     : responseStatus ? { state: responseStatus, count: `${msgsLength} ${ct('messages')}` }

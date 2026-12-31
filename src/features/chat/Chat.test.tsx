@@ -227,7 +227,7 @@ describe("ChatPanel unified attachments", () => {
     saveChatWorkspace({ activeThreadId: thread.id, threads: [thread] });
     renderPanel();
     await screen.findByRole('heading', { name: thread.title });
-    expect(document.querySelector('.chat-composer-status')).toHaveTextContent('MCP response incomplete');
+    expect(document.querySelector('.chat-composer-status')).toHaveTextContent('Tool call not finished');
     expect(document.querySelector('.chat-composer-status')).not.toHaveTextContent('Response complete');
     expect(screen.getByRole('textbox', { name: 'Chat message' })).toBeEnabled();
     expect(mocked.mcpCallTool).not.toHaveBeenCalled();
@@ -1270,7 +1270,7 @@ describe('ChatPanel recovery of replies without output and non-chat sessions', (
     renderPanel();
     await screen.findByRole('heading', { name: thread.title });
     expect(screen.getByText('The MCP tool call was stopped; its result was not used.')).toBeInTheDocument();
-    expect(document.querySelector('.chat-composer-status')).toHaveTextContent('MCP response incomplete');
+    expect(document.querySelector('.chat-composer-status')).toHaveTextContent('Tool call not finished');
     expect(await screen.findByText(/this reply depends on MCP tools, but an earlier version saved it without recording which ones/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry last message' })).not.toBeInTheDocument();
     expect(mocked.chatStream).not.toHaveBeenCalled();

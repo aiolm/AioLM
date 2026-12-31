@@ -172,7 +172,7 @@ it.each(['approve', 'reject'] as const)('keeps a pending tool turn with its conv
   expect(composer()).toBeEnabled();
   expect(composer()).toHaveValue('');
   expect(screen.queryByText(chatText.en.stopCurrentResponseFirst)).not.toBeInTheDocument();
-  expect(within(screen.getByRole('button', { name: thread.title })).getByText('MCP approval required')).toBeInTheDocument();
+  expect(within(screen.getByRole('button', { name: thread.title })).getByText('Approval required')).toBeInTheDocument();
 
   openConversation(thread.title);
   expect(log().getByText(chatText.en.stopCurrentResponseFirst)).toBeInTheDocument();

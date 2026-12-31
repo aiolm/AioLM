@@ -112,6 +112,15 @@ describe('composer turn locks', () => {
     expect(screen.getByRole('listbox', { name: 'Chat commands' })).toBeInTheDocument();
   });
 
+  it('names the approval by who runs the tool', () => {
+    const options = props();
+    options.pendingToolCall = { kind: 'builtin', toolName: 'aiolm_read_file', argumentsValue: { path: 'a.txt' },
+      request: { access: 'read', path: '/work/a.txt', outside: false, exists: true, mode: 'ask' },
+      call: { id: 'call-1', type: 'function', function: { name: 'aiolm_read_file', arguments: '{"path":"a.txt"}' } } };
+    render(<I18nProvider initialLocale="en"><ChatComposer {...options} /></I18nProvider>);
+    expect(screen.getByRole('status')).toHaveTextContent('toolApprovalRequired');
+  });
+
   it('keeps the draft editable but locks tool and attachment changes during approval while preserving the approval actions', () => {
     const options = props();
     options.selectedMcpTools = ['catalog:lookup', 'offline:remember'];
