@@ -1,6 +1,6 @@
 import { defineConfig } from "vitest/config";
 import { readFileSync } from "node:fs";
-import base from "./vitest.config";
+import base from "./vitest.config.ts";
 
 const planPath = process.env.AIOLM_FRONTEND_PLAN;
 const shard = Number(process.env.AIOLM_FRONTEND_SHARD);

@@ -98,7 +98,8 @@ function runVitest(args, env = {}) {
 /** @param {string} output @param {{config?: string, env?: NodeJS.ProcessEnv}} options */
 function collect(output, { config = "vitest.config.ts", env = {} } = {}) {
   mkdirSync(dirname(output), { recursive: true });
-  const code = runVitest(["list", "--config", config, "--json", output], env);
+  // Static parsing reports a parameterized test once, whatever its case count.
+  const code = runVitest(["list", "--config", config, "--no-static-parse", "--json", output], env);
   requireThat(code === 0, "Frontend test collection failed");
   return inventory(json(output));
 }
