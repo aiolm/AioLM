@@ -2,7 +2,7 @@ import type { ChatHistoryMessage } from "@/shared/api/types/conversations";
 import type { EngineInfo } from "@/shared/api/providers";
 import type { AppConfig, ChatMessage, ChatSampling } from "@/shared/api/types";
 import { CHAT_REQUEST_FALLBACKS } from "./chatRequestFallbacks";
-import { formatToolWorkDigest, UNDONE_FILE_CHANGES_NOTE } from "./chatSendHelpers";
+import { formatToolWorkDigest, undoneFileChangesNote } from "./chatSendHelpers";
 import { normalizeDisplayPath } from "@/shared/lib/displayPaths";
 import { capMaxTokens, estimateChatTokens, estimateMessageTokens, estimateTextTokens, trimChatHistory } from "../chatUtils";
 import { ASSUMED_CONTEXT_SIZE, isKnownLimit, SUMMARY_THRESHOLD, type ContextLimit } from "../context/contextLimit";
@@ -107,7 +107,8 @@ function formatCompactionMessage(message: ChatHistoryMessage): string {
     const digest = formatToolWorkDigest(message.tools);
     if (digest) parts.push(digest);
   }
-  if (message.role === "assistant" && message.fileChanges?.undone) parts.push(UNDONE_FILE_CHANGES_NOTE.trim());
+  const undone = undoneFileChangesNote(message);
+  if (undone) parts.push(undone.trim());
   const body = parts.join("\n") || "(empty)";
   return `### ${roleLabel}\n${body}`;
 }

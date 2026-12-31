@@ -47,6 +47,8 @@ export interface ChatFileChanges {
   turnId: string;
   /** The changes were undone; the model is told so in later requests. */
   undone?: boolean;
+  /** Some files were left as they were when the changes were undone. */
+  partial?: boolean;
 }
 
 /** A web page a tool consulted, listed as a source under the reply. */

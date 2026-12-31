@@ -180,7 +180,7 @@ export function MessageBubble({
             pending={!!stream || ongoing || !!message.interrupted || !!message.failed || message.finishReason === "tool_calls"}
           />}
           <div className="chat-message-actions">
-            {message.fileChanges?.undone && <span className="chat-message-undone">{chatUndoCopy[locale].undone}</span>}
+            {message.fileChanges?.undone && <span className="chat-message-undone">{message.fileChanges.partial ? chatUndoCopy[locale].partlyUndone : chatUndoCopy[locale].undone}</span>}
             {fallbackUndo && (
               <button type="button" onClick={() => onUndoFileChanges?.(index)} disabled={undoDisabled} className="app-button app-button--ghost app-button--sm" data-icon="reset">
                 {chatUndoCopy[locale].action}

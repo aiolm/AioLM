@@ -167,7 +167,7 @@ export function validRetrySnapshot(value: unknown): value is ChatRetrySnapshot {
 /** Undo records are native ids: short, plain characters only. */
 export function sanitizeFileChanges(value: unknown): ChatFileChanges | undefined {
   if (!isRecord(value) || typeof value.turnId !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(value.turnId)) return undefined;
-  return { turnId: value.turnId, ...(value.undone === true ? { undone: true } : {}) };
+  return { turnId: value.turnId, ...(value.undone === true ? { undone: true, ...(value.partial === true ? { partial: true } : {}) } : {}) };
 }
 
 export function validToolRound(value: unknown): value is "cancelled" | "failed" {

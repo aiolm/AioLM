@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { ChatToolActivity } from "@/shared/api/types/conversations";
-import { formatToolWorkDigest, toChatMessage, UNDONE_FILE_CHANGES_NOTE } from "./chatSendHelpers";
+import { formatToolWorkDigest, PARTLY_UNDONE_FILE_CHANGES_NOTE, toChatMessage, UNDONE_FILE_CHANGES_NOTE } from "./chatSendHelpers";
 
 describe("replies whose file changes were undone", () => {
   it("tell the model so, and only once undone", () => {
     expect(toChatMessage({ role: "assistant", content: "Wrote a.txt", fileChanges: { turnId: "turn-1", undone: true } }).content)
       .toBe(`Wrote a.txt${UNDONE_FILE_CHANGES_NOTE}`);
+    expect(toChatMessage({ role: "assistant", content: "Wrote a.txt", fileChanges: { turnId: "turn-1", undone: true, partial: true } }).content)
+      .toBe(`Wrote a.txt${PARTLY_UNDONE_FILE_CHANGES_NOTE}`);
     expect(toChatMessage({ role: "assistant", content: "Wrote a.txt", fileChanges: { turnId: "turn-1" } }).content).toBe("Wrote a.txt");
   });
 });

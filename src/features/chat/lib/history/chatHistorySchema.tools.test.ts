@@ -84,11 +84,15 @@ describe("saved summaries and undo records", () => {
         { role: "user", content: "Q", fileChanges: { turnId: "turn-1" }, contextSummary: "   " },
         { role: "assistant", content: "A", fileChanges: { turnId: "turn-1", undone: true }, contextSummary: "## Goal\nSynthetic" },
         { role: "assistant", content: "B", fileChanges: { turnId: "../escape" } },
+        { role: "assistant", content: "C", fileChanges: { turnId: "turn-2", undone: true, partial: true } },
+        { role: "assistant", content: "D", fileChanges: { turnId: "turn-3", partial: true } },
       ],
     });
     expect(thread?.messages[0]).toEqual({ role: "user", content: "Q" });
     expect(thread?.messages[1]).toMatchObject({ fileChanges: { turnId: "turn-1", undone: true }, contextSummary: "## Goal\nSynthetic" });
     expect(thread?.messages[2]).toEqual({ role: "assistant", content: "B" });
+    expect(thread?.messages[3]?.fileChanges).toEqual({ turnId: "turn-2", undone: true, partial: true });
+    expect(thread?.messages[4]?.fileChanges).toEqual({ turnId: "turn-3" });
   });
 
   it("saves them with the conversation", () => {

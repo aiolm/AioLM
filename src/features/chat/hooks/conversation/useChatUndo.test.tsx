@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { chatUndo, chatUndoPreview } from "@/shared/api/chatTools";
 import { IpcError } from "@/shared/api/ipcError";
@@ -45,6 +45,8 @@ describe("undoing a reply's file changes", () => {
     await act(async () => { await result.current.undo.confirm(); });
     expect(chatUndo).toHaveBeenCalledWith("t-undo", "turn-1", false);
     expect(result.current.msgs.map((message) => message.fileChanges?.undone ?? null)).toEqual([null, true, null, true]);
+    // One file was left alone, so the replies say the undo was partial.
+    expect(result.current.msgs[1]?.fileChanges?.partial).toBe(true);
     expect(result.current.undo.index).toBeNull();
     expect(notify).toHaveBeenCalledWith("Restored 1, removed 0, left 1 as they are.");
   });
@@ -74,7 +76,11 @@ describe("undoing a reply's file changes", () => {
     expect(screen.getByText("will be restored")).toBeInTheDocument();
     expect(screen.getByText(/changed since; kept unless you overwrite it/)).toBeInTheDocument();
     expect(screen.getByText(/not undone/)).toBeInTheDocument();
+    expect(screen.getByText(/can no longer be put back/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: /overwrite files changed since/i }));
     await waitFor(() => expect(result.current.undo.overwrite).toBe(true));
+    cleanup();
+    render(<I18nProvider initialLocale="en"><UndoFileChangesDialog locale="en" undo={result.current.undo} /></I18nProvider>);
+    expect(screen.queryByText(/can no longer be put back/)).not.toBeInTheDocument();
   });
 });

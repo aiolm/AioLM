@@ -81,7 +81,7 @@ export function useChatUndo({ threadId, msgs, setMsgs, canUndo, locale, notify }
       const report = await chatUndo(latest.current.threadId, changes.turnId, overwrite);
       // The native records of this reply and every later one are gone now.
       setMsgs((current) => current.map((item, position) => position >= target && item.fileChanges && !item.fileChanges.undone
-        ? { ...item, fileChanges: { ...item.fileChanges, undone: true } }
+        ? { ...item, fileChanges: { ...item.fileChanges, undone: true, ...(report.kept.length > 0 ? { partial: true } : {}) } }
         : item));
       cancel();
       notify(fillUndoCopy(copy.done, { restored: report.restored.length, removed: report.removed.length, kept: report.kept.length }));

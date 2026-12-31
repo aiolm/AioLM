@@ -12,6 +12,8 @@ export default function UndoFileChangesDialog({ locale, undo }: { locale: Locale
   const copy = chatUndoCopy[locale];
   const { files } = undo;
   const changed = files?.some((file) => file.state === "changed") ?? false;
+  // Undoing drops the saved copies, so a file left alone now cannot be put back later.
+  const keeps = files?.some((file) => file.state === "unsaved" || file.state === "unavailable" || (file.state === "changed" && !undo.overwrite)) ?? false;
   const actionable = files?.some((file) => file.state === "ready" || (file.state === "changed" && undo.overwrite)) ?? false;
   return (
     <ConfirmDialog
@@ -47,6 +49,7 @@ export default function UndoFileChangesDialog({ locale, undo }: { locale: Locale
               <span>{copy.overwrite}<small>{copy.overwriteHint}</small></span>
             </label>
           )}
+          {actionable && keeps && <p className="chat-undo-note">{copy.keptNote}</p>}
           <p className="chat-undo-note">{copy.commandsNote}</p>
           {undo.error && <p className="chat-undo-error" role="alert">{undo.error}</p>}
         </div>

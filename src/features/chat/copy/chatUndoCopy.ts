@@ -4,9 +4,13 @@ import type { ChatUndoFileState } from '@/shared/api/chatTools';
 interface ChatUndoCopy {
   action: string;
   undone: string;
+  /** Shown instead when some files were left as they were. */
+  partlyUndone: string;
   title: string;
   /** What undo covers: this reply and every later one. */
   intro: string;
+  /** Shown when undoing would leave some files as they are. */
+  keptNote: string;
   /** Changes made by commands are never undone. */
   commandsNote: string;
   loading: string;
@@ -28,8 +32,10 @@ export const chatUndoCopy: Record<Locale, ChatUndoCopy> = {
   en: {
     action: 'Undo file changes',
     undone: 'File changes undone',
+    partlyUndone: 'File changes partly undone',
     title: 'Undo file changes',
     intro: 'These files go back to how they were before this reply. Changes made by later replies are undone too.',
+    keptNote: 'Files left as they are can no longer be put back afterwards.',
     commandsNote: 'Changes made by commands the model ran are not undone.',
     loading: 'Checking the files…',
     nothing: 'There is nothing left to undo: the files are already as they were.',
@@ -52,8 +58,10 @@ export const chatUndoCopy: Record<Locale, ChatUndoCopy> = {
   ko: {
     action: '파일 변경 되돌리기',
     undone: '파일 변경을 되돌림',
+    partlyUndone: '파일 변경 일부만 되돌림',
     title: '파일 변경 되돌리기',
     intro: '이 응답 전의 상태로 파일을 되돌립니다. 이후 응답이 바꾼 내용도 함께 되돌립니다.',
+    keptNote: '그대로 둔 파일은 나중에 다시 되돌릴 수 없습니다.',
     commandsNote: '모델이 실행한 명령으로 바뀐 내용은 되돌리지 않습니다.',
     loading: '파일을 확인하는 중…',
     nothing: '되돌릴 내용이 없습니다. 파일이 이미 원래 상태입니다.',
@@ -76,8 +84,10 @@ export const chatUndoCopy: Record<Locale, ChatUndoCopy> = {
   ja: {
     action: 'ファイルの変更を元に戻す',
     undone: 'ファイルの変更を元に戻しました',
+    partlyUndone: 'ファイルの変更の一部を元に戻しました',
     title: 'ファイルの変更を元に戻す',
     intro: 'この応答の前の状態にファイルを戻します。以降の応答による変更も元に戻します。',
+    keptNote: 'そのままにしたファイルは、後から元に戻すことはできません。',
     commandsNote: 'モデルが実行したコマンドによる変更は元に戻しません。',
     loading: 'ファイルを確認しています…',
     nothing: '元に戻す内容はありません。ファイルはすでに元の状態です。',
@@ -100,8 +110,10 @@ export const chatUndoCopy: Record<Locale, ChatUndoCopy> = {
   zh: {
     action: '撤销文件更改',
     undone: '已撤销文件更改',
+    partlyUndone: '已撤销部分文件更改',
     title: '撤销文件更改',
     intro: '将文件恢复到此回复之前的状态。之后的回复所做的更改也会一并撤销。',
+    keptNote: '保持不变的文件之后将无法再恢复。',
     commandsNote: '模型运行的命令所做的更改不会撤销。',
     loading: '正在检查文件…',
     nothing: '没有可撤销的内容：文件已是原来的状态。',

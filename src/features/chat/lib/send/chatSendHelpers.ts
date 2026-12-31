@@ -18,6 +18,13 @@ export function sameImages(left: ImageAttachment[] | undefined, right: ImageAtta
 
 /** Told to the model with a reply whose file changes the user undid, so it does not assume they remain. */
 export const UNDONE_FILE_CHANGES_NOTE = "\n\n[The user later undid the file changes made in this reply. Read the files again before relying on their contents.]";
+export const PARTLY_UNDONE_FILE_CHANGES_NOTE = "\n\n[The user later undid some of the file changes made in this reply or later ones and kept the others. Read the files again before relying on their contents.]";
+
+/** What the model is told about a reply whose file changes were undone; empty for any other message. */
+export function undoneFileChangesNote(message: ChatHistoryMessage): string {
+  if (message.role !== "assistant" || !message.fileChanges?.undone) return "";
+  return message.fileChanges.partial ? PARTLY_UNDONE_FILE_CHANGES_NOTE : UNDONE_FILE_CHANGES_NOTE;
+}
 
 const DIGEST_STATUSES = new Set<ChatToolActivity["status"]>(["done", "failed", "cancelled", "rejected"]);
 const MAX_DIGEST_ROWS = 20;
@@ -108,7 +115,7 @@ export function formatToolWorkDigest(tools: readonly ChatToolActivity[]): string
 }
 
 export function toChatMessage(message: Msg, mediaBeforeText = false): api.ChatMessage {
-  const undone = message.role === "assistant" && message.fileChanges?.undone ? UNDONE_FILE_CHANGES_NOTE : "";
+  const undone = undoneFileChangesNote(message);
   const hasRejectedTool = message.role === "assistant"
     && message.tools?.some((row) => row.status === "rejected") === true;
   const toolDigest = message.role === "assistant" && message.tools?.length
