@@ -205,7 +205,7 @@ fn is_windows_reserved_device(name: &str) -> bool {
         .unwrap_or(name)
         .trim_end()
         .to_ascii_lowercase();
-    if matches!(
+    matches!(
         device.as_str(),
         "con"
             | "prn"
@@ -231,10 +231,7 @@ fn is_windows_reserved_device(name: &str) -> bool {
             | "lpt7"
             | "lpt8"
             | "lpt9"
-    ) {
-        return true;
-    }
-    false
+    )
 }
 
 fn json_file_name(title: &str) -> String {

@@ -24,19 +24,20 @@ function fixture(t) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "aiolm inputs # ")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const target = join(root, ".codex-target");
-  const unit = join(target, "debug", ".fingerprint", `aiolm-${UNIT}`);
-  const generated = join(target, "debug", "build", `aiolm-${GENERATED_UNIT}`, "out", CHECKSUM);
+  const unit = join(target, "debug", "build", "aiolm", UNIT, "fingerprint");
+  const generated = join(target, "debug", "build", "aiolm", GENERATED_UNIT, "out", CHECKSUM);
   mkdirSync(unit, { recursive: true });
   mkdirSync(dirname(generated), { recursive: true });
-  mkdirSync(join(target, "debug", "deps"), { recursive: true });
+  const output = join(dirname(unit), "out");
+  mkdirSync(output, { recursive: true });
   writeFileSync(join(unit, "lib-aiolm_lib.json"), fingerprint(["default", "test-fixtures"]));
   const invocation = join(unit, "invoked.timestamp");
   writeFileSync(invocation, "");
   writeFileSync(generated, "synthetic icon bytes\n");
   utimesSync(invocation, 2, 2);
   utimesSync(generated, 3, 3);
-  const depInfo = join(target, "debug", "deps", `aiolm_lib-${UNIT}.d`);
-  writeFileSync(depInfo, `${escapeMake(join(target, "debug", "deps", "libaiolm_lib.rlib"))}: src/lib.rs ${escapeMake(generated)}\n${escapeMake(generated)}:\n# env-dep:AIOLM_BENCHMARK_API_URL=https://synthetic-private.invalid/${PRIVATE}\n`);
+  const depInfo = join(output, `aiolm_lib-${UNIT}.d`);
+  writeFileSync(depInfo, `${escapeMake(join(output, "libaiolm_lib.rlib"))}: src/lib.rs ${escapeMake(generated)}\n${escapeMake(generated)}:\n# env-dep:AIOLM_BENCHMARK_API_URL=https://synthetic-private.invalid/${PRIVATE}\n`);
   const observe = (phase = "before") => observeNativeBuildInputs({ root, targetDirectory: target, sourceSha: SOURCE, phase, readSource: () => SOURCE });
   return { root, target, unit, generated, invocation, depInfo, observe };
 }
@@ -46,7 +47,7 @@ test("the default normal library retains exact integer identities and declared g
   const value = f.observe();
   assert.equal(value.status, "observed");
   assert.deepEqual(value.unit, { id: UNIT, features: ["default", "test-fixtures"], profileId: "12345678901234567890", compilerId: "18446744073709551615", configId: "9876543210987654321", compileKind: "0", invocationNs: "2000000000" });
-  assert.deepEqual(value.generatedInputs, [{ path: `debug/build/aiolm-${GENERATED_UNIT}/out/${CHECKSUM}`, sizeBytes: 21, sha256: createHash("sha256").update("synthetic icon bytes\n").digest("hex"), mtimeNs: "3000000000", newerThanInvocation: true, deltaNs: "1000000000" }]);
+  assert.deepEqual(value.generatedInputs, [{ path: `debug/build/aiolm/${GENERATED_UNIT}/out/${CHECKSUM}`, sizeBytes: 21, sha256: createHash("sha256").update("synthetic icon bytes\n").digest("hex"), mtimeNs: "3000000000", newerThanInvocation: true, deltaNs: "1000000000" }]);
   assert.equal(value.sourceSha, SOURCE);
   assert.equal(value.phase, "before");
 });
@@ -87,8 +88,8 @@ test("private environment records and unrelated absolute dependencies are never 
 
 test("missing and ambiguous normal libraries remain explicitly unavailable", t => {
   const f = fixture(t);
-  const other = join(f.target, "debug", ".fingerprint", `aiolm-${"3".repeat(16)}`);
-  mkdirSync(other);
+  const other = join(f.target, "debug", "build", "aiolm", "3".repeat(16), "fingerprint");
+  mkdirSync(other, { recursive: true });
   copyFileSync(join(f.unit, "lib-aiolm_lib.json"), join(other, "lib-aiolm_lib.json"));
   copyFileSync(f.invocation, join(other, "invoked.timestamp"));
   assert.equal(f.observe().reason, "ambiguous-default-library");
@@ -147,10 +148,10 @@ test("checkout provenance and phase validation fail before reading native metada
 
 test("bin and integration-test fingerprints do not consume the normal-library record budget", t => {
   const f = fixture(t);
-  const parent = dirname(f.unit);
+  const parent = dirname(dirname(f.unit));
   for (let index = 0; index < 80; index += 1) {
-    const folder = join(parent, `aiolm-${index.toString(16).padStart(16, "0")}`);
-    mkdirSync(folder);
+    const folder = join(parent, index.toString(16).padStart(16, "0"), "fingerprint");
+    mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, "test-integration-native.json"), JSON.stringify({ local: PRIVATE }));
   }
   const value = f.observe();
@@ -162,18 +163,18 @@ test("bin and integration-test fingerprints do not consume the normal-library re
 
 test("normal-library record enumeration and aggregate fingerprint reads stay bounded", t => {
   const f = fixture(t);
-  const parent = dirname(f.unit);
+  const parent = dirname(dirname(f.unit));
   for (let index = 0; index < 64; index += 1) {
-    const folder = join(parent, `aiolm-${index.toString(16).padStart(16, "0")}`);
-    mkdirSync(folder);
+    const folder = join(parent, index.toString(16).padStart(16, "0"), "fingerprint");
+    mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, "lib-aiolm_lib.json"), fingerprint(["macos-ui-smoke"]));
   }
   assert.equal(f.observe().reason, "too-many-library-entries");
-  for (let index = 0; index < 64; index += 1) rmSync(join(parent, `aiolm-${index.toString(16).padStart(16, "0")}`), { recursive: true });
+  for (let index = 0; index < 64; index += 1) rmSync(join(parent, index.toString(16).padStart(16, "0")), { recursive: true });
   const data = fingerprint(["default", "test-fixtures"]).replace('"local":[', `"boundedPadding":"${"x".repeat(983_040)}","local":[`);
   for (let index = 0; index < 9; index += 1) {
-    const folder = join(parent, `aiolm-${index.toString(16).padStart(16, "0")}`);
-    mkdirSync(folder);
+    const folder = join(parent, index.toString(16).padStart(16, "0"), "fingerprint");
+    mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, "lib-aiolm_lib.json"), data);
     copyFileSync(f.invocation, join(folder, "invoked.timestamp"));
   }

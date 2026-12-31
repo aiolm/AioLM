@@ -86,7 +86,7 @@ function inputArtifacts(t) {
   for (const [os, arch] of /** @type {[string, string][]} */ ([["Windows", "X64"], ["Linux", "X64"], ["macOS", "ARM64"], ["macOS", "X64"]])) {
     const input = {
       formatVersion: 1, sourceSha: sha, runner: { os, arch }, benchmarkOriginSha256: "b".repeat(64),
-      rustcVersion: "rustc 1.99.1 (synthetic 2026-10-13)",
+      rustcVersion: "rustc 1.101.0 (synthetic 2026-12-22)",
       sourceInputs: BUILD_INPUT_FILES.map(path => ({ path, sha256: "c".repeat(64) })),
     };
     for (const directory of Object.values(directories)) {
@@ -188,7 +188,7 @@ test("all four package targets must bind the same source, actual origin and pinn
   assert.ok(record);
   for (const change of /** @type {((input: import("./release-ci.mjs").BuildInput) => void)[]} */ ([
     input => { input.benchmarkOriginSha256 = "d".repeat(64); },
-    input => { input.rustcVersion = "rustc 1.99.0 (different compiler)"; },
+    input => { input.rustcVersion = "rustc 1.100.0 (different compiler)"; },
     input => { /** @type {{path: string, sha256: string}} */ (input.sourceInputs[0]).sha256 = "d".repeat(64); },
     input => { input.sourceSha = "d".repeat(40); },
     input => { input.formatVersion = 2; },
@@ -225,7 +225,7 @@ test("recording observes checkout, compiler and raw origin without storing the o
   /** @type {import("./release-ci.mjs").IdentitySpawn} */
   const spawn = (name, args) => {
     calls.push([name, args]);
-    return { status: 0, stdout: name === "git" ? sha + "\n" : "rustc 1.99.1 (synthetic 2026-10-13)\n" };
+    return { status: 0, stdout: name === "git" ? sha + "\n" : "rustc 1.101.0 (synthetic 2026-12-22)\n" };
   };
   const input = recordBuildInputs({ sha, root, env, spawn });
   assert.deepEqual(calls, [["git", ["rev-parse", "HEAD"]], ["rustc", ["--version"]]]);
@@ -251,7 +251,7 @@ test("split default-feature checks must match both Mac compiler and source input
   const file = join(defaults, record.input.runner.arch, "build-inputs.json");
   for (const change of /** @type {((input: import("./release-ci.mjs").BuildInput) => void)[]} */ ([
     input => { input.sourceSha = "d".repeat(40); },
-    input => { input.rustcVersion = "rustc 1.99.0 (different compiler)"; },
+    input => { input.rustcVersion = "rustc 1.100.0 (different compiler)"; },
     input => { input.benchmarkOriginSha256 = "d".repeat(64); },
     input => { /** @type {{path: string, sha256: string}} */ (input.sourceInputs[0]).sha256 = "d".repeat(64); },
     input => { input.runner.os = "Windows"; },

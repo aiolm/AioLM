@@ -132,7 +132,7 @@ pub(crate) fn average_valid_temps(values: &[f64]) -> Option<f64> {
             count += 1;
         }
     }
-    (count > 0).then(|| sum / (count as f64))
+    (count > 0).then_some(sum / (count as f64))
 }
 
 #[cfg(any(all(target_os = "macos", target_arch = "aarch64"), test))]

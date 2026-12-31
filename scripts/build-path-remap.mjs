@@ -4,12 +4,12 @@
 // release build of `aiolm.exe` and `aiolm-cli.exe` embeds the builder's home
 // directory and Cargo registry directory hundreds of times over.
 //
-// Cargo's `trim-paths` profile option would express this declaratively, but it
-// is still nightly-only: the pinned stable toolchain (rust-toolchain.toml,
-// 1.99.1) rejects it with "feature `trim-paths` is required ... not stabilized
-// in this version of Cargo". The stable equivalent is rustc's
-// `--remap-path-prefix`, which this module computes from the current machine's
-// directories so that no developer path is ever hardcoded in the repository.
+// Cargo's `trim-paths` profile option can express this declaratively. Stable
+// Cargo rejected it when this module was written and accepts it as of the
+// pinned 1.101.0, but packaged binaries have not been checked with it. Until
+// then this uses rustc's `--remap-path-prefix`, computed from the current
+// machine's directories so that no developer path is ever hardcoded in the
+// repository.
 
 import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";

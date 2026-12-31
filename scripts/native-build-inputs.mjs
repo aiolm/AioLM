@@ -10,8 +10,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SHA = /^[a-f0-9]{40}$/;
-const UNIT = /^aiolm-([a-f0-9]{16})$/;
-const GENERATED = /^debug\/build\/aiolm-[a-f0-9]{16}\/out\/[a-f0-9]{64}$/;
+// Cargo 1.100 and later keep each unit's fingerprint and outputs together in
+// build/<package>/<unit>/{fingerprint,out}.
+const UNIT = /^[a-f0-9]{16}$/;
+const GENERATED = /^debug\/build\/aiolm\/[a-f0-9]{16}\/out\/[a-f0-9]{64}$/;
 const FEATURES = Object.freeze(["default", "test-fixtures"]);
 const MAX_GENERATED_BYTES = 16_777_216;
 const TOTAL_GENERATED_BYTES = 33_554_432;
@@ -118,21 +120,21 @@ export function observeNativeBuildInputs({ root = ROOT, targetDirectory = resolv
   try {
     const target = resolve(targetDirectory);
     if (realpathSync(target) !== target || !lstatSync(target).isDirectory()) unavailable("unsafe-target-directory");
-    const fingerprint = join(target, "debug", ".fingerprint");
+    const units = join(target, "debug", "build", "aiolm");
     /** @type {NativeUnit[]} */
     const candidates = [];
-    const entries = readdirSync(fingerprint);
+    const entries = readdirSync(units);
     if (entries.length > 10_000) unavailable("too-many-fingerprint-entries");
     const packageUnits = entries.filter(name => UNIT.test(name)).sort();
     let libraryRecords = 0;
     let remainingFingerprintBytes = 8_388_608;
     for (const name of packageUnits) {
-      const folder = join(fingerprint, name);
-      if (realpathSync(folder) !== folder || !lstatSync(folder).isDirectory()) unavailable("unsafe-library-directory");
+      const folder = join(units, name, "fingerprint");
       const file = join(folder, "lib-aiolm_lib.json");
       let text;
       try {
-        // Bins, integration tests and library tests share the package prefix.
+        if (realpathSync(folder) !== folder || !lstatSync(folder).isDirectory()) unavailable("unsafe-library-directory");
+        // Bins, integration tests and library tests share the package folder.
         // Only an actual normal-library record consumes this record budget.
         if (!lstatSync(file).isFile()) unavailable("unsafe-input-file");
         if (++libraryRecords > 64) unavailable("too-many-library-entries");
@@ -145,11 +147,11 @@ export function observeNativeBuildInputs({ root = ROOT, targetDirectory = resolv
       const featureData = typeof metadata === "object" && metadata !== null && "features" in metadata ? metadata.features : undefined;
       const features = /** @type {unknown} */ (JSON.parse(String(featureData)));
       if (!Array.isArray(features) || JSON.stringify([...features].sort()) !== JSON.stringify(FEATURES)) continue;
-      candidates.push({ id: /** @type {RegExpExecArray & [string, string]} */ (UNIT.exec(name))[1], features: [...FEATURES], profileId: integerId(text, "profile"), compilerId: integerId(text, "rustc"), configId: integerId(text, "config"), compileKind: integerId(text, "compile_kind"), invocationNs: regular(join(folder, "invoked.timestamp"), 65_536, false).mtime.toString() });
+      candidates.push({ id: name, features: [...FEATURES], profileId: integerId(text, "profile"), compilerId: integerId(text, "rustc"), configId: integerId(text, "config"), compileKind: integerId(text, "compile_kind"), invocationNs: regular(join(folder, "invoked.timestamp"), 65_536, false).mtime.toString() });
     }
     if (candidates.length !== 1) return { ...base, status: "unavailable", reason: candidates.length ? "ambiguous-default-library" : "missing-default-library", unitIds: candidates.map(unit => unit.id) };
     const unit = /** @type {NativeUnit} */ (candidates[0]);
-    const depInfo = regular(join(target, "debug", "deps", `aiolm_lib-${unit.id}.d`), 4_194_304).content.toString("utf8");
+    const depInfo = regular(join(units, unit.id, "out", `aiolm_lib-${unit.id}.d`), 4_194_304).content.toString("utf8");
     const dependencies = [...new Set(rustDependencyPaths(depInfo).map(path => resolve(root, path))
       .filter(path => isAbsolute(path) && GENERATED.test(relative(target, path).replaceAll("\\", "/"))))].sort();
     if (!dependencies.length) unavailable("no-generated-inputs");

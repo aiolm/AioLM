@@ -118,7 +118,7 @@ Linux と同様に、通常の終了では AioLM のモデルプロセスも停�
 
 - Windows 10/11 x64、Linux x86_64（Ubuntu 24.04 以降）または macOS 13.3 以降（Apple Silicon・Intel、Xcode コマンドラインツール）
 - Node `26.15.1` と npm `12.2.3`（`.node-version`、`package.json#engines`）
-- Rust `1.99.1`（`rust-toolchain.toml`。rustup が固定バージョンを自動的に使用します）
+- Rust `1.101.0`（`rust-toolchain.toml`。rustup が固定バージョンを自動的に使用します）
 - OS ごとの [Tauri v2 の前提条件](https://v2.tauri.app/start/prerequisites/)
 
 Debian/Ubuntu では、ネイティブビルドと AppImage ランタイムのビルドに必要なパッケージをインストールします。これらはビルド専用で、ビルドした AppImage を実行するには [Linux](#linux) に記載したパッケージも必要です:

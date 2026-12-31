@@ -144,7 +144,7 @@ Building from source is optional. Use it for a revision that has no release yet,
 
 - Windows 10/11 x64, Linux x86_64 (Ubuntu 24.04 or newer) or macOS 13.3 or later (Apple silicon or Intel, with the Xcode command line tools)
 - Node `26.15.1` and npm `12.2.3` (pinned in `.node-version` and `package.json`)
-- Rust `1.99.1` (pinned in `rust-toolchain.toml`; `rustup` installs it automatically)
+- Rust `1.101.0` (pinned in `rust-toolchain.toml`; `rustup` installs it automatically)
 - The [Tauri system prerequisites](https://v2.tauri.app/start/prerequisites/) for your operating system
 - Git
 

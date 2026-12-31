@@ -5,7 +5,7 @@ default-run = "aiolm"
 description = "AioLM: Tauri desktop manager for local inference runtimes"
 authors = ["aiolm contributors"]
 edition = "2021"
-rust-version = "1.99.1"
+rust-version = "1.101.0"
 
 [features]
 # Normal cargo test runs the process/streaming smoke fixture without extra flags.
@@ -121,15 +121,16 @@ name = "aiolm_lib"
 crate-type = ["rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = ["codegen"] }
+tauri-build = { version = "2.8", features = ["codegen"] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon"] }
+tauri = { version = "2.13", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-notification = "~2.4"
 # Registers AioLM to start at login (Windows Run key, macOS LaunchAgent,
 # Linux XDG autostart entry); driven only from the app's own commands.
-# 2.5 is the last line that accepts the locked tauri 2.11.
+# Held at 2.5: 2.7 moves to auto-launch 0.6, which writes these entries itself
+# and needs its own check of login start on each platform.
 tauri-plugin-autostart = "~2.5"
 serde = { version = "1", features = ["derive"] }
 # Journal replay must preserve the exact observed f64, not a nearby parse.
@@ -140,7 +141,7 @@ encoding_rs = "0.8.35"
 reqwest = { version = "0.12", features = ["json", "stream"] }
 # Already locked through tauri-utils (MIT): the chat's web tools read search
 # results and convert pages to Markdown with it, adding no crates.
-dom_query = "0.27"
+dom_query = "0.30"
 tokio = { version = "1", features = ["process", "fs", "time", "macros", "rt-multi-thread", "io-util", "net", "sync", "signal"] }
 futures-util = "0.3"
 which = "6"
@@ -161,16 +162,16 @@ getrandom = "0.3"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Wdk_Graphics_Direct3D", "Win32_Foundation", "Win32_Security", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_Storage_FileSystem", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_SystemInformation", "Win32_System_JobObjects", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Pipes", "Win32_System_Performance", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging"] }
 windows-native-keyring-store = "1"
-webview2-com = "0.38"
-windows-core = "0.61"
+webview2-com = "0.39"
+windows-core = "0.62"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "1", features = ["keychain"] }
-tauri-plugin-wdio-webdriver = { version = "=1.4.0", optional = true }
+tauri-plugin-wdio-webdriver = { version = "=2.0.0", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-gio = "0.18"
-gtk = "0.18"
+gio = "0.22"
+gtk = "0.19"
 # Retain the Linux notification sender using the already locked async backend.
 zbus = { version = "5", default-features = false, features = ["async-io"] }
 # Share the desktop plugins' async-io backend. Enabling zbus/tokio globally

@@ -40,7 +40,7 @@ impl InferenceObservation {
         let span = self.output_span_ms?;
         let request = self.request_ms?;
         (intervals > 0 && span.is_finite() && request.is_finite() && span > 5.0 && span <= request)
-            .then(|| intervals as f64 * 1000.0 / span)
+            .then_some(intervals as f64 * 1000.0 / span)
     }
 }
 
@@ -172,7 +172,7 @@ pub(crate) fn estimate_prefill_tps(
 ) -> Option<f64> {
     let tokens = tokens?;
     let ms = valid_rate(first_output_ms)?;
-    (tokens > 0 && ms >= 5.0).then(|| tokens as f64 * 1000.0 / ms)
+    (tokens > 0 && ms >= 5.0).then_some(tokens as f64 * 1000.0 / ms)
 }
 
 fn push_sample(ring: &mut VecDeque<f64>, value: f64) {
@@ -643,7 +643,7 @@ pub(crate) fn extract_timings_from_json(value: &Value) -> ExtractedTimings {
     let prompt_ms = timings.and_then(|t| positive_f64(t.get("prompt_ms")));
     let prompt_tps = timings
         .and_then(|t| positive_f64(t.get("prompt_per_second")))
-        .or_else(|| match (prompt_tokens, prompt_ms) {
+        .or(match (prompt_tokens, prompt_ms) {
             (Some(tokens), Some(ms)) if tokens > 0 => Some((tokens as f64) / ms * 1000.0),
             _ => None,
         });
@@ -662,10 +662,10 @@ pub(crate) fn extract_timings_from_json(value: &Value) -> ExtractedTimings {
         .and_then(|t| positive_f64(t.get("predicted_per_second")))
         .or_else(|| {
             if let (Some(tokens), Some(ms)) = (decode_tokens, native_gen_ms) {
-                (tokens > 0).then(|| (tokens as f64) / ms * 1000.0)
+                (tokens > 0).then_some((tokens as f64) / ms * 1000.0)
             } else if let (Some(tokens), Some(ms)) = (decode_tokens, server_gen_ms) {
                 let intervals = tokens.saturating_sub(1);
-                (intervals > 0).then(|| (intervals as f64) / ms * 1000.0)
+                (intervals > 0).then_some((intervals as f64) / ms * 1000.0)
             } else {
                 None
             }

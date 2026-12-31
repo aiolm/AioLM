@@ -489,7 +489,7 @@ fn build_resource_point(
         cpu_percent,
         ram_used_bytes,
         ram_total_bytes,
-        gpu_utilization_percent: (util_count > 0).then(|| util_sum / (util_count as f64)),
+        gpu_utilization_percent: (util_count > 0).then_some(util_sum / (util_count as f64)),
         gpu_temperature_c: max_temp,
         gpu_power_watts: has_power.then_some(power_sum),
         gpus: per_gpu,

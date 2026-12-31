@@ -28,7 +28,7 @@ const changeCiJob = (source, name, change) => {
 };
 
 test("all seven cached jobs preserve compiler isolation, cache purposes and matching effective environments", () => {
-  assert.deepEqual(verify(), { guardedJobs: 7, rustPin: "1.99.1" });
+  assert.deepEqual(verify(), { guardedJobs: 7, rustPin: "1.101.0" });
 });
 
 test("the historical release/package backtrace mismatch is rejected", () => {
@@ -110,7 +110,7 @@ test("each cache requires an unconditional pinned toolchain guard after its inst
     sources.packages.replace("      - name: Install Rust\n", "      - name: Install Rust\n        continue-on-error: true\n"),
     sources.packages.replace("      - name: Install Rust\n", "      - name: Install Rust\n        if: runner.os == 'macOS'\n"),
     sources.packages.replace("      - name: Install Rust\n", "      - name: Install Rust\n        env:\n          CARGO_INCREMENTAL: 1\n"),
-    sources.packages.replace('          toolchain: "1.99.1"', '          toolchain: "stable"'),
+    sources.packages.replace('          toolchain: "1.101.0"', '          toolchain: "stable"'),
   ]) assert.throws(() => verify({ packages }), /toolchain guard|manifest pin|installer/i);
 });
 
@@ -191,7 +191,7 @@ test("a Cargo feature or optional dependency outside the reviewed macOS-only set
     sources.cargoManifest.replace("test-fixtures = []\n", "test-fixtures = []\nlinux-extra = []\n"),
     sources.cargoManifest.replace("default = [\"test-fixtures\"]", "default = []"),
   ]) assert.throws(() => verify({ cargoManifest }), /Cargo features changed/);
-  const webdriver = 'tauri-plugin-wdio-webdriver = { version = "=1.4.0", optional = true }\n';
+  const webdriver = 'tauri-plugin-wdio-webdriver = { version = "=2.0.0", optional = true }\n';
   for (const cargoManifest of [
     sources.cargoManifest.replace(webdriver, "").replace("[dependencies]\n", `[dependencies]\n${webdriver}`),
     sources.cargoManifest.replace("[target.'cfg(target_os = \"linux\")'.dependencies]\n", "[target.'cfg(target_os = \"linux\")'.dependencies]\nextra = { version = \"1\", optional = true }\n"),

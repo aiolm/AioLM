@@ -559,7 +559,7 @@ fn channel_mean(
         .iter()
         .try_fold(0.0, |sum, m| field(m).map(|value| sum + value))?;
     (!measurements.is_empty())
-        .then(|| sum / measurements.len() as f64)
+        .then_some(sum / measurements.len() as f64)
         .filter(|n| n.is_finite())
 }
 
