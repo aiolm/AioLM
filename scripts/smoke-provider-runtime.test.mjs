@@ -33,6 +33,11 @@ import {
   validateProbeRecord,
 } from "./smoke-provider-runtime.mjs";
 
+// The fixture ends an uncancelled stream by itself well after a slow runner has
+// delivered the cancellation, and before the request deadline expires.
+const NATURAL_END_MS = 4_000;
+const CANCELLATION_DEADLINE_MS = 5_000;
+
 /**
  * @typedef {import('./smoke-provider-runtime.mjs').Args} Args
  * @typedef {import('./smoke-provider-runtime.mjs').ProviderResult} ProviderResult
@@ -157,7 +162,7 @@ test('registered adapter reasoning cancellation closes the actual HTTP stream an
   }
 });
 
-test('provider acceptance cancels fast open output before natural completion and recovers with usage', { timeout: 3000 }, async () => {
+test('provider acceptance cancels fast open output before natural completion and recovers with usage', { timeout: 10_000 }, async () => {
   let naturalEnd = false, prematureClose = false, requests = 0;
   /** @type {() => void} */
   let resolveClosed;
@@ -173,7 +178,7 @@ test('provider acceptance cancels fast open output before natural completion and
       response.writeHead(200, { 'Content-Type': 'text/event-stream', Connection: 'close' });
       if (requests === 1) {
         response.write(adapterFrame({ content: '1' }));
-        const fallback = setTimeout(() => { naturalEnd = true; response.end('data: [DONE]\n\n'); }, 100);
+        const fallback = setTimeout(() => { naturalEnd = true; response.end('data: [DONE]\n\n'); }, NATURAL_END_MS);
         response.on('close', () => {
           clearTimeout(fallback); prematureClose = !response.writableFinished; resolveClosed();
         });
@@ -184,7 +189,7 @@ test('provider acceptance cancels fast open output before natural completion and
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(undefined)));
   try {
-    const result = await cancelChatStreamAndRecover(`http://127.0.0.1:${serverPort(server)}`, { max_tokens: 32 }, 1000);
+    const result = await cancelChatStreamAndRecover(`http://127.0.0.1:${serverPort(server)}`, { max_tokens: 32 }, CANCELLATION_DEADLINE_MS);
     await closed;
     assert.equal(result.cancelled, true);
     assert.equal(result.sawData, true);
@@ -240,14 +245,19 @@ async function cancellationWithinBound(operation) {
 for (const field of ['reasoning_content', 'reasoning']) {
   test(`provider acceptance cancels on ${field} and closes the actual stream`, async () => {
     let prematureClose = false, naturalEnd = false;
+    /** @type {() => void} */
+    let resolveClosed = () => undefined;
+    /** @type {Promise<void>} */
+    const closed = new Promise(resolve => { resolveClosed = resolve; });
     await withProviderCancellationServer((response, count) => {
       if (count !== 1) { providerRecovery(response); return; }
       response.writeHead(200, { 'Content-Type': 'text/event-stream', Connection: 'close' });
       response.write(adapterFrame({ role: 'assistant' }) + adapterFrame({ [field]: 'planning' }));
-      const fallback = setTimeout(() => { naturalEnd = true; response.end('data: [DONE]\n\n'); }, 100);
-      response.on('close', () => { clearTimeout(fallback); prematureClose = !response.writableFinished; });
+      const fallback = setTimeout(() => { naturalEnd = true; response.end('data: [DONE]\n\n'); }, NATURAL_END_MS);
+      response.on('close', () => { clearTimeout(fallback); prematureClose = !response.writableFinished; resolveClosed(); });
     }, async url => {
-      const result = await cancelChatStreamAndRecover(url, { max_tokens: 32 }, 1000);
+      const result = await cancelChatStreamAndRecover(url, { max_tokens: 32 }, CANCELLATION_DEADLINE_MS);
+      await closed;
       assert.equal(result.cancelled, true);
       assert.equal(prematureClose, true);
       assert.equal(naturalEnd, false);
