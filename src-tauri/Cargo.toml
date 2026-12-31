@@ -129,9 +129,10 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-notification = "~2.4"
 # Registers AioLM to start at login (Windows Run key, macOS LaunchAgent,
 # Linux XDG autostart entry); driven only from the app's own commands.
-# Held at 2.5: 2.7 moves to auto-launch 0.6, which writes these entries itself
-# and needs its own check of login start on each platform.
-tauri-plugin-autostart = "~2.5"
+# Held at 2.6: from 2.7 an elevated run on Windows registers login start for
+# every user (HKLM), which a normal run cannot turn off, and the plugin has no
+# option to keep the entry per user.
+tauri-plugin-autostart = "~2.6"
 serde = { version = "1", features = ["derive"] }
 # Journal replay must preserve the exact observed f64, not a nearby parse.
 serde_json = { version = "1", features = ["float_roundtrip"] }
