@@ -1207,7 +1207,7 @@ export default function ChatComposer({
           aria-controls={activePalette ? paletteListboxId : undefined}
           aria-activedescendant={activeDescendantId}
           placeholder={composerPlaceholder}
-          className={`app-textarea min-w-0 flex-1${pasteCollapsed ? ' is-paste-collapsed' : ''}`}
+          className={`app-textarea min-w-0 shrink-0${pasteCollapsed ? ' is-paste-collapsed' : ''}`}
         />
         {pasteCollapsed && <button type="button" className="app-button app-button--secondary app-button--sm chat-paste-expand"
           aria-expanded={false}
