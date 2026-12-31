@@ -305,7 +305,6 @@
   flex: 1 1 0;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-gutter: stable;
   overscroll-behavior: contain;
   --scrollbar-thumb: var(--ui-border-strong);
   --scrollbar-track: transparent;

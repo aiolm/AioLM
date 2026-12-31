@@ -74,7 +74,8 @@ describe("dashboard session row alignment", () => {
   const dashboard = css("../features/dashboard/dashboard.css");
 
   it("aligns in-progress counts and status badges on non-wrapping subgrid columns", () => {
-    expect(rule(dashboard, null, ".dashboard-sessions-list")["scrollbar-gutter"]).toBe("stable");
+    // A reserved gutter would stop the selected row's background short of the card edge.
+    expect(rule(dashboard, null, ".dashboard-sessions-list")["scrollbar-gutter"]).toBeUndefined();
     expect(rule(dashboard, null, ".dashboard-session-items")).toMatchObject({
       display: "grid",
       "grid-template-columns": "minmax(0, 1fr) max-content max-content",
