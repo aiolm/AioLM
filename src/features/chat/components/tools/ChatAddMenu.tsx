@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Locale } from "@/shared/i18n/i18nCatalog";
 import { chatToolCopy, fillToolCopy } from "../../copy/chatToolCopy";
 import RowMenu, { type RowMenuItem } from "../sidebar/RowMenu";
-import ChatWebSettingsDialog, { PROVIDERS } from "./ChatWebSettingsDialog";
+import ChatWebSettingsDialog, { PROVIDERS, REMOVED_PROVIDERS } from "./ChatWebSettingsDialog";
 import { chatWebCanSearch, type ChatWebState } from "../../hooks/tools/useChatWebSettings";
 
 export interface ChatAttachAction {
@@ -45,6 +45,12 @@ export default function ChatAddMenu({ locale, attach, web, skills }: { locale: L
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settings = web?.settings;
   const on = settings?.enabled === true;
+  const removed = settings?.removedProvider;
+  const closeSettings = () => {
+    setSettingsOpen(false);
+    // The settings window said so, and there is nothing left to announce.
+    if (removed) void web?.acknowledgeRemoved?.();
+  };
 
   const items: RowMenuItem[] = [
     { id: "attach", label: attach.label, icon: <ClipIcon />, disabled: attach.disabled, onSelect: attach.onAttach },
@@ -82,6 +88,10 @@ export default function ChatAddMenu({ locale, attach, web, skills }: { locale: L
       </button>
     )}
     {web?.error && !settingsOpen && <span className="chat-tool-chip-error" role="status">{fillToolCopy(copy.webFailed, { error: web.error })}</span>}
-    {web && settingsOpen && <ChatWebSettingsDialog locale={locale} web={web} onClose={() => setSettingsOpen(false)} />}
+    {on && removed && !settingsOpen && <span className="chat-tool-chip-notice" role="status">
+      {fillToolCopy(copy.webProviderRemoved, { name: REMOVED_PROVIDERS[removed] })}{" "}
+      <button type="button" onClick={() => setSettingsOpen(true)}>{copy.webSettingsTitle}</button>
+    </span>}
+    {web && settingsOpen && <ChatWebSettingsDialog locale={locale} web={web} onClose={closeSettings} />}
   </>;
 }

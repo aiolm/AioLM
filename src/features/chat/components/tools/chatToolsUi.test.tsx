@@ -1,6 +1,7 @@
-import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { ChatToolActivity } from "@/shared/api/types/conversations";
+import { I18nProvider } from "@/shared/i18n/i18n";
 import type { PausedToolCheckpoint, PendingToolCall } from "../../lib/send/chatSendTypes";
 import ChatToolApprovalCard from "./ChatToolApprovalCard";
 import ChatToolCheckpointCard from "./ChatToolCheckpointCard";
@@ -36,6 +37,7 @@ function builtin(toolName: string, argumentsValue: Record<string, unknown>, outs
 const makeWebState = (over: Partial<ChatWebState["settings"] & object> = {}): ChatWebState => ({
   settings: { enabled: false, provider: null, keys: [], ...over }, busy: false, error: null,
   update: vi.fn(async () => true), save: vi.fn(async () => true), clearKey: vi.fn(async () => true),
+  acknowledgeRemoved: vi.fn(async () => true),
 });
 
 describe("ChatAddMenu automatic skills", () => {
@@ -305,6 +307,20 @@ describe("ChatAddMenu", () => {
     fireEvent.click(screen.getByRole("radio", { name: /Tavily/ }));
     expect(screen.getByLabelText("API key")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("says a saved search service is gone until its settings have been seen", () => {
+    const state = web({ enabled: true, removedProvider: "duckduckgo" });
+    const menu = (current: ChatWebState) => <I18nProvider initialLocale="en"><ChatAddMenu locale="en" attach={attach()} web={current} /></I18nProvider>;
+    const view = render(menu(state));
+    expect(screen.getByRole("status")).toHaveTextContent("DuckDuckGo search is no longer available");
+    fireEvent.click(within(screen.getByRole("status")).getByRole("button", { name: "Web access settings" }));
+    expect(screen.getByRole("dialog", { name: "Web access settings" })).toHaveTextContent("DuckDuckGo search is no longer available");
+    expect(state.acknowledgeRemoved).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(state.acknowledgeRemoved).toHaveBeenCalledOnce();
+    view.rerender(menu(web({ enabled: true })));
+    expect(screen.queryByText(/no longer available/)).toBeNull();
   });
 
   it("saves a new key with the provider and never shows a saved key", async () => {

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  chatWebClearKey, chatWebSetKey, chatWebSettings, chatWebUpdateSettings,
+  chatWebAcknowledgeRemoved, chatWebClearKey, chatWebSetKey, chatWebSettings, chatWebUpdateSettings,
   type ChatWebProvider, type ChatWebSettings,
 } from "@/shared/api/chatTools";
 
@@ -13,6 +13,8 @@ export interface ChatWebState {
   /** Applies what the settings window collected in one go; resolves false when any part failed. */
   save: (draft: ChatWebDraft) => Promise<boolean>;
   clearKey: (provider: ChatWebProvider) => Promise<boolean>;
+  /** Stops announcing that the saved search service is no longer offered. */
+  acknowledgeRemoved?: () => Promise<boolean>;
 }
 
 export interface ChatWebDraft {
@@ -82,5 +84,6 @@ export function useChatWebSettings(enabled: boolean): ChatWebState {
       });
     },
     clearKey: (provider) => run(() => chatWebClearKey(provider)),
+    acknowledgeRemoved: () => run(chatWebAcknowledgeRemoved),
   };
 }

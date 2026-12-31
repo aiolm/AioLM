@@ -153,6 +153,8 @@ export interface ChatWebSettings {
   provider: ChatWebProvider | null;
   /** Providers with an API key in the system credential store. */
   keys: string[];
+  /** A search service saved by an earlier version that is no longer offered, until the user has been told. */
+  removedProvider?: "duckduckgo" | "searxng";
 }
 
 export interface ChatWebOutcome {
@@ -164,6 +166,8 @@ export const chatWebSettings = () => invoke<ChatWebSettings>("chat_web_settings"
 export const chatWebUpdateSettings = (enabled: boolean, provider: ChatWebProvider | null) =>
   invoke<ChatWebSettings>("chat_web_update_settings", { enabled, provider });
 export const chatWebSetKey = (provider: ChatWebProvider, key: string) => invoke<ChatWebSettings>("chat_web_set_key", { provider, key });
+/** The user has seen that the saved search service is gone. */
+export const chatWebAcknowledgeRemoved = () => invoke<ChatWebSettings>("chat_web_acknowledge_removed");
 export const chatWebClearKey = (provider: ChatWebProvider) => invoke<ChatWebSettings>("chat_web_clear_key", { provider });
 /** Runs one web search or page read; refused natively while web access is off. Stop it with `mcpCancelToolCall(callId)`. */
 export const chatWebCall = (name: string, argumentsValue: Record<string, unknown>, callId: string) =>

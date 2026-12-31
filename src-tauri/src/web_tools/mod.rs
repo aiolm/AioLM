@@ -41,6 +41,27 @@ pub(crate) struct WebSettings {
     pub(crate) provider: Option<Provider>,
     /// Providers with a key in the credential store.
     pub(crate) keys: Vec<String>,
+    /// A provider chosen in an earlier version and since removed, kept until
+    /// the user has been told or has chosen another.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) removed_provider: Option<String>,
+}
+
+/// Providers earlier versions offered.
+const REMOVED_PROVIDERS: [&str; 2] = ["duckduckgo", "searxng"];
+
+/// Settings as saved, with a removed provider noted instead of dropped.
+fn read_settings(bytes: &[u8]) -> Option<WebSettings> {
+    let stored: Value = serde_json::from_slice(bytes).ok()?;
+    let mut settings = WebSettings::deserialize(&stored).ok()?;
+    settings
+        .keys
+        .retain(|name| Provider::from_id(name).is_some());
+    settings.removed_provider = settings
+        .removed_provider
+        .or_else(|| stored.get("provider")?.as_str().map(str::to_owned))
+        .filter(|name| settings.provider.is_none() && REMOVED_PROVIDERS.contains(&name.as_str()));
+    Some(settings)
 }
 
 /// A provider this version does not offer, such as the removed DuckDuckGo and
@@ -76,13 +97,7 @@ impl WebStore {
     pub(crate) fn open(home: PathBuf) -> Self {
         let state = std::fs::read(home.join(SETTINGS_FILE))
             .ok()
-            .and_then(|bytes| serde_json::from_slice::<WebSettings>(&bytes).ok())
-            .map(|mut settings| {
-                settings
-                    .keys
-                    .retain(|name| Provider::from_id(name).is_some());
-                settings
-            })
+            .and_then(|bytes| read_settings(&bytes))
             .unwrap_or_default();
         Self {
             home,
@@ -132,7 +147,15 @@ impl WebStore {
         self.change(|settings| {
             settings.enabled = enabled;
             settings.provider = provider;
+            if provider.is_some() {
+                settings.removed_provider = None;
+            }
         })
+    }
+
+    /// The user has seen that the provider they had chosen is gone.
+    pub(crate) fn acknowledge_removed(&self) -> Result<WebSettings, AppError> {
+        self.change(|settings| settings.removed_provider = None)
     }
 
     pub(crate) fn set_key(&self, provider: Provider, key: &str) -> Result<WebSettings, AppError> {
@@ -401,9 +424,22 @@ mod tests {
                     enabled: true,
                     provider: None,
                     keys: vec!["brave".to_owned()],
+                    removed_provider: Some(removed.to_owned()),
                 }
             );
-            // The next change rewrites the file without the old provider.
+            // Switching web access on or off does not count as having been told.
+            store.update(false, None).unwrap();
+            let reopened = WebStore::open(home.clone());
+            assert_eq!(
+                reopened.settings().removed_provider.as_deref(),
+                Some(removed)
+            );
+            reopened.acknowledge_removed().unwrap();
+            assert_eq!(
+                WebStore::open(home.clone()).settings().removed_provider,
+                None
+            );
+            // Choosing another provider rewrites the file without the old one.
             store.update(true, Some(Provider::Brave)).unwrap();
             let saved = std::fs::read_to_string(home.join(SETTINGS_FILE)).unwrap();
             assert!(!saved.contains("searxng") && !saved.contains("duckduckgo"));

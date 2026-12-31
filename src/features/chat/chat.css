@@ -2020,6 +2020,26 @@ summary.chat-tool-row-head:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* Below the tools and the model picker, and never widening their column. */
+.chat-tool-chip-notice {
+  order: 1;
+  flex: 1 0 100%;
+  inline-size: 0;
+  color: var(--ui-muted);
+  font-size: var(--ui-text-caption);
+  overflow-wrap: anywhere;
+}
+
+.chat-tool-chip-notice button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ui-accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .chat-web-dialog {
   width: min(460px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px - var(--app-window-chrome-height, 0px));

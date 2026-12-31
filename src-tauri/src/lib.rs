@@ -385,6 +385,7 @@ pub fn run() {
             commands::chat_tools::chat_undo,
             commands::chat_tools::chat_web_settings,
             commands::chat_tools::chat_web_update_settings,
+            commands::chat_tools::chat_web_acknowledge_removed,
             commands::chat_tools::chat_web_set_key,
             commands::chat_tools::chat_web_clear_key,
             commands::chat_tools::chat_web_call,

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { ChatWebProvider } from "@/shared/api/chatTools";
+import FeedbackBanner from "@/shared/components/feedback/FeedbackBanner";
 import type { Locale } from "@/shared/i18n/i18nCatalog";
 import { chatToolCopy, fillToolCopy } from "../../copy/chatToolCopy";
 import type { ChatWebState } from "../../hooks/tools/useChatWebSettings";
@@ -10,6 +11,9 @@ export const PROVIDERS: { id: ChatWebProvider; label: string; url: string }[] = 
   { id: "brave", label: "Brave Search", url: "https://brave.com/search/api/" },
   { id: "tavily", label: "Tavily", url: "https://www.tavily.com/pricing" },
 ];
+
+/** Search services earlier versions offered, named when a saved choice of one is announced as gone. */
+export const REMOVED_PROVIDERS = { duckduckgo: "DuckDuckGo", searxng: "SearXNG" } as const;
 
 /**
  * Where web search goes: a provider and the user's key for it. Pages can be
@@ -71,6 +75,7 @@ export default function ChatWebSettingsDialog({ locale, web, onClose }: { locale
           </button>
         </header>
         <p id={`${id}-hint`} className="chat-web-dialog__hint">{copy.webSettingsHint}</p>
+        {settings.removedProvider && <FeedbackBanner tone="info">{fillToolCopy(copy.webProviderRemoved, { name: REMOVED_PROVIDERS[settings.removedProvider] })}</FeedbackBanner>}
         <fieldset className="chat-tools-section chat-web-providers">
           <legend className="chat-tools-section-label">{copy.searchProvider}</legend>
           {PROVIDERS.map((item) => {

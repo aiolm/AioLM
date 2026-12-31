@@ -444,6 +444,13 @@ pub(crate) async fn chat_web_update_settings(
         .map_err(|error| AppError::internal(format!("web settings task failed: {error}")))?
 }
 
+/// Stop announcing that the saved search provider is no longer offered.
+#[tauri::command]
+pub(crate) async fn chat_web_acknowledge_removed() -> Result<web_tools::WebSettings, AppError> {
+    let store = web_tools::store()?;
+    blocking_task(move || store.acknowledge_removed()).await
+}
+
 /// Store a provider's API key in the platform credential store.
 #[tauri::command]
 pub(crate) async fn chat_web_set_key(

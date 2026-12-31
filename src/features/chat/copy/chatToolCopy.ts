@@ -68,6 +68,8 @@ interface ChatToolCopy {
   webAccessHint: string;
   /** Shown in place of a provider while searching is not set up. */
   webPagesOnly: string;
+  /** `{name}` is a search service this version no longer offers. */
+  webProviderRemoved: string;
   autoSkills: string;
   autoSkillsOff: string;
   autoSkillsHint: string;
@@ -164,6 +166,7 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     webAccess: 'Web access',
     webAccessHint: 'Let the model read web pages, and search once a search service is set up. Page requests and search terms leave this computer',
     webPagesOnly: 'Page reading only',
+    webProviderRemoved: '{name} search is no longer available. Pages can still be read; choose another service to search.',
     autoSkills: 'Automatic skills',
     autoSkillsOff: 'Turn off automatic skills',
     autoSkillsHint: 'Let the model look through your skills and read the ones it needs in this conversation. Off, only skills chosen with /skills apply',
@@ -259,6 +262,7 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     webAccess: '웹 접근',
     webAccessHint: '모델이 웹페이지를 읽고, 검색 서비스를 설정하면 검색도 하도록 허용합니다. 페이지 요청과 검색어가 외부로 전송됩니다',
     webPagesOnly: '페이지 읽기만',
+    webProviderRemoved: '{name} 검색은 더 이상 지원하지 않습니다. 페이지 읽기는 계속 쓸 수 있으며, 검색하려면 다른 서비스를 선택하세요.',
     autoSkills: '스킬 자동 사용',
     autoSkillsOff: '스킬 자동 사용 끄기',
     autoSkillsHint: '이 대화에서 모델이 스킬 목록을 훑어보고 필요한 스킬을 스스로 읽습니다. 끄면 /skills로 고른 스킬만 적용됩니다',
@@ -354,6 +358,7 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     webAccess: 'ウェブアクセス',
     webAccessHint: 'モデルにウェブページの読み取りを許可し、検索サービスを設定すると検索も許可します。ページへのリクエストと検索語は外部に送信されます',
     webPagesOnly: 'ページの読み取りのみ',
+    webProviderRemoved: '{name} 検索は利用できなくなりました。ページの読み取りは引き続き使えます。検索するには別のサービスを選んでください。',
     autoSkills: 'スキルの自動使用',
     autoSkillsOff: 'スキルの自動使用をオフ',
     autoSkillsHint: 'この会話でモデルがスキル一覧を確認し、必要なスキルを自分で読み込みます。オフにすると/skillsで選んだスキルだけを適用します',
@@ -449,6 +454,7 @@ export const chatToolCopy: Record<Locale, ChatToolCopy> = {
     webAccess: '网页访问',
     webAccessHint: '允许模型读取网页；设置搜索服务后还可以搜索。网页请求和搜索词会发送到外部',
     webPagesOnly: '仅读取网页',
+    webProviderRemoved: '{name} 搜索已不再提供。仍可读取网页；若要搜索，请选择其他服务。',
     autoSkills: '自动使用技能',
     autoSkillsOff: '关闭自动使用技能',
     autoSkillsHint: '在此对话中让模型浏览技能列表并自行读取需要的技能。关闭后只应用用 /skills 选择的技能',
