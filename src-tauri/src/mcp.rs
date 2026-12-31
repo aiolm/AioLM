@@ -1,4 +1,5 @@
 // Local MCP stdio client with explicit per-call approval.
+use crate::desktop::prompt_text;
 use crate::error::{AppError, ErrorKind};
 use crate::procutil::{OwnedTask, TransientChild};
 use serde::{Deserialize, Serialize};
@@ -24,7 +25,6 @@ const PROTOCOL_VERSION: &str = "2024-11-05";
 /// An unanswered approval must not hold its MCP server open indefinitely.
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(120);
 const TOOL_CALL_CANCELLED: &str = "MCP tool call cancelled";
-const APPROVAL_TITLE: &str = "MCP tool approval required";
 
 static LAUNCH_APPROVAL_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static CONFIG_LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
@@ -311,15 +311,20 @@ fn launch_approval_description(server: &McpServer, launch: &LaunchContext) -> St
     .expect("strings serialize");
     let cwd = launch.cwd.to_string_lossy();
     bounded_approval_description(&[
-        "Allow this MCP server executable to run?\nServer: ",
+        prompt_text::MCP_LAUNCH.get(),
+        "\n",
+        prompt_text::MCP_SERVER.get(),
         &server.name,
         " (",
         &server.id,
-        ")\nCommand line (executable and arguments): ",
+        ")\n",
+        prompt_text::MCP_LAUNCH_COMMAND.get(),
         &command_line,
-        "\nWorking directory: ",
+        "\n",
+        prompt_text::MCP_LAUNCH_FOLDER.get(),
         &cwd,
-        "\n\nApproval is remembered for this command, arguments, environment and working directory.",
+        "\n\n",
+        prompt_text::MCP_LAUNCH_REMEMBERED.get(),
     ])
 }
 
@@ -405,7 +410,7 @@ where
 async fn spawn_session(server: &McpServer) -> Result<McpSession, AppError> {
     let path = config_path()?.with_file_name(LAUNCH_APPROVAL_FILE);
     spawn_session_with_approval(server, &path, |description| async move {
-        crate::native_confirm::confirm("MCP server launch approval required", &description)
+        crate::native_confirm::confirm(prompt_text::MCP_LAUNCH_TITLE.get(), &description)
             .await
             .map_err(AppError::unavailable)
     })
@@ -786,15 +791,18 @@ fn push_bounded(output: &mut String, value: &str, limit: usize) -> bool {
 
 fn tool_approval_description(server: &McpServer, name: &str, serialized: &str) -> String {
     let parts = [
-        "Server: ",
+        prompt_text::MCP_SERVER.get(),
         server.name.as_str(),
         " (",
         server.id.as_str(),
-        ")\nTool: ",
+        ")\n",
+        prompt_text::MCP_TOOL.get(),
         name,
-        "\nArguments: ",
+        "\n",
+        prompt_text::MCP_ARGUMENTS.get(),
         serialized,
-        "\n\nAllow this one-time MCP tool call?",
+        "\n\n",
+        prompt_text::MCP_ONCE.get(),
     ];
     bounded_approval_description(&parts)
 }
@@ -826,7 +834,7 @@ async fn confirm_tool_call(
     serialized: &str,
 ) -> Result<(), AppError> {
     let description = tool_approval_description(server, name, serialized);
-    let approved = crate::native_confirm::confirm(APPROVAL_TITLE, &description)
+    let approved = crate::native_confirm::confirm(prompt_text::MCP_TITLE.get(), &description)
         .await
         .map_err(AppError::unavailable)?;
     if approved {

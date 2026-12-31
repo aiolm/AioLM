@@ -227,12 +227,17 @@ pub(crate) fn registration_confirmation(
     let launch = std::iter::once(manifest.launch.program.as_str())
         .chain(manifest.launch.args.iter().map(String::as_str))
         .collect::<Vec<_>>();
-    Ok(format!(
-        "Register runtime manifest:\n{}\n\nRegistration will execute this probe command (JSON array):\n{}\n\nFuture launches use this command template (bindings are supplied at launch):\n{}\n\nOnly approve manifests and programs you trust.",
-        source.display(),
-        serde_json::to_string(&probe).map_err(|e| e.to_string())?,
-        serde_json::to_string(&launch).map_err(|e| e.to_string())?,
-    ))
+    Ok(crate::desktop::prompt_text::RUNTIME.fill(&[
+        ("source", &source.display().to_string()),
+        (
+            "probe",
+            &serde_json::to_string(&probe).map_err(|e| e.to_string())?,
+        ),
+        (
+            "launch",
+            &serde_json::to_string(&launch).map_err(|e| e.to_string())?,
+        ),
+    ]))
 }
 
 pub async fn register(

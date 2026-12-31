@@ -4,6 +4,7 @@
 //! dialog future. Dropping the owner closes this specific window and process;
 //! other app dialogs are unaffected. Tool text is passed as data in argv.
 
+use crate::desktop::prompt_text;
 use crate::procutil::TransientChild;
 use std::process::Stdio;
 use tokio::io::AsyncReadExt;
@@ -17,8 +18,8 @@ function run(args) {
     alert.messageText = args[0];
     alert.informativeText = args[1];
     alert.alertStyle = $.NSAlertStyleInformational;
-    alert.addButtonWithTitle('No');
-    alert.addButtonWithTitle('Yes');
+    alert.addButtonWithTitle(args[2]);
+    alert.addButtonWithTitle(args[3]);
     app.activateIgnoringOtherApps(true);
     const response = alert.runModal;
     if (response === $.NSAlertFirstButtonReturn) {
@@ -34,6 +35,7 @@ fn dialog_command(title: &str, description: &str) -> Command {
     let mut command = crate::procutil::tokio_command("/usr/bin/osascript");
     command
         .args(["-l", "JavaScript", "-e", SCRIPT, "--", title, description])
+        .args([prompt_text::NO.get(), prompt_text::YES.get()])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -95,7 +97,7 @@ mod tests {
         assert_eq!(args[3], SCRIPT);
         assert_eq!(args[4], "--");
         assert_eq!(args[6], description);
-        assert_eq!(args.len(), 7);
+        assert_eq!(args[7..], ["No", "Yes"]);
     }
 
     #[tokio::test]

@@ -884,9 +884,12 @@ async fn stop_closes_the_native_approval_dialog_and_never_sends_tools_call() {
             move || async move {
                 // The real prompt, held hidden at creation by the test gate.
                 let (gates, reached, release) = native_approval::tests::created_gates();
-                let mut prompt =
-                    native_approval::Prompt::open_with(APPROVAL_TITLE, "synthetic", gates)
-                        .map_err(AppError::unavailable)?;
+                let mut prompt = native_approval::Prompt::open_with(
+                    "MCP tool approval required",
+                    "synthetic",
+                    gates,
+                )
+                .map_err(AppError::unavailable)?;
                 held_tx.send(prompt.hold(reached, release)).unwrap();
                 if prompt.answer().await.map_err(AppError::unavailable)? {
                     Ok(())

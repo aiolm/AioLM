@@ -1,5 +1,6 @@
 //! Own the Linux approval dialog so cancelling its future closes the window.
 
+use crate::desktop::prompt_text;
 use crate::procutil::TransientChild;
 use std::process::Stdio;
 use tokio::process::Command;
@@ -15,9 +16,9 @@ fn dialog_command(title: &str, description: &str) -> Command {
             "--text",
             description,
             "--ok-label",
-            "Yes",
+            prompt_text::YES.get(),
             "--cancel-label",
-            "No",
+            prompt_text::NO.get(),
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::null())

@@ -4,6 +4,7 @@
 //! opens in the system browser only for web and mail schemes, and a file opens
 //! with its default application only after native approval when opening it
 //! would run it. Revealing a file in the file manager never runs anything.
+use crate::desktop::prompt_text;
 use crate::error::AppError;
 use std::path::{Path, PathBuf};
 
@@ -14,8 +15,6 @@ const EXECUTABLE_EXTENSIONS: &[&str] = &[
     "psm1", "py", "pyw", "rb", "reg", "rpm", "run", "scr", "sh", "url", "vb", "vbe", "vbs",
     "workflow", "ws", "wsf", "wsh",
 ];
-
-const OPEN_TITLE: &str = "Open file";
 
 /// The URL as the browser should receive it, or why it is refused.
 fn external_url(raw: &str) -> Result<tauri::Url, AppError> {
@@ -145,11 +144,8 @@ where
 #[tauri::command]
 pub(crate) async fn open_path(path: String, base: Option<String>) -> Result<(), AppError> {
     open_path_with(&path, base.as_deref(), |target| async move {
-        let description = format!(
-            "This file runs as a program when it is opened:\n\n{}\n\nOpen it anyway?",
-            target.display()
-        );
-        crate::native_confirm::confirm(OPEN_TITLE, &description).await
+        let description = prompt_text::OPEN.fill(&[("path", &target.display().to_string())]);
+        crate::native_confirm::confirm(prompt_text::OPEN_TITLE.get(), &description).await
     })
     .await
 }

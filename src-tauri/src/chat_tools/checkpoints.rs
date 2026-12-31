@@ -15,6 +15,7 @@
 //! folder. Nothing is written inside the work folder.
 use super::access::valid_thread_id;
 use super::files::write_atomically;
+use crate::desktop::prompt_text;
 use crate::error::AppError;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -554,25 +555,38 @@ pub(crate) fn confirm_text(files: &[UndoFile], overwrite_changed: bool) -> Strin
             FileState::Current | FileState::Unsaved | FileState::Unavailable => false,
         })
         .collect();
-    let mut text =
-        String::from("Undo the file changes the chat made in this reply and every later one?\n\n");
+    let mut text = format!("{}\n\n", prompt_text::UNDO_INTRO.get());
     for file in acting.iter().take(SHOWN) {
-        let action = if file.created { "Remove" } else { "Restore" };
-        let changed = if file.state == FileState::Changed {
-            " (changed since: that change is lost)"
+        let action = if file.created {
+            prompt_text::UNDO_REMOVE
         } else {
-            ""
+            prompt_text::UNDO_RESTORE
         };
-        text.push_str(&format!("{action}: {}{changed}\n", file.path));
+        text.push_str(&action.fill(&[("path", &file.path)]));
+        if file.state == FileState::Changed {
+            text.push_str(prompt_text::UNDO_CHANGED.get());
+        }
+        text.push('\n');
     }
     if acting.len() > SHOWN {
-        text.push_str(&format!("…and {} more\n", acting.len() - SHOWN));
+        let more = (acting.len() - SHOWN).to_string();
+        text.push_str(&prompt_text::UNDO_MORE.fill(&[("count", &more)]));
+        text.push('\n');
     }
-    let left = files.len() - acting.len();
-    if left > 0 {
-        text.push_str(&format!("\n{left} file(s) stay as they are.\n"));
+    // A file already as it was has nothing left to undo, so it is not named as kept.
+    let kept = files
+        .iter()
+        .filter(|file| match file.state {
+            FileState::Changed => !overwrite_changed,
+            FileState::Unsaved | FileState::Unavailable => true,
+            FileState::Ready | FileState::Current => false,
+        })
+        .count();
+    if kept > 0 {
+        let kept = prompt_text::UNDO_KEPT.fill(&[("count", &kept.to_string())]);
+        text.push_str(&format!("\n{kept}\n"));
     }
-    text.push_str("\nChanges made by commands the chat ran are not undone.");
+    text.push_str(&format!("\n{}", prompt_text::UNDO_COMMANDS.get()));
     text
 }
 

@@ -162,6 +162,7 @@ pub(crate) fn sync_tray_state(
     model_state: String,
     model_name: Option<String>,
 ) -> Result<(), AppError> {
+    crate::desktop::prompt_text::set_locale(&locale);
     crate::tray::update_presentation(&app, &locale, &model_state, model_name.as_deref())
         .map_err(AppError::unavailable)
 }

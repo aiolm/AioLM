@@ -18,6 +18,7 @@ pub(crate) mod files;
 pub(crate) mod paths;
 mod session_rules;
 
+use crate::desktop::prompt_text;
 use crate::error::AppError;
 use access::{needs_approval, Access, AccessMode};
 use serde::Serialize;
@@ -25,7 +26,6 @@ use serde_json::Value;
 use std::path::PathBuf;
 use std::time::Duration;
 
-pub(crate) const APPROVAL_TITLE: &str = "Chat tool approval required";
 /// An unanswered prompt must not hold the call open indefinitely.
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_PREVIEW_BYTES: usize = 1_500;
@@ -64,13 +64,14 @@ impl Tool {
 
     fn label(self) -> &'static str {
         match self {
-            Self::ListDirectory => "List folder",
-            Self::ReadFile => "Read file",
-            Self::FindFiles => "Find files",
-            Self::WriteFile => "Write file",
-            Self::EditFile => "Edit file",
-            Self::RunCommand => "Run command",
+            Self::ListDirectory => prompt_text::TOOL_LIST,
+            Self::ReadFile => prompt_text::TOOL_READ,
+            Self::FindFiles => prompt_text::TOOL_FIND,
+            Self::WriteFile => prompt_text::TOOL_WRITE,
+            Self::EditFile => prompt_text::TOOL_EDIT,
+            Self::RunCommand => prompt_text::TOOL_RUN,
         }
+        .get()
     }
 }
 
@@ -169,49 +170,55 @@ fn approval_description(
 ) -> String {
     let mut text = format!("{}\n", tool.label());
     if request.outside {
-        text.push_str("OUTSIDE the conversation's work folder\n");
+        text.push_str(prompt_text::TOOL_OUTSIDE.get());
+        text.push('\n');
     }
     match tool {
         Tool::RunCommand => {
-            text.push_str(&format!("Folder: {}\n\nCommand:\n", request.path));
-            text.push_str(&clip(
+            let command = clip(
                 string_arg(arguments, "command").unwrap_or_default(),
                 MAX_PREVIEW_BYTES,
-            ));
-            text.push_str("\n\nCommands can change files anywhere this account can.");
+            );
+            text.push_str(
+                &prompt_text::TOOL_COMMAND.fill(&[("path", &request.path), ("command", &command)]),
+            );
         }
         Tool::WriteFile => {
-            text.push_str(&format!(
-                "{}: {}\n",
-                if request.exists { "Replace" } else { "Create" },
-                request.path
-            ));
             let content = string_arg(arguments, "content").unwrap_or_default();
-            text.push_str(&format!("{} bytes\n\n", content.len()));
-            text.push_str(&clip(content, MAX_PREVIEW_BYTES));
+            let target = if request.exists {
+                prompt_text::TOOL_REPLACE
+            } else {
+                prompt_text::TOOL_CREATE
+            };
+            text.push_str(&target.fill(&[
+                ("path", &request.path),
+                ("bytes", &content.len().to_string()),
+                ("content", &clip(content, MAX_PREVIEW_BYTES)),
+            ]));
         }
         Tool::EditFile => {
-            text.push_str(&format!("File: {}\n\nReplace:\n", request.path));
-            text.push_str(&clip(
-                string_arg(arguments, "old_string").unwrap_or_default(),
-                MAX_PREVIEW_BYTES / 2,
-            ));
-            text.push_str("\n\nWith:\n");
-            text.push_str(&clip(
-                string_arg(arguments, "new_string").unwrap_or_default(),
-                MAX_PREVIEW_BYTES / 2,
-            ));
+            let part = |name| {
+                clip(
+                    string_arg(arguments, name).unwrap_or_default(),
+                    MAX_PREVIEW_BYTES / 2,
+                )
+            };
+            text.push_str(&prompt_text::TOOL_EDIT_BODY.fill(&[
+                ("path", &request.path),
+                ("old", &part("old_string")),
+                ("new", &part("new_string")),
+            ]));
         }
         Tool::ListDirectory | Tool::ReadFile | Tool::FindFiles => {
-            text.push_str(&format!("Path: {}\n", request.path));
+            text.push_str(&prompt_text::TOOL_PATH.fill(&[("path", &request.path)]));
         }
     }
+    text.push_str("\n\n");
     match keep {
-        Some(rule) => text.push_str(&format!(
-            "\n\nAllow this call, and for the rest of this conversation (until it is deleted or AioLM closes) keep {}?",
-            rule.describe()
-        )),
-        None => text.push_str("\n\nAllow this one-time call?"),
+        Some(rule) => {
+            text.push_str(&prompt_text::TOOL_KEEP.fill(&[("rule", &rule.describe())]));
+        }
+        None => text.push_str(prompt_text::TOOL_ONCE.get()),
     }
     text
 }
@@ -476,12 +483,8 @@ async fn execute(
 /// Describe a raise of the access mode for its native confirmation.
 pub(crate) fn mode_raise_description(mode: AccessMode, folder: &str) -> String {
     match mode {
-        AccessMode::Full => format!(
-            "Allow this conversation to read, write and run commands ANYWHERE on this computer without asking?\n\nWork folder: {folder}\n\nThe model's tool calls will run immediately, including outside the work folder. This lasts until AioLM quits or you lower the mode."
-        ),
-        AccessMode::Workspace => format!(
-            "Allow this conversation to write files and run commands in its work folder without asking?\n\nWork folder: {folder}\n\nCommands can still change files outside the folder. Calls that name paths outside it will still ask."
-        ),
+        AccessMode::Full => prompt_text::ACCESS_FULL.fill(&[("folder", folder)]),
+        AccessMode::Workspace => prompt_text::ACCESS_WORKSPACE.fill(&[("folder", folder)]),
         AccessMode::Ask => String::new(),
     }
 }
@@ -821,7 +824,7 @@ mod tests {
                 true,
             )
             .await;
-        assert!(asked.contains("running exactly: git --version"), "{asked}");
+        assert!(asked.contains("Running exactly: git --version"), "{asked}");
         fixture
             .call(
                 "aiolm_run_command",

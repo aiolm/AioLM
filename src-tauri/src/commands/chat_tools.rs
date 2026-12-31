@@ -3,6 +3,7 @@
 //! A running call stops through `mcp_cancel_tool_call` with the same call id:
 //! built-in tools share the MCP call registry and its shutdown sweep.
 use crate::chat_tools::{self, access, access::AccessMode, checkpoints};
+use crate::desktop::prompt_text;
 use crate::error::AppError;
 use crate::web_tools;
 
@@ -16,7 +17,7 @@ async fn blocking_task<T: Send + 'static>(
 
 async fn confirm_raise(mode: AccessMode, folder: &str) -> Result<(), AppError> {
     let description = chat_tools::mode_raise_description(mode, folder);
-    let approved = crate::native_confirm::confirm("Change chat tool access", &description)
+    let approved = crate::native_confirm::confirm(prompt_text::ACCESS_TITLE.get(), &description)
         .await
         .map_err(AppError::unavailable)?;
     if approved {
@@ -87,8 +88,8 @@ pub(crate) async fn chat_set_new_project_mode(mode: AccessMode) -> Result<Access
     let store = access::store()?;
     if store.raises_new_project_mode(mode)? {
         let approved = crate::native_confirm::confirm(
-            "Change chat tool access",
-            "Let projects you add from now on start their new conversations with work folder access?\n\nIn those conversations the model will write files and run commands in the project folder without asking. Commands can still change files outside the folder. Calls that name paths outside it will still ask.\n\nProjects you already added keep their own setting.",
+            prompt_text::ACCESS_TITLE.get(),
+            prompt_text::ACCESS_NEW_PROJECTS.get(),
         )
         .await
         .map_err(AppError::unavailable)?;
@@ -110,12 +111,11 @@ pub(crate) async fn chat_project_set_instructions(
     let store = access::store()?;
     if enabled && !store.project_instructions(&project_id)? {
         let folder = store.project_path(&project_id)?;
-        let description = format!(
-            "Let conversations in this project follow the folder's own instructions and skills?\n\nFolder: {folder}\n\nAioLM will add the folder's AGENTS.md (or CLAUDE.md) to every request and offer the skills in .agents/skills. These files can tell the model what to do, so only allow this for folders you trust."
-        );
-        let approved = crate::native_confirm::confirm("Use project instructions", &description)
-            .await
-            .map_err(AppError::unavailable)?;
+        let description = prompt_text::INSTRUCTIONS.fill(&[("folder", &folder)]);
+        let approved =
+            crate::native_confirm::confirm(prompt_text::INSTRUCTIONS_TITLE.get(), &description)
+                .await
+                .map_err(AppError::unavailable)?;
         if !approved {
             return Err(AppError::denied("the change was declined"));
         }
@@ -376,7 +376,7 @@ pub(crate) async fn chat_tool_call(
             keep: keep.unwrap_or(false),
         },
         |description| async move {
-            crate::native_confirm::confirm(chat_tools::APPROVAL_TITLE, &description).await
+            crate::native_confirm::confirm(prompt_text::TOOL_TITLE.get(), &description).await
         },
     )
     .await
@@ -418,7 +418,7 @@ pub(crate) async fn chat_undo(
         blocking_task(move || undo.preview(&thread_id, &turn_id)).await?
     };
     let description = checkpoints::confirm_text(&files, overwrite_changed);
-    let approved = crate::native_confirm::confirm("Undo file changes", &description)
+    let approved = crate::native_confirm::confirm(prompt_text::UNDO_TITLE.get(), &description)
         .await
         .map_err(AppError::unavailable)?;
     if !approved {

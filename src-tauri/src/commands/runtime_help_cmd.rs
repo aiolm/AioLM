@@ -93,19 +93,18 @@ async fn authorize_execution(
     if approved {
         return service().with_current(ticket, || Ok(command));
     }
-    let description = format!(
-        "Run this command to discover runtime help?\n\n{}\n\nThis executes local code, not just a read-only help lookup. The working directory can supply Python modules or other executable code. Only approve a runtime and directory you trust.\n\nEnvironment values are included in the approval fingerprint; only keys are shown.",
-        serde_json::to_string_pretty(&serde_json::json!({
-            "program": command.program,
-            "args": command.args,
-            "working_directory": command.working_directory,
-            "environment_keys": command.environment.keys().collect::<Vec<_>>(),
-        })).map_err(|error| error.to_string())?,
-    );
+    let shown = serde_json::to_string_pretty(&serde_json::json!({
+        "program": command.program,
+        "args": command.args,
+        "working_directory": command.working_directory,
+        "environment_keys": command.environment.keys().collect::<Vec<_>>(),
+    }))
+    .map_err(|error| error.to_string())?;
+    let description = crate::desktop::prompt_text::HELP.fill(&[("command", &shown)]);
     let approved = tokio::select! {
         biased;
         _ = ticket.cancelled() => return Err(crate::error::AppError::cancelled("help discovery cancelled")),
-        answer = crate::native_confirm::confirm("Approve runtime help command", &description) => answer?,
+        answer = crate::native_confirm::confirm(crate::desktop::prompt_text::HELP_TITLE.get(), &description) => answer?,
     };
     if !approved {
         return Err(crate::error::AppError::denied(

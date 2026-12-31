@@ -951,7 +951,7 @@ pub(crate) async fn runtime_adapter_register(
                     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                 }
             } => return Err(AppError::cancelled("runtime probe cancelled")),
-            approved = crate::native_confirm::confirm("Register external runtime", &description) => approved?,
+            approved = crate::native_confirm::confirm(crate::desktop::prompt_text::RUNTIME_TITLE.get(), &description) => approved?,
         };
         if !approved {
             return Err(AppError::denied(

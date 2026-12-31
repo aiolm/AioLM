@@ -4,6 +4,7 @@
 //! closes. The page can only ask for the rule the call itself implies, which
 //! this side works out again before the prompt names it.
 use super::access::Access;
+use crate::desktop::prompt_text;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -80,20 +81,17 @@ impl Rule {
     /// What the native prompt says the rule allows.
     pub(crate) fn describe(&self) -> String {
         match self {
-            Self::ReadFolder(folder) => format!(
-                "reading any file in {} and its subfolders",
-                super::paths::display(folder)
-            ),
-            Self::Command { words, exact: true } => {
-                format!("running exactly: {}", words.join(" "))
+            Self::ReadFolder(folder) => {
+                prompt_text::RULE_READ_FOLDER.fill(&[("folder", &super::paths::display(folder))])
             }
-            Self::Command {
-                words,
-                exact: false,
-            } => format!(
-                "running commands in the work folder that start with: {}",
-                words.join(" ")
-            ),
+            Self::Command { words, exact } => {
+                let rule = if *exact {
+                    prompt_text::RULE_COMMAND_EXACT
+                } else {
+                    prompt_text::RULE_COMMAND_PREFIX
+                };
+                rule.fill(&[("command", &words.join(" "))])
+            }
         }
     }
 

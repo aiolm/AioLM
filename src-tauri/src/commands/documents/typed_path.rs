@@ -12,6 +12,7 @@ use super::{
     clear_attachment_selection, document_extension, grant_canonical_attachment, grants,
     resolve_attachment_selection, AttachmentSelection,
 };
+use crate::desktop::prompt_text;
 use crate::error::{AppError, ErrorKind};
 use crate::state::AppState;
 use serde::Serialize;
@@ -108,8 +109,8 @@ pub(crate) async fn select_typed_attachment(
     path: String,
 ) -> Result<Option<String>, AppError> {
     select_typed_attachment_with(&state, &path, |canonical| async move {
-        let description = format!("Attach this file to the chat?\n\n{}", canonical.display());
-        crate::native_confirm::confirm("Attach file", &description).await
+        let description = prompt_text::ATTACH.fill(&[("path", &canonical.display().to_string())]);
+        crate::native_confirm::confirm(prompt_text::ATTACH_TITLE.get(), &description).await
     })
     .await
 }
