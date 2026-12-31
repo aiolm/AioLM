@@ -90,7 +90,6 @@ export async function launchModelSettings({ latest, liveProfiles, setLaunching, 
             finishTask(owner.id, cancelled ? 'cancelled' : 'failed', cancelled ? undefined : (failure instanceof Error ? failure.message : String(failure)));
           } finally {
             if (handoffPending) {
-              handoffPending = false;
               await Promise.resolve(api.cancelLaunchPreflight?.(owner.id)).catch(() => undefined);
             }
             setLaunching(current => current?.id === owner.id ? null : current);

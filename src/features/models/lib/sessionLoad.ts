@@ -49,7 +49,6 @@ export async function loadSession(definition: api.SessionDefinition, { store, cf
     if (!cfg) return;
     const editSnapshot = currentEdit.current;
     const cleanEditor = editing?.id === runnableDefinition.id && !hasUnsavedChanges;
-    let launchConfig = store.getConfig?.() ?? cfg;
     const loadOperation = {};
     sessionLoads.set(runnableDefinition.id, loadOperation);
     const current = () => sessionLoads.get(runnableDefinition.id) === loadOperation;
@@ -79,7 +78,7 @@ export async function loadSession(definition: api.SessionDefinition, { store, cf
       },
     });
     try {
-      launchConfig = await prepareSessionProfile(store, runnableDefinition);
+      const launchConfig = await prepareSessionProfile(store, runnableDefinition);
       // Profile preparation persists resolved execution settings. Keep an untouched
       // editor aligned with that save, while retaining user edits and later selections.
       if (cleanEditor) {

@@ -201,7 +201,7 @@ export async function prepareTurnPersonalization(selectedIds: string[], signal: 
   try {
     context = await getChatPersonalization(threadId);
   } catch (caught) {
-    throw new Error(pt("loadFailed", { error: errorMessage(caught) }));
+    throw new Error(pt("loadFailed", { error: errorMessage(caught) }), { cause: caught });
   }
   signal.throwIfAborted();
   const catalog = context.skills.filter((skill) => isSafeSkillId(skill.id));
@@ -215,7 +215,7 @@ export async function prepareTurnPersonalization(selectedIds: string[], signal: 
       content = await readCatalogSkill(skill, threadId);
     } catch (caught) {
       signal.throwIfAborted();
-      throw new Error(pt("skillReadFailed", { name: skill.name, error: errorMessage(caught) }));
+      throw new Error(pt("skillReadFailed", { name: skill.name, error: errorMessage(caught) }), { cause: caught });
     }
     signal.throwIfAborted();
     reads.set(skill.id, content);

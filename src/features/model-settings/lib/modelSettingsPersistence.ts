@@ -260,7 +260,7 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
       const baseCurrent = definition ? sessionConfig(current, definition) : current;
       let next: api.AppConfig;
       try { next = launchOnce ? executionConfig(current, executionSettings(draft)) : mergeExecutionChanges(editor.base, draft, baseCurrent); }
-      catch (cause) { if (cause instanceof ExecutionConflictError) throw new Error(copy.conflict + cause.fields.join(', ')); throw cause; }
+      catch (cause) { if (cause instanceof ExecutionConflictError) throw new Error(copy.conflict + cause.fields.join(', '), { cause }); throw cause; }
       const live = status?.execution ? executionConfig(current, status.execution) : editor.base;
       const cached = liveProfiles.current.get(id);
       if (cached && (cached.pid !== status?.pid || cached.model !== live.active_model)) liveProfiles.current.delete(id);

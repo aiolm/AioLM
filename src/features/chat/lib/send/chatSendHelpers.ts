@@ -264,7 +264,7 @@ export function createStreamDeltaHandler(options: {
 export function resolveDetectedToolCall(toolCall: api.ChatToolCall, mcpEntryByFunctionName: Map<string, ChatMcpTool>): PendingToolCall {
   const entry = mcpEntryByFunctionName.get(toolCall.function.name);
   if (!entry) throw new Error(`The model requested an unapproved MCP tool: ${toolCall.function.name}`);
-  let argumentsValue: unknown = {};
+  let argumentsValue: unknown;
   try {
     argumentsValue = toolCall.function.arguments.trim() ? JSON.parse(toolCall.function.arguments) : {};
   } catch {

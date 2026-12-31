@@ -146,7 +146,10 @@ export default [
     },
     settings: { react: { version: "detect" } },
     rules: {
-      ...reactHooks.configs.recommended.rules,
+      // The recommended preset also carries the React Compiler rules, and this
+      // app does not use the compiler.
+      "react-hooks/rules-of-hooks": "error",
+      "react-hooks/exhaustive-deps": "warn",
       "react/jsx-no-target-blank": "error",
       "react/prop-types": "off",
       "no-console": ["warn", { allow: ["warn", "error"] }],

@@ -404,7 +404,7 @@ function serverPort(server) {
  export function runCli(executable, args, env, timeoutMs = 30000) {
    const result = spawnSync(executable, args, { env, encoding: "utf8", timeout: timeoutMs, windowsHide: true });
    if (result.error) throw result.error;
-   let body = null;
+   let body;
    try {
      body = JSON.parse(result.stdout);
    } catch {
@@ -947,8 +947,10 @@ export function sanitizeResultForFile(result) {
    let isolated = null;
    let liveStarted = false;
    let serverRunning = false;
-   let base = "";
-   let servedAlias = "";
+   /** @type {string} */
+   let base;
+   /** @type {string} */
+   let servedAlias;
    const gatePlatform = opts.platform ?? process.platform;
    const gateArch = opts.arch ?? process.arch;
    const cliPrefix = opts.cliPrefix ?? [];

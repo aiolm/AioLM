@@ -44,12 +44,10 @@ export function appliedProfile(cfg: AppConfig, sessionId = 'default'): ProfileAp
 export function mergeProfileEditor(current: AppConfig, edit: ProfileEditorResult, sessionId?: string): SettingsProfileLibrary {
   const latest = current.settings_profiles ?? emptyProfileLibrary();
   let library = edit.library;
-  let baseRevision = edit.baseRevision;
-  if (latest.revision !== baseRevision) {
+  if (latest.revision !== edit.baseRevision) {
     const rebased = rebaseStaleProfileEdit(edit.baseLibrary, latest, library);
     if (!rebased) throw new Error('Profiles changed elsewhere. Reopen settings to review the latest profiles.');
     library = rebased;
-    baseRevision = latest.revision;
   }
   if (!library.entries.length) throw new Error('At least one profile must remain.');
   const next = structuredClone(ensureProfileLibrary(library));

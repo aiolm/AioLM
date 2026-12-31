@@ -109,7 +109,7 @@ export async function withRuntimeAdapterRequestDeadline(operation, timeoutMs = D
   } catch (error) {
     // readRuntimeAdapterStream handles intentional generation cancellation.
     // A deadline abort must remain a failure, even if output arrived at the boundary.
-    if (expired) throw new Error(`Runtime adapter request timed out after ${deadlineMs}ms`);
+    if (expired) throw new Error(`Runtime adapter request timed out after ${deadlineMs}ms`, { cause: error });
     // Close an unread body too, such as a non-2xx response rejected before SSE parsing.
     controller.abort();
     throw error;

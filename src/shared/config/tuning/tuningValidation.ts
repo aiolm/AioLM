@@ -180,7 +180,7 @@ export function parseChatOptions(text: string): JsonObject {
   try {
     parsed = JSON.parse(text);
   } catch (error) {
-    throw new Error(`chat options must be valid JSON: ${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(`chat options must be valid JSON: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     throw new Error("chat options must be a JSON object");
