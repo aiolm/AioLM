@@ -5,6 +5,7 @@ import { CustomSelect } from "@/shared/components/controls/CustomSelect";
 import Tooltip from "@/shared/components/controls/Tooltip";
 import DashboardLineChart from "./DashboardLineChart";
 import {
+  CHART_MAX_GAP_MS,
   CHART_WINDOW_MS,
   chartWindow,
   formatCpuFrequency,
@@ -80,6 +81,7 @@ function HardwareCard({
         rightMeta={percentLabel}
         series={[{ id: tone, label: title, color: `var(--dash-${tone})`, values, fill: true }]}
         xFractions={xFractions}
+        maxGapFraction={CHART_MAX_GAP_MS / CHART_WINDOW_MS}
         yMax={scale?.yMax ?? 100}
         yMaxLabel={scale?.maxLabel ?? "100%"}
         yMidLabel={scale?.midLabel ?? "50%"}

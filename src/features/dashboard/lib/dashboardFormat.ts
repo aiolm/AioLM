@@ -64,6 +64,13 @@ export function normalizeModelKey(raw: string | null | undefined): string | null
 /** Every dashboard chart shows this fixed span ending at the snapshot time. */
 export const CHART_WINDOW_MS = 120_000;
 
+/**
+ * Samples arrive about once a second while the Dashboard is shown and not at
+ * all while it is hidden. A longer pause than this was not measured, so charts
+ * leave it blank instead of drawing a line across it.
+ */
+export const CHART_MAX_GAP_MS = 5_000;
+
 export interface ChartWindow<T> {
   /** Samples inside the window, oldest first. */
   points: T[];

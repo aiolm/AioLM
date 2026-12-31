@@ -18,6 +18,8 @@ export interface DashboardLineChartProps {
    * Omitted, values are spread evenly by index.
    */
   xFractions?: readonly number[];
+  /** Neighbors farther apart than this fraction of the width are not joined. */
+  maxGapFraction?: number;
   yMax: number;
   yMaxLabel: string;
   yMidLabel?: string;
@@ -43,6 +45,7 @@ function clampY(value: number, yMax: number, padTop: number, plotHeight: number)
 function buildLinePath(
   values: (number | null)[],
   xFractions: readonly number[] | undefined,
+  maxGapFraction: number,
   yMax: number,
   viewWidth: number,
   padTop: number,
@@ -67,20 +70,22 @@ function buildLinePath(
   let areaPath = "";
   let segmentStartX: number | null = null;
   let lastX = 0;
+  let lastFraction = 0;
   let openSegment = false;
   const baseline = Number((padTop + plotHeight).toFixed(1));
 
   for (let i = 0; i < values.length; i += 1) {
     const val = values[i];
-    if (val === null || val === undefined || !Number.isFinite(val)) {
+    const missing = val === null || val === undefined || !Number.isFinite(val);
+    const fraction = xFractions?.[i] ?? i / denom;
+    if (missing || (openSegment && fraction - lastFraction > maxGapFraction)) {
       if (openSegment && segmentStartX !== null) {
         areaPath += ` L ${lastX} ${baseline} L ${segmentStartX} ${baseline} Z`;
       }
       openSegment = false;
       segmentStartX = null;
-      continue;
     }
-    const fraction = xFractions?.[i] ?? i / denom;
+    if (missing) continue;
     const x = Number((Math.min(1, Math.max(0, fraction)) * viewWidth).toFixed(1));
     const y = clampY(val, yMax, padTop, plotHeight);
     if (!openSegment) {
@@ -93,6 +98,7 @@ function buildLinePath(
       areaPath += ` L ${x} ${y}`;
     }
     lastX = x;
+    lastFraction = fraction;
   }
 
   if (openSegment && segmentStartX !== null) {
@@ -107,6 +113,7 @@ export default function DashboardLineChart({
   rightMeta,
   series,
   xFractions,
+  maxGapFraction = Infinity,
   yMax,
   yMaxLabel,
   yMidLabel,
@@ -140,7 +147,7 @@ export default function DashboardLineChart({
   const built = series.map((item, idx) => ({
     item,
     gradientId: `dash-grad-${baseId}-${idx}`,
-    ...buildLinePath(item.values, xFractions, effectiveYMax, viewWidth, padTop, plotHeight),
+    ...buildLinePath(item.values, xFractions, maxGapFraction, effectiveYMax, viewWidth, padTop, plotHeight),
   }));
 
   const hasRenderableSeries = built.some((entry) => entry.strokePath.length > 0);
