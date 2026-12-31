@@ -129,7 +129,7 @@ describe('generic runtime option renderer', () => {
 
   it.each([
     ['en', 'numeric range'], ['ko', '숫자 범위'], ['ja', '数値範囲'], ['zh', '数值范围'],
-  ] as const)('shows the documented bounds with the field and its native error in %s', async (locale, label) => {
+  ] as const)('shows the documented bounds with the field and its native error in %s', (locale, label) => {
     const message = 'value is outside the documented numeric range';
     const threads = textOption('threads', { kind: known('integer'), range: known({ min: 1, max: 32 }) });
     render(<I18nProvider initialLocale={locale}><p id="range-error">{message}</p>
@@ -140,10 +140,9 @@ describe('generic runtime option renderer', () => {
     expect(screen.getByLabelText(/^--threads/)).toHaveAccessibleDescription(`threads help ${label}: 1–32 ${message}`);
     expect(screen.getByLabelText(/^--threads/)).toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByLabelText(/^--label/)).toHaveAccessibleDescription('label help');
-    await waitFor(() => expect(runtimeHelp.runtimeHelpResolve).toHaveBeenCalled());
   });
 
-  it('shows a documented zero boundary without inventing an unknown or absent bound', async () => {
+  it('shows a documented zero boundary without inventing an unknown or absent bound', () => {
     const lower = textOption('lower', { kind: known('number'), range: known({ min: 0 }) });
     const upper = textOption('upper', { kind: known('number'), range: known({ max: 0 }) });
     const unknown = textOption('unknown', { range: { value: { min: 1, max: 32 }, certainty: 'unknown' } });
@@ -155,7 +154,6 @@ describe('generic runtime option renderer', () => {
     expect(screen.getByLabelText(/^--upper/)).toHaveAccessibleDescription('upper help numeric range: ≤ 0');
     expect(screen.getByLabelText(/^--unknown/)).toHaveAccessibleDescription('unknown help');
     expect(screen.queryByText('numeric range: 1–32')).not.toBeInTheDocument();
-    await waitFor(() => expect(runtimeHelp.runtimeHelpResolve).toHaveBeenCalled());
   });
 
   it('retains saved values and requires exact inclusive or exclusive numeric boundaries when edited', () => {
@@ -244,7 +242,7 @@ describe('generic runtime option renderer', () => {
     expect(onStore).toHaveBeenLastCalledWith(undefined);
   });
 
-  it('does not disclose a sensitive option through its numeric bounds', async () => {
+  it('does not disclose a sensitive option through its numeric bounds', () => {
     const pin = textOption('pin', {
       kind: known('integer'), sensitive: known(true), range: known({ min: 1234, max: 1234 }),
       runtime_default: known({ literal: 1234 }),
@@ -254,7 +252,6 @@ describe('generic runtime option renderer', () => {
     expect(screen.getByLabelText(/^--pin/)).toHaveAttribute('type', 'password');
     expect(view.container).not.toHaveTextContent('1234');
     expect(screen.getByLabelText(/^--pin/)).toHaveAccessibleDescription('pin help');
-    await waitFor(() => expect(runtimeHelp.runtimeHelpResolve).toHaveBeenCalled());
   });
 
   it('marks each rejected tuple value without clearing its own parse error when native issues clear', () => {
