@@ -209,8 +209,8 @@ describe('advanced settings explanations', () => {
     fireEvent.click(card.querySelector('summary')!);
     const toggle = screen.getByRole('switch', { name: '--mlock Enabled' });
     // Concrete documented defaults replace bare labels; the toggle help stays.
-    expect(toggle).toHaveAccessibleDescription(expect.stringContaining(`Keep model weights in RAM. ${advancedSettingsHelp.en.toggle}`));
-    expect(toggle).toHaveAccessibleDescription(expect.stringContaining('using runtime default'));
+    expect(toggle).toHaveAccessibleDescription(expect.stringContaining(`Keep model weights in RAM. ${advancedSettingsHelp.en.toggle}`) as string);
+    expect(toggle).toHaveAccessibleDescription(expect.stringContaining('using runtime default') as string);
     expect(card.textContent).toMatch(/using runtime default/);
     fireEvent.click(toggle);
   });
@@ -222,7 +222,7 @@ describe('advanced settings explanations', () => {
     const summary = option.closest('summary')!;
     expect(screen.queryByText('--mlock')).not.toBeInTheDocument();
     fireEvent.click(summary);
-    expect(screen.getByRole('textbox', { name: '--repeat-penalty' })).toHaveAccessibleDescription(expect.stringContaining('반복'));
+    expect(screen.getByRole('textbox', { name: '--repeat-penalty' })).toHaveAccessibleDescription(expect.stringContaining('반복') as string);
   });
 
   it('keeps custom runtime options explained when help text is absent', () => {
@@ -232,16 +232,16 @@ describe('advanced settings explanations', () => {
     expect(description).toBeVisible();
     fireEvent.click(description.closest('.model-settings-option')!.querySelector('summary')!);
     // Genuine unknowns stay explicit instead of a bare default.
-    expect(screen.getByRole('textbox', { name: '--custom-pair' })).toHaveAccessibleDescription(expect.stringContaining(`${missing} ${advancedSettingsHelp.en.multiple}`));
-    expect(screen.getByRole('textbox', { name: '--custom-pair' })).toHaveAccessibleDescription(expect.stringContaining('using runtime default (Not specified in runtime help)'));
+    expect(screen.getByRole('textbox', { name: '--custom-pair' })).toHaveAccessibleDescription(expect.stringContaining(`${missing} ${advancedSettingsHelp.en.multiple}`) as string);
+    expect(screen.getByRole('textbox', { name: '--custom-pair' })).toHaveAccessibleDescription(expect.stringContaining('using runtime default (Not specified in runtime help)') as string);
   });
 
   it.each<Locale>(['ko', 'ja', 'zh'])('routes localized known and unregistered help to their controls in %s', locale => {
     mount(locale);
     fireEvent.click(screen.getByText('--mlock', { selector: 'summary code' }).closest('summary')!);
-    expect(screen.getByRole('switch', { name: /^--mlock\b/ })).toHaveAccessibleDescription(expect.stringContaining(serverOptionDescription(defined(options[1]), locale)));
+    expect(screen.getByRole('switch', { name: /^--mlock\b/ })).toHaveAccessibleDescription(expect.stringContaining(serverOptionDescription(defined(options[1]), locale)) as string);
     fireEvent.click(screen.getByText('--custom-mode', { selector: 'summary code' }).closest('summary')!);
-    expect(screen.getByRole('textbox', { name: '--custom-mode' })).toHaveAccessibleDescription(expect.stringContaining(serverOptionDescription(defined(options[2]), locale)));
+    expect(screen.getByRole('textbox', { name: '--custom-mode' })).toHaveAccessibleDescription(expect.stringContaining(serverOptionDescription(defined(options[2]), locale)) as string);
   });
 
   it('updates explanation language immediately without resetting edited values', () => {
@@ -270,7 +270,7 @@ describe('advanced settings explanations', () => {
     fireEvent.click(input);
     expect(screen.getAllByRole('option').map(item => item.textContent))
       .toEqual(['auto', 'none', 'mmap', 'mlock', 'mmap+mlock', 'dio']);
-    expect(input).toHaveAccessibleDescription(expect.stringContaining(advancedSettingsHelp.ko.single));
+    expect(input).toHaveAccessibleDescription(expect.stringContaining(advancedSettingsHelp.ko.single) as string);
     fireEvent.click(screen.getByRole('option', { name: 'none' }));
     expect(onChange).toHaveBeenLastCalledWith({ server_args: ['--load-mode', 'none'] });
     expect(input).toHaveValue('none');

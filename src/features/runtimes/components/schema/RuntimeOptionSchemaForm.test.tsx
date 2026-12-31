@@ -275,7 +275,7 @@ describe('generic runtime option renderer', () => {
     fireEvent.change(first, { target: { value: 'unfinished-number' } });
     view.rerender(renderForm(false));
     expect(first).toHaveAttribute('aria-invalid', 'true');
-    expect(first).not.toHaveAccessibleDescription(expect.stringContaining('Outside range'));
+    expect(first).not.toHaveAccessibleDescription(expect.stringContaining('Outside range') as string);
     expect(second).not.toHaveAttribute('aria-invalid');
     expect(second).toHaveAccessibleDescription('pair help numeric range: 0–4');
   });
@@ -290,7 +290,7 @@ describe('generic runtime option renderer', () => {
     for (const flag of ['--mode', '--enabled']) {
       const input = screen.getByRole('combobox', { name: flag });
       expect(input).toHaveAttribute('aria-invalid', 'true');
-      expect(input).toHaveAccessibleDescription(expect.stringContaining('Values conflict'));
+      expect(input).toHaveAccessibleDescription(expect.stringContaining('Values conflict') as string);
     }
   });
 
@@ -368,7 +368,7 @@ describe('JSON option numeric limits', () => {
     expect(() => fireEvent.change(field, { target: { value: draft } })).not.toThrow();
     expect(field).toHaveValue(draft);
     expect(field).toHaveAttribute('aria-invalid', 'true');
-    expect(field).toHaveAccessibleDescription(expect.stringContaining(runtimeOptionsCopy.en.invalid));
+    expect(field).toHaveAccessibleDescription(expect.stringContaining(runtimeOptionsCopy.en.invalid) as string);
     expect(changes).toBe(0);
     fireEvent.change(field, { target: { value: '{"seed":18}' } });
     expect(field).not.toHaveAttribute('aria-invalid');
@@ -392,7 +392,7 @@ describe('JSON option numeric limits', () => {
     fireEvent.change(field, { target: { value: draft } });
     expect(field).toHaveValue(draft);
     expect(field).toHaveAttribute('aria-invalid', 'true');
-    expect(field).toHaveAccessibleDescription(expect.stringContaining(runtimeOptionsCopy[locale].jsonNumberRange));
+    expect(field).toHaveAccessibleDescription(expect.stringContaining(runtimeOptionsCopy[locale].jsonNumberRange) as string);
     expect(screen.getByRole('alert')).not.toHaveTextContent(draft);
     expect(onChange).not.toHaveBeenCalled();
     expect(onInvalid).toHaveBeenLastCalledWith('schema:payload', true);

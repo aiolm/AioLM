@@ -5,6 +5,17 @@ import { loadLocale } from "./src/shared/i18n/i18nUnified";
 // Components and direct catalog consumers remain synchronous in tests.
 await Promise.all((["ko", "ja", "zh"] as const).map(loadLocale));
 
+// jsdom schedules its next frame with whichever setTimeout is current. A frame
+// scheduled under fake timers disappears when real timers return, and jsdom
+// then waits for it forever: requestAnimationFrame stops for the whole file.
+// Let that frame run before the fake timers go away.
+const FRAME_MS = 17;
+const useRealTimers = vi.useRealTimers.bind(vi);
+vi.useRealTimers = () => {
+  if (vi.isFakeTimers()) vi.advanceTimersByTime(FRAME_MS);
+  return useRealTimers();
+};
+
 // jsdom ships <dialog> but not showModal()/close(). Without these, any
 // component that opens a modal throws on mount instead of rendering. The
 // polyfill only maintains the `open` state, which is what tests assert on.
