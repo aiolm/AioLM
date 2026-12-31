@@ -395,7 +395,9 @@ describe('confirming a deletion that only cleans references', () => {
     const remove = await screen.findByRole('button', { name: 'Delete: alpha.gguf' });
     await waitFor(() => expect(remove).toBeEnabled());
     fireEvent.click(remove);
-    expect(await screen.findByText('Delete the model and update your settings?')).toBeVisible();
+    // The title is in the document before an effect opens the dialog.
+    const title = await screen.findByText('Delete the model and update your settings?');
+    await waitFor(() => expect(title).toBeVisible());
     expect(screen.getByText('It is removed from the models the external API lists.')).toBeVisible();
     expect(screen.getByText('The file is removed permanently.')).toBeVisible();
     expect(screen.queryByText(/selection is not restored/)).not.toBeInTheDocument();
