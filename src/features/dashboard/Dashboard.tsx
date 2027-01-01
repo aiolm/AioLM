@@ -1,104 +1,67 @@
-import { dashboardCopy } from "./copy/dashboardCopy";
 import { useI18n } from "@/shared/i18n/i18n";
-import type { AppStore } from "@/shared/state/store";
-import type { ViewId } from "@/shared/types/navigation";
 import FeedbackBanner from "@/shared/components/feedback/FeedbackBanner";
 import PanelFeedback from "@/shared/components/feedback/PanelFeedback";
-import DashboardChartsZone from "./components/DashboardChartsZone";
-import DashboardKpiStrip from "./components/DashboardKpiStrip";
-import DashboardSessionsZone from "./components/DashboardSessionsZone";
-import LogsPreview from "./components/LogsPreview";
-import { useDashboardTelemetry } from "./hooks/useDashboardTelemetry";
+import { dashboardCopy } from "./copy/dashboardCopy";
+import LogPanel from "./components/LogPanel";
+import SpeedSection, { type SpeedLoad } from "./components/SpeedSection";
+import { useTelemetry } from "./telemetryContext";
 import "./dashboard.css";
 
 interface DashboardProps {
-  store: AppStore;
-  active: boolean;
-  onOpenModels: () => void;
-  onNavigate: (view: ViewId) => void;
+  /** The log fills the page and the speeds fold away. */
+  logsExpanded: boolean;
+  onLogsExpandedChange: (expanded: boolean) => void;
+  /** Stands in for the speeds while no model is loaded, under its own title. */
+  load: SpeedLoad;
 }
 
-export default function Dashboard({
-  store,
-  active,
-  onOpenModels,
-  onNavigate,
-}: DashboardProps) {
+/** The monitor: each model's latest speeds over the event log and process output. */
+export default function Dashboard({ logsExpanded, onLogsExpandedChange, load }: DashboardProps) {
   const { locale, t } = useI18n();
   const copy = dashboardCopy[locale];
-
-  const telemetry = useDashboardTelemetry({ active, store });
+  const telemetry = useTelemetry();
 
   return (
-    <div className="app-page-scroll dashboard-scroll">
-      <div className="dashboard-workspace" data-testid="dashboard-workspace">
-        <h1 className="sr-only">{t("tab.dashboard")}</h1>
+    <div className="app-page-scroll monitor" data-logs-expanded={logsExpanded ? "" : undefined} data-testid="monitor">
+      <PanelFeedback>
+        {telemetry.pollError ? (
+          <FeedbackBanner
+            tone="warning"
+            title={copy.snapshotErrorTitle}
+            onDismiss={telemetry.clearPollError}
+            action={{ label: copy.retry, onClick: telemetry.refreshNow }}
+          >
+            {telemetry.pollError}
+          </FeedbackBanner>
+        ) : null}
+        {telemetry.actionError ? (
+          <FeedbackBanner tone="error" onDismiss={telemetry.clearActionError}>{telemetry.actionError}</FeedbackBanner>
+        ) : null}
+      </PanelFeedback>
 
-        <PanelFeedback>
-          {telemetry.pollError ? (
-            <FeedbackBanner
-              tone="warning"
-              title={copy.snapshotErrorTitle}
-              onDismiss={telemetry.clearPollError}
-              action={{ label: copy.retry, onClick: telemetry.refreshNow }}
-            >
-              {telemetry.pollError}
-            </FeedbackBanner>
-          ) : null}
-
-          {telemetry.actionError ? (
-            <FeedbackBanner
-              tone="error"
-              onDismiss={telemetry.clearActionError}
-            >
-              {telemetry.actionError}
-            </FeedbackBanner>
-          ) : null}
-        </PanelFeedback>
-
-        <DashboardKpiStrip
+      {logsExpanded ? <h1 className="sr-only">{t("section.logs")}</h1> : (
+        <SpeedSection
           snapshot={telemetry.snapshot}
-          copy={copy.hardware}
+          copy={copy.throughput}
+          resetting={telemetry.resettingThroughput}
+          onReset={() => void telemetry.resetThroughput()}
+          load={load}
         />
+      )}
 
-        <div className="dashboard-middle">
-          <DashboardSessionsZone
-            sessions={telemetry.sessions}
-            activeRequests={telemetry.snapshot?.activeRequests ?? []}
-            selectedSession={telemetry.selectedSession}
-            selectedSessionId={telemetry.selectedSessionId}
-            apiListener={telemetry.snapshot?.api}
-            busySessionId={telemetry.busySessionId}
-            unloadingAll={telemetry.unloadingAll}
-            copy={copy.sessions}
-            onSelectSession={telemetry.selectSession}
-            onStopSession={(id) => void telemetry.stopSession(id)}
-            onUnloadAll={() => void telemetry.unloadAll()}
-            onOpenModels={onOpenModels}
-            onNavigate={onNavigate}
-          />
-
-          <DashboardChartsZone
-            snapshot={telemetry.snapshot}
-            copy={copy.throughput}
-            resetting={telemetry.resettingThroughput}
-            onReset={() => void telemetry.resetThroughput()}
-          />
-        </div>
-
-        <LogsPreview
-          events={telemetry.displayedEvents}
-          terminalLines={telemetry.terminalLines}
-          terminalSessionId={telemetry.terminalSessionId}
-          sessions={telemetry.sessions}
-          copy={copy.console}
-          onOpenLogs={() => onNavigate("logs")}
-          onClear={() => {
-            void telemetry.clearEvents();
-            void telemetry.clearTerminal();
-          }}
-        />
-      </div>
+      <LogPanel
+        sessions={telemetry.sessions}
+        events={telemetry.displayedEvents}
+        terminalLines={telemetry.terminalLines}
+        terminalLoading={telemetry.terminalLoading}
+        terminalSessionId={telemetry.terminalSessionId}
+        copy={copy.console}
+        expanded={logsExpanded}
+        onToggleExpanded={() => onLogsExpandedChange(!logsExpanded)}
+        onSelectTerminalSession={telemetry.selectTerminalSession}
+        onClearEvents={() => void telemetry.clearEvents()}
+        onClearTerminal={() => void telemetry.clearTerminal()}
+      />
     </div>
   );
 }

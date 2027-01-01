@@ -7,10 +7,10 @@ import { useI18n } from '@/shared/i18n/i18n';
 import { normalizeDisplayPath } from '@/shared/lib/displayPaths';
 import PanelFeedback, { ActivePanelContext } from '@/shared/components/feedback/PanelFeedback';
 import FeedbackBanner from '@/shared/components/feedback/FeedbackBanner';
-import { CustomSelect } from '@/shared/components/controls/CustomSelect';
-import ModelIcon from '@/shared/components/model/ModelIcon';
+import ChoiceTabs from '@/shared/components/controls/ChoiceTabs';
+import ModelTile from '@/shared/components/model/ModelTile';
+import PageFrame, { usePageFrame } from '@/shared/components/navigation/PageFrame';
 import StableLabel from '@/shared/components/display/StableLabel';
-import StatusBadge from '@/shared/components/display/StatusBadge';
 import Badge from '@/shared/components/display/Badge';
 import ConfirmDialog from '@/shared/components/feedback/ConfirmDialog';
 import ApiPortControl from './components/ApiPortControl';
@@ -147,6 +147,7 @@ export default function DeveloperPanel({ store, onNavigate }: Props) {
     if (ok) { setKeyDraft(null); setAnnouncement(copy.deleteKeyDone); }
   };
 
+  const frame = usePageFrame();
   const pendingLabels = { starting: t('ui.apiStarting'), stopping: t('ui.apiStopping'), restarting: t('ui.apiRestarting') };
   const lifecyclePending = apiPending === 'starting' || apiPending === 'stopping' || apiPending === 'restarting' ? apiPending : null;
   const apiStatusLabel = lifecyclePending ? pendingLabels[lifecyclePending] : apiRunning ? t('ui.apiRunning') : t('ui.apiStopped');
@@ -154,61 +155,33 @@ export default function DeveloperPanel({ store, onNavigate }: Props) {
     : !modelsFetched ? copy.modelsUnavailable : models.length ? ''
       : store.status.state === 'starting' ? copy.modelsLoading : copy.modelsEmpty;
 
-  return <div className="app-page-scroll developer-panel api-server-page">
+  return <PageFrame frame={frame} className="developer-panel api-server-page" title={t('section.api')}
+    actions={<button type="button" onClick={() => void (apiRunning ? apiServer.stop() : apiServer.start())} disabled={!apiServer.checked || apiPending !== null}
+      aria-busy={lifecyclePending !== null} className={`app-button ${apiRunning ? 'app-button--secondary' : 'app-button--primary'}`} data-icon={apiRunning ? 'stop' : 'play'}>
+      <StableLabel value={lifecyclePending ? apiStatusLabel : apiRunning ? t('ui.stopApi') : t('ui.startApi')} labels={[t('ui.startApi'), t('ui.stopApi'), ...Object.values(pendingLabels)]} />
+    </button>}>
     <div className="api-server-content">
-      <header className="app-page-header api-page-heading">
-        <div><h1 className="app-page-title">{t('section.api')}</h1><p className="app-page-description">{copy.intro}</p></div>
-        <section className="api-server-control">
-          <div className="developer-api-status" role="status" aria-live="polite">
-            <StatusBadge tone={lifecyclePending ? 'warning' : apiRunning ? 'success' : 'neutral'} label={apiStatusLabel} labels={[t('ui.apiStopped'), t('ui.apiRunning'), ...Object.values(pendingLabels)]} />
-            <p title={apiRunning ? copy.running : copy.stopped}>{apiRunning ? copy.running : copy.stopped}</p>
-          </div>
-          <button type="button" onClick={() => void (apiRunning ? apiServer.stop() : apiServer.start())} disabled={!apiServer.checked || apiPending !== null}
-            aria-busy={lifecyclePending !== null} data-icon={apiRunning ? 'stop' : 'play'} className={`app-button app-button--sm ${apiRunning ? 'app-button--secondary' : 'app-button--primary'}`}>
-            <StableLabel value={lifecyclePending ? apiStatusLabel : apiRunning ? t('ui.stopApi') : t('ui.startApi')} labels={[t('ui.startApi'), t('ui.stopApi'), ...Object.values(pendingLabels)]} />
-          </button>
-        </section>
-      </header>
+      <div className="developer-api-status" role="status" aria-live="polite">
+        <strong>{apiStatusLabel}</strong>
+        <p>{apiRunning ? copy.running : `${copy.stopped} ${copy.intro}`}</p>
+      </div>
       <PanelFeedback>
         {apiServer.error && <FeedbackBanner tone="error" title={t('ui.apiFailedTitle')} onDismiss={apiServer.clearError}>{apiServer.error}</FeedbackBanner>}
         {error && <FeedbackBanner tone="error" title={t('error.wrong')} onDismiss={() => setError(null)}>{error}</FeedbackBanner>}
       </PanelFeedback>
       <span className="sr-only" role="status" aria-live="polite">{copied ? t('panel.copied') : announcement}</span>
 
-      <section className="api-section api-models" aria-labelledby="api-models-title">
-        <div className="api-section-heading">
-          <h2 id="api-models-title">{copy.models}{apiRunning && modelsFetched && <Badge className="api-model-count">{models.length}</Badge>}</h2>
-          <div className="api-inline-actions">
-            {canQueryModels && <button type="button" className="app-button app-button--ghost app-button--sm" disabled={loadingModels} data-icon="refresh" onClick={() => void refreshModels()}><StableLabel value={loadingModels ? t('ui.checking') : copy.refresh} labels={[t('ui.checking'), copy.refresh]} /></button>}
-            {onNavigate && <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="open" onClick={() => onNavigate('models')}>{copy.openModels}</button>}
-          </div>
-        </div>
-        {modelsMessage && <p className="api-hint">{modelsMessage}</p>}
-        {models.length > 0 && <>
-          <p className="api-hint">{copy.modelHint}</p>
-          <ul className="api-model-list">{models.map(model => <li key={model.id}>
-            <span className="api-listed-name">
-              <code title={normalizeDisplayPath(model.id)}><ModelIcon model={model.id} />{normalizeDisplayPath(model.id)}</code>
-              {model.loaded === false && <Badge tone="neutral">{copy.notLoaded}</Badge>}
-            </span>
-            {copyButton(`model:${model.id}`, model.id, copy.copyModel)}
-          </li>)}</ul>
-        </>}
-      </section>
-
       <section className="api-section api-connection" aria-labelledby="api-connection-title">
-        <div className="api-section-heading">
-          <div>
-            <h2 id="api-connection-title">{copy.connection}</h2>
-            <p id="api-format-hint" className="api-hint">{copy.formatHint}</p>
-          </div>
-          <div className="api-format-inline">
-            <label htmlFor="api-connection-format">{copy.format}</label>
-            <CustomSelect<ApiFormat> id="api-connection-format" ariaDescribedBy="api-format-hint" value={format} onChange={value => { setFormat(value); setCopied(null); }}
-              options={[{ value: 'openai', label: 'OpenAI' }, { value: 'anthropic', label: 'Anthropic' }]} />
-          </div>
-        </div>
+        <h2 id="api-connection-title" className="sr-only">{copy.connection}</h2>
         <dl className="api-connection-values">
+          <div className="api-connection-field">
+            <dt id="api-format-label">{copy.format}</dt>
+            <dd>
+              <ChoiceTabs<ApiFormat> aria-labelledby="api-format-label" aria-describedby="api-format-hint" value={format} onChange={value => { setFormat(value); setCopied(null); }}
+                options={[{ value: 'openai', label: 'OpenAI' }, { value: 'anthropic', label: 'Anthropic' }]} />
+              <p id="api-format-hint" className="api-hint">{copy.formatHint}</p>
+            </dd>
+          </div>
           <div className="api-connection-field">
             <dt>{t('ui.baseUrl')}</dt>
             <dd className="api-url-cell">
@@ -240,17 +213,38 @@ export default function DeveloperPanel({ store, onNavigate }: Props) {
               <div className="api-key-toolbar">
                 <span className="api-key-draft-actions">
                   <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="refresh" disabled={!apiServer.checked || apiPending !== null} onClick={handleGenerateKey}>{copy.generateKey}</button>
-                  <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="reset" disabled={!apiServer.checked || apiPending !== null || keyDraft === null} onClick={handleResetKey}>{copy.resetKey}</button>
+                  {keyDraft !== null && <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="reset" disabled={!apiServer.checked || apiPending !== null} onClick={handleResetKey}>{copy.resetKey}</button>}
                 </span>
                 <span className="api-key-persist-actions">
                   <button type="button" className="app-button app-button--ghost app-button--danger app-button--sm" data-icon="delete" disabled={!apiServer.checked || apiPending !== null || !apiKey} onClick={() => setDeleteConfirmOpen(true)}>{copy.deleteKey}</button>
-                  <button type="button" className={`app-button app-button--sm ${keyChanged ? 'app-button--primary' : 'app-button--secondary'}`} data-icon="save" disabled={!apiServer.checked || apiPending !== null || !keyChanged} aria-busy={apiPending === 'saving'} onClick={() => void handleSaveKey()}>{copy.saveKey}</button>
+                  {keyDraft !== null && <button type="button" className={`app-button app-button--sm ${keyChanged ? 'app-button--primary' : 'app-button--secondary'}`} data-icon="save" disabled={!apiServer.checked || apiPending !== null || !keyChanged} aria-busy={apiPending === 'saving'} onClick={() => void handleSaveKey()}>{copy.saveKey}</button>}
                 </span>
               </div>
               <p id="api-key-hint" className="api-hint api-key-hint">{apiKey ? copy.keyHint : copy.keyOff}</p>
             </dd>
           </div>
         </dl>
+      </section>
+
+      <section className="api-section api-models" aria-labelledby="api-models-title">
+        <div className="api-section-heading">
+          <h2 id="api-models-title">{copy.models}{apiRunning && modelsFetched && <span className="api-model-count">{models.length}</span>}</h2>
+          <div className="api-inline-actions">
+            {canQueryModels && <button type="button" className="app-button app-button--ghost app-button--sm" disabled={loadingModels} data-icon="refresh" onClick={() => void refreshModels()}><StableLabel value={loadingModels ? t('ui.checking') : copy.refresh} labels={[t('ui.checking'), copy.refresh]} /></button>}
+            {onNavigate && <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="open" onClick={() => onNavigate('models')}>{copy.openModels}</button>}
+          </div>
+        </div>
+        {modelsMessage && <p className="api-hint">{modelsMessage}</p>}
+        {models.length > 0 && <>
+          <p className="api-hint">{copy.modelHint}</p>
+          <ul className="api-model-list">{models.map(model => <li key={model.id}>
+            <span className="api-listed-name">
+              <ModelTile model={model.id} size={32} /><code title={normalizeDisplayPath(model.id)}>{normalizeDisplayPath(model.id)}</code>
+              {model.loaded === false && <Badge tone="neutral">{copy.notLoaded}</Badge>}
+            </span>
+            {copyButton(`model:${model.id}`, model.id, copy.copyModel)}
+          </li>)}</ul>
+        </>}
       </section>
 
       <ApiListedModels store={store} active={panelActive} onError={setError}
@@ -263,5 +257,5 @@ export default function DeveloperPanel({ store, onNavigate }: Props) {
 
       <ApiExamples baseUrl={displayUrl} format={format} onCopy={text => void copyText('example', text)} copied={copied === 'example'} />
     </div>
-  </div>;
+  </PageFrame>;
 }

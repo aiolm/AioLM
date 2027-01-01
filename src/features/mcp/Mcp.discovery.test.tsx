@@ -64,7 +64,7 @@ describe('MCP discovery selection ownership', () => {
 
   it.each(['success', 'failure'])('leaves a new server draft clear after a retired discovery %s', async outcome => {
     const first = deferred<api.McpTool[]>(); vi.mocked(api.mcpListTools).mockReturnValueOnce(first.promise);
-    await openPanel(); select('alpha'); discover(); fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    await openPanel(); select('alpha'); discover(); fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
     await act(async () => outcome === 'success' ? first.resolve(metadata('alpha_echo')) : first.reject(new Error('Retired draft discovery failure')));
     expect(screen.getByLabelText('Name')).toHaveValue('');
     expect(screen.queryByText("Tool descriptions loaded. No tools were run.")).not.toBeInTheDocument();

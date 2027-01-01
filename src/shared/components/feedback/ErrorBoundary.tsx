@@ -33,7 +33,6 @@ export default class ErrorBoundary extends React.Component<Props, State> {
           title={this.props.label ? copy.namedTitle.replace('{screen}', this.props.label) : copy.title}
           description={copy.hint}
           action={{ label: copy.retry, onClick: this.recover }}
-          icon="!"
         >
           <details className="mt-3 max-w-full text-left">
             <summary className="cursor-pointer text-sm">{copy.details}</summary>

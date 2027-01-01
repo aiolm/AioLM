@@ -1,6 +1,8 @@
 import ModelName from '@/shared/components/model/ModelName';
 import ModelBadges from '@/shared/components/model/ModelBadges';
-import ModelIcon from '@/shared/components/model/ModelIcon';
+import ModelTile from '@/shared/components/model/ModelTile';
+import PageFrame, { usePageFrame } from '@/shared/components/navigation/PageFrame';
+import { useEffect, useState } from 'react';
 import { CustomSelect } from '@/shared/components/controls/CustomSelect';
 import Badge from '@/shared/components/display/Badge';
 import EmptyState from '@/shared/components/display/EmptyState';
@@ -16,7 +18,7 @@ import { benchmarkHistoryModelLabel, ggufModelName } from '../../lib/performance
 import { PublicBenchmarkReview } from '../sharing/PublicBenchmarkReview';
 import { BenchmarkOwnedList } from '../sharing/BenchmarkOwnedList';
 import { BenchmarkEnvironment } from '../sharing/BenchmarkEnvironment';
-import { QualifiedValue, RecordedSettings, ServingResultTable } from '../sharing/PublicBenchmarkSummary';
+import { QualifiedValue, RecordedSettings, ServingHeadline, ServingResultTable } from '../sharing/PublicBenchmarkSummary';
 import { LocalTaskCancelButton } from '@/shared/components/tasks/TaskCancellation';
 import { formatBytes, formatCpuCores } from '@/shared/lib/units';
 import BenchmarkExplorerActions from '../sharing/BenchmarkExplorerActions';
@@ -53,7 +55,7 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
     copied, copying, device, setAdmissionRevision, resetCopied, busy,
     otherBenchmark, valid, serverRunning,
     displayedTarget, displayedModel, blockingSessions, setupGaps, admission, canRun,
-    total, selectedRecord, localImportUnavailable, previousRecords, exportAllDiffers,
+    total, selectedRecord, localImportUnavailable, exportAllDiffers,
     visibleResult, provenance, selectedGpuNames, modelHash,
     servingRecord, servingPoints, servingQueued, servingProvenance,
     modelSource, refreshSessions, loadHistory, editModel, selectProfile, stopSessions, cancel,
@@ -65,35 +67,55 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
   const canSelectPassed = !!passedGrid && !sameConditionGrid(promptBytes, concurrencies, passedGrid);
   const canEditLaunchSettings = failedOrPartial && !!modelSettings && visibleResult?.provenance?.execution.topology !== 'attached';
   const [hostOs, ...hostOsQualifiers] = [provenance?.environment?.os, provenance?.environment?.arch].filter((part): part is string => Boolean(part));
-  return <div className="app-page-scroll performance-page">
-    <header className="app-page-header performance-heading">
-      <div><h1 className="app-page-title">{copy.title}</h1><p className="app-page-description">{copy.description}</p></div>
-      <BenchmarkExplorerActions listenerReady={profileImport.listenerReady} />
-    </header>
+  const frame = usePageFrame();
+  const [chosenSection, setSection] = useState<'run' | 'history' | 'shared'>('run');
+  const records = record && !history.some(item => item.id === record.id) ? [record, ...history] : history;
+  // Beside the page the saved results are their own list, so there is no section to open without one.
+  const section = frame.wide && chosenSection === 'history' && records.length === 0 && !historyLoading ? 'run' : chosenSection;
+  const firstSaved = history[0]?.id;
+  const chooseRecord = (id: string) => { setSelectedHistory(id); resetCopied(); setError(null); setExportNotice(null); setHistoryNotice(null); };
+  const showSection = (next: string) => {
+    if (next === 'run' && selectedHistory) chooseRecord('');
+    if (next === 'history' && !selectedHistory && !record && !busy && firstSaved) chooseRecord(firstSaved);
+    setSection(next as typeof section);
+  };
+  // Saved results can finish loading after their section opens.
+  useEffect(() => {
+    if (section === 'history' && !selectedHistory && !record && !busy && firstSaved) setSelectedHistory(firstSaved);
+  }, [section, selectedHistory, record, busy, firstSaved, setSelectedHistory]);
+  const sections = [{ id: 'run', icon: 'gauge' as const, label: copy.tabRun }, { id: 'history', icon: 'history' as const, label: copy.tabHistory, narrowOnly: true }, { id: 'shared', icon: 'share' as const, label: copy.tabShared }];
+  const openRecord = (id: string) => { chooseRecord(id); if (frame.wide) setSection('history'); };
+  const recordList = records.length > 0 && <ul className="app-side-items">{records.map(item => {
+    const id = item.id === record?.id ? '' : item.id;
+    return <li key={item.id}><button type="button" className="app-side-item" aria-current={section === 'history' && selectedRecord?.id === item.id ? 'true' : undefined} disabled={busy || exporting || deleting} onClick={() => openRecord(id)}>
+      <ModelTile model={item.model} size={28} />
+      <span><strong>{benchmarkHistoryModelLabel(item) || copy.unavailable}</strong><small>{new Date(item.createdAt).toLocaleString()}{item.result.status !== 'complete' && `, ${({ partial: copy.partial, cancelled: copy.cancelled, failed: copy.failed })[item.result.status]}`}</small></span>
+    </button></li>;
+  })}</ul>;
+  const moreRecords = historyOffset !== null && <button type="button" className="app-button app-button--ghost app-button--sm" disabled={busy || historyLoading || deleting} data-icon="refresh" onClick={() => void loadHistory(true)}>{copy.loadMore}</button>;
+  const hasOutcome = busy || rows.length > 0 || !!selectedRecord || !!visibleResult;
+  return <PageFrame frame={frame} className="performance-page" title={sections.find(item => item.id === section)!.label}
+    sections={{ title: copy.title, label: copy.title, items: sections, current: section, onSelect: showSection }}
+    actions={<BenchmarkExplorerActions listenerReady={profileImport.listenerReady} />}
+    side={frame.wide && (recordList || moreRecords) && <section className="app-side-group" aria-labelledby="performance-past-title">
+      <div className="app-side-group__head"><h2 id="performance-past-title">{copy.tabHistory}</h2></div>
+      {recordList}
+      {moreRecords}
+    </section>}>
     {profileImport.importDialog}
     <ActivePanelContext.Provider value={active}><PanelFeedback>
       {profileImport.notice && <FeedbackBanner tone={profileImport.notice.error ? 'error' : 'success'} onDismiss={profileImport.dismissNotice}>{profileImport.notice.text}</FeedbackBanner>}
     </PanelFeedback></ActivePanelContext.Provider>
     <div className="performance-workspace">
-      <div className="performance-setup-column">
-        <div className="performance-setup-head">
-          <h2 id="performance-setup-title" className="performance-section-title">{copy.setupTitle}</h2>
-        </div>
-        <div className="app-card performance-run-bar">
-          <div className="performance-run-status">
-            {busy
-              ? <section className="performance-progress" aria-label={copy.running}><div role="status" aria-live="polite"><strong>{progressMessage}</strong><span>{progress?.completed ?? 0} / {progress?.total ?? total}</span></div><ProgressBar label={copy.totalTests} value={(progress?.completed ?? 0) / Math.max(1, progress?.total ?? total) * 100} /></section>
-              : <p className="performance-run-summary"><span>{copy.totalTests}: <strong>{total}</strong></span>{!!displayedTarget && !setupGaps.length && !admission && <span role="status" className="performance-run-pending">{copy.admissionPending}</span>}</p>}
-            <p id="performance-validation" className={valid ? "sr-only" : "performance-validation"}>{copy.servingValidation}</p>
-          </div>
-          {busy ? <LocalTaskCancelButton taskId={TASK_ID} pending={phase === "cancelling"} className="app-button app-button--danger" disabled={phase === "cancelling"} onClick={() => void cancel()}><StableLabel value={phase === "cancelling" ? copy.cancelling : copy.cancel} labels={[copy.cancelling, copy.cancel]} /></LocalTaskCancelButton> : <button type="submit" form={setupFormId} className="app-button app-button--primary" disabled={!canRun} title={!displayedTarget ? copy.noModel : setupGaps.length > 0 ? setupGaps.map(gap => runSetupGapMessage(gap, locale)).join(' ') : undefined}>{copy.run}</button>}
-        </div>
-        <form id={setupFormId} className="app-card app-card--flush performance-setup" aria-labelledby="performance-setup-title" onSubmit={(event) => { event.preventDefault(); void run(); }}>
+      <section className="performance-setup-column" aria-labelledby="performance-setup-title" hidden={section !== 'run'}>
+        <h2 id="performance-setup-title" className="sr-only">{copy.setupTitle}</h2>
+        <form id={setupFormId} className="performance-setup" aria-labelledby="performance-setup-title" onSubmit={(event) => { event.preventDefault(); void run(); }}>
           <div className="performance-setup-section performance-target">
-            <div className="performance-target-identity"><span className="performance-target-label">{copy.model}</span>
-              <strong className="performance-target-name" title={displayedModel.model ? normalizeDisplayPath(displayedModel.model) : undefined}><ModelIcon model={displayedModel.model} /><span><ModelName model={displayedModel.model} empty={copy.noModel} /></span></strong>
-            </div>
+            <ModelTile model={displayedModel.model} size={40} />
+            <div className="performance-target-identity"><span className="sr-only">{copy.model}</span>
+              <strong className="performance-target-name" title={displayedModel.model ? normalizeDisplayPath(displayedModel.model) : undefined}><ModelName model={displayedModel.model} empty={copy.noModel} /></strong>
             {displayedModel.model && <ModelBadges mode="compact" model={displayedModel.model} localPath={providerOf(displayedTarget?.config ?? {}) === 'llama.cpp' ? displayedModel.model : undefined} />}
+            </div>
             {modelSettings && <div className="performance-target-actions">
               <button type="button" className="app-button app-button--secondary app-button--sm" disabled={busy} data-icon="settings" onClick={() => editModel('model')}>{modelCopy.settings}</button>
             </div>}
@@ -102,15 +124,15 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
             <BenchmarkEnvironment config={displayedTarget.config} application={displayedTarget.application} temporary={displayedTarget.temporary} device={device} runtimes={installedRuntimes} active={active} busy={busy || otherBenchmark} onRuntimeVerified={() => setAdmissionRevision(value => value + 1)} onSelectProfile={selectProfile} />
           </div>}
           <div className="performance-setup-section"><fieldset disabled={busy} className="performance-fields">
-            <legend className="performance-column-title">{copy.conditions}</legend>
-            <label className="performance-field"><span>{copy.corpus}</span><CustomSelect ariaLabel={copy.corpus} value={corpus} disabled={busy} onChange={setCorpus} options={CORPORA.map(key => ({ value: key, label: copy[key] }))} /></label>
+            <legend className="sr-only">{copy.conditions}</legend>
+            <div className="performance-field"><span><strong>{copy.corpus}</strong><small>{copy.corpusHint}</small></span><CustomSelect ariaLabel={copy.corpus} value={corpus} disabled={busy} onChange={setCorpus} options={CORPORA.map(key => ({ value: key, label: copy[key] }))} /></div>
             <fieldset className="performance-choice">
               <legend>{copy.inputBytes}</legend>
               <div className="performance-chips">{PROMPT_BYTES.map((value) => <label key={value} className="performance-chip"><input type="checkbox" checked={promptBytes.includes(value)} onChange={() => toggle(value, promptBytes, setPromptBytes)} /><span>{formatInputSize(value)}</span></label>)}</div>
             </fieldset>
             <fieldset className="performance-choice" aria-describedby="performance-concurrency-hint">
               <legend>{copy.batchSizes}</legend>
-              <div className="performance-chips performance-chips--quad">{CONCURRENCIES.map((value) => <label key={value} className="performance-chip"><input type="checkbox" checked={concurrencies.includes(value)} onChange={() => toggle(value, concurrencies, setConcurrencies)} /><span>{value}×</span></label>)}</div>
+              <div className="performance-chips">{CONCURRENCIES.map((value) => <label key={value} className="performance-chip"><input type="checkbox" checked={concurrencies.includes(value)} onChange={() => toggle(value, concurrencies, setConcurrencies)} /><span>{value}×</span></label>)}</div>
               <p id="performance-concurrency-hint" className="performance-hint">{copy.concurrencyHint}</p>
             </fieldset>
             <div className="performance-fixed-workload">
@@ -119,8 +141,6 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
             </div>
           </fieldset></div>
         </form>
-      </div>
-      <div className="performance-results-column">
         {((!setupGaps.length && !busy && admission && admission.status !== 'supported') || (serverRunning && !busy) || (blockingSessions.length > 0 && !busy) || sessionsError || otherBenchmark) && (
           <div className="performance-preflight-notices">
             {!setupGaps.length && !busy && admission && admission.status !== 'supported' && <FeedbackBanner tone="warning" className="performance-notice"
@@ -142,19 +162,25 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
             {otherBenchmark && <FeedbackBanner tone="warning" className="performance-notice">{copy.activeElsewhere}</FeedbackBanner>}
           </div>
         )}
+        <div className="performance-run-bar">
+          <div className="performance-run-status">
+            {busy
+              ? <section className="performance-progress" aria-label={copy.running}><div role="status" aria-live="polite"><strong>{progressMessage}</strong><span>{progress?.completed ?? 0} / {progress?.total ?? total}</span></div><ProgressBar label={copy.totalTests} value={(progress?.completed ?? 0) / Math.max(1, progress?.total ?? total) * 100} /></section>
+              : <p className="performance-run-summary"><span>{copy.totalTests}: <strong>{total}</strong></span>{!!displayedTarget && !setupGaps.length && !admission && <span role="status" className="performance-run-pending">{copy.admissionPending}</span>}</p>}
+            <p id="performance-validation" className={valid ? "sr-only" : "performance-validation"}>{copy.servingValidation}</p>
+          </div>
+          {busy ? <LocalTaskCancelButton taskId={TASK_ID} pending={phase === "cancelling"} className="app-button app-button--danger" disabled={phase === "cancelling"} onClick={() => void cancel()}><StableLabel value={phase === "cancelling" ? copy.cancelling : copy.cancel} labels={[copy.cancelling, copy.cancel]} /></LocalTaskCancelButton> : <button type="submit" form={setupFormId} className="app-button app-button--primary" disabled={!canRun} title={!displayedTarget ? copy.noModel : setupGaps.length > 0 ? setupGaps.map(gap => runSetupGapMessage(gap, locale)).join(' ') : undefined}>{copy.run}</button>}
+        </div>
+      </section>
+      {!frame.wide && <div className="performance-history" hidden={section !== 'history'}>
+        {recordList && <nav aria-label={copy.history}>{recordList}</nav>}
+        {moreRecords}
+      </div>}
+      <div className="performance-results-column" hidden={section === 'shared' || (section === 'run' && !hasOutcome && !error && !historyError && !historyWarnings && !historyNotice)}>
         <section className="performance-results-area" aria-labelledby="performance-results-title">
           <div className="performance-results-toolbar">
             <h2 id="performance-results-title" className="performance-section-title">{copy.resultsTitle}</h2>
-            {(history.length > 0 || rows.length > 0 || record || historyOffset !== null) && <div className="performance-history-controls">
-              {previousRecords.length > 0 ? <label className="performance-history-select"><span>{copy.history}</span><CustomSelect ariaLabel={copy.history} value={selectedHistory} disabled={busy || exporting || deleting}
-                onChange={value => { setSelectedHistory(value); resetCopied(); setError(null); setExportNotice(null); setHistoryNotice(null); }}
-                options={[{ value: '', label: copy.current }, ...previousRecords.map((item) => ({
-                  value: item.id,
-                  label: benchmarkHistoryModelLabel(item) || copy.unavailable,
-                  description: `${new Date(item.createdAt).toLocaleString()}\n${({ complete: copy.complete, partial: copy.partial, cancelled: copy.cancelled, failed: copy.failed })[item.result.status]}`,
-                  icon: <ModelIcon model={item.model} />,
-                }))]} /></label> : <span className="performance-history-current">{copy.current}</span>}
-              {historyOffset !== null && <button type="button" className="app-button app-button--ghost app-button--sm" disabled={busy || historyLoading || deleting} data-icon="refresh" onClick={() => void loadHistory(true)}>{copy.loadMore}</button>}
+            {(selectedRecord || (section === 'history' && (exportAllDiffers || historyOffset !== null))) && <div className="performance-history-controls">
               {selectedRecord && <button type="button" className="app-button app-button--secondary app-button--sm" disabled={deleting || copying} aria-busy={copying} data-icon="copy" onClick={() => void copyResults()}><StableLabel value={copied ? copy.copied : copy.copy} labels={[copy.copy, copy.copied]} /></button>}
               {(selectedRecord || exportAllDiffers || historyOffset !== null) && <details className="performance-result-actions">
                 <summary className="app-button app-button--secondary app-button--sm">{copy.resultActions}</summary>
@@ -166,7 +192,7 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
                     {(exportAllDiffers || historyOffset !== null) && <button type="button" className="app-button app-button--secondary app-button--sm" disabled={busy || exporting || deleting} data-icon="download" onClick={() => void exportResults(true)}>{copy.exportAllCsv}</button>}
                   </div>
                   {selectedRecord && <div className="performance-action-row">
-                    <button type="button" className="app-button app-button--secondary app-button--sm" disabled={profileImport.importing || deleting || localImportUnavailable} aria-describedby={localImportUnavailable ? 'benchmark-import-unavailable' : undefined} onClick={() => void profileImport.importLocal(selectedRecord)}><StableLabel value={profileImport.importing ? explorerCopy.importing : explorerCopy.import} labels={[explorerCopy.importing, explorerCopy.import]} /></button>
+                    <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="upload" disabled={profileImport.importing || deleting || localImportUnavailable} aria-describedby={localImportUnavailable ? 'benchmark-import-unavailable' : undefined} onClick={() => void profileImport.importLocal(selectedRecord)}><StableLabel value={profileImport.importing ? explorerCopy.importing : explorerCopy.import} labels={[explorerCopy.importing, explorerCopy.import]} /></button>
                     <button type="button" className="app-button app-button--danger app-button--sm" disabled={busy || otherBenchmark || exporting || historyLoading || deleting || sharingBusy} data-icon="delete" onClick={() => { setDeleteError(false); setHistoryNotice(null); setPendingDelete(selectedRecord); }}><StableLabel value={deleting ? copy.deleting : copy.deleteHistory} labels={[copy.deleting, copy.deleteHistory]} /></button>
                   </div>}
                   {localImportUnavailable && <p id="benchmark-import-unavailable" className="performance-hint">{explorerCopy.unavailableSettings}</p>}
@@ -178,7 +204,7 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
           {historyLoading && history.length === 0 && !record && <p role="status" className="performance-hint">{copy.historyLoading}</p>}
           {historyLoading && (history.length > 0 || !!record) && <span role="status" className="sr-only">{copy.historyLoading}</span>}
           {selectedRecord && <div className="performance-result-context">
-            <strong className="performance-result-model"><ModelIcon model={selectedRecord.model} />{benchmarkHistoryModelLabel(selectedRecord) || copy.unavailable}</strong>
+            <strong className="performance-result-model">{benchmarkHistoryModelLabel(selectedRecord) || copy.unavailable}</strong>
             <div className="performance-result-facts">
               <Badge tone={STATUS_TONES[selectedRecord.result.status]}>{statusLabel}</Badge>
               <span>{`${copy.method}: ${selectedRecord.request.method.id}@${selectedRecord.request.method.version}`}</span>
@@ -191,7 +217,7 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
           {failedOrPartial && (canEditLaunchSettings || canSelectPassed) && <FeedbackBanner tone="warning" className="performance-notice">
             <p>{visibleResult?.status === 'partial' ? copy.recoveryPartial : copy.recoveryFailed}</p>
             <div className="performance-actions">
-              {canEditLaunchSettings && <button type="button" className="app-button app-button--secondary app-button--sm" onClick={() => editModel('tuning')}>{copy.recoveryLaunchSettings}</button>}
+              {canEditLaunchSettings && <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="settings" onClick={() => editModel('tuning')}>{copy.recoveryLaunchSettings}</button>}
               {canSelectPassed && passedGrid && <button type="button" className="app-button app-button--secondary app-button--sm" onClick={() => { setPromptBytes(passedGrid.promptBytes); setConcurrencies(passedGrid.concurrencies); }}>{copy.recoverySelectPassed.replace('{count}', String(passedGrid.cellCount))}</button>}
             </div>
           </FeedbackBanner>}
@@ -201,10 +227,11 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
           {exportNotice && <FeedbackBanner tone="success" className="performance-notice">{exportNotice}</FeedbackBanner>}
           {historyNotice && <FeedbackBanner tone="success" className="performance-notice">{historyNotice}</FeedbackBanner>}
           {servingQueued && <FeedbackBanner tone="warning" className="performance-notice">{copy.overlapWarning}</FeedbackBanner>}
+          <ServingHeadline points={servingPoints} copy={copy} />
           <ServingResultTable points={servingPoints} copy={copy} />
           {/* Reserve the result space whenever no table shows (idle, running before the first point, or failed), so later sections never jump. */}
-          {!servingPoints.length && <div className="app-card performance-results-empty"><EmptyState title={copy.emptyTitle} description={copy.empty} /></div>}
-          <div className="app-card app-card--flush performance-disclosures">
+          {!servingPoints.length && !busy && <div className="performance-results-empty"><EmptyState title={copy.emptyTitle} description={copy.empty} /></div>}
+          <div className="performance-disclosures">
             {selectedRecord && <details className="performance-details"><summary>{copy.details}</summary><div className="performance-details-body"><dl className="performance-run-config">
               <div><dt>{copy.corpus}</dt><dd>{copy[selectedRecord.request.context_profile]}</dd></div>
               <div><dt>{copy.inputBytes}</dt><dd>{selectedRecord.request.prompt_bytes.map(formatInputSize).join(" / ")}</dd></div>
@@ -286,7 +313,16 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
                   ? <p className="app-section-hint">{copy.engineCommandAttached}</p>
                   : <p className="app-section-hint">{copy.engineCommandNotRecorded}</p>
               ))}</div></details>}
-            <details className="performance-details"><summary>{copy.metrics}</summary><div className="performance-details-body"><dl className="performance-metric-guide">
+          </div>
+        </section>
+        <div className="performance-sharing">
+          {selectedRecord && (selectedRecord.result.status === 'complete'
+            ? <PublicBenchmarkReview key={selectedRecord.id} record={selectedRecord} busy={busy || otherBenchmark || deleting || !!pendingDelete} copy={copy} onWorkingChange={setSharingBusy} onPublished={() => setSharingRevision(value => value + 1)} />
+            : <section className="performance-share-note" aria-labelledby="performance-share-note-title"><h3 id="performance-share-note-title">{copy.publicReview}</h3><p>{copy.servingShareIncomplete}</p></section>)}
+        </div>
+      </div>
+      <div className="performance-disclosures" hidden={section === 'shared'}>
+        <details className="performance-details"><summary>{copy.metrics}</summary><div className="performance-details-body"><dl className="performance-metric-guide">
               <div><dt>{copy.firstOutput}</dt><dd>{copy.firstOutputHint}</dd></div>
               <div><dt>{copy.prefillRate}</dt><dd>{copy.prefillRateHint}</dd></div>
               <div><dt>{copy.prefillTotalRate}</dt><dd>{copy.prefillTotalRateHint}</dd></div>
@@ -298,19 +334,12 @@ export function PerformanceBenchView({ controller }: { controller: ReturnType<ty
               <div><dt>{copy.e2e}</dt><dd>{copy.e2eHint}</dd></div>
               <div><dt>{copy.memory}</dt><dd>{copy.servingMemoryHint}</dd></div>
             </dl><p>{copy.medianHint}</p></div></details>
-          </div>
-        </section>
-        <div className="performance-sharing">
-          {selectedRecord && (selectedRecord.result.status === 'complete'
-            ? <PublicBenchmarkReview key={selectedRecord.id} record={selectedRecord} busy={busy || otherBenchmark || deleting || !!pendingDelete} copy={copy} onWorkingChange={setSharingBusy} onPublished={() => setSharingRevision(value => value + 1)} />
-            : <section className="app-card performance-share-note" aria-labelledby="performance-share-note-title"><h3 id="performance-share-note-title">{copy.publicReview}</h3><p>{copy.servingShareIncomplete}</p></section>)}
-          <BenchmarkOwnedList busy={busy || otherBenchmark} copy={copy} revision={sharingRevision} />
-        </div>
       </div>
+      <div hidden={section !== 'shared'}><BenchmarkOwnedList busy={busy || otherBenchmark} copy={copy} revision={sharingRevision} /></div>
     </div>
     <ConfirmDialog open={!!pendingDelete} title={copy.deleteTitle} confirmLabel={copy.deleteHistory} busy={deleting}
       confirmDisabled={busy || otherBenchmark || exporting || sharingBusy || historyLoading}
       description={<>{pendingDelete && <p className="performance-delete-target"><strong>{benchmarkHistoryModelLabel(pendingDelete) || copy.unavailable}</strong><span>{new Date(pendingDelete.createdAt).toLocaleString()}</span></p>}<p>{copy.deleteHint}</p>{deleteError && <FeedbackBanner tone="error">{copy.deleteError}</FeedbackBanner>}</>}
       onConfirm={() => void deleteSelectedHistory()} onCancel={() => { if (!deleting) setPendingDelete(null); }} />
-  </div>;
+  </PageFrame>;
 }

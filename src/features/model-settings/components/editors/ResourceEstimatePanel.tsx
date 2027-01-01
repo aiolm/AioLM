@@ -44,18 +44,17 @@ export default function ResourceEstimatePanel({ cfg, options, verified, runtimeD
     <div className="resource-estimate-summary">
       <span id={`${id}-title`} className="resource-estimate-title">{copy.title}</span>
       <dl aria-busy={loading}>
-        <div><dt>{copy.vram}</dt><dd data-testid="resource-vram">{vram}</dd></div>
+        <div><dt>{copy.vram}</dt><dd><span data-testid="resource-vram">{vram}</span>{!!estimate?.vram_capacity_bytes && <small> / {formatBytes(estimate.vram_capacity_bytes)}</small>}</dd></div>
         <div><dt className="resource-estimate-help">{copy.hostMemory}<Tooltip id={`${id}-host`} label={copy.hostMemoryHelp} content={copy.hostMemoryHint} /></dt><dd data-testid="resource-host">{hostRam}</dd></div>
-        <div><dt>{copy.ramOffload}</dt><dd data-testid="resource-ram">{ramOffload}</dd></div>
+        <div data-none={estimate?.ram_offload_bytes === 0 ? "" : undefined}><dt>{copy.ramOffload}</dt><dd data-testid="resource-ram">{ramOffload}</dd></div>
         {/* resource-disk is kept as the SSD Offload selector; stored file sizes appear only in the details. */}
-        <div><dt>{copy.ssdOffload}</dt><dd data-testid="resource-disk">{ssd}</dd></div>
+        <div data-none={estimate?.ssd_offload_bytes === 0 ? "" : undefined}><dt>{copy.ssdOffload}</dt><dd data-testid="resource-disk">{ssd}</dd></div>
       </dl>
     </div>
-    {estimate && <p className="resource-estimate-scope">{copy.workingSetHint}</p>}
     <div className="resource-estimate-status">
       {/* A finished estimate shows its details toggle on this line; the status is still announced. */}
       <span role="status" aria-live="polite" aria-atomic="true" className={estimate ? 'sr-only' : undefined}>{status}</span>
-      {error && <button type="button" className="app-button app-button--ghost app-button--sm" onClick={retry}>{copy.retry}</button>}
+      {error && <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="refresh" onClick={retry}>{copy.retry}</button>}
       {warning && <p className="resource-estimate-warning text-warning" role="status">{warning}</p>}
       {estimate && <details className="resource-estimate-details" open={detailsOpen}>
         <summary onClick={event => { event.preventDefault(); setDetailsOpen(value => !value); }}>
@@ -72,6 +71,7 @@ export default function ResourceEstimatePanel({ cfg, options, verified, runtimeD
           <div><dt>{copy.ramOffload}</dt><dd>{bytes(estimate.ram_offload_bytes)}</dd></div>
           <div><dt>{copy.kv}</dt><dd>{bytes(estimate.kv_bytes)}</dd></div>
         </dl>
+        <p>{copy.workingSetHint}</p>
         <p>{copy.ramTotalHint}</p>
         <p>{copy.scope}</p>
         <p>{copy.capacityHint}</p>

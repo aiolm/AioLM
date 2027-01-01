@@ -157,8 +157,9 @@ describe("buildCommandPaletteItems", () => {
 
     const dashboardView = items.find((item) => item.id === "view:dashboard");
     expect(dashboardView).toMatchObject({
-      label: "Dashboard",
+      label: "Monitor",
       group: "views",
+      icon: "monitor",
     });
     expect(dashboardView?.keywords).toContain("telemetry");
     dashboardView?.onSelect();
@@ -200,7 +201,7 @@ describe("buildCommandPaletteItems", () => {
       label: "Rust async runtime review",
       group: "chats",
       subtitle: "1 messages",
-      searchOnly: true,
+      searchOnly: false,
     });
     chat?.onSelect();
     expect(opts.openChatThread).toHaveBeenCalledWith("thread-rust");

@@ -29,7 +29,7 @@ export default function RuntimePortableBundle({
           <h3 id="portable-runtime-heading" className="runtime-tool__title">{t("ui.portableRuntimeTitle")}</h3>
           <p className="app-section-hint">{t("ui.portableRuntimeHint")}</p>
         </div>
-        <button type="button" onClick={onImport} disabled={runtimeBusy || !!importHold} title={importHold ?? undefined} className="app-button app-button--secondary"><StableLabel value={bundleBusy ? t("ui.runtimeBundleWorking") : t("ui.importRuntimeBundle")} labels={[t("ui.runtimeBundleWorking"), t("ui.importRuntimeBundle")]} /></button>
+        <button type="button" onClick={onImport} disabled={runtimeBusy || !!importHold} title={importHold ?? undefined} className="app-button app-button--secondary" data-icon="upload"><StableLabel value={bundleBusy ? t("ui.runtimeBundleWorking") : t("ui.importRuntimeBundle")} labels={[t("ui.runtimeBundleWorking"), t("ui.importRuntimeBundle")]} /></button>
       </div>
       <div className="runtime-progress-slot">
         {bundleBusy && bundleProgress && (

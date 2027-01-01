@@ -1,4 +1,5 @@
 import type { Locale } from "@/shared/i18n/i18nCatalog";
+import Icon from "@/shared/components/display/Icon";
 import { translate } from "@/shared/i18n/i18nUnified";
 
 interface ReasoningBlockProps {
@@ -13,7 +14,8 @@ export default function ReasoningBlock({ reasoning, expandReasoning = false, loc
     // React applies `open` only when the setting changes, so a block the
     // reader folded or unfolded stays that way through streaming updates.
     <details open={expandReasoning} className="chat-reasoning">
-      <summary className="cursor-pointer select-none font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-focus)] ui-color-faint">
+      <summary>
+        <Icon name="right" size={16} />
         {translate(locale, "chat.thinking")}
       </summary>
       {/* The body collapses on click too, so a long trace can be put away
@@ -21,7 +23,7 @@ export default function ReasoningBlock({ reasoning, expandReasoning = false, loc
           still works: a click that ends a selection is not a toggle. */}
       <button
         type="button"
-        className="chat-reasoning-body mt-1.5 block select-text whitespace-pre-wrap break-words text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-focus)]"
+        className="chat-reasoning-body mt-1.5 block select-text whitespace-pre-wrap break-words text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)]"
         onClick={(event) => {
           if (!window.getSelection()?.isCollapsed) return;
           const details = event.currentTarget.closest("details");

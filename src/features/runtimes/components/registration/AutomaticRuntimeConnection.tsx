@@ -203,8 +203,8 @@ export default function AutomaticRuntimeConnection({ locked, onConnected, onBusy
 
     <div className="runtime-auto-stage">
       <div className="app-page-actions">
-        <button type="button" className={`app-button ${stage === 0 ? 'app-button--primary' : 'app-button--secondary'}`} disabled={disabled} onClick={() => void search()}>{result ? copy.selectAgain : copy.find}</button>
-        <button type="button" className="app-button app-button--secondary" disabled={disabled} onClick={() => void search(true)}>{copy.folder}</button>
+        <button type="button" className={`app-button ${stage === 0 ? 'app-button--primary' : 'app-button--secondary'}`} data-icon="search" disabled={disabled} onClick={() => void search()}>{result ? copy.selectAgain : copy.find}</button>
+        <button type="button" className="app-button app-button--secondary" data-icon="folder" disabled={disabled} onClick={() => void search(true)}>{copy.folder}</button>
         {phase !== null && <LocalTaskCancelButton taskId={taskId} onClick={cancel}>{copy.cancel}</LocalTaskCancelButton>}
       </div>
       <p className="app-section-hint">{copy.folderHint}</p>
@@ -234,7 +234,7 @@ export default function AutomaticRuntimeConnection({ locked, onConnected, onBusy
         </label>)}
       </div>
       <div className="app-page-actions">
-        <button type="button" className={`app-button ${stage === 1 && choices.length === 0 ? 'app-button--primary' : 'app-button--secondary'}`} disabled={!selectedCandidate || result !== null} onClick={() => { if (selectedCandidate) void inspect(selectedCandidate); }}>{copy.check}</button>
+        <button type="button" className={`app-button ${stage === 1 && choices.length === 0 ? 'app-button--primary' : 'app-button--secondary'}`} data-icon="probe" disabled={!selectedCandidate || result !== null} onClick={() => { if (selectedCandidate) void inspect(selectedCandidate); }}>{copy.check}</button>
       </div>
     </fieldset>}
 
@@ -254,7 +254,7 @@ export default function AutomaticRuntimeConnection({ locked, onConnected, onBusy
         })}
       </div>
       <div className="app-page-actions">
-        <button type="button" className={`app-button ${prepared ? 'app-button--secondary' : 'app-button--primary'}`} disabled={!chosenCommand || !selectedCandidate || result !== null} onClick={() => { if (selectedCandidate && chosenCommand) void inspect(selectedCandidate, chosenCommand.path); }}>{copy.checkCommand}</button>
+        <button type="button" className={`app-button ${prepared ? 'app-button--secondary' : 'app-button--primary'}`} data-icon="probe" disabled={!chosenCommand || !selectedCandidate || result !== null} onClick={() => { if (selectedCandidate && chosenCommand) void inspect(selectedCandidate, chosenCommand.path); }}>{copy.checkCommand}</button>
       </div>
     </fieldset>}
 

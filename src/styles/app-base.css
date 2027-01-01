@@ -6,18 +6,17 @@
   place-items: center;
   height: 100%;
   min-height: 160px;
-  background: var(--ui-bg);
-  color: var(--ui-muted);
-  font-size: var(--ui-text-support);
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
 }
 
 .panel-spinner {
   display: block;
   width: 48px;
-  height: 6px;
-  border-radius: var(--ui-radius-pill);
-  background: var(--ui-border-strong);
-  opacity: 0.75;
+  height: 5px;
+  border-radius: var(--radius-full);
+  background: var(--color-border-strong);
   animation: app-shimmer 1.2s ease-in-out infinite;
 }
 
@@ -28,44 +27,77 @@
 }
 
 .app-page-scroll {
-  padding: 16px var(--ui-canvas-padding) var(--ui-canvas-padding);
+  padding: var(--space-page-top) var(--space-page) var(--space-page-bottom);
 }
 
-/* The body title names the work under the toolbar's location label. */
+/* A page with a list: the list and its name stay while the body scrolls. */
+.app-page-columns { display: grid; gap: 16px; min-width: 0; }
+
+.app-page-side { display: flex; flex-direction: column; min-width: 0; }
+
+.app-page-body { display: flex; flex-direction: column; min-width: 0; }
+
+/* Like the page itself: what is in the body keeps its height and the body scrolls. */
+.app-page-body > :not(.discover-columns) { flex-shrink: 0; }
+
+.app-page-frame[data-wide] {
+  display: flex;
+  flex-direction: column;
+  padding-block-end: 0;
+  overflow: hidden;
+}
+
+/* The gap to the body is part of the body, so its focus rings are not cut off,
+   and its scrollbar runs along the edge of the page. */
+.app-page-frame[data-wide] > .app-page-columns {
+  flex: 1;
+  grid-template: minmax(0, 1fr) / var(--size-page-side) minmax(0, 1fr);
+  gap: 16px;
+  min-height: 0;
+}
+
+.app-page-frame[data-wide] > .app-page-columns > .app-page-side {
+  margin-inline: -6px;
+  padding: 0 6px var(--space-page-bottom);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+
+.app-page-frame[data-wide] > .app-page-columns > .app-page-body {
+  container: workspace / inline-size;
+  margin-inline-end: calc(-1 * var(--space-page));
+  padding-block-end: var(--space-page-bottom);
+  /* The scrollbar takes its room from the margin, so the body still ends where the actions above it do. */
+  padding-inline: 12px calc(var(--space-page) - var(--scrollbar-width, 0px));
+  scrollbar-gutter: stable;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+
+/* A page opens with its name; what follows is separated by space, not a rule. */
 .app-page-header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px 20px;
-  margin-bottom: 14px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--ui-border);
+  gap: 8px 20px;
+  min-height: 40px;
+  margin-bottom: 20px;
 }
 
-.app-page-header > div:first-child {
-  flex: 1 1 20rem;
-  min-width: 0;
-}
+.app-page-header > .app-page-actions { margin-inline-start: auto; }
+
+.app-page-note { color: var(--color-text-muted); font-size: var(--text-caption); }
 
 .app-page-title,
-.api-page-heading h1,
 .settings-header h1 {
-  color: var(--ui-ink);
-  font-size: 1.25rem;
-  font-weight: 700;
-  line-height: 1.25;
+  color: var(--color-text);
+  font-size: var(--text-title);
+  font-weight: 600;
+  line-height: var(--text-title--line-height);
   letter-spacing: -0.02em;
 }
 
 /* One line is enough to orient; the page body carries the detail. */
-.app-page-description {
-  max-width: 72ch;
-  margin-top: 2px;
-  color: var(--ui-muted);
-  font-size: var(--ui-text-support);
-  line-height: 1.45;
-}
 
 .app-page-actions {
   display: flex;
@@ -75,26 +107,24 @@
 }
 
 .app-section-title {
-  color: var(--ui-ink);
-  font-size: var(--ui-text-section);
+  color: var(--color-text);
+  font-size: var(--text-heading);
   font-weight: 600;
   line-height: 1.35;
   letter-spacing: -0.01em;
 }
 
 .app-section-hint {
-  color: var(--ui-muted);
-  font-size: var(--ui-text-support);
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
   line-height: 1.5;
   margin-top: 4px;
 }
 
 .app-eyebrow {
-  font-size: var(--ui-text-caption);
+  font-size: var(--text-caption);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--ui-faint);
+  color: var(--color-text-muted);
 }
 
 .app-mono {

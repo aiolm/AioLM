@@ -1,12 +1,12 @@
 import { useModelName } from '@/shared/components/model/ModelName';
-import { lazy, startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, startTransition, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { applyTheme, persistThemeMode, subscribeToSystemTheme } from "@/shared/config/theme";
 import "@/styles/app.css";
 
 
 import * as api from "@/shared/api/index";
 import { ipcErrorCode } from "@/shared/api/ipcError";
-import { lifecycleErrorHint, modelStatusKey } from "@/shared/runtime/serverLifecycle";
+import { lifecycleErrorHint } from "@/shared/runtime/serverLifecycle";
 import { useAppStore } from "@/shared/state/store";
 import EmptyState from "@/shared/components/display/EmptyState";
 import FeedbackBanner from "@/shared/components/feedback/FeedbackBanner";
@@ -19,11 +19,23 @@ import { getTaskSnapshot, type AppTask } from "@/shared/state/taskRegistry";
 import { useModelDownloadTask } from "@/shared/state/modelDownloadTask";
 import { useRuntimeProgressTask } from "@/shared/state/runtimeProgressTask";
 import { PanelBoundary } from "@/shared/components/feedback/ErrorBoundary";
-import { navigationGroups, navigationText, type ViewId } from "./lib/navigation";
+import { navigationGroups, navigationText, primaryEntryOf, viewIcons, type ViewId } from "./lib/navigation";
 import AppHeader from "./components/header/AppHeader";
-import AppSidebar from "./components/AppSidebar";
-import { headerTrayState, isErrorSessionState, isLiveSessionState, sessionStopBlocked, useHeaderSessions, type HeaderSession } from "./hooks/useHeaderSessions";
-import { formatHeaderSessionText, headerSessionsCopy } from "./copy/headerSessionsCopy";
+import AppMenu from "./components/header/AppMenu";
+import SideDialog from "./components/SideDialog";
+import StatusPanel from "./components/status/StatusPanel";
+import StatusRail from "./components/status/StatusRail";
+import { headerTrayState, isErrorSessionState, isLiveSessionState, useHeaderSessions, type HeaderSession } from "./hooks/useHeaderSessions";
+import { useFailedLaunches } from "./hooks/useFailedLaunches";
+import { useMediaQuery } from "./hooks/useMediaQuery";
+import { headerSessionsCopy } from "./copy/headerSessionsCopy";
+import TelemetryProvider from "@/features/dashboard/TelemetryProvider";
+import { SectionNavigationContext, type SectionNavigation } from "@/shared/components/navigation/PageFrame";
+import McpServerNav from "@/features/mcp/components/McpServerNav";
+import { dashboardCopy } from "@/features/dashboard/copy/dashboardCopy";
+import ApiServerState from "./components/header/ApiServerState";
+import ModelLoadForm from "./components/monitor/ModelLoadForm";
+import { modelLoadCopy } from "./copy/modelLoadCopy";
 import { sessionDefinitionFromStatus } from "@/shared/runtime/sessionUtils";
 import InitialSurface, { SurfaceLoading } from "@/shared/components/feedback/InitialSurface";
 import type { SetupChoices } from "@/features/onboarding/Onboarding";
@@ -31,11 +43,9 @@ import type { SettingsNavigationRequest } from "@/features/settings/Settings";
 import PanelFeedback, { ActivePanelContext, PanelFeedbackProvider, PanelFeedbackOutlet } from "@/shared/components/feedback/PanelFeedback";
 
 import { detectLocale, useI18n } from "@/shared/i18n/i18n";
-import { providerOf } from '@/shared/api/providers';
-import { useProviderLabel } from '@/shared/components/model/ProviderName';
 import { loadPreferences, resetPreferences, savePreferences, type AppPreferences } from "@/shared/config/preferences";
 import { applyTypography } from "@/shared/config/typography";
-import { normalizeDisplayText } from "@/shared/lib/displayPaths";
+import { modelPathIdentity, normalizeDisplayText } from "@/shared/lib/displayPaths";
 import { DraftGuardProvider } from '@/shared/components/feedback/draftGuard';
 import { previewExecution } from '@/shared/state/modelExecutionState';
 import { useExecutionStore } from '@/features/models/hooks/useExecutionStore';
@@ -44,12 +54,11 @@ import { executionText } from '@/shared/i18n/copy/executionCopy';
 import type { ExecutionSection } from '@/features/models/ModelWorkspace';
 import { ModelSettingsProvider } from '@/features/model-settings/ModelSettingsProvider';
 import { MANAGE_MODEL_RUNTIMES, modelChoiceRequest, projectorChoiceRequest, useModelSettings } from '@/shared/state/modelSettingsContext';
-import { lastModelLaunchRequest } from '@/shared/state/lastModelLaunch';
+import { lastModelLaunchRequest, readLastModelLaunch } from '@/shared/state/lastModelLaunch';
 import AppUpdateNotice from '@/features/updates/components/AppUpdateNotice';
 import RuntimeFailureDetails from '@/shared/components/feedback/RuntimeFailureDetails';
 
 const DashboardPanel = lazy(() => import("@/features/dashboard/Dashboard"));
-const LogsPanel = lazy(() => import("@/features/dashboard/LogsPanel"));
 const ChatPanel = lazy(() => import("@/features/chat/Chat"));
 const DiscoverPanel = lazy(() => import("@/features/discover/Discover"));
 const DeveloperPanel = lazy(() => import("@/features/developer/Developer"));
@@ -62,6 +71,9 @@ const SettingsPanel = lazy(() => import("@/features/settings/Settings"));
 // The palette, its search index and data readers load on first open.
 const AppCommandPalette = lazy(() => import("./components/palette/AppCommandPalette"));
 const navigationEntries = navigationGroups.flatMap(group => group.items);
+/** Below this width the menu row and the status panel move into side sheets. */
+const WIDE_WINDOW = "(min-width: 1180px)";
+const STATUS_HIDDEN_KEY = "aiolm.statusPanelHidden";
 
 function PanelLoading({ title }: { title: string }) {
   const { t } = useI18n();
@@ -145,7 +157,7 @@ function InitializedApp({ preferences, setPreferences, baseStore }: InitializedA
 
 function ReadyApp({ preferences, setPreferences, baseStore }: InitializedAppProps) {
   const { store, selectModel } = useExecutionStore(baseStore);
-  return <TaskCancellationProvider><ModelSettingsProvider store={store}><AppShell preferences={preferences} setPreferences={setPreferences} store={store} selectModel={selectModel} /></ModelSettingsProvider></TaskCancellationProvider>;
+  return <TaskCancellationProvider><ModelSettingsProvider store={store}><TelemetryProvider store={store} active={store.bootState !== "native-unavailable"}><AppShell preferences={preferences} setPreferences={setPreferences} store={store} selectModel={selectModel} /></TelemetryProvider></ModelSettingsProvider></TaskCancellationProvider>;
 }
 
 function AppShell({ preferences, setPreferences, store, selectModel }: { preferences: AppPreferences; setPreferences: React.Dispatch<React.SetStateAction<AppPreferences>>; store: ReturnType<typeof useAppStore>; selectModel: (path: string) => Promise<void> }) {
@@ -156,17 +168,33 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   const [view, setView] = useState<ViewId>("dashboard");
   const [runtimeEngineRequest, setRuntimeEngineRequest] = useState<{ provider?: api.ProviderId; revision: number }>();
   const [chatThreadRequest, setChatThreadRequest] = useState<{ id: string; revision: number } | null>(null);
-  const [mcpServerRequest, setMcpServerRequest] = useState<{ id: string; revision: number } | null>(null);
+  const [mcpServerRequest, setMcpServerRequest] = useState<{ id: string | null; revision: number } | null>(null);
+  const [modelCount, setModelCount] = useState<number | null>(null);
   const [settingsNavigationRequest, setSettingsNavigationRequest] = useState<SettingsNavigationRequest | null>(null);
   const [visited, setVisited] = useState<Set<ViewId>>(() => new Set(["dashboard"]));
   const [menuOpen, setMenuOpen] = useState(false);
-  // Desktop-only rail state (defaults collapsed and floats on hover/focus); mobile drawer always shows full labels.
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
-    try { return window.localStorage.getItem("aiolm.sidebarCollapsed") !== "false"; } catch { return true; }
+  const [statusOpen, setStatusOpen] = useState(false);
+  const [logsExpanded, setLogsExpanded] = useState(false);
+  const [sessionsShown, setSessionsShown] = useState(false);
+  const compact = !useMediaQuery(WIDE_WINDOW, true);
+  const systemDark = useMediaQuery("(prefers-color-scheme: dark)", false);
+  const [statusHidden, setStatusHidden] = useState(() => {
+    try { return window.localStorage.getItem(STATUS_HIDDEN_KEY) === "true"; } catch { return false; }
   });
   useEffect(() => {
-    try { window.localStorage.setItem("aiolm.sidebarCollapsed", String(sidebarCollapsed)); } catch { /* ignore storage limits */ }
-  }, [sidebarCollapsed]);
+    try { window.localStorage.setItem(STATUS_HIDDEN_KEY, String(statusHidden)); } catch { /* ignore storage limits */ }
+  }, [statusHidden]);
+  const toggleStatusRef = useRef<() => void>(() => undefined);
+  toggleStatusRef.current = () => compact ? setStatusOpen(current => !current) : setStatusHidden(current => !current);
+  // Folding swaps the button that was pressed for its counterpart, which takes the focus.
+  const statusAside = useRef<HTMLElement>(null);
+  const focusStatusToggle = useRef(false);
+  const foldStatus = (hidden: boolean) => { focusStatusToggle.current = true; setStatusHidden(hidden); };
+  useEffect(() => {
+    if (!focusStatusToggle.current) return;
+    focusStatusToggle.current = false;
+    statusAside.current?.querySelector<HTMLElement>("[data-status-toggle]")?.focus();
+  }, [statusHidden]);
   const [settingsUpdateRequest, setSettingsUpdateRequest] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const paletteOpenRef = useRef(paletteOpen);
@@ -177,8 +205,8 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   if (paletteOpen && !paletteLoaded) setPaletteLoaded(true);
   const [pendingNavigation, setPendingNavigation] = useState<{ next: ViewId; task: string; afterConfirm?: () => void } | null>(null);
   const confirmedRuntimeEvents = useRef(new WeakSet<Event>());
-  const menuRef = useRef<HTMLDialogElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
+  const statusButton = useRef<HTMLButtonElement>(null);
   // Held here, not in Discover, so a download keeps reporting after the user
   // navigates away from the page that started it.
   useModelDownloadTask();
@@ -188,21 +216,24 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   usePendingDeletionCleanup(store);
   const copy = navigationText[locale];
   useEffect(() => {
-    const dialog = menuRef.current;
-    if (menuOpen && dialog && !dialog.open) dialog.showModal();
-    if (!menuOpen && dialog?.open) { dialog.close(); menuButton.current?.focus(); }
-    if (!dialog) return;
-    const dismissBackdrop = (event: MouseEvent) => { if (event.target === dialog) setMenuOpen(false); };
-    dialog.addEventListener("click", dismissBackdrop);
-    return () => dialog.removeEventListener("click", dismissBackdrop);
-  }, [menuOpen]);
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") return;
-    const media = window.matchMedia("(min-width: 960px)");
-    const close = () => { if (media.matches) setMenuOpen(false); };
-    media.addEventListener?.("change", close);
-    return () => media.removeEventListener?.("change", close);
+    if (!compact) { setMenuOpen(false); setStatusOpen(false); }
+  }, [compact]);
+  // The window header and the title bar controls share one row in the workspace.
+  useLayoutEffect(() => {
+    document.documentElement.dataset.appShell = "";
+    return () => { delete document.documentElement.dataset.appShell; };
   }, []);
+  // A failed load explains itself in the status panel, so a narrow window opens it.
+  const failedLaunchKey = useFailedLaunches();
+  const seenLaunchFailures = useRef(new Set<string>());
+  useEffect(() => {
+    const current = failedLaunchKey ? failedLaunchKey.split(" ") : [];
+    const unseen = current.some(key => !seenLaunchFailures.current.has(key));
+    seenLaunchFailures.current = new Set(current);
+    if (!unseen) return;
+    if (compact) { if (!document.querySelector("dialog[open]")) setStatusOpen(true); }
+    else setStatusHidden(false);
+  }, [failedLaunchKey, compact]);
   const serverBusy = store.busy || store.status.state === "starting" || store.status.state === "stopping";
   const [dismissedRuntimeError, setDismissedRuntimeError] = useState<string | null>(null);
   useEffect(() => { setDismissedRuntimeError(null); }, [store.status.error]);
@@ -276,16 +307,25 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
     if (next === 'tuning' || next === 'profiles' || next === 'lora') {
       modelSettings.open({ target: { kind: 'default' }, section: next }); setMenuOpen(false); return true;
     }
+    // Logs open as the enlarged log of the monitor page.
+    const showLogs = next === 'logs';
+    if (showLogs) next = 'dashboard';
+    // Saved sessions are a section of the model page.
+    const showSessions = next === 'sessions';
+    if (showSessions) next = 'models';
     const executionTarget = next === 'models' ? 'setup' : null;
-    if (executionTarget) next = 'models';
     const blocking = findTaskBlockingTabLeave(getTaskSnapshot());
     if (!confirmed && blocking && next !== view) {
-      setPendingNavigation({ next, task: blocking.label, afterConfirm });
+      setPendingNavigation({ next: showLogs ? 'logs' : showSessions ? 'sessions' : next, task: blocking.label, afterConfirm });
       return false;
     }
     window.dispatchEvent(new Event("aiolm:navigate"));
+    sectionFocus.current = null;
     setMenuOpen(false);
+    setStatusOpen(false);
     startTransition(() => {
+      if (next === 'dashboard') setLogsExpanded(showLogs);
+      if (next === 'models') setSessionsShown(showSessions);
       if (executionTarget) setExecutionSection(current => ({ id: executionTarget, revision: current.revision + 1 }));
       setVisited(current => current.has(next) ? current : new Set([...current, next]));
       setView(next);
@@ -294,6 +334,8 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   };
   const navigateRef = useRef(navigate); navigateRef.current = navigate;
   const viewRef = useRef(view); viewRef.current = view;
+  /** The section just chosen, whose own button takes over focus once its page is up. */
+  const sectionFocus = useRef<string | null>(null);
   useEffect(() => {
     const manage = (event: Event) => {
       if (!confirmedRuntimeEvents.current.has(event) && !navigateRef.current('runtimes', () => {
@@ -331,7 +373,7 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
         const target = event.target instanceof HTMLElement ? event.target : null;
         if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
         event.preventDefault();
-        setSidebarCollapsed((current) => !current);
+        toggleStatusRef.current();
         return;
       }
       if (key === "n" && viewRef.current === "chat") {
@@ -346,6 +388,7 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   // Loading another model beside a loaded one starts from the runtime, and
   // while the default slot is loaded it becomes a new session.
   const openModels = () => {
+    setStatusOpen(false);
     const cfg = store.getConfig();
     const nothingLoaded = !isLiveSessionState(store.status.state) && headerSessions.liveSessions.length === 0;
     modelSettings.open(
@@ -379,9 +422,12 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   const openInstalledModel = (path: string, projector: boolean) => {
     configureDownloadedModel({ path, projector });
   };
-  const openMcpServer = (id: string) => {
+  /** Opens a saved server, or the form of a new one without an id. */
+  const openMcpServer = (id: string | null) => {
     const apply = () => setMcpServerRequest((previous) => ({ id, revision: (previous?.revision ?? 0) + 1 }));
-    if (navigate("mcp", apply)) apply();
+    if (!navigate("mcp", apply)) return false;
+    apply();
+    return true;
   };
   const configureDownloadedModel = ({ path, projector }: { path: string; projector?: boolean }) => {
     const cfg = store.getConfig();
@@ -405,6 +451,20 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
       // The store publishes an actionable error banner; keep the shell mounted.
     }
   };
+  // The row of a failed load names its model, so a retry never runs another one.
+  const retryDefaultSession = async (model: string) => {
+    const same = (path: string | null | undefined) => Boolean(path) && modelPathIdentity(path!) === modelPathIdentity(model);
+    if (store.retryLastStart && same(store.failedStartModel?.())) {
+      await store.retryLastStart().catch(() => undefined);
+    } else if (same(readLastModelLaunch()?.settings.active_model)) {
+      await startDefaultSession();
+    } else if (same(store.getConfig()?.active_model)) {
+      await store.start().catch(() => undefined);
+    } else {
+      setStatusOpen(false);
+      modelSettings.open({ target: { kind: "default" }, section: "model" });
+    }
+  };
   const stopDefaultSession = async () => {
     try {
       if (serverState === "running" || serverState === "starting") await store.stop();
@@ -414,12 +474,7 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   };
 
   const labelFor = (id: ViewId) => id === 'runtimes' ? executionCopy.manageRuntime : t(navigationEntries.find(item => item.id === id)!.label);
-  const serverStatusLabels = useMemo(
-    () => (["stopped", "starting", "running", "stopping", "failed", "crashed"] as const).map(state => t(modelStatusKey(state))),
-    [t],
-  );
-  const title = labelFor(view);
-  // The header follows one focused session; the palette keeps controlling the default slot.
+  // Chat and the tray follow one focused session; the palette keeps controlling the default slot.
   const headerSessions = useHeaderSessions({ store, active: api.isNativeRuntimeAvailable(), startDefault: startDefaultSession, stopDefault: stopDefaultSession });
   const focusedSession = headerSessions.focused;
   const focusedLive = isLiveSessionState(focusedSession.state);
@@ -431,49 +486,22 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
     if (!api.isNativeRuntimeAvailable() || typeof api.syncTrayState !== 'function') return;
     void api.syncTrayState(locale, trayState.state, trayState.name).catch(() => undefined);
   }, [locale, trayState.state, trayState.name]);
-  const runtimeConfig = focusedSession.runtimeConfig;
-  const backendLabel = useProviderLabel(providerOf(runtimeConfig ?? {}));
   const isStopAction = serverState === "running" || serverState === "starting";
   const isStoppingOrBusy = serverState === "stopping" || (serverBusy && !isStopAction);
   const serverActionLabel = isStopAction ? t("action.stop") : isStoppingOrBusy ? t("status.working") : t("action.start");
-  // A named session in focus, live or failed, is controlled on its own so the
-  // action never targets a different model than the header names; otherwise the
-  // action is the default slot's.
-  const focusedFailed = !focusedSession.isDefault && isErrorSessionState(focusedSession.state);
-  const headerTargetsSession = !focusedSession.isDefault && (focusedLive || focusedFailed);
-  const focusedBusy = headerSessions.busyIds.has(focusedSession.id);
-  const focusedCanStop = focusedSession.state === "running" || focusedSession.state === "starting";
-  // A saved failed session is retried; one that was never saved can only be cleared.
-  const focusedRetry = focusedFailed && Boolean(focusedSession.definition?.models.primary_model.trim());
-  const headerStops = headerTargetsSession ? (focusedFailed ? !focusedRetry : focusedCanStop) : isStopAction;
-  const headerStopBlocked = headerStops && (headerTargetsSession || focusedSession.isDefault) && sessionStopBlocked(focusedSession);
-  const headerActionLabel = headerTargetsSession
-    ? focusedBusy || focusedSession.state === "stopping" ? t("status.working") : focusedRetry ? t("action.start") : t("action.stop")
-    : serverActionLabel;
-  const canControlHeader = !headerStopBlocked && (headerTargetsSession
-    ? !focusedBusy && (focusedFailed || focusedCanStop)
-    : Boolean(store.cfg) && !isStoppingOrBusy);
-  const headerCopy = headerSessionsCopy[locale];
   // A live named session that was never saved is described from its summary, as the model library does.
-  // The header Model settings button opens the shown session at its options;
-  // the editor still falls back to runtime selection when no runtime is set.
-  const openHeaderSessionSettings = (session: HeaderSession, section: "model" | "tuning") => {
-    if (session.isDefault) { modelSettings.open({ target: { kind: "default" }, section }); return; }
+  const openLiveSessionSettings = (session: HeaderSession) => {
+    setStatusOpen(false);
+    if (session.isDefault) { modelSettings.open({ target: { kind: "default" }, section: "model" }); return; }
     const cfg = store.getConfig();
     const definition = session.definition ?? (cfg && session.summary ? sessionDefinitionFromStatus(session.summary, cfg) : undefined);
-    modelSettings.open({ target: { kind: "session", sessionId: session.id }, section, ...(definition ? { definition } : {}) });
+    modelSettings.open({ target: { kind: "session", sessionId: session.id }, section: "model", ...(definition ? { definition } : {}) });
   };
-  const headerActionAriaLabel = !liveModelName ? undefined
-    : headerStops ? formatHeaderSessionText(headerCopy.stopNamed, { name: liveModelName })
-      : focusedRetry ? formatHeaderSessionText(headerCopy.loadNamed, { name: liveModelName }) : undefined;
-  const headerActionTitle = headerStopBlocked
-    ? formatHeaderSessionText(headerCopy.stopBlocked, { name: liveModelName || headerCopy.defaultTag, count: focusedSession.activeRequests })
-    : headerActionAriaLabel;
   const paletteCopy = commandPaletteCopy[locale];
   const isMacPlatform = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
   const paletteShortcut = isMacPlatform ? "⌘K" : "Ctrl K";
   const paletteOptions: AppCommandPaletteOptions = {
-    view,
+    view: view === "dashboard" && logsExpanded ? "logs" : view === "models" && sessionsShown ? "sessions" : view,
     locale,
     t,
     groupLabels: copy,
@@ -501,46 +529,62 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
     stopDefaultSession,
   };
 
+  const theme = preferences.theme === "system" ? (systemDark ? "dark" : "light") : preferences.theme;
+  const toggleTheme = () => updatePreferences({ theme: theme === "dark" ? "light" : "dark" });
+  const statusLabel = headerSessionsCopy[locale].panelLabel;
+  const statusNeedsAttention = failedLaunchKey !== "" || headerSessions.attentionSessions.some(session => isErrorSessionState(session.state));
+  const statusPanel = <StatusPanel
+    controller={headerSessions}
+    lastModel={readLastModelLaunch()?.settings.active_model || store.cfg?.active_model || ""}
+    canStart={Boolean(store.cfg) && !serverBusy}
+    onStartLast={() => { void startDefaultSession(); }}
+    onOpenModels={openModels}
+    onOpenSettings={openLiveSessionSettings}
+    onOpenSavedSessions={() => { navigate("sessions"); }}
+    onRetryDefault={model => { void retryDefaultSession(model); }}
+    sheet={compact}
+    onClose={() => { if (compact) setStatusOpen(false); else foldStatus(true); }}
+  />;
+  const sectionsOf = (id: ViewId): SectionNavigation | null => {
+    const entry = primaryEntryOf(id);
+    if (entry.id !== "models" && entry.id !== "connections") return null;
+    const details: Partial<Record<ViewId, React.ReactNode>> = {
+      models: modelCount ?? undefined,
+      sessions: store.cfg?.sessions?.length || undefined,
+      api: <ApiServerState />,
+    };
+    const openServer = (server: string | null) => { if (openMcpServer(server)) sectionFocus.current = 'mcp'; };
+    return {
+      title: copy[entry.id],
+      label: copy.sections.replace("{name}", copy[entry.id]),
+      items: entry.views.map(item => ({ id: item, icon: viewIcons[item], label: item === 'models' ? copy.library : item === 'discover' ? copy.discover : labelFor(item), detail: details[item], narrowOnly: item === 'mcp' })),
+      extra: entry.id === 'connections' && <McpServerNav active={id === 'mcp'} focusTarget={sectionFocus} onOpen={() => { if (navigate('mcp')) sectionFocus.current = 'mcp'; }} onSelect={openServer} onAdd={() => openServer(null)} />,
+      current: id === 'models' && sessionsShown ? 'sessions' : id,
+      focusTarget: sectionFocus,
+      onSelect: next => { if (navigate(next as ViewId)) sectionFocus.current = next; },
+    };
+  };
   const panel = (id: ViewId, children: React.ReactNode) => <section key={id} hidden={view !== id} aria-label={labelFor(id)} className="app-panel-host" data-view={id}>
-    <ActivePanelContext.Provider value={view === id}>{visited.has(id) && <PanelBoundary label={t(navigationEntries.find(item => item.id === id)!.label)}><LazyPanel title={labelFor(id)}>{children}</LazyPanel></PanelBoundary>}</ActivePanelContext.Provider>
+    <ActivePanelContext.Provider value={view === id}>{visited.has(id) && <PanelBoundary label={t(navigationEntries.find(item => item.id === id)!.label)}><SectionNavigationContext value={sectionsOf(id)}><LazyPanel title={labelFor(id)}>{children}</LazyPanel></SectionNavigationContext></PanelBoundary>}</ActivePanelContext.Provider>
   </section>;
   // Escape is delegated from descendant disclosures, not handled by the shell itself.
   // eslint-disable-next-line jsx-a11y/no-static-element-interactions
-  return <PanelFeedbackProvider><div className={sidebarCollapsed ? "app-shell app-shell--rail" : "app-shell"} onKeyDown={event => { if (event.key !== "Escape" || event.defaultPrevented || !(event.target instanceof Element)) return; const details = event.target.closest<HTMLDetailsElement>("details[open]"); if (details) { event.preventDefault(); details.open = false; details.querySelector("summary")?.focus(); } }}>
+  return <PanelFeedbackProvider><div className="app-shell" onKeyDown={event => { if (event.key !== "Escape" || event.defaultPrevented || !(event.target instanceof Element)) return; const details = event.target.closest<HTMLDetailsElement>("details[open]"); if (details) { event.preventDefault(); details.open = false; details.querySelector("summary")?.focus(); } }}>
     <a href="#main-content" className="app-skip-link">{t("app.skip")}</a>
-    <AppSidebar
-      view={view}
-      labelFor={labelFor}
-      navigate={navigate}
-      sidebarCollapsed={sidebarCollapsed}
-      onToggleSidebar={() => setSidebarCollapsed(current => !current)}
-      menuRef={menuRef}
-      onCloseMenu={() => setMenuOpen(false)}
-    />
-    <div className="app-main-column">
-      <AppHeader
+    <AppHeader
+        view={view}
+        navigate={next => { navigate(next); }}
+        compact={compact}
         menuButtonRef={menuButton}
         menuOpen={menuOpen}
         onOpenMenu={() => setMenuOpen(true)}
-        title={title}
-        serverState={focusedSession.state}
-        statusTone={headerSessions.tone}
-        serverStatusLabels={serverStatusLabels}
-        sessions={headerSessions}
-        liveModel={liveModel}
-        liveModelName={liveModelName}
-        runtimeConfig={runtimeConfig}
-        backendLabel={backendLabel}
-        serverActionLabel={headerActionLabel}
-        serverActionAriaLabel={headerActionAriaLabel}
-        serverActionTitle={headerActionTitle}
-        canControlServer={canControlHeader}
-        onOpenModels={openModels}
-        onOpenSessionSettings={session => openHeaderSessionSettings(session, "model")}
-        onOpenRuntimeSettings={() => openHeaderSessionSettings(focusedSession, "tuning")}
-        onToggleServer={() => void (headerTargetsSession
-          ? focusedRetry ? headerSessions.startSession(focusedSession.id) : headerSessions.stopSession(focusedSession.id)
-          : isStopAction ? stopDefaultSession() : startDefaultSession())}
+        statusButtonRef={statusButton}
+        statusShown={!compact}
+        statusOpen={statusOpen}
+        statusNeedsAttention={statusNeedsAttention}
+        onOpenStatus={() => setStatusOpen(true)}
+        theme={theme}
+        onToggleTheme={toggleTheme}
         paletteOpen={paletteOpen}
         paletteTriggerLabel={paletteCopy.trigger}
         paletteShortcut={paletteShortcut}
@@ -551,7 +595,7 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
         activityErrorText={errorText}
       >
         <PanelFeedback>
-          {store.bootState === "native-unavailable" && view !== "chat" && view !== "dashboard" && view !== "logs" && <FeedbackBanner tone="warning" title={t("native.unavailable")}>{t("native.message")}</FeedbackBanner>}
+          {store.bootState === "native-unavailable" && view !== "chat" && view !== "dashboard" && <FeedbackBanner tone="warning" title={t("native.unavailable")}>{t("native.message")}</FeedbackBanner>}
           {headerSessions.error && !hasError && store.bootState !== "native-unavailable" && <FeedbackBanner tone="error" onDismiss={headerSessions.clearError}>{headerSessions.error}</FeedbackBanner>}
           {hasError && store.bootState !== "native-unavailable" && <FeedbackBanner tone="error" title={t("error.attention")} onDismiss={dismissErrors}><RuntimeFailureDetails error={errorText} log={failureLog} cause={failureCause} code={failureCode} hint={failureHint} recovery={{
             onOpenModels: openModels,
@@ -563,22 +607,33 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
         <TaskStrip excludeKinds={["model-launch", "model-download"]} />
         <PanelFeedbackOutlet />
       </AppHeader>
+      <div className="app-body">
       <div className="app-main-area">
         <AppUpdateNotice onOpenSettings={() => { const requestUpdate = () => setSettingsUpdateRequest(current => current + 1); if (navigate("settings", requestUpdate)) requestUpdate(); }} />
         <main id="main-content" className="app-main" tabIndex={-1}>
-          {panel("dashboard", store.bootState === "native-unavailable" ? <div className="app-page-scroll app-runtime-empty"><h1 className="sr-only">{labelFor("dashboard")}</h1><EmptyState title={t("native.unavailable")} description={t("native.message")} /></div> : <DashboardPanel store={store} active={view === "dashboard"} onOpenModels={openModels} onNavigate={navigate} />)}
+          {panel("dashboard", store.bootState === "native-unavailable" ? <div className="app-page-scroll app-runtime-empty"><h1 className="sr-only">{labelFor("dashboard")}</h1><EmptyState title={t("native.unavailable")} description={t("native.message")} /></div> : <DashboardPanel logsExpanded={logsExpanded} onLogsExpandedChange={setLogsExpanded} load={{
+            title: modelLoadCopy[locale].title,
+            note: modelLoadCopy[locale].note,
+            actions: <button type="button" className="app-button app-button--secondary" data-icon="search" onClick={() => { navigate("discover"); }}>{dashboardCopy[locale].throughput.findModel}</button>,
+            form: <ModelLoadForm store={store} active={view === "dashboard"} onOpenModels={openModels} onDiscoverModels={() => { navigate("discover"); }} onOpenEngines={() => { navigate("runtimes"); }}
+              empty={{ title: dashboardCopy[locale].throughput.emptyTitle, description: dashboardCopy[locale].throughput.emptyDescription, findModel: dashboardCopy[locale].throughput.findModel, openModels: dashboardCopy[locale].throughput.loadModel }} />,
+          }} />)}
           {panel("chat", store.bootState === "native-unavailable" ? <div className="app-page-scroll app-runtime-empty"><h1 className="sr-only">{labelFor("chat")}</h1><EmptyState title={t("native.unavailable")} description={t("native.message")} /></div> : <ChatPanel store={store} preferences={preferences} onPreferencesChange={updatePreferences} active={view === "chat"} preferredSessionId={focusedLive ? focusedSession.id : undefined} threadRequest={chatThreadRequest} onOpenModels={openModels} onOpenRuntimes={() => { navigate("runtimes"); }} onOpenApi={() => { navigate("api"); }} onDiscoverModels={() => { navigate('discover'); }} />)}
-          {panel("models", <ModelWorkspace store={store} active={view === 'models'} section={executionSection} onNavigate={navigate} onSelectModel={selectModel} />)}
+          {panel("models", <ModelWorkspace store={store} active={view === 'models'} section={executionSection} showSessions={sessionsShown} onNavigate={navigate} onSelectModel={selectModel} onModelCount={setModelCount} />)}
           {panel("discover", <DiscoverPanel store={store} active={view === "discover"} onSelectModel={selectModel} onOpenModels={openModels} />)}
           {panel("runtimes", <RuntimesPanel store={store} active={view === "runtimes"} engineRequest={runtimeEngineRequest} onOpenProfiles={openProfiles} />)}
           {panel("benchmark", <BenchPanel store={store} active={view === "benchmark"} />)}
-          {panel("logs", store.bootState === "native-unavailable" ? <div className="app-page-scroll app-runtime-empty"><h1 className="sr-only">{labelFor("logs")}</h1><EmptyState title={t("native.unavailable")} description={t("native.message")} /></div> : <LogsPanel store={store} active={view === "logs"} />)}
           {panel("api", <DeveloperPanel store={store} onNavigate={navigate} />)}
           {panel("mcp", <McpPanel store={store} serverRequest={mcpServerRequest} />)}
           {panel("settings", <SettingsPanel preferences={preferences} update={updatePreferences} reset={resetAllPreferences} store={store} updateRequest={settingsUpdateRequest} navigationRequest={settingsNavigationRequest} />)}
         </main>
       </div>
-    </div>
+      {!compact && <aside ref={statusAside} className="app-status" aria-label={statusLabel}>{statusHidden ? <StatusRail attention={statusNeedsAttention} onExpand={() => foldStatus(false)} /> : statusPanel}</aside>}
+      </div>
+    <SideDialog open={compact && menuOpen} label={t("app.primary")} className="app-menu-sheet" returnFocusRef={menuButton} onClose={() => setMenuOpen(false)}>
+      <AppMenu view={view} navigate={next => { navigate(next); }} onClose={() => setMenuOpen(false)} onOpenPalette={() => { setMenuOpen(false); setPaletteOpen(true); }} paletteLabel={paletteCopy.trigger} theme={theme} onToggleTheme={toggleTheme} />
+    </SideDialog>
+    <SideDialog open={compact && statusOpen} label={statusLabel} className="app-status-sheet" returnFocusRef={statusButton} onClose={() => setStatusOpen(false)}>{statusPanel}</SideDialog>
     <ConfirmDialog
       open={pendingNavigation !== null}
       title={t("common.confirm")}

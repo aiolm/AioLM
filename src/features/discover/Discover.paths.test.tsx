@@ -103,7 +103,7 @@ describe("Discover path presentation", () => {
     render(
       <I18nProvider initialLocale="en">
         <PanelFeedbackProvider>
-          <ActivityCenter hasActivity={false} title="Activity" attentionMessage="Error" globalError={false}>
+          <ActivityCenter hasActivity={false} attentionMessage="Error" globalError={false}>
             <PanelFeedbackOutlet />
           </ActivityCenter>
           <DiscoverPanel store={store} />
@@ -119,7 +119,7 @@ describe("Discover path presentation", () => {
     const progressBar = screen.getByRole("progressbar", { name: "Download progress" });
     expect(progressBar).toBeVisible();
     expect(progressBar.closest(".app-panel-notices")).toBeNull();
-    expect(screen.getByTestId("activity-center-trigger")).toHaveAccessibleName("Activity");
+    expect(screen.getByTestId("activity-center-trigger")).toHaveAccessibleName("Notifications");
     expect(getTaskSnapshot().some((t) => t.kind === "model-download" && t.state === "running")).toBe(true);
 
     resolveDownload!({ path: "models/model.gguf", repo_id: "owner/model", file_path: "model.gguf", size_bytes: 1000 });

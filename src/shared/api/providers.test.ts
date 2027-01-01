@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { serverSettingsChanged } from '../config/executionSettings';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { providerCatalog, providerRuntimeOptions, runtimeOptionSchema, runtimeAdapterRegister, providerRemove, type ProviderOption, publishRuntimeCatalog, type ProviderDescription, listModelArtifacts, modelCompatibleForLibrary, modelLoadable, runtimeLabel, providerPortableExport, providerPortableImport, type ModelArtifact, type ModelCompatibility, type RuntimeInstance } from './providers';
+import { providerCatalog, providerRuntimeOptions, runtimeOptionSchema, runtimeAdapterRegister, providerRemove, type ProviderOption, publishRuntimeCatalog, type ProviderDescription, listModelArtifacts, modelLoadable, runtimeLabel, providerPortableExport, providerPortableImport, type ModelArtifact, type ModelCompatibility, type RuntimeInstance } from './providers';
 import { invoke } from './transport.ts';
 import type { AppConfig, GgufModel } from './types';
 import { modelSelectable, providerImportCommand } from './providers';
@@ -145,7 +145,6 @@ describe('runtime model selection', () => {
     const candidate = model({ ...compatibility([], 'unknown'), provider });
     expect(modelLoadable(candidate, provider)).toBe(false);
     expect(modelSelectable(candidate, provider)).toBe(true);
-    expect(modelCompatibleForLibrary(candidate, provider)).toBe(true);
     expect(modelSelectable({ ...candidate, compatibility: undefined }, provider)).toBe(true);
     expect(modelSelectable(model({ ...compatibility([], 'unsupported'), provider }), provider)).toBe(false);
     expect(modelSelectable(model(compatibility([], 'unknown')), 'vllm')).toBe(false);
@@ -199,12 +198,9 @@ describe('runtime model selection', () => {
     expect(modelLoadable(embedding, 'vllm', 'generate')).toBe(false);
     expect(modelLoadable(model(compatibility(['generate'], 'unknown')), 'vllm')).toBe(false);
   });
-  it('includes GGUF projectors in the llama.cpp library filter while keeping primary model selection separate', () => {
+  it('never selects a GGUF projector as a primary model', () => {
     const projector: GgufModel = { name: 'mmproj.gguf', path: '/synthetic/models/mmproj.gguf', size_mb: 1, is_vision: true,
       artifact: { role: 'projector', format: 'gguf' } as ModelArtifact };
-    expect(modelCompatibleForLibrary(projector, 'llama.cpp')).toBe(true);
-    expect(modelCompatibleForLibrary(projector, 'vllm')).toBe(false);
-    expect(modelCompatibleForLibrary(projector, 'mlx-vlm')).toBe(false);
     expect(modelLoadable(projector, 'llama.cpp')).toBe(false);
   });
 });

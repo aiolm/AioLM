@@ -6,7 +6,7 @@ import { headerSessionsCopy, formatHeaderSessionText } from "../copy/headerSessi
 import { useI18n } from "@/shared/i18n/i18n";
 import { modelDisplayName } from "@/shared/lib/displayPaths";
 import { loadedModelPath } from "@/shared/runtime/loadedModel";
-import { DEFAULT_SESSION_ID, sessionPort } from "@/shared/runtime/sessionUtils";
+import { DEFAULT_SESSION_ID, isChatCapable, sessionPort } from "@/shared/runtime/sessionUtils";
 import {
   cancelSessionActivity,
   hasPendingSessionActivityRelease,
@@ -15,9 +15,7 @@ import {
 } from "@/shared/state/sessionActivity";
 import type { AppStore } from "@/shared/state/store";
 
-export type HeaderSessionTone = "neutral" | "success" | "warning" | "danger";
-
-/** One model session as the header and its switcher show it. */
+/** One model session as the status panel shows it. */
 export interface HeaderSession {
   id: string;
   isDefault: boolean;
@@ -28,6 +26,8 @@ export interface HeaderSession {
   model: string;
   port: number;
   activeRequests: number;
+  /** The engine reports that this model can answer a chat. */
+  chatCapable: boolean;
   runtimeConfig: Partial<api.AppConfig> | null | undefined;
   definition?: api.SessionDefinition;
   /** The polled summary, which describes a live session that was never saved. */
@@ -92,6 +92,7 @@ export function buildHeaderSessions(
     model: defaultModel,
     port: sessionPort(status),
     activeRequests: status.active_requests ?? 0,
+    chatCapable: isChatCapable(status),
     runtimeConfig: defaultLive
       ? {
         ...cfg,
@@ -114,6 +115,7 @@ export function buildHeaderSessions(
       model: (isLiveSessionState(summary.state) ? summary.model : "") || definition?.models.primary_model || summary.model || "",
       port: sessionPort(summary),
       activeRequests: summary.active_requests ?? 0,
+      chatCapable: isChatCapable(summary),
       runtimeConfig: {
         ...cfg,
         ...definition?.execution,
@@ -134,6 +136,7 @@ export function buildHeaderSessions(
       model: definition.models.primary_model,
       port: 0,
       activeRequests: 0,
+      chatCapable: true,
       runtimeConfig: { ...cfg, ...definition.execution },
       definition,
     });
@@ -155,28 +158,6 @@ export function resolveFocusedSession(sessions: readonly HeaderSession[], pinned
   if (defaultLive) return defaultLive;
   if (live[0]) return live[0];
   return sessions.find(session => isErrorSessionState(session.state)) ?? fallback;
-}
-
-const TONE_RANK: Record<HeaderSessionTone, number> = { neutral: 0, success: 1, warning: 2, danger: 3 };
-
-export function sessionStateTone(state: api.ServerState): HeaderSessionTone {
-  if (state === "running") return "success";
-  if (isErrorSessionState(state)) return "danger";
-  if (state === "starting" || state === "stopping") return "warning";
-  return "neutral";
-}
-
-/** The focused session's tone, raised when another session failed or is changing state. */
-export function headerStatusTone(focused: HeaderSession, sessions: readonly HeaderSession[]): HeaderSessionTone {
-  let tone = sessionStateTone(focused.state);
-  for (const session of sessions) {
-    if (session.id === focused.id) continue;
-    const other = isErrorSessionState(session.state)
-      ? "danger"
-      : session.state === "starting" || session.state === "stopping" ? "warning" : "neutral";
-    if (TONE_RANK[other] > TONE_RANK[tone]) tone = other;
-  }
-  return tone;
 }
 
 /** Shorten the focused name so the localized "and N more" suffix always fits the tray label. */
@@ -241,8 +222,6 @@ export function useHeaderSessions({ store, active, startDefault, stopDefault }: 
   const focused = resolveFocusedSession(sessions, pinnedId);
   const liveSessions = sessions.filter(session => isLiveSessionState(session.state));
   const attentionSessions = sessions.filter(session => isLiveSessionState(session.state) || isErrorSessionState(session.state));
-  const extraLiveCount = isLiveSessionState(focused.state) ? Math.max(0, liveSessions.length - 1) : 0;
-  const tone = headerStatusTone(focused, attentionSessions);
 
   useEffect(() => {
     // A pick lasts while that session is live; a later load does not regain focus.
@@ -349,8 +328,6 @@ export function useHeaderSessions({ store, active, startDefault, stopDefault }: 
     focused,
     liveSessions,
     attentionSessions,
-    extraLiveCount,
-    tone,
     busyIds,
     error,
     clearError: () => setError(null),

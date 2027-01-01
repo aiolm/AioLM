@@ -1,4 +1,4 @@
-import StableLabel from '@/shared/components/display/StableLabel';
+import Icon from '@/shared/components/display/Icon';
 import Badge from '@/shared/components/display/Badge';
 import { providerCopy } from '@/shared/i18n/copy/providerCopy';
 import { formatModelLabel, normalizeDisplayPath } from '@/shared/lib/displayPaths';
@@ -48,8 +48,8 @@ export function DiscoverSafetensorsList({
 
   return (
     <>
-      <p className="px-4 py-2 text-xs ui-color-muted">{providerCopy[locale].safetensorsBundle}</p>
-      <div role="list" className="space-y-1.5 px-4 py-3">
+      <p className="discover-files-note">{providerCopy[locale].safetensorsBundle}</p>
+      <div role="list" className="discover-files">
         {groups.map((group) => {
           const path = group.file.path;
           const matchingSnapshots = repoSnapshots.filter((artifact) => selectedBundleContains(artifact, path));
@@ -89,16 +89,16 @@ export function DiscoverSafetensorsList({
                 ? modelCopy.retry
                 : t('extra.download');
           return (
-            <div key={path} role="listitem" className="app-list-row discover-file-row">
+            <div key={path} role="listitem" className="discover-file-row">
               <div className="discover-file-row__main">
                 <div className="min-w-0 flex-[1_1_12rem]">
-                  <div className="discover-file-row__title text-sm font-medium ui-color-ink" title={displayPath}>
+                  <div className="discover-file-row__title" title={displayPath}>
                     <div className="app-text-wrap discover-file-row__path">{displayFilePath}</div>
                     {repoShort !== displayFilePath && (
                       <div className="discover-file-row__repo">{repoShort}</div>
                     )}
                   </div>
-                  <div className="discover-file-row__specs text-xs tabular-nums ui-color-faint">
+                  <div className="discover-file-row__specs">
                     <span>{formatBytes(group.sizeBytes)}</span>
                     <span>Safetensors</span>
                     {group.shardCount > 1 && <Badge>{t('ui.modelShards', { count: group.shardCount })}</Badge>}
@@ -119,7 +119,7 @@ export function DiscoverSafetensorsList({
                   {!pausedEntry && (
                     <button
                       type="button"
-                      className="app-button app-button--primary app-button--sm shrink-0"
+                      className="app-button app-button--ghost app-button--sm discover-file-download"
                       disabled={
                         !!activeItemTask ||
                         checkingSnapshots ||
@@ -134,21 +134,14 @@ export function DiscoverSafetensorsList({
                       aria-label={`${action}: ${displayPath}`}
                       onClick={() => void downloadSnapshot(group)}
                     >
-                      <StableLabel
-                        value={action}
-                        labels={[
-                          t('extra.download'),
-                          t('extra.downloading'),
-                          modelCopy.retry,
-                          t('ui.discoverInstalled'),
-                        ]}
-                      />
+                      {!readyPath && <Icon name="download" size={16} />}
+                      {action}
                     </button>
                   )}
                   {readyPath && (
                     <button
                       type="button"
-                      className="app-button app-button--ghost app-button--sm"
+                      className="app-button app-button--ghost app-button--sm" data-icon="settings"
                       aria-label={`${modelCopy.configure}: ${displayPath}`}
                       onClick={() => configureDownloaded({ path: readyPath, projector: false })}
                     >
@@ -187,12 +180,10 @@ export function DiscoverGgufList({
   controller,
   selectedId,
   groups,
-  hasTopDivider,
 }: {
   controller: DiscoverController;
   selectedId: string;
   groups: GgufGroups;
-  hasTopDivider: boolean;
 }) {
   const {
     t,
@@ -216,7 +207,7 @@ export function DiscoverGgufList({
   return (
     <div
       role="list"
-      className={`space-y-1.5 px-4 py-3${hasTopDivider ? " border-t ui-border-color-border" : ""}`}
+      className="discover-files"
     >
       {groups.map((group) => {
         const { file } = group;
@@ -269,15 +260,13 @@ export function DiscoverGgufList({
             ? t("ui.discoverInstalledChecking")
             : undefined;
         return (
-          <div key={file.path} role="listitem" className="app-list-row discover-file-row">
+          <div key={file.path} role="listitem" className="discover-file-row">
             <div className="discover-file-row__main">
               <div className="min-w-0 flex-[1_1_12rem]">
-                <div className="app-text-wrap text-sm font-medium ui-color-ink" title={displayFilePath}>
-                  {displayFilePath}
-                </div>
-                <div className="discover-file-row__specs text-xs tabular-nums ui-color-faint">
+                <div className="discover-file-row__title">{file.is_mmproj ? t("ui.visionProjector") : quantLabel(file.path)}</div>
+                <code className="discover-file-row__path app-text-wrap" title={displayFilePath}>{displayFilePath}</code>
+                <div className="discover-file-row__specs">
                   <span>{formatBytes(group.sizeBytes)}</span>
-                  <span>{file.is_mmproj ? t("ui.visionProjector") : quantLabel(file.path)}</span>
                   {shardTotal(file.path) && (
                     <Badge>{t('ui.modelShards', { count: shardTotal(file.path)! })}</Badge>
                   )}
@@ -307,23 +296,16 @@ export function DiscoverGgufList({
                     }
                     title={blockedReason}
                     aria-label={`${downloadActionLabel}: ${displayFilePath}`}
-                    className="app-button app-button--primary app-button--sm shrink-0"
+                    className="app-button app-button--ghost app-button--sm discover-file-download"
                   >
-                    <StableLabel
-                      value={downloadActionLabel}
-                      labels={[
-                        t("extra.download"),
-                        t("extra.downloadProjector"),
-                        t("extra.downloading"),
-                        t("ui.discoverInstalled"),
-                      ]}
-                    />
+                    {!(present && !downloadCompanions) && <Icon name="download" size={16} />}
+                    {downloadActionLabel}
                   </button>
                 )}
                 {readyPath && (
                   <button
                     type="button"
-                    className="app-button app-button--ghost app-button--sm"
+                    className="app-button app-button--ghost app-button--sm" data-icon="settings"
                     aria-label={`${modelCopy.configure}: ${displayFilePath}`}
                     onClick={() => configureDownloaded({ path: readyPath, projector: file.is_mmproj })}
                   >

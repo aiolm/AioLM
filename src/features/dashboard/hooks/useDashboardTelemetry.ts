@@ -14,6 +14,7 @@ import {
 } from "../lib/dashboardStream";
 
 const POLL_INTERVAL_MS = 1000;
+const NO_LINES: api.TerminalLine[] = [];
 
 export interface UseDashboardTelemetryOptions {
   active: boolean;
@@ -47,7 +48,9 @@ function useWindowMinimized(enabled: boolean): boolean {
 export function useDashboardTelemetry({ active, store }: UseDashboardTelemetryOptions) {
   const [snapshot, setSnapshot] = useState<api.DashboardSnapshot | null>(null);
   const [displayedEvents, setDisplayedEvents] = useState<api.TelemetryEvent[]>([]);
-  const [terminalLines, setTerminalLines] = useState<api.TerminalLine[]>([]);
+  // Output keeps the session it came from: after another session is chosen, the
+  // old lines stay until its first frame and must not pass for the new one's.
+  const [terminalOutput, setTerminalOutput] = useState<{ sessionId: string | null; lines: api.TerminalLine[] }>({ sessionId: null, lines: [] });
   const [pollErrorState, setPollErrorState] = useState<{
     message: string;
     dismissed: boolean;
@@ -55,12 +58,10 @@ export function useDashboardTelemetry({ active, store }: UseDashboardTelemetryOp
   const [actionError, setActionError] = useState<string | null>(null);
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   const [terminalSessionOverride, setTerminalSessionOverride] = useState<string | null>(null);
-  const [busySessionId, setBusySessionId] = useState<string | null>(null);
-  const [unloadingAll, setUnloadingAll] = useState(false);
   const [resettingThroughput, setResettingThroughput] = useState(false);
 
-  // The stream only runs while the Dashboard tab is shown and the window is
-  // neither minimized nor hidden, so no sensors are sampled in the background.
+  // The status panel stays on screen across pages, so the stream runs while the
+  // window is open. A minimized or hidden window samples no sensors.
   const minimized = useWindowMinimized(active);
   const streaming = active && !minimized;
 
@@ -90,11 +91,6 @@ export function useDashboardTelemetry({ active, store }: UseDashboardTelemetryOp
     [sessions, selectedSessionId],
   );
 
-  const selectedSession = useMemo(
-    () => sessions.find((session) => session.id === resolvedSelectedSessionId),
-    [sessions, resolvedSelectedSessionId],
-  );
-
   const resolvedTerminalSessionId = useMemo(() => {
     if (
       terminalSessionOverride &&
@@ -110,7 +106,7 @@ export function useDashboardTelemetry({ active, store }: UseDashboardTelemetryOp
 
   const publishConsole = useCallback((state: DashboardStreamState) => {
     setDisplayedEvents(state.events);
-    setTerminalLines(visibleTerminalLines(state));
+    setTerminalOutput({ sessionId: state.terminalSessionId, lines: visibleTerminalLines(state) });
   }, []);
 
   /**
@@ -182,7 +178,7 @@ export function useDashboardTelemetry({ active, store }: UseDashboardTelemetryOp
       void fetchCycle();
     };
 
-    // Refresh immediately on (re)activation so returning to the Dashboard
+    // Refresh immediately on (re)activation so returning to the window
     // shows current charts, events and terminal output without waiting.
     tick();
     const timerId = window.setInterval(tick, POLL_INTERVAL_MS);
@@ -215,15 +211,6 @@ export function useDashboardTelemetry({ active, store }: UseDashboardTelemetryOp
     [followTerminal],
   );
 
-  const selectSession = useCallback(
-    (sessionId: string) => {
-      setSelectedSessionId(sessionId);
-      setTerminalSessionOverride(null);
-      followTerminal(sessionId);
-    },
-    [followTerminal],
-  );
-
   const refreshNow = useCallback(() => {
     setPollErrorState((current) =>
       current?.dismissed ? { ...current, dismissed: false } : current,
@@ -236,59 +223,6 @@ export function useDashboardTelemetry({ active, store }: UseDashboardTelemetryOp
   }, []);
 
   const clearActionError = useCallback(() => setActionError(null), []);
-
-  const stopSession = useCallback(
-    async (sessionId: string) => {
-      setActionError(null);
-      setBusySessionId(sessionId);
-      try {
-        if (sessionId === "default") {
-          try {
-            await store.stop();
-          } catch {
-            // The store publishes default-session stop errors to the header activity center.
-          }
-        } else {
-          await api.sessionStop(sessionId);
-        }
-      } catch (cause) {
-        if (mountedRef.current) setActionError(errorMessage(cause));
-      } finally {
-        await store.refreshStatus().catch(() => undefined);
-        await fetchCycle();
-        if (mountedRef.current) setBusySessionId(null);
-      }
-    },
-    [store, fetchCycle],
-  );
-
-  const unloadAll = useCallback(async () => {
-    const activeSessions = sessions.filter(
-      (session) => session.state === "running" || session.state === "starting",
-    );
-    if (activeSessions.length === 0) return;
-    setActionError(null);
-    setUnloadingAll(true);
-    try {
-      const results = await Promise.allSettled(
-        activeSessions.map((session) =>
-          session.id === "default"
-            ? store.stop().catch(() => undefined)
-            : api.sessionStop(session.id),
-        ),
-      );
-      const firstRejected = results.find(
-        (result): result is PromiseRejectedResult => result.status === "rejected",
-      );
-      if (firstRejected && mountedRef.current) {
-        setActionError(errorMessage(firstRejected.reason));
-      }
-      await store.refreshStatus().catch(() => undefined);
-      await fetchCycle();
-    } finally {
-      if (mountedRef.current) setUnloadingAll(false);
-    }
-  }, [sessions, store, fetchCycle]);
 
   const clearEvents = useCallback(async () => {
     setActionError(null);
@@ -328,35 +262,33 @@ export function useDashboardTelemetry({ active, store }: UseDashboardTelemetryOp
     setActionError(null);
     try {
       await api.telemetryClearTerminal(targetId);
-      if (mountedRef.current) {
+      if (mountedRef.current && streamRef.current.terminalSessionId === targetId) {
         streamRef.current = { ...streamRef.current, terminalLines: [], terminalPending: [] };
-        setTerminalLines([]);
+        setTerminalOutput({ sessionId: targetId, lines: [] });
       }
     } catch (cause) {
       if (mountedRef.current) setActionError(errorMessage(cause));
     }
   }, []);
 
+  const terminalMatches = terminalOutput.sessionId === resolvedTerminalSessionId;
   const pollError = pollErrorState && !pollErrorState.dismissed ? pollErrorState.message : null;
 
   return {
     snapshot,
     sessions,
-    selectedSession,
-    selectedSessionId: resolvedSelectedSessionId,
     terminalSessionId: resolvedTerminalSessionId,
     displayedEvents,
-    terminalLines,
+    terminalLines: terminalMatches ? terminalOutput.lines : NO_LINES,
+    /** The chosen session's output has not arrived yet. */
+    terminalLoading: !terminalMatches && terminalOutput.sessionId !== null,
+    /** The latest read failed, so every reading is from an earlier moment. */
+    stale: pollErrorState !== null,
     pollError,
     clearPollError,
     actionError,
     clearActionError,
-    busySessionId,
-    unloadingAll,
-    selectSession,
     selectTerminalSession,
-    stopSession,
-    unloadAll,
     clearEvents,
     clearTerminal,
     resettingThroughput,

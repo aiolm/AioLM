@@ -212,13 +212,12 @@ export function ModelSettingsProvider({ store, children }: { store: AppStore; ch
       request: { target: { kind: 'session' as const, sessionId: definition.id }, definition, section, application, systemPrompt } };
     await createProfilePersistence({ ...persistence, editor: retargeted, targetLabel: sessionLabel(definition.id, true) }).apply(draft, 'start', profile);
   };
-  // The header Start runs the remembered launch through the same checks,
-  // progress task and failure review as the editor's Load model, and like it
-  // leaves the startup model setup alone.
-  const startLastRef = useRef<() => Promise<boolean>>(async () => false);
-  startLastRef.current = async () => {
+  // The header Start and the monitor's form run a launch through the same
+  // checks, progress task and failure review as the editor's Load model, and
+  // like it leave the startup model setup alone.
+  const startRef = useRef<(request: ModelSettingsRequest | null) => Promise<boolean>>(async () => false);
+  startRef.current = async (request) => {
     const cfg = latest.current.getConfig();
-    const request = cfg ? lastModelLaunchRequest(cfg) : null;
     if (!cfg || !request?.config || !request.application) return false;
     const launched: SettingsEditor = { request, base: structuredClone(cfg), initial: structuredClone(request.config), key: ++counter.current, existingSession: false };
     const library = profileLibrary(cfg);
@@ -228,7 +227,11 @@ export function ModelSettingsProvider({ store, children }: { store: AppStore; ch
     } catch (cause) { setError(errorMessage(cause)); }
     return true;
   };
-  const startLast = useCallback(() => startLastRef.current(), []);
+  const start = useCallback((request: ModelSettingsRequest) => startRef.current(request), []);
+  const startLast = useCallback(() => {
+    const cfg = latest.current.getConfig();
+    return startRef.current(cfg ? lastModelLaunchRequest(cfg) : null);
+  }, []);
   const canStartNew = (target?.kind === 'default' || target?.kind === 'session') && ['running', 'starting', 'stopping'].includes(liveState ?? '');
   // Stopping this target, whether it is still loading or already serving. The
   // dialog offers it in place of a launch while the model is up, so there is
@@ -246,12 +249,12 @@ export function ModelSettingsProvider({ store, children }: { store: AppStore; ch
       .catch(cause => setError(errorMessage(cause)))
       .finally(() => { stoppingTargetRef.current = null; });
   };
-  const contextValue = useMemo(() => ({ open, suspended, resume, getRequestConfig, getRequestProfile, startLast }),
-    [open, suspended, resume, getRequestConfig, getRequestProfile, startLast]);
+  const contextValue = useMemo(() => ({ open, suspended, resume, getRequestConfig, getRequestProfile, startLast, start }),
+    [open, suspended, resume, getRequestConfig, getRequestProfile, startLast, start]);
   return <Context.Provider value={contextValue}>
     {children}
     {error && <div className="fixed inset-x-4 bottom-4 z-[60] mx-auto max-w-xl"><FeedbackBanner tone="error" onDismiss={() => setError('')}>{normalizeDisplayText(error)}</FeedbackBanner></div>}
-    {editor && <Suspense fallback={<div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--ui-overlay)]" role="status"><div className="app-card">{copy.loading}</div></div>}><ModelSettingsDialog key={editor.key} open={!suspended} initialConfig={editor.initial} baselineConfig={editor.request.target.kind === 'benchmark' && editor.request.temporary ? editor.base : undefined} targetLabel={targetLabel} mode={editor.request.target.kind}
+    {editor && <Suspense fallback={<div className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-overlay)]" role="status"><div className="app-card">{copy.loading}</div></div>}><ModelSettingsDialog key={editor.key} open={!suspended} initialConfig={editor.initial} baselineConfig={editor.request.target.kind === 'benchmark' && editor.request.temporary ? editor.base : undefined} targetLabel={targetLabel} mode={editor.request.target.kind}
       requireModelSelection={editor.request.target.kind === 'default' && !editor.request.config && !editor.initial.active_model.trim() && !['running', 'starting', 'stopping'].includes(store.status.state)}
       initialSection={editor.request.section} freshSelection={editor.request.freshSelection} busy={busy} startPending={busy && startInFlight.current} liveState={liveState} liveConfig={store.cfg && liveStatus?.execution ? executionConfig(store.cfg, liveStatus.execution) : undefined} onApply={apply} onClose={() => {
         if (lock.current) return;

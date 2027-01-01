@@ -1,159 +1,125 @@
 @layer components {
+  /* One action per surface is filled; the rest sit on a quiet fill, so each still reads as a button. */
   .app-button,
   .app-icon-button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
-    min-height: var(--ui-control);
-    padding: var(--ui-control-pad-block) var(--ui-control-pad-inline);
-    border: 1px solid transparent;
-    border-radius: var(--ui-radius-control);
-    font-size: var(--ui-text);
-    font-weight: 550;
-    line-height: 1.5;
+    gap: 7px;
+    min-height: var(--size-control);
+    padding: var(--pad-control-block) var(--pad-control-inline);
+    border: 0;
+    border-radius: var(--radius-md);
+    font-size: var(--text-body);
+    font-weight: 600;
+    letter-spacing: var(--tracking-body);
+    line-height: 1.375rem;
     white-space: normal;
     overflow-wrap: break-word;
     text-decoration: none;
-    transition: background-color var(--ui-duration-fast) var(--ui-ease),
-      border-color var(--ui-duration-fast) var(--ui-ease),
-      color var(--ui-duration-fast) var(--ui-ease);
+    transition: background-color var(--motion-fast) var(--motion-easing),
+      color var(--motion-fast) var(--motion-easing);
   }
 
-  /* Primary fill retains theme-calibrated ink across the gradient; disabled actions stay flat. */
   .app-button--primary {
-    background: var(--ui-primary-fill);
-    border-color: var(--ui-primary-fill);
-    color: var(--ui-on-primary);
+    background: var(--color-accent);
+    color: var(--color-on-accent);
   }
 
-  .app-button--primary:not(:disabled) {
-    background-image: var(--ui-primary-gradient);
+  .app-button--primary:is(:hover, :active):not(:disabled) {
+    background: var(--color-accent-hover);
   }
 
-  .app-button--primary:hover:not(:disabled) {
-    background: var(--ui-primary-hover);
-    background-image: linear-gradient(var(--ui-primary-hover-veil), var(--ui-primary-hover-veil)), var(--ui-primary-gradient);
-    border-color: var(--ui-primary-hover);
+  .app-button--secondary,
+  .app-button--ghost {
+    background: var(--color-control);
+    color: var(--color-text);
   }
 
-  .app-button--primary:active:not(:disabled) {
-    background: var(--ui-primary-active);
-    background-image: linear-gradient(var(--ui-primary-active-veil), var(--ui-primary-active-veil)), var(--ui-primary-gradient);
-    border-color: var(--ui-primary-active);
+  .app-button--secondary:is(:hover, :active):not(:disabled),
+  .app-button--ghost:is(:hover, :active):not(:disabled) {
+    background: var(--color-control-hover);
   }
 
-  @media (prefers-reduced-motion: no-preference) {
-    :root:not(.app-reduce-motion) .app-button--primary:active:not(:disabled) {
-      transform: scale(0.99);
-    }
-  }
-
-  @media (forced-colors: active) {
-    .app-button--primary:not(:disabled),
-    .app-button--primary:hover:not(:disabled),
-    .app-button--primary:active:not(:disabled) {
-      background-image: none;
-    }
-  }
-
-  .app-button--secondary {
-    background: var(--ui-action-secondary-fill);
-    border-color: var(--ui-border);
-    color: var(--ui-action-ink);
-  }
-
-  .app-button--secondary:hover:not(:disabled) {
-    background: var(--ui-action-secondary-fill-hover);
-    border-color: var(--ui-border-strong);
-    color: var(--ui-action-ink-hover);
-  }
-
-  /* Destructive actions keep the error role and a visible edge. */
   .app-button--danger {
-    background: var(--tone-error-action-fill);
-    border-color: var(--tone-error-border);
-    color: var(--tone-error-action-ink);
+    background: var(--color-danger);
+    color: var(--color-on-danger);
   }
 
-  .app-button--danger:hover:not(:disabled) {
-    background: var(--ui-danger-hover);
-    border-color: var(--tone-error-border);
-    color: var(--tone-error-action-ink);
+  .app-button--danger:is(:hover, :active):not(:disabled) {
+    background: color-mix(in oklab, var(--color-danger) 88%, var(--color-text));
   }
 
-  .app-button--ghost,
+  .app-button--ghost { padding-inline: 12px; }
+
   .app-icon-button {
     background: transparent;
-    color: var(--ui-muted);
+    color: var(--color-text);
   }
 
-  .app-button--ghost {
-    color: var(--ui-action-ink);
-  }
+  .app-icon-button:hover:not(:disabled) { background: var(--color-control-hover); }
 
-  .app-button--ghost:hover:not(:disabled),
-  .app-icon-button:hover:not(:disabled) {
-    background: var(--ui-action-secondary-fill-hover);
-    color: var(--ui-action-ink-hover);
-  }
+  /* Beside filled controls a lone picture needs the same fill to read as one. */
+  :is(.app-search-bar, .app-page-actions, .status-panel__head) > .app-icon-button { background: var(--color-control); }
 
-  /* Quiet destructive action for dense rows: text-only until hovered. */
+  /* Quiet destructive action for dense rows. */
   .app-button--ghost.app-button--danger {
-    background: transparent;
-    border-color: transparent;
-    color: var(--tone-error-ink);
+    background: var(--color-control);
+    color: var(--color-danger);
   }
 
   .app-button--ghost.app-button--danger:hover:not(:disabled) {
-    background: var(--tone-error-bg);
-    border-color: transparent;
-    color: var(--tone-error-ink);
+    background: var(--color-danger-soft);
+    color: var(--color-danger);
+  }
+
+  /* An outline keeps the button's shape on any background it sits on. */
+  .app-button:disabled {
+    box-shadow: inset 0 0 0 1px var(--color-border);
   }
 
   .app-button:disabled,
-  .app-icon-button:disabled {
-    background: var(--ui-surface-muted);
-    color: var(--ui-faint);
-    border-color: transparent;
-    box-shadow: none;
-    opacity: 0.48;
+  .app-button--ghost.app-button--danger:disabled,
+  .app-icon-button:disabled,
+  :is(.app-search-bar, .app-page-actions, .status-panel__head) > .app-icon-button:disabled {
+    background: transparent;
+    color: var(--color-text-muted);
     cursor: not-allowed;
     transition: none;
   }
 
-  .app-button--ghost:disabled,
-  .app-icon-button:disabled {
-    background: transparent;
-    opacity: 0.45;
-  }
+  .app-icon-button:disabled { color: var(--color-text-disabled); }
 
   .app-icon-button {
-    width: var(--ui-control);
+    width: var(--size-control);
     padding: 6px;
     flex-shrink: 0;
   }
 
   .app-icon-button--sm {
-    width: 28px;
-    min-height: 28px;
-    height: 28px;
+    width: 30px;
+    min-height: 30px;
+    height: 30px;
     padding: 4px;
+    border-radius: var(--radius-sm);
   }
 
   .app-icon-button--danger:hover:not(:disabled) {
-    color: var(--ui-danger);
-    background: var(--tone-error-bg);
+    color: var(--color-danger);
+    background: var(--color-danger-soft);
   }
 
   .app-button--sm {
-    min-height: 32px;
-    font-size: var(--ui-text-support);
+    min-height: var(--size-control-sm);
+    padding: 4px 12px;
+    font-size: var(--text-caption);
+    letter-spacing: var(--tracking-caption);
+    line-height: 1.1875rem;
   }
 
   .app-button--lg {
-    min-height: max(var(--ui-control), 40px);
-    padding-inline: 16px;
+    min-height: max(var(--size-control), 40px);
+    padding-inline: 18px;
   }
 
   .app-button .stable-label {
@@ -161,31 +127,43 @@
     text-align: center;
   }
 
-  .app-button[aria-disabled="true"]:not(:disabled) {
-    opacity: 0.8;
+  /* The picture is drawn with each wording, so both stay centered in the room kept for the longest one. */
+  .app-button[data-icon]:has(> .stable-label)::before { content: none; }
+
+  .app-button[data-icon] > .stable-label > .stable-label-size { display: inline-flex; align-items: center; gap: 8px; }
+
+  .app-button[data-icon] > .stable-label > .stable-label-size::before {
+    content: "";
+    flex: none;
+    width: 16px;
+    height: 16px;
+    background-color: currentColor;
+    mask: var(--app-button-icon) center / 16px 16px no-repeat;
+    forced-color-adjust: none;
   }
 
-  /* Pressed is the selected fill plus an accent edge (a state, never idle) and ink text. */
+  .app-button[aria-disabled="true"]:not(:disabled) {
+    color: var(--color-text-disabled);
+  }
+
+  /* On a tinted panel the quiet fill steps the other way so it stays visible. */
+  .app-on-muted,
+  .app-feedback {
+    --color-control: var(--color-control-raised);
+    --color-control-hover: var(--color-control-raised-hover);
+  }
+
   .app-button[aria-pressed="true"],
   .app-button[aria-pressed="true"]:hover:not(:disabled) {
-    border-color: var(--ui-accent);
-    background: var(--ui-accent-soft);
-    color: var(--ui-ink);
+    background: var(--color-accent-soft);
+    color: var(--color-accent);
   }
 
   .aiolm-kbd {
-    display: inline-flex;
-    align-items: center;
-    padding: 1px 6px;
-    border: 1px solid var(--ui-border);
-    border-bottom-width: 2px;
-    border-radius: var(--ui-radius-sm);
-    background: var(--ui-surface-muted);
-    color: var(--ui-muted);
-    font-family: var(--font-mono);
-    font-size: 11px;
-    font-weight: 500;
-    line-height: 1.4;
+    color: var(--color-text-muted);
+    font-family: var(--font-sans);
+    font-size: 0.75rem;
+    line-height: 1.25rem;
     white-space: nowrap;
   }
 
@@ -197,7 +175,11 @@
     height: 16px;
     background-color: currentColor;
     mask: var(--app-button-icon) center / 16px 16px no-repeat;
+    /* Forced colors replace backgrounds, which would hide a masked picture. */
+    forced-color-adjust: none;
   }
+
+  .app-button > .app-icon { flex: none; }
 
   .app-button--sm[data-icon]::before {
     width: 14px;
@@ -223,56 +205,83 @@
   .app-button[data-icon="back"] { --app-button-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15.5 10h-11M9 5.5L4.5 10 9 14.5'/%3E%3C/svg%3E"); }
   .app-button[data-icon="save"] { --app-button-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 4.5h11v11h-11Z M7 4.5v4h6v-4 M7 15.5v-5h6v5'/%3E%3C/svg%3E"); }
 
-  /* Editable fields use a distinct surface and strong boundary. */
+  .app-button[data-icon="search"] { --app-button-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM13 13l4 4'/%3E%3C/svg%3E"); }
+  .app-button[data-icon="external"] { --app-button-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11.5 4H16v4.5M16 4l-7 7M14 11.5V16H4V6h4.5'/%3E%3C/svg%3E"); }
+  .app-button[data-icon="pause"] { --app-button-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7.5 5v10M12.5 5v10'/%3E%3C/svg%3E"); }
+  .app-button[data-icon="eject"] { --app-button-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 4.5 15.5 11h-11ZM4.5 15h11'/%3E%3C/svg%3E"); }
+  .app-button[data-icon="check"] { --app-button-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 10.5 8.5 14.5 15.5 6'/%3E%3C/svg%3E"); }
+  .app-button[data-icon="key"] { --app-button-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 9.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7ZM9.5 10.5 16.5 3.5M14 6l2.5 2.5'/%3E%3C/svg%3E"); }
+  .app-button[data-icon="bell"] { --app-button-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 14V9a5 5 0 0 1 10 0v5l1 1H4ZM8.5 17.5h3'/%3E%3C/svg%3E"); }
+
+  /* A one-line value sits on a rule; only longer text gets a sunken box. */
   .app-input,
   .app-textarea {
     width: 100%;
-    min-height: var(--ui-control);
-    padding: var(--ui-control-pad-block) var(--ui-control-pad-inline);
-    border: 1px solid var(--ui-border-strong);
-    border-radius: var(--ui-radius-control);
-    background: var(--ui-field-fill);
-    color: var(--ui-ink);
-    font-size: var(--ui-text);
+    min-height: var(--size-control);
+    padding: 5px 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: inset 0 -1px 0 var(--color-border-control);
+    color: var(--color-text);
+    font-size: var(--text-body);
+    letter-spacing: var(--tracking-body);
     line-height: 1.5;
-    transition: background-color var(--ui-duration-fast) var(--ui-ease),
-      border-color var(--ui-duration-fast) var(--ui-ease);
+    transition: box-shadow var(--motion-fast) var(--motion-easing);
   }
 
-  .app-input:hover:not(:disabled, :focus),
-  .app-textarea:hover:not(:disabled, :focus) {
-    background-color: var(--ui-field-fill-hover);
+  .app-input:hover:not(:disabled, :focus, [aria-invalid="true"]) {
+    box-shadow: inset 0 -1px 0 var(--color-text);
   }
 
   .app-input:focus,
-  .app-textarea:focus {
-    border-color: var(--ui-focus);
-    outline: 1px solid var(--ui-focus);
-    outline-offset: 0;
+  .app-input:focus-visible {
+    box-shadow: inset 0 -2px 0 var(--color-accent);
+    outline: none;
+  }
+
+  .app-input[aria-invalid="true"] {
+    box-shadow: inset 0 -2px 0 var(--color-danger);
   }
 
   .app-input:disabled,
   .app-textarea:disabled {
-    color: var(--ui-faint);
-    background: var(--ui-surface-muted);
-    border-color: var(--ui-border);
+    color: var(--color-text-disabled);
+    box-shadow: inset 0 -1px 0 var(--color-border);
     cursor: not-allowed;
   }
 
-  .app-input[aria-invalid="true"],
-  .app-textarea[aria-invalid="true"] {
-    border-color: var(--tone-error-ink);
-  }
-
   .app-textarea {
-    min-height: 80px;
+    min-height: 88px;
+    padding: 11px 14px;
+    border-radius: var(--radius-md);
+    background: var(--color-surface-muted);
+    box-shadow: none;
   }
 
-  /* Placeholders sit on hover fills too, where faint ink drops below 4.5:1. */
+  .app-textarea:disabled {
+    box-shadow: none;
+  }
+
+  .app-textarea:focus,
+  .app-textarea:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--color-accent);
+    outline: none;
+  }
+
+  .app-textarea[aria-invalid="true"] {
+    box-shadow: inset 0 0 0 2px var(--color-danger);
+  }
+
   .app-input::placeholder,
   .app-textarea::placeholder {
-    color: var(--ui-muted);
+    color: var(--color-text-muted);
     opacity: 1;
+  }
+
+  .app-input[type="number"] {
+    font-family: var(--font-number);
+    font-variant-numeric: tabular-nums;
   }
 
   .app-input[type="number"]::-webkit-inner-spin-button,
@@ -288,6 +297,18 @@
     min-width: 0;
   }
 
+  /* With its icon inside, the field carries the rule instead of the input. */
+  .app-search-field:has(> .app-icon) { box-shadow: inset 0 -1px 0 var(--color-border-control); }
+  .app-search-field:has(> .app-icon):focus-within { box-shadow: inset 0 -2px 0 var(--color-accent); }
+  .app-search-field:has(> .app-icon) > .app-input,
+  .app-search-bar > .app-search-field:has(> .app-icon) { box-shadow: none; }
+
+  .app-search-field > .app-icon {
+    flex: none;
+    margin-inline-end: 10px;
+    color: var(--color-text-muted);
+  }
+
   .app-search-field > .app-input::-webkit-search-cancel-button {
     -webkit-appearance: none;
     appearance: none;
@@ -299,9 +320,36 @@
 
   .app-search-clear {
     position: absolute;
-    inset-inline-end: 4px;
+    inset-inline-end: 0;
     top: 50%;
     transform: translateY(-50%);
+  }
+
+  /* Search and the filters that narrow it share one rule. */
+  .app-search-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    min-width: 0;
+    min-height: 50px;
+    padding-block: 7px;
+    box-shadow: inset 0 -1px 0 var(--color-border-control);
+  }
+
+  .app-search-bar:focus-within {
+    box-shadow: inset 0 -2px 0 var(--color-accent);
+  }
+
+  .app-search-bar > .app-search-field,
+  .app-search-bar > .app-input {
+    flex: 1 1 12rem;
+    width: auto;
+  }
+
+  .app-search-bar .app-input {
+    min-height: 44px;
+    box-shadow: none !important;
   }
 
   .schema-option-form {
@@ -331,8 +379,8 @@
     min-width: 0;
     margin: 0;
     padding: 12px;
-    border: 1px solid var(--ui-border);
-    border-radius: var(--ui-radius-control);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
   }
 
   .schema-option__info,
@@ -355,9 +403,9 @@
   .schema-option__name {
     display: block;
     min-width: 0;
-    color: var(--ui-ink);
+    color: var(--color-text);
     font-family: var(--font-mono);
-    font-size: max(1rem, var(--ui-text));
+    font-size: max(1rem, var(--text-body));
     font-weight: 650;
     line-height: 1.5;
     white-space: normal;
@@ -367,8 +415,8 @@
   .schema-option__facts {
     display: block;
     margin: 0;
-    color: var(--ui-muted);
-    font-size: max(0.875rem, var(--ui-text));
+    color: var(--color-text-muted);
+    font-size: max(0.875rem, var(--text-body));
     font-weight: 400;
     line-height: 1.5;
     overflow-wrap: anywhere;
@@ -381,8 +429,8 @@
     margin: 4px 0 0;
     padding: 0;
     list-style: none;
-    color: var(--ui-muted);
-    font-size: var(--ui-text-caption);
+    color: var(--color-text-muted);
+    font-size: var(--text-caption);
     line-height: 1.45;
   }
 
@@ -391,14 +439,14 @@
   }
 
   .schema-option__fact--warn {
-    color: var(--tone-warning-ink);
+    color: var(--color-warning);
     font-weight: 500;
   }
 
   .schema-option :is(.app-section-hint, small) {
     margin: 0;
-    color: var(--ui-muted);
-    font-size: max(0.875rem, var(--ui-text));
+    color: var(--color-text-muted);
+    font-size: max(0.875rem, var(--text-body));
     line-height: 1.5;
   }
 
@@ -455,32 +503,32 @@
     justify-self: start;
   }
 
+  /* Headings take focus only so that reading starts there after a step or screen changes; they are not controls. */
+  :is(h1, h2, h3, h4)[tabindex="-1"]:focus-visible { outline: none; }
+
+  /* The round mark of a row chosen from a list whose rows are buttons. */
+  .app-radio-mark {
+    flex: none;
+    inline-size: 18px;
+    block-size: 18px;
+    border: 2px solid var(--color-border-control);
+    border-radius: 50%;
+    background: var(--color-surface);
+  }
+
+  .is-selected > .app-radio-mark {
+    border: 6px solid var(--color-accent);
+  }
+
   .schema-option-filter {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
-    align-items: end;
-    gap: 8px 16px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 24px;
     min-inline-size: 0;
     margin: 0;
     padding: 0;
     border: 0;
-  }
-
-  .schema-option-filter > legend {
-    grid-column: 1 / -1;
-    float: left;
-    width: 100%;
-    margin-bottom: 4px;
-    padding: 0;
-    color: var(--ui-ink);
-    font-size: var(--ui-text-group);
-    font-weight: 600;
-  }
-
-  .schema-option-filter > label {
-    display: grid;
-    gap: 6px;
-    min-inline-size: 0;
   }
 
   .runtime-confirm-syntax {
@@ -506,8 +554,8 @@
 
   .runtime-confirmed-syntax h4 {
     margin: 0;
-    color: var(--ui-ink);
-    font-size: var(--ui-text-group);
+    color: var(--color-text);
+    font-size: var(--text-body);
     font-weight: 600;
   }
 
@@ -517,8 +565,8 @@
     align-items: baseline;
     gap: 4px 8px;
     margin: 0;
-    color: var(--ui-muted);
-    font-size: var(--ui-text-support);
+    color: var(--color-text-muted);
+    font-size: var(--text-caption);
   }
 
   .runtime-confirmed-list {
@@ -533,7 +581,7 @@
     display: grid;
     gap: 4px;
     padding-top: 8px;
-    border-top: 1px solid var(--ui-border);
+    border-top: 1px solid var(--color-border);
     min-inline-size: 0;
   }
 
@@ -557,7 +605,7 @@
     align-items: baseline;
     gap: 4px 8px;
     min-inline-size: 0;
-    font-size: var(--ui-text-support);
+    font-size: var(--text-caption);
     overflow-wrap: anywhere;
   }
 
@@ -565,143 +613,111 @@
     margin: 0;
     padding-inline-start: 18px;
     list-style: disc;
-    color: var(--tone-warning-ink);
-    font-size: var(--ui-text-caption);
+    color: var(--color-warning);
+    font-size: var(--text-caption);
   }
 
+  /* Tabs are words; the current one carries the same blue line as the menu. */
   .app-tab-list {
     display: flex;
-    gap: 4px;
+    gap: 22px;
     min-width: 0;
   }
 
   .app-tab-list[aria-orientation="vertical"] {
     flex-direction: column;
+    gap: 2px;
   }
 
-  .app-tab,
-  .app-nav-item {
+  .app-tab {
     position: relative;
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 7px;
     min-width: 0;
-    min-height: var(--ui-control);
-    padding: var(--ui-control-pad-block) var(--ui-control-pad-inline);
-    border: 1px solid transparent;
-    border-radius: var(--ui-radius-control);
-    background: transparent;
-    color: var(--ui-muted);
-    font-size: var(--ui-text);
-    font-weight: 500;
+    min-height: max(34px, var(--size-control-sm));
+    padding: 5px 0 4px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: var(--color-text-muted);
+    font-size: var(--text-body);
+    font-weight: 400;
+    letter-spacing: var(--tracking-body);
     line-height: 1.5;
     text-align: start;
-    transition: background-color var(--ui-duration-fast) var(--ui-ease),
-      color var(--ui-duration-fast) var(--ui-ease);
+    transition: color var(--motion-fast) var(--motion-easing);
   }
 
-  .app-tab:hover:not(:disabled),
-  .app-nav-item:hover:not(:disabled) {
-    background: var(--ui-input-hover);
-    color: var(--ui-ink);
+  .app-tab :is(.app-icon, .tab-icon) { flex: none; }
+
+  .app-tab:hover:not(:disabled) {
+    border-bottom-color: var(--color-line-strong);
+    color: var(--color-text);
   }
 
-  .app-tab[aria-selected="true"],
-  .app-nav-item[aria-current]:not([aria-current="false"]) {
-    background: var(--ui-accent-soft);
-    box-shadow: none;
-    color: var(--ui-ink);
+  .app-tab:is([aria-selected="true"], [aria-pressed="true"]) {
+    border-bottom-color: var(--color-accent);
+    color: var(--color-text);
     font-weight: 600;
   }
 
-  .app-tab[aria-selected="true"]::after {
-    content: "";
-    position: absolute;
-    inset-inline: 8px;
-    inset-block-end: 0;
-    height: 2px;
-    border-radius: 1px;
-    background: var(--ui-accent);
-    pointer-events: none;
-  }
+  .app-tab:is([aria-selected="true"], [aria-pressed="true"]) .app-icon { color: var(--color-accent); }
 
-  .app-tab-list[aria-orientation="vertical"] .app-tab[aria-selected="true"]::after {
-    inset-block: 8px;
-    inset-inline: 0 auto;
-    width: 3px;
-    height: auto;
-    border-radius: 2px;
-  }
-
-  .app-tab:disabled,
-  .app-nav-item:disabled {
-    color: var(--ui-faint);
-    opacity: 0.45;
+  .app-tab:disabled {
+    color: var(--color-text-disabled);
     cursor: not-allowed;
   }
 
   .app-switch {
     position: relative;
-    width: 34px;
+    width: 36px;
     height: 20px;
-    border: 1px solid var(--ui-border-strong);
+    border: 0;
     border-radius: 10px;
-    background: var(--ui-input);
+    background: var(--color-border-control);
     padding: 0;
     flex-shrink: 0;
+    transition: background-color var(--motion-normal) var(--motion-easing);
   }
 
   .app-switch[aria-checked="true"] {
-    background: var(--ui-primary-fill);
-    border-color: var(--ui-primary-fill);
+    background: var(--color-accent);
   }
 
   .app-switch__thumb {
     position: absolute;
-    top: 2px;
-    left: 2px;
+    top: 3px;
+    left: 3px;
     width: 14px;
     height: 14px;
     border-radius: 50%;
-    background: var(--ui-muted);
-    transition: transform 160ms var(--ui-ease);
+    background: #ffffff;
+    transition: transform var(--motion-normal) var(--motion-easing);
   }
 
   .app-switch[aria-checked="true"] .app-switch__thumb {
-    transform: translateX(14px);
-    background: var(--ui-on-primary);
+    transform: translateX(16px);
+    background: var(--color-on-accent);
   }
 
   .app-switch:disabled {
     cursor: not-allowed;
-    background: var(--ui-surface-muted);
-    border-color: var(--ui-border);
-    opacity: 0.48;
+    opacity: 0.45;
   }
 
-  .app-switch:disabled .app-switch__thumb {
-    background: var(--ui-muted);
-  }
-
-  .app-switch[aria-checked="true"]:disabled {
-    background: var(--ui-primary-fill);
-    border-color: var(--ui-primary-fill);
-  }
-
-  .app-switch[aria-checked="true"]:disabled .app-switch__thumb {
-    background: var(--ui-on-primary);
-  }
+  /* One choice from a few short values that belong together. */
 
   .app-progress {
     display: block;
     width: 100%;
-    height: 6px;
+    height: 5px;
     border: 0 solid;
-    border-radius: var(--ui-radius-pill);
+    border-radius: var(--radius-full);
     overflow: clip;
     appearance: none;
-    background: var(--ui-input);
-    accent-color: var(--ui-accent);
+    background: var(--color-border);
+    accent-color: var(--color-accent);
     container-type: inline-size;
     --app-progress-duration: 1.4s;
   }
@@ -711,14 +727,14 @@
   }
 
   .app-progress::-webkit-progress-value {
-    background: var(--ui-accent);
-    border-radius: var(--ui-radius-pill);
+    background: var(--color-accent);
+    border-radius: var(--radius-full);
     animation: var(--app-progress-animation, none);
   }
 
   .app-progress::-moz-progress-bar {
-    background: var(--ui-accent);
-    border-radius: var(--ui-radius-pill);
+    background: var(--color-accent);
+    border-radius: var(--radius-full);
     animation: var(--app-progress-animation, none);
   }
 
@@ -754,89 +770,54 @@
     --app-progress-duration: 10s;
   }
 
-  /* The one panel box with ambient elevation; tone variants adjust border and fill only. */
+  /* A plain section by default: space and a heading separate work, not a box. */
   .app-card {
     min-width: 0;
-    border: 1px solid var(--ui-border);
-    border-radius: var(--ui-radius-panel);
-    background: var(--ui-panel);
-    padding: var(--ui-page-padding);
-    box-shadow: var(--ui-elev-1);
-    transition: background-color var(--ui-duration-fast) var(--ui-ease),
-      border-color var(--ui-duration-fast) var(--ui-ease);
-  }
-
-  .app-card--flush {
-    padding: 0;
-  }
-
-  .app-card--tight {
-    padding: calc(var(--ui-page-padding) * 0.75);
-  }
-
-  .app-card--raised {
-    box-shadow: var(--ui-elev-menu);
   }
 
   .app-card--muted {
-    background: var(--ui-surface-muted);
-    box-shadow: none;
-  }
-
-  .app-card--accent {
-    border-color: var(--tone-info-border);
-    background: var(--ui-accent-soft);
-  }
-
-  .app-card--success {
-    border-color: var(--tone-success-border);
-    background: var(--tone-success-bg);
+    padding: var(--space-panel);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface-muted);
   }
 
   .app-card--warning {
-    border-color: var(--tone-warning-border);
-    background: var(--tone-warning-bg);
+    padding: 14px 16px;
+    border-radius: var(--radius-lg);
+    background: var(--color-accent-soft);
+  }
+
+  .app-card--warning {
+    background: var(--color-warning-soft);
   }
 
   .app-feedback {
-    --feedback-ink: var(--tone-info-ink);
-    --feedback-line: var(--tone-info-border);
+    --feedback-ink: var(--color-accent);
     display: flex;
-    flex-wrap: wrap;
     align-items: start;
-    gap: 8px 12px;
-    padding: 12px 16px;
-    border: 1px solid var(--feedback-line);
-    border-radius: var(--ui-radius-panel);
-    background: var(--tone-info-bg);
-    color: var(--ui-ink);
-    font-size: var(--ui-text-support);
-    line-height: 1.5;
+    gap: 8px 10px;
+    padding: 14px 16px;
+    border-radius: var(--radius-lg);
+    background: var(--color-surface-muted);
+    color: var(--color-text);
+    font-size: var(--text-body);
+    line-height: 1.375rem;
     overflow-wrap: break-word;
   }
 
-  .app-feedback--info {
-    --feedback-ink: var(--tone-info-ink);
-    --feedback-line: var(--tone-info-border);
-    background-color: var(--tone-info-bg);
-  }
-
   .app-feedback--error {
-    --feedback-ink: var(--tone-error-ink);
-    --feedback-line: var(--tone-error-border);
-    background-color: var(--tone-error-bg);
+    --feedback-ink: var(--color-danger);
+    background-color: var(--color-danger-soft);
   }
 
   .app-feedback--warning {
-    --feedback-ink: var(--tone-warning-ink);
-    --feedback-line: var(--tone-warning-border);
-    background-color: var(--tone-warning-bg);
+    --feedback-ink: var(--color-warning);
+    background-color: var(--color-warning-soft);
   }
 
   .app-feedback--success {
-    --feedback-ink: var(--tone-success-ink);
-    --feedback-line: var(--tone-success-border);
-    background-color: var(--tone-success-bg);
+    --feedback-ink: var(--color-success);
+    background-color: var(--color-success-soft);
   }
 
   .app-feedback-icon {
@@ -846,7 +827,7 @@
     justify-content: center;
     width: 18px;
     height: 18px;
-    margin-top: 1px;
+    margin-top: 2px;
     color: var(--feedback-ink);
   }
 
@@ -857,39 +838,26 @@
   }
 
   .app-feedback-title {
-    color: var(--feedback-ink);
     font-weight: 600;
-    line-height: 1.5;
-    margin-bottom: 4px;
   }
 
-  .app-feedback-message {
-    line-height: 1.5;
+  .app-feedback:not(.app-feedback--info) .app-feedback-title {
+    color: var(--feedback-ink);
   }
 
   .app-feedback-action:not(:disabled) {
-    background: var(--ui-surface);
-    border-color: var(--feedback-line);
-    color: var(--ui-ink);
+    padding-inline: 12px;
+    background: var(--color-surface);
+    color: var(--color-text);
+    font-weight: 600;
   }
 
   .app-feedback-action:hover:not(:disabled) {
-    background: var(--ui-input-hover);
-    border-color: var(--feedback-line);
-    color: var(--ui-ink);
-  }
-
-  .app-dismiss-button:not(:disabled) {
-    color: var(--ui-muted);
-  }
-
-  .app-feedback-dismiss:not(:disabled) {
-    color: var(--ui-muted);
+    background: var(--color-surface-hover);
   }
 
   .app-feedback-dismiss:hover:not(:disabled) {
     background: color-mix(in oklab, var(--feedback-ink) 12%, transparent);
-    color: var(--ui-ink);
   }
 
   @media (max-width: 639px) {
@@ -927,122 +895,96 @@
     }
   }
 
+  /* A short fact is a dot and a word; only a state that needs notice gets a fill. */
   .app-badge {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
     min-width: 0;
     max-width: 100%;
-    padding: 1px 8px;
-    border: 1px solid transparent;
-    border-radius: var(--ui-radius-sm);
-    background: var(--tone-neutral-bg);
-    color: var(--tone-neutral-ink);
-    font-size: var(--ui-text-support);
-    font-weight: 500;
-    line-height: 1.5;
+    color: var(--color-text-muted);
+    font-size: var(--text-caption);
+    font-weight: 400;
+    letter-spacing: var(--tracking-caption);
+    line-height: 1.5rem;
     vertical-align: middle;
     white-space: normal;
     overflow-wrap: break-word;
   }
 
-  .model-publishers .app-badge--neutral {
-    background: var(--ui-publisher-fill);
-    color: var(--ui-secondary-ink);
-  }
-
-  .app-badge--info {
-    background: var(--tone-info-bg);
-    border-color: transparent;
-    color: var(--tone-info-ink);
-  }
-
   .app-badge--success {
-    background: var(--tone-success-bg);
-    border-color: transparent;
-    color: var(--tone-success-ink);
-  }
-
-  .app-badge--warning {
-    background: var(--tone-warning-bg);
-    border-color: transparent;
-    color: var(--tone-warning-ink);
+    color: var(--color-success);
+    font-weight: 600;
   }
 
   .app-badge--danger {
-    background: var(--tone-error-bg);
-    border-color: transparent;
-    color: var(--tone-error-ink);
+    color: var(--color-danger);
+    font-weight: 600;
+  }
+
+  .app-badge--info {
+    color: var(--color-accent);
+    font-weight: 600;
+  }
+
+  .app-badge--warning {
+    padding: 0 7px;
+    border-radius: var(--radius-sm);
+    font-weight: 600;
+    background: var(--color-warning-soft);
+    color: var(--color-warning);
   }
 
   .app-status-badge__dot {
-    width: 6px;
-    height: 6px;
+    width: 5px;
+    height: 5px;
     border-radius: 50%;
     flex-shrink: 0;
     background: currentColor;
   }
 
+  :is(.app-badge--info, .app-badge--warning) > .app-status-badge__dot {
+    display: none;
+  }
+
+  /* An empty place says what belongs there and how to start, from the left edge. */
   .app-empty-state {
     width: min(100%, 540px);
     min-width: 0;
-    margin: auto;
-    padding: 28px 16px;
-    text-align: center;
-    color: var(--ui-muted);
-    overflow-wrap: anywhere;
+    padding: 28px 0;
+    color: var(--color-text-muted);
+    overflow-wrap: break-word;
   }
 
-  .app-empty-state h2,
-  .app-empty-state h3 {
-    color: var(--ui-ink);
-    font-size: var(--ui-text-section);
-    margin-bottom: 8px;
+  .app-empty-state :is(h1, h2, h3) {
+    margin-bottom: 6px;
+    color: var(--color-text);
+    font-size: var(--text-heading);
+    font-weight: 600;
+    line-height: 1.5rem;
   }
 
   .app-empty-state h1 {
-    color: var(--ui-ink);
-    font-size: var(--ui-text-title);
-    font-weight: 700;
-    line-height: 1.3;
-    letter-spacing: -0.02em;
-    margin-bottom: 8px;
-  }
-
-  .app-empty-state p {
-    font-size: var(--ui-text-support);
-    line-height: 1.5;
-  }
-
-  .app-empty-icon {
-    display: grid;
-    place-items: center;
-    margin: 0 auto 12px;
-    width: 40px;
-    height: 40px;
-    background: var(--ui-surface-muted);
-    color: var(--ui-accent);
-    border: 1px solid var(--ui-border);
-    border-radius: var(--ui-radius-panel);
+    font-size: var(--text-title);
+    line-height: 2rem;
   }
 
   .app-empty-actions {
     display: flex;
-    justify-content: center;
     flex-wrap: wrap;
-    gap: 12px;
-    margin-top: 24px;
+    gap: 8px;
+    margin-top: 16px;
   }
 
   .app-dialog,
   .app-confirm-dialog {
-    border: 1px solid var(--ui-border);
-    border-radius: var(--ui-radius-dialog);
+    border: 0;
+    border-radius: var(--radius-xl);
     padding: 0;
     margin: auto;
-    background: var(--ui-panel);
-    color: var(--ui-ink);
-    box-shadow: var(--ui-elev-2);
+    background: var(--color-surface);
+    color: var(--color-text);
+    box-shadow: var(--shadow-overlay);
   }
 
   .app-dialog:modal,
@@ -1052,23 +994,20 @@
 
   .app-dialog::backdrop,
   .app-confirm-dialog::backdrop {
-    background: var(--ui-overlay);
+    background: var(--color-overlay);
     overflow: hidden;
     overscroll-behavior: contain;
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    :root:not(.app-reduce-motion) .app-dialog[open],
-    :root:not(.app-reduce-motion) .app-confirm-dialog[open] {
-      transition: opacity var(--ui-duration-normal) var(--ui-ease),
-        transform var(--ui-duration-normal) var(--ui-ease);
+    :root:not(.app-reduce-motion) :is(.app-dialog, .app-confirm-dialog)[open] {
+      transition: opacity var(--motion-normal) var(--motion-easing);
     }
 
+    /* Opacity only: a transform would carry the fixed window controls along. */
     @starting-style {
-      :root:not(.app-reduce-motion) .app-dialog[open],
-      :root:not(.app-reduce-motion) .app-confirm-dialog[open] {
+      :root:not(.app-reduce-motion) :is(.app-dialog, .app-confirm-dialog)[open] {
         opacity: 0;
-        transform: translateY(-4px) scale(0.985);
       }
     }
   }
@@ -1092,14 +1031,14 @@
   }
 
   .hf-token-dialog h2 {
-    font-size: var(--ui-text-section);
+    font-size: var(--text-heading);
     font-weight: 600;
     margin: 0;
   }
 
   .hf-token-dialog__hint {
-    color: var(--ui-muted);
-    font-size: var(--ui-text-support);
+    color: var(--color-text-muted);
+    font-size: var(--text-caption);
     line-height: 1.5;
     margin: 0;
   }
@@ -1128,19 +1067,19 @@
   }
 
   .app-confirm-dialog__eyebrow {
-    color: var(--ui-muted);
-    font-size: var(--ui-text-caption);
+    color: var(--color-text-muted);
+    font-size: var(--text-caption);
     margin-bottom: 8px;
   }
 
   .app-confirm-dialog h2 {
-    font-size: var(--ui-text-section);
+    font-size: var(--text-heading);
     margin-bottom: 8px;
   }
 
   .app-confirm-dialog__description {
-    color: var(--ui-muted);
-    font-size: var(--ui-text-support);
+    color: var(--color-text-muted);
+    font-size: var(--text-caption);
     line-height: 1.5;
     overflow-wrap: break-word;
   }
@@ -1194,13 +1133,12 @@
     pointer-events: none;
     z-index: 60;
     padding: 8px 12px;
-    border: 1px solid var(--ui-border);
-    border-radius: var(--ui-radius-menu);
-    background: var(--ui-menu-bg);
-    color: var(--ui-ink);
-    box-shadow: var(--ui-elev-menu);
-    font-size: var(--ui-text-support);
-    line-height: 1.5;
+    border-radius: var(--radius-sm);
+    background: var(--color-text);
+    color: var(--color-bg);
+    font-size: var(--text-caption);
+    line-height: 1.1875rem;
+    letter-spacing: var(--tracking-caption);
     white-space: pre-line;
   }
 
@@ -1210,70 +1148,81 @@
 
   .app-tooltip-title {
     display: block;
-    margin-bottom: 4px;
+    margin-bottom: 2px;
     font-weight: 600;
   }
+
+  .app-choices { display: flex; min-width: 0; }
+
+  .app-choice { position: relative; display: inline-flex; align-items: center; gap: 7px; min-width: 0; min-height: calc(var(--size-control) - 2px); color: var(--color-text-muted); cursor: pointer; }
+
+  .app-choice > .app-icon { flex: none; }
+
+  .app-choice > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+
+  .app-choice > span { display: inline-grid; }
+
+  /* The heavier word already has its room, so choosing it moves nothing. */
+  .app-choice > span::after { content: attr(data-label) / ""; height: 0; overflow: hidden; visibility: hidden; font-weight: 600; }
+
+  .app-choice:hover { color: var(--color-text); }
+
+  .app-choice:has(> :checked) { color: var(--color-text); font-weight: 600; }
+
+  .app-choice:has(> :focus-visible) { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: var(--radius-sm); }
+
+  .app-choice:has(> :disabled) { color: var(--color-text-disabled); cursor: not-allowed; }
+
+  /* A few short choices join into one control, like the sizes of a benchmark. */
+  .app-choices--cells { width: fit-content; max-width: 100%; border: 1px solid var(--color-border-control); border-radius: var(--radius-sm); overflow: clip; }
+
+  .app-choices--cells > .app-choice { flex: 0 1 auto; justify-content: center; padding-inline: 14px; text-align: center; }
+
+  .app-choices--cells > .app-choice + .app-choice { border-inline-start: 1px solid var(--color-border-control); }
+
+  .app-choices--cells > .app-choice:hover:not(:has(> :disabled)) { background: var(--color-surface-muted); }
+
+  .app-choices--cells > .app-choice:has(> :checked),
+  .app-choices--cells > .app-choice:has(> :checked):hover { background: var(--color-accent); color: var(--color-on-accent); }
+
+  .app-choices--cells > .app-choice:has(> :focus-visible) { outline-offset: -4px; border-radius: 0; }
+
+  .app-choices--cells > .app-choice:has(> :checked:focus-visible) { outline-color: var(--color-on-accent); }
+
+  /* Many choices stay words, marked with the line the tabs use. */
+  .app-choices--list { flex-wrap: wrap; align-items: center; gap: 0 22px; }
+
+  .app-choices--list > .app-choice { border-bottom: 2px solid transparent; }
+
+  .app-choices--list > .app-choice:hover:not(:has(> :disabled)) { border-bottom-color: var(--color-line-strong); }
+
+  .app-choices--list > .app-choice:has(> :checked) { border-bottom-color: var(--color-accent); color: var(--color-accent); }
 
   .app-list-row {
     position: relative;
     min-width: 0;
-    border: 1px solid transparent;
-    background: var(--ui-panel);
-    border-radius: var(--ui-radius-control);
+    border: 0;
+    background: none;
+    border-radius: var(--radius-md);
     padding: 8px 12px;
     gap: 12px;
     text-align: left;
-    transition: background-color var(--ui-duration-fast) var(--ui-ease);
+    transition: background-color var(--motion-fast) var(--motion-easing);
   }
 
   .app-list-row:hover:not(:disabled) {
-    background: var(--ui-row-hover);
+    background: var(--color-surface-muted);
   }
 
   .app-list-row:disabled {
     cursor: not-allowed;
-    background: var(--ui-surface-muted);
-    color: var(--ui-faint);
-    opacity: 1;
+    color: var(--color-text-disabled);
   }
 
   .app-list-row.is-selected,
   .app-list-row[aria-pressed="true"] {
-    background: var(--ui-accent-soft);
-    border-color: transparent;
-    box-shadow: none;
-    color: var(--ui-ink);
-  }
-
-  .app-list-row.is-selected::before,
-  .app-list-row[aria-pressed="true"]::before {
-    content: "";
-    position: absolute;
-    inset-block: 8px;
-    inset-inline-start: 0;
-    width: 3px;
-    border-radius: 2px;
-    background: var(--ui-accent);
-    pointer-events: none;
-  }
-
-  .app-list-row__action {
-    display: flex;
-    align-items: center;
-    flex: 1;
-    min-width: 0;
-    min-height: var(--ui-control);
-    padding: var(--ui-control-pad-block) 8px;
-    border: 0;
-    border-radius: var(--ui-radius-sm);
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    text-align: start;
-  }
-
-  .app-list-row:focus-within {
-    border-color: var(--ui-border-accent);
+    background: var(--color-surface-muted);
+    color: var(--color-text);
   }
 
   .app-custom-select-container {
@@ -1287,41 +1236,39 @@
     width: 100%;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    min-height: var(--ui-control);
-    border: 1px solid var(--ui-border-strong);
-    border-radius: var(--ui-radius-control);
-    padding: var(--ui-control-pad-block) var(--ui-control-pad-inline);
-    color: var(--ui-ink);
-    background: var(--ui-field-fill);
+    gap: 9px;
+    min-height: var(--size-control);
+    border: 0;
+    border-radius: var(--radius-md);
+    padding: 6px 12px;
+    color: var(--color-text);
+    background: var(--color-control);
     text-align: start;
-    font-size: var(--ui-text);
-    line-height: 1.5;
-    transition: background-color var(--ui-duration-fast) var(--ui-ease),
-      border-color var(--ui-duration-fast) var(--ui-ease);
+    font-size: var(--text-body);
+    font-weight: 600;
+    letter-spacing: var(--tracking-body);
+    line-height: 1.375rem;
+    transition: background-color var(--motion-fast) var(--motion-easing);
   }
 
-  .app-custom-select-trigger:hover:not(:disabled, [aria-expanded="true"]) {
-    background-color: var(--ui-field-fill-hover);
+  .app-custom-select-trigger:hover:not(:disabled) {
+    background: var(--color-control-hover);
   }
 
-  .app-custom-select-trigger[aria-expanded="true"],
-  .app-custom-select-trigger:focus {
-    border-color: var(--ui-focus);
-    outline: 1px solid var(--ui-focus);
-    outline-offset: 0;
+  .app-custom-select-trigger[aria-invalid="true"] {
+    box-shadow: inset 0 0 0 2px var(--color-danger);
   }
 
   .app-custom-select-trigger:disabled {
-    color: var(--ui-faint);
-    background: var(--ui-surface-muted);
-    border-color: var(--ui-border);
+    color: var(--color-text-disabled);
     cursor: not-allowed;
   }
 
   .app-custom-select-trigger--sm {
-    min-height: 32px;
-    font-size: var(--ui-text-support);
+    min-height: var(--size-control-sm);
+    padding-block: 4px;
+    font-size: var(--text-caption);
+    letter-spacing: var(--tracking-caption);
   }
 
   .app-custom-select-label {
@@ -1331,20 +1278,10 @@
   }
 
   .app-custom-select-chevron {
-    width: 16px;
-    height: 16px;
+    width: 14px;
+    height: 14px;
     flex-shrink: 0;
-    color: var(--ui-faint);
-    transition: transform 150ms var(--ui-ease), color var(--ui-duration-fast) var(--ui-ease);
-  }
-
-  .app-custom-select-container:hover .app-custom-select-chevron,
-  .app-custom-select-chevron.is-open {
-    color: var(--ui-ink);
-  }
-
-  .app-custom-select-chevron.is-open {
-    transform: rotate(180deg);
+    color: var(--color-text-muted);
   }
 
   .app-custom-select-editable {
@@ -1352,13 +1289,24 @@
     width: 100%;
   }
 
-  .app-custom-select-input {
-    padding-right: 40px;
+  /* Free text keeps the field's rule, so it reads as something to type into. */
+  .app-custom-select-trigger.app-custom-select-input,
+  .app-custom-select-trigger.app-custom-select-input:hover:not(:disabled) {
+    padding: 5px 30px 5px 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: inset 0 -1px 0 var(--color-border-control);
+    font-weight: 400;
+  }
+
+  .app-custom-select-trigger.app-custom-select-input:focus {
+    box-shadow: inset 0 -2px 0 var(--color-accent);
+    outline: none;
   }
 
   .app-custom-select-toggle {
     position: absolute;
-    inset: 0 6px 0 auto;
+    inset: 0 0 0 auto;
     display: flex;
     width: 24px;
     align-items: center;
@@ -1369,59 +1317,47 @@
     color: inherit;
   }
 
+  /* The list replaces its trigger: same left edge, same row height, and the
+     current choice exactly over the text it was opened from. */
   .app-custom-dropdown-menu {
     position: fixed;
     overflow: auto;
     z-index: 50;
-    padding: 4px;
+    padding: 5px 0;
     margin: 0;
     list-style: none;
-    border: 1px solid var(--ui-border);
-    border-radius: var(--ui-radius-menu);
-    background: var(--ui-menu-bg);
-    color: var(--ui-ink);
-    box-shadow: var(--ui-elev-menu);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    color: var(--color-text);
+    box-shadow: var(--shadow-menu);
+    overscroll-behavior: contain;
   }
 
   .app-custom-dropdown-item {
     position: relative;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 9px;
     justify-content: space-between;
-    min-height: var(--ui-menu-row);
-    padding: var(--ui-control-pad-block) 12px;
-    border-radius: var(--ui-radius-control);
+    min-height: var(--size-menu-row);
+    padding: 6px 12px;
     cursor: pointer;
-    font-size: var(--ui-text);
-    line-height: 1.5;
-    transition: background-color var(--ui-duration-fast) var(--ui-ease);
+    font-size: var(--text-body);
+    letter-spacing: var(--tracking-body);
+    line-height: 1.375rem;
   }
 
   .app-custom-dropdown-item.is-highlighted {
-    background: var(--ui-input-hover);
-  }
-
-  .app-custom-dropdown-item.is-highlighted::before {
-    content: "";
-    position: absolute;
-    inset-inline-start: 3px;
-    top: 50%;
-    width: 4px;
-    height: 4px;
-    margin-top: -2px;
-    border-radius: 50%;
-    background: var(--ui-focus);
+    background: var(--color-surface-muted);
   }
 
   .app-custom-dropdown-item.is-selected {
-    color: var(--ui-accent);
-    font-weight: 550;
+    font-weight: 600;
   }
 
   .app-custom-dropdown-item.is-disabled,
   .app-custom-dropdown-item[aria-disabled="true"] {
-    opacity: 0.45;
+    color: var(--color-text-disabled);
     cursor: not-allowed;
   }
 
@@ -1432,18 +1368,117 @@
   }
 
   .app-custom-select-description {
-    color: var(--ui-muted);
-    font-size: var(--ui-text-support);
+    color: var(--color-text-muted);
+    font-size: var(--text-caption);
     font-weight: 400;
-    line-height: 1.4;
+    line-height: 1.1875rem;
     white-space: pre-line;
     overflow-wrap: anywhere;
   }
 
   .app-custom-dropdown-check {
-    width: 16px;
-    height: 16px;
-    color: var(--ui-accent);
+    width: 14px;
+    height: 14px;
+    color: var(--color-accent);
+  }
+
+  /* Checkbox and radio: same box in every engine, drawn from the tokens. */
+  input[type="checkbox"]:not([role="switch"]),
+  input[type="radio"] {
+    appearance: none;
+    display: inline-grid;
+    place-content: center;
+    width: 17px;
+    height: 17px;
+    margin: 0;
+    flex-shrink: 0;
+    border-radius: 4px;
+    background: var(--color-surface);
+    box-shadow: inset 0 0 0 1.5px var(--color-border-control);
+    cursor: pointer;
+  }
+
+  input[type="radio"] {
+    border-radius: 50%;
+  }
+
+  input[type="checkbox"]:not([role="switch"]):is(:checked, :indeterminate) {
+    background: var(--color-accent);
+    box-shadow: none;
+  }
+
+  input[type="checkbox"]:not([role="switch"]):is(:checked, :indeterminate)::before {
+    content: "";
+    width: 11px;
+    height: 11px;
+    background: var(--color-on-accent);
+    clip-path: polygon(8% 50%, 20% 38%, 39% 57%, 80% 14%, 92% 26%, 39% 82%);
+  }
+
+  input[type="checkbox"]:not([role="switch"]):indeterminate::before {
+    clip-path: inset(42% 8%);
+  }
+
+  input[type="radio"]:checked {
+    box-shadow: inset 0 0 0 5.5px var(--color-accent);
+  }
+
+  input:is([type="checkbox"], [type="radio"]):disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  /* A thin rail with an upright grip, so the value reads like a mark on a scale. */
+  input[type="range"] {
+    --range-fill: 0%;
+    appearance: none;
+    width: 100%;
+    height: 20px;
+    margin: 0;
+    background: none;
+    cursor: pointer;
+  }
+
+  input[type="range"]::-webkit-slider-runnable-track {
+    height: 4px;
+    background:
+      linear-gradient(var(--color-accent) 0 0) left / var(--range-fill) 4px no-repeat,
+      linear-gradient(var(--color-border-control) 0 0) center / 100% 2px no-repeat;
+  }
+
+  input[type="range"]::-moz-range-track {
+    height: 2px;
+    background: var(--color-border-control);
+  }
+
+  input[type="range"]::-moz-range-progress {
+    height: 4px;
+    background: var(--color-accent);
+  }
+
+  input[type="range"]::-webkit-slider-thumb {
+    appearance: none;
+    width: 6px;
+    height: 18px;
+    margin-top: -7px;
+    border: 0;
+    border-radius: 2px;
+    background: var(--color-accent);
+    box-shadow: 0 0 0 2px var(--color-surface);
+  }
+
+  input[type="range"]::-moz-range-thumb {
+    width: 6px;
+    height: 18px;
+    border: 0;
+    border-radius: 2px;
+    background: var(--color-accent);
+    box-shadow: 0 0 0 2px var(--color-surface);
+  }
+
+  input[type="range"]:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
 
   .tuning-default-field {
@@ -1466,25 +1501,25 @@
   }
 
   .tuning-option-label__identifier {
-    color: var(--ui-ink);
+    color: var(--color-text);
     font-family: var(--font-mono);
-    font-size: var(--ui-text);
+    font-size: var(--text-body);
     font-weight: 650;
     line-height: 1.4;
     overflow-wrap: anywhere;
   }
 
   .tuning-option-label__meaning {
-    color: var(--ui-ink);
-    font-size: var(--ui-text-support);
+    color: var(--color-text);
+    font-size: var(--text-caption);
     font-weight: 550;
     line-height: 1.4;
     overflow-wrap: anywhere;
   }
 
   .tuning-option-apply-time {
-    color: var(--ui-muted);
-    font-size: var(--ui-text-caption);
+    color: var(--color-text-muted);
+    font-size: var(--text-caption);
     line-height: 1.4;
   }
 
@@ -1522,7 +1557,7 @@
 
   .tuning-slider-field__label,
   .tuning-option-row__label {
-    font-size: var(--ui-text-support);
+    font-size: var(--text-caption);
     font-weight: 550;
     min-width: 0;
   }
@@ -1530,15 +1565,15 @@
   .tuning-slider-field__hint,
   .tuning-option-row__hint {
     grid-column: 1 / -1;
-    font-size: var(--ui-text-support);
-    color: var(--ui-muted);
+    font-size: var(--text-caption);
+    color: var(--color-text-muted);
     line-height: 1.45;
   }
 
-  .tuning-slider-field > .text-error,
-  .tuning-option-row > .text-error {
+  .tuning-slider-field > .text-danger,
+  .tuning-option-row > .text-danger {
     grid-column: 1 / -1;
-    font-size: var(--ui-text-caption);
+    font-size: var(--text-caption);
   }
 
   /* The explanation always sits under its title; the control follows both. */
@@ -1554,7 +1589,7 @@
   .tuning-slider-field__controls,
   .tuning-slider-field__action,
   .tuning-option-row__action {
-    min-height: var(--ui-control);
+    min-height: var(--size-control);
   }
 
   .tuning-slider-field__controls {
@@ -1597,7 +1632,7 @@
   .tuning-slider-field__range {
     width: 100%;
     min-width: 0;
-    accent-color: var(--ui-accent);
+    accent-color: var(--color-accent);
   }
 
   /* A setting without a slider gives its number field the whole control. */
@@ -1642,12 +1677,11 @@
       grid-row: 1 / span 2;
     }
 
-    .tuning-slider-field > .text-error,
-    .tuning-option-row > .text-error {
+    .tuning-slider-field > .text-danger,
+    .tuning-option-row > .text-danger {
       grid-column: 2 / -1;
     }
   }
-
   summary {
     display: flow-root;
     list-style: none;
@@ -1663,9 +1697,9 @@
     width: 16px;
     height: 1lh;
     margin-inline-start: 8px;
-    background-color: var(--ui-faint);
+    background-color: var(--color-text-muted);
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E") center / 16px 16px no-repeat;
-    transition: transform 150ms var(--ui-ease), background-color var(--ui-duration-fast) var(--ui-ease);
+    transition: transform 150ms var(--motion-easing), background-color var(--motion-fast) var(--motion-easing);
   }
 
   .app-button:is(summary)::after {
@@ -1682,7 +1716,7 @@
   }
 
   summary:focus-visible {
-    border-radius: var(--ui-radius-control);
+    border-radius: var(--radius-md);
   }
 }
 
@@ -1706,20 +1740,30 @@
   :root :is(.app-input, .app-textarea) {
     background: Canvas;
     color: CanvasText;
-    border-color: CanvasText;
+    border: 1px solid CanvasText;
+  }
+
+  :root input:is([type="checkbox"], [type="radio"], [type="range"]) {
+    appearance: auto;
+  }
+
+  :root :is(.app-feedback, .app-custom-dropdown-menu, .app-dialog, .app-confirm-dialog) {
+    border: 1px solid CanvasText;
   }
 
   :root :is(.app-button, .app-icon-button, .app-input, .app-textarea, .app-custom-select-trigger):focus-visible {
     outline-color: Highlight;
   }
 
-  :root .app-button[data-icon]::before {
-    background-color: currentColor;
+  :root .app-choices--cells > .app-choice:has(> :checked) {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
   }
 
   :root .app-switch {
     background: ButtonFace;
-    border-color: ButtonText;
+    border: 1px solid ButtonText;
   }
 
   :root .app-switch .app-switch__thumb {
@@ -1755,7 +1799,7 @@
 
 /* Coarse pointers keep real 44px targets. */
 @media (pointer: coarse) {
-  :root:root:root :is(.app-button, .app-icon-button, .app-custom-select-trigger, .app-list-row__action, .app-tab, .app-nav-item, .app-custom-dropdown-item, .app-input:not([type="checkbox"], [type="radio"], [type="range"])) {
+  :root:root:root :is(.app-button, .app-icon-button, .app-custom-select-trigger, .app-tab, .app-nav-item, .app-custom-dropdown-item, .app-input:not([type="checkbox"], [type="radio"], [type="range"])) {
     min-height: 44px;
   }
 

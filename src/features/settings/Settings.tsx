@@ -6,7 +6,10 @@ import Switch from "@/shared/components/controls/Switch";
 import StatusBadge from "@/shared/components/display/StatusBadge";
 import FeedbackBanner from "@/shared/components/feedback/FeedbackBanner";
 import TabNav, { type TabNavItem } from "@/shared/components/controls/TabNav";
+import PageFrame, { usePageFrame } from "@/shared/components/navigation/PageFrame";
+import ChoiceTabs from "@/shared/components/controls/ChoiceTabs";
 import { CustomSelect } from "@/shared/components/controls/CustomSelect";
+import Icon from "@/shared/components/display/Icon";
 import { getLaunchAtLogin, isNativeRuntimeAvailable, setLaunchAtLogin } from "@/shared/api/index";
 import { providerOf } from "@/shared/api/providers";
 import { defaultSettingsProfileEntry } from "@/shared/config/profiles/settingsProfiles";
@@ -66,8 +69,10 @@ const matches = (query: string, ...text: string[]) => !query || text.join(" ").t
 
 /** A settings group; searching shows every group that still contains a matching item. */
 function Group({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  // The chosen tab already names the group; only mixed search results need the heading.
+  const searching = useContext(SearchContext) !== "";
   return <div className="settings-group" role="group" aria-labelledby={`settings-group-${id}`}>
-    <h2 id={`settings-group-${id}`} className="settings-group-title">{title}</h2>
+    <h2 id={`settings-group-${id}`} className={searching ? "settings-group-title" : "sr-only"}>{title}</h2>
     {children}
   </div>;
 }
@@ -90,8 +95,7 @@ function Row({ id, label, description, children }: { id: string; label: string; 
 function SettingsPreview({ id, label, children }: { id: string; label: string; children: ReactNode }) {
   const captionId = `${id}-caption`;
   return <figure className="settings-preview" aria-labelledby={captionId}>
-    <figcaption id={captionId} className="settings-preview__header">
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>
+    <figcaption id={captionId} className="sr-only">
       {label}
     </figcaption>
     <div className="settings-preview__stage">{children}</div>
@@ -171,10 +175,10 @@ function NewProjectModeRow({ onSaved }: { onSaved: () => void }) {
 }
 
 /** A row whose controls are buttons that keep their own names. */
-function ActionRow({ id, label, description, danger = false, children }: { id: string; label: string; description: string; danger?: boolean; children: ReactNode }) {
+function ActionRow({ id, label, description, children }: { id: string; label: string; description: string; children: ReactNode }) {
   const query = useContext(SearchContext);
   if (!matches(query, label, description)) return null;
-  return <div className={`settings-row${danger ? " settings-row--danger" : ""}`} data-setting="">
+  return <div className="settings-row" data-setting="">
     <div className="settings-copy"><strong id={`${id}-label`}>{label}</strong><p id={`${id}-description`}>{description}</p></div>
     <div className="settings-control settings-actions" role="group" aria-labelledby={`${id}-label`} aria-describedby={`${id}-description`}>{children}</div>
   </div>;
@@ -260,7 +264,7 @@ function AutoStartRow({ store, enabled, onChange, onSaved }: { store: AppStore; 
           {modelSettings && (
             <button
               type="button"
-              className="app-button app-button--secondary"
+              className="app-button app-button--secondary" data-icon="settings"
               onClick={() => modelSettings.open({ target: { kind: "default" }, section: "runtime", config: cfg })}
             >
               {hasModel ? copy.change : copy.configure}
@@ -269,7 +273,7 @@ function AutoStartRow({ store, enabled, onChange, onSaved }: { store: AppStore; 
           {hasSetup && (
             <button
               type="button"
-              className="app-button app-button--ghost"
+              className="app-button app-button--ghost" data-icon="close"
               disabled={clearing || store.busy || ["starting", "stopping"].includes(store.status.state)}
               onClick={() => { void clearStartupTarget(); }}
             >
@@ -336,8 +340,8 @@ function NotificationSettings({ preferences, patch }: { preferences: AppPreferen
       <div className="settings-control settings-notification-actions" role="group" aria-labelledby="settings-notification-permission-label">
         <StatusBadge role="status" label={statusLabel} labels={statusLabels} tone={permission ? permissionTone[permission] : "neutral"} />
         {permission === "default" && <button type="button" className="app-button app-button--primary" disabled={busy} onClick={() => { void request(); }}>{copy.allow}</button>}
-        {permission === "denied" && <button type="button" className="app-button app-button--secondary" disabled={busy} onClick={() => { void recheck(); }}>{copy.checkAgain}</button>}
-        <button type="button" className="app-button app-button--secondary" disabled={busy || permission !== "granted"} onClick={() => { void sendTest(); }}>{copy.sendTest}</button>
+        {permission === "denied" && <button type="button" className="app-button app-button--secondary" data-icon="refresh" disabled={busy} onClick={() => { void recheck(); }}>{copy.checkAgain}</button>}
+        <button type="button" className="app-button app-button--secondary" data-icon="bell" disabled={busy || permission !== "granted"} onClick={() => { void sendTest(); }}>{copy.sendTest}</button>
       </div>
       {feedback && <FeedbackBanner tone={feedback.tone} className="settings-notification-feedback" onDismiss={() => setFeedback(null)}>{feedback.message}</FeedbackBanner>}
     </div>}
@@ -457,8 +461,13 @@ export default function SettingsPanel({ preferences, update, reset, store, updat
     }
   };
   const sections: TabNavItem<Section>[] = [
-    { id: "general", label: t("settings.general") }, { id: "appearance", label: t("settings.appearance") },
-    { id: "chat", label: t("settings.chat") }, { id: "personalization", label: personalizationCopy.title }, { id: "notifications", label: prefCopy.notifications }, { id: "startup", label: t("settings.startup") }, { id: "advanced", label: t("settings.advanced") },
+    { id: "general", icon: <Icon name="window" size={16} />, label: t("settings.general") },
+    { id: "appearance", icon: <Icon name="contrast" size={16} />, label: t("settings.appearance") },
+    { id: "chat", icon: <Icon name="chat" size={16} />, label: t("settings.chat") },
+    { id: "personalization", icon: <Icon name="user" size={16} />, label: personalizationCopy.title },
+    { id: "notifications", icon: <Icon name="bell" size={16} />, label: prefCopy.notifications },
+    { id: "startup", icon: <Icon name="power" size={16} />, label: t("settings.startup") },
+    { id: "advanced", icon: <Icon name="terminal" size={16} />, label: t("settings.advanced") },
   ];
   const patch = (next: Partial<AppPreferences>) => {
     update(next);
@@ -470,25 +479,29 @@ export default function SettingsPanel({ preferences, update, reset, store, updat
     setConfirmReset(false);
   };
   const toggle = (key: "enterToSend" | "expandReasoning" | "autoCompact" | "autoTitle", value: boolean) => patch({ chat: { ...preferences.chat, [key]: value } });
+  const frame = usePageFrame();
   const bool = (id: string, checked: boolean, onChange: (value: boolean) => void) => <Switch id={id} {...settingAria(id)} checked={checked} onChange={onChange} />;
   const setAutoStart = (value: boolean) => patch({ server: { ...preferences.server, autoStart: value } });
 
-  return <div className="app-page-scroll settings-page">
-    <header className="app-page-header settings-header"><div><h1 className="app-page-title">{t("settings.title")}</h1><p className="app-page-description">{t("settings.subtitle")}</p></div><span className={`settings-save-slot ${saveState === "saved" ? "" : "is-empty"}`} role={saveState === "saved" ? "status" : undefined} aria-live={saveState === "saved" ? "polite" : undefined} aria-hidden={saveState === "saved" ? undefined : true}><StatusBadge label={t("common.saved")} tone="success" /></span></header>
-    <div className="settings-layout">
-      <div className="settings-toolbar">
-        <input type="search" className="app-input settings-search" aria-label={search.label} placeholder={search.label} value={query} onChange={event => setQuery(event.target.value)} />
-        <TabNav
-          items={sections}
-          active={section}
-          onSelect={(next) => { setSection(next); if (query) setQuery(""); }}
-          label={t("settings.title")}
-          orientation="horizontal"
-          tabId={(id) => `settings-tab-${id}`}
-          panelId={() => "settings-tabpanel"}
-          className="settings-nav"
-        />
+  return <PageFrame frame={frame} className="settings-page" title={t("settings.title")}
+    actions={<span className={`settings-save-slot ${saveState === "saved" ? "" : "is-empty"}`} role={saveState === "saved" ? "status" : undefined} aria-live={saveState === "saved" ? "polite" : undefined} aria-hidden={saveState === "saved" ? undefined : true}><StatusBadge label={t("common.saved")} tone="success" /></span>}
+    side={<div className="settings-side">
+      <div className="app-search-field settings-search">
+        <Icon name="search" />
+        <input type="search" className="app-input" aria-label={search.label} placeholder={search.label} value={query} onChange={event => setQuery(event.target.value)} />
       </div>
+      <TabNav
+        items={sections}
+        active={section}
+        onSelect={(next) => { setSection(next); if (query) setQuery(""); }}
+        label={t("settings.title")}
+        orientation={frame.wide ? "vertical" : "horizontal"}
+        tabId={(id) => `settings-tab-${id}`}
+        panelId={() => "settings-tabpanel"}
+        className="settings-nav"
+      />
+    </div>}>
+    <div className="settings-layout">
       <SearchContext.Provider value={normalizedQuery}>
       <section className={`settings-content${normalizedQuery ? " is-searching" : ""}`} role="tabpanel" id="settings-tabpanel" aria-labelledby={normalizedQuery ? undefined : `settings-tab-${section}`} aria-label={normalizedQuery ? search.label : undefined} tabIndex={-1}>
         {(normalizedQuery || section === "general") && <Group id="general" title={t("settings.general")}>
@@ -496,13 +509,13 @@ export default function SettingsPanel({ preferences, update, reset, store, updat
             <CustomSelect id="settings-language" {...settingAria("settings-language")} value={locale} options={localeOptions} onChange={(next) => { setLocale(next); patch({ locale: next }); }} triggerClassName="settings-select" />
           </Row>
           <Row id="settings-density" label={t("settings.density")} description={t("settings.densityDesc")}>
-            <CustomSelect id="settings-density" {...settingAria("settings-density")} value={preferences.appearance.density} options={[{ value: "comfortable", label: t("settings.comfortable") }, { value: "compact", label: t("settings.compact") }]} onChange={(density) => patch({ appearance: { ...preferences.appearance, density } })} triggerClassName="settings-select" />
+            <ChoiceTabs id="settings-density" {...settingAria("settings-density")} value={preferences.appearance.density} options={[{ value: "comfortable", label: t("settings.comfortable") }, { value: "compact", label: t("settings.compact") }]} onChange={(density) => patch({ appearance: { ...preferences.appearance, density } })} />
           </Row>
           <AppUpdateSettings query={normalizedQuery} />
         </Group>}
         {(normalizedQuery || section === "appearance") && <Group id="appearance" title={t("settings.appearance")}>
           <Row id="settings-theme" label={t("settings.theme")} description={t("settings.themeDesc")}>
-            <CustomSelect id="settings-theme" {...settingAria("settings-theme")} value={preferences.theme} options={[{ value: "light", label: t("theme.light") }, { value: "dark", label: t("theme.dark") }, { value: "system", label: t("theme.system") }]} onChange={(theme) => patch({ theme })} triggerClassName="settings-select" />
+            <ChoiceTabs id="settings-theme" {...settingAria("settings-theme")} value={preferences.theme} options={[{ value: "system", icon: "monitor", label: t("theme.system") }, { value: "light", icon: "sun", label: t("theme.light") }, { value: "dark", icon: "moon", label: t("theme.dark") }]} onChange={(theme) => patch({ theme })} />
           </Row>
           <Row id="settings-font-family" label={prefCopy.appFont} description={prefCopy.appFontDesc}>
             <CustomSelect<AppFontFamily> id="settings-font-family" {...settingAria("settings-font-family")} value={preferences.appearance.fontFamily} options={[{ value: "default", label: prefCopy.fontDefault }, { value: "system", label: prefCopy.fontSystem }, { value: "serif", label: prefCopy.fontSerif }]} onChange={(fontFamily) => patch({ appearance: { ...preferences.appearance, fontFamily } })} triggerClassName="settings-select" />
@@ -580,11 +593,11 @@ export default function SettingsPanel({ preferences, update, reset, store, updat
         {(normalizedQuery || section === "advanced") && <Group id="advanced" title={t("settings.advanced")}>
           {isNativeRuntimeAvailable() && <HfTokenSettings query={normalizedQuery} />}
           <div className="settings-danger-zone" role="group" aria-labelledby="settings-danger-title">
-            <h3 id="settings-danger-title">{dangerText[locale].title}</h3>
-            <ActionRow id="settings-reset" label={t("settings.resetAction")} description={resetCopy.description} danger>
-              <button id="settings-reset-action" type="button" className="app-button app-button--danger" data-icon="reset" onClick={() => setConfirmReset(true)}>{t("settings.resetAction")}</button>
+            <h3 id="settings-danger-title" className="sr-only">{dangerText[locale].title}</h3>
+            <ActionRow id="settings-reset" label={t("settings.resetAction")} description={resetCopy.description}>
+              <button id="settings-reset-action" type="button" className="app-button app-button--secondary" data-icon="reset" onClick={() => setConfirmReset(true)}>{t("settings.resetAction")}</button>
             </ActionRow>
-            <ActionRow id="settings-wipe" label={t("ui.wipeDataTitle")} description={t("ui.wipeDataDescription")} danger>
+            <ActionRow id="settings-wipe" label={t("ui.wipeDataTitle")} description={t("ui.wipeDataDescription")}>
               <button id="settings-wipe-action" type="button" className="app-button app-button--danger" data-icon="delete" disabled={wiping} onClick={() => setConfirmWipe(true)}>{t("ui.wipeDataAction")}</button>
             </ActionRow>
             {wipeResult && <FeedbackBanner tone={wipeResult.tone} className="settings-row-feedback">{wipeResult.message}</FeedbackBanner>}
@@ -606,5 +619,5 @@ export default function SettingsPanel({ preferences, update, reset, store, updat
       onCancel={() => { if (!wiping) setConfirmWipe(false); }}
     />
     <ConfirmDialog open={confirmReset} title={resetCopy.confirmTitle} description={resetCopy.description} confirmLabel={t("settings.resetAction")} onConfirm={restorePreferences} onCancel={() => setConfirmReset(false)} />
-  </div>;
+  </PageFrame>;
 }

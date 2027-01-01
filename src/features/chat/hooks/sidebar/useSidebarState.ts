@@ -14,7 +14,6 @@ export function useSidebarState() {
   }, []);
   return {
     state,
-    toggleCollapsed: useCallback(() => update((current) => ({ ...current, collapsed: !current.collapsed })), [update]),
     toggleProject: useCallback((id: string) => update((current) => ({ ...current, closedProjects: toggle(current.closedProjects, id) })), [update]),
     openProject: useCallback((id: string) => update((current) => current.closedProjects.includes(id)
       ? { ...current, closedProjects: current.closedProjects.filter((item) => item !== id) } : current), [update]),

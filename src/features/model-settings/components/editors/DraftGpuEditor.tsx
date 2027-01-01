@@ -153,7 +153,7 @@ export default function DraftGpuEditor({ placement, device, disabled, onChange, 
             setWeightsInvalid(!valid); onInvalid('gpu_tensor_split', !valid); if (valid) patch({ tensor_split: values });
           }} />
         </div>
-        {weightsInvalid && <span id={`${id}-weights-error`} className="text-error" role="alert">{executionText[locale].invalidNumber}</span>}
+        {weightsInvalid && <span id={`${id}-weights-error`} className="text-danger" role="alert">{executionText[locale].invalidNumber}</span>}
       </div>
     </div>
   </section>;

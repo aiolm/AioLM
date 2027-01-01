@@ -42,13 +42,13 @@ export default function ChatToolCheckpointCard({ checkpoint, locale, onContinue,
       : copy.checkpointContinue;
 
   return (
-    <div className="chat-tool-approval app-card app-card--warning app-card--tight text-xs ui-color-warning-ink" role="alert">
+    <div className="chat-tool-approval" role="alert">
       <div className="chat-tool-approval-heading">
-        <span className="font-semibold">
+        <strong>
           {isLoop
             ? copy.checkpointLoopTitle
             : fillToolCopy(copy.checkpointRoundTitle, { count: checkpoint.roundsCompleted })}
-        </span>
+        </strong>
       </div>
       <p className="chat-tool-approval-note">
         {isLoop ? loopSummary(checkpoint, locale) : copy.checkpointRoundBody}
@@ -61,24 +61,24 @@ export default function ChatToolCheckpointCard({ checkpoint, locale, onContinue,
       <div className="chat-tool-approval-actions">
         {isLoop ? (
           <>
-            <button type="button" onClick={onWrapUp} className="app-button app-button--primary app-button--sm">
+            <button type="button" onClick={onWrapUp} className="app-button app-button--primary">
               {copy.checkpointWrapUp}
             </button>
-            <button type="button" onClick={onContinue} className="app-button app-button--secondary app-button--sm">
+            <button type="button" onClick={onContinue} className="app-button app-button--secondary">
               {continueLabel}
             </button>
           </>
         ) : (
           <>
-            <button type="button" onClick={onContinue} className="app-button app-button--primary app-button--sm">
+            <button type="button" onClick={onContinue} className="app-button app-button--primary">
               {continueLabel}
             </button>
-            <button type="button" onClick={onWrapUp} className="app-button app-button--secondary app-button--sm">
+            <button type="button" onClick={onWrapUp} className="app-button app-button--secondary">
               {copy.checkpointWrapUp}
             </button>
           </>
         )}
-        <button type="button" data-icon="close" onClick={onDismiss} className="app-button app-button--secondary app-button--sm">
+        <button type="button" onClick={onDismiss} className="app-button app-button--ghost chat-tool-approval-reject">
           {copy.checkpointStop}
         </button>
       </div>

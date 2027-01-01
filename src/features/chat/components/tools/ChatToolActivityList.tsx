@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ChatToolActivity } from "@/shared/api/types/conversations";
 import type { Locale } from "@/shared/i18n/i18nCatalog";
+import Icon, { type IconName } from "@/shared/components/display/Icon";
 import { normalizeDisplayText } from "@/shared/lib/displayPaths";
 import ChatMarkdown from "../message/ChatMarkdown";
 import FileReference from "../message/FileReference";
@@ -32,6 +33,17 @@ function toolLabel(row: ChatToolActivity, locale: Locale): string {
   return copy.toolNames[row.name] ?? row.name;
 }
 
+function toolIcon(row: ChatToolActivity): IconName {
+  if (row.source === "skill") return "book";
+  if (row.source === "mcp") return "plug";
+  if (/command/.test(row.name)) return "terminal";
+  if (/web|fetch|search_web/.test(row.name)) return "globe";
+  if (/write|edit/.test(row.name)) return "edit";
+  if (/list|folder|directory/.test(row.name)) return "folder";
+  if (/find|grep|search/.test(row.name)) return "search";
+  return "file";
+}
+
 function ToolRow({ row, locale, expandReasoning = false }: { row: ChatToolActivity; locale: Locale; expandReasoning?: boolean }) {
   const copy = chatToolCopy[locale];
   const running = row.status === "running";
@@ -44,7 +56,7 @@ function ToolRow({ row, locale, expandReasoning = false }: { row: ChatToolActivi
   </>;
   const summary = (
     <>
-      <span className={`chat-tool-row-status is-${row.status}`} aria-hidden="true" />
+      <Icon name={toolIcon(row)} size={16} className={`chat-tool-row-icon is-${row.status}`} />
       <span className="chat-tool-row-name">{toolLabel(row, locale)}</span>
       {row.summary && <code className="chat-tool-row-summary" title={normalizeDisplayText(row.summary)}>{normalizeDisplayText(row.summary)}</code>}
       <span className="chat-tool-row-meta">
@@ -105,7 +117,7 @@ export default function ChatToolActivityList({ tools, locale, active = false, ex
   return (
     <div className={`chat-work-log${open ? " is-open" : ""}`}>
       <button type="button" className="chat-work-summary" aria-expanded={open} onClick={() => setUserToggled(!open)}>
-        <svg className="chat-work-caret" width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><path d="M3 1.5 7 5 3 8.5z" /></svg>
+        <Icon name="right" size={16} className="chat-work-caret" />
         <span>{fillToolCopy(copy.workSteps, { count: tools.length })}</span>
         {total > 0 && <span className="chat-work-time">{formatToolDuration(total)}</span>}
         {failed > 0 && <span className="chat-work-failed">{fillToolCopy(copy.workFailed, { count: failed })}</span>}

@@ -1,4 +1,5 @@
 import { useCallback, useMemo, type ReactNode } from "react";
+import Icon from '@/shared/components/display/Icon';
 import { CustomSelect } from '@/shared/components/controls/CustomSelect';
 import ChatStatusBar from "./ChatStatusBar";
 import UndoFileChangesDialog from "../message/UndoFileChangesDialog";
@@ -16,6 +17,7 @@ import { embeddingSessionModel, embeddingSessionPath } from '../../lib/context/e
 import { embeddingTargetCopy } from '../../copy/embeddingTargetCopy';
 import { mediaPreparationCopy } from '../../copy/mediaPreparationCopy';
 import { fillSidebarCopy, chatSidebarCopy } from "../../copy/chatSidebarCopy";
+import { chatScreenCopy } from "../../copy/chatScreenCopy";
 import FeedbackBanner from '@/shared/components/feedback/FeedbackBanner';
 import PanelFeedback from '@/shared/components/feedback/PanelFeedback';
 import { LocalTaskCancelButton } from '@/shared/components/tasks/TaskCancellation';
@@ -31,13 +33,13 @@ import { ChatFileBaseContext } from '../message/FileReference';
 export interface ChatConversationFrame {
   onPreferencesChange?: (patch: Partial<AppPreferences>) => void;
   onDiscoverModels?: () => void;
-  sidebarShown: boolean;
-  setThreadPanelOpen: (updater: (open: boolean) => boolean) => void;
-  onToggleSidebar: () => void;
-  onRename: (title: string) => void;
-  /** The conversation's row menu, for the one on screen. */
-  menu?: ReactNode;
+  /** The conversation list stands beside the chat, so the title does not open it. */
+  listDocked: boolean;
+  threadPanelOpen: boolean;
+  onToggleThreadPanel: () => void;
   onNewThread: () => void;
+  /** Picks a project folder and starts a conversation in it. */
+  onWorkInFolder?: () => void;
   /** Banners about the panel rather than this conversation. */
   feedback: ReactNode;
 }
@@ -82,6 +84,7 @@ export default function ChatConversationPane({ thread, visible, project, shared,
   const { store, preferences, mcp, webSearch, updateThread, composerTextareaRef } = shared;
   const { mcpCatalog, mcpCatalogLoaded, selectedMcpTools, loadingMcpTools, refreshMcpTools, toggleMcpTool, selectAllMcpTools, clearMcpTools, mcpDefinitions } = mcp;
   const sideCopy = chatSidebarCopy[locale];
+  const screenCopy = chatScreenCopy[locale];
   const embeddingCopy = embeddingTargetCopy[locale];
   const mediaCopy = mediaPreparationCopy[locale];
   const pickerWarnings = useVisiblePersonalizationWarnings(skills.warnings);
@@ -204,16 +207,14 @@ export default function ChatConversationPane({ thread, visible, project, shared,
   return (
     <div className="chat-conversation">
       <ChatConversationHeader
-        threadPanelOpen={frame.sidebarShown}
-        setThreadPanelOpen={frame.setThreadPanelOpen}
-        onToggleSidebar={frame.onToggleSidebar}
-        toggleLabel={frame.sidebarShown ? sideCopy.collapse : sideCopy.expand}
+        listDocked={frame.listDocked}
+        threadPanelOpen={frame.threadPanelOpen}
+        onToggleThreadPanel={frame.onToggleThreadPanel}
+        onNewThread={frame.listDocked ? undefined : frame.onNewThread}
+        newThreadLabel={sideCopy.newChat}
         project={project ? { name: project.name, path: normalizeDisplayPath(project.path) } : undefined}
-        onRename={frame.onRename}
-        renameLabel={sideCopy.rename}
         namingTitle={namingTitle}
         namingTitleLabel={sideCopy.namingTitle}
-        menu={frame.menu}
         activeThread={thread}
         branchLabel={sideCopy.branched}
         archivedLabel={sideCopy.archived}
@@ -421,6 +422,12 @@ export default function ChatConversationPane({ thread, visible, project, shared,
           onChange: selectChatSession,
         }}
       />
+      {!disabled && msgs.length === 0 && nativeTools && !project && <div className="chat-start-actions">
+        <button type="button" className="app-button app-button--ghost" onClick={() => void addAttachment()}><Icon name="clip" size={16} />{ct("attachFile")}</button>
+        {frame.onWorkInFolder && <button type="button" className="app-button app-button--ghost" onClick={frame.onWorkInFolder}><Icon name="folder" size={16} />{screenCopy.workInFolder}</button>}
+        {webSearch.settings?.enabled === false && <button type="button" className="app-button app-button--ghost" disabled={webSearch.busy}
+          onClick={() => void webSearch.update({ enabled: true })}><Icon name="globe" size={16} />{screenCopy.turnOnWeb}</button>}
+      </div>}
       {nativeTools && <ChatStatusBar locale={locale} workspace={toolWorkspace} />}
       {nativeTools && <UndoFileChangesDialog locale={locale} undo={undo} />}
     </div>

@@ -137,6 +137,12 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
+/** Moves between the page's sections the way a person does. */
+const openSection = (name: string) => fireEvent.click(within(screen.getByRole('navigation', { name: 'Benchmark' })).getByRole('button', { name }));
+const savedResults = () => within(screen.getByRole('navigation', { name: 'Result history' }));
+/** The saved result whose details are on screen. */
+const chosenResult = () => savedResults().getAllByRole('button').find(button => button.getAttribute('aria-current') === 'true');
+
 describe("Performance benchmark workflow", () => {
   it.each(['en', 'ko', 'ja', 'zh'] as const)('preserves serving observations and unavailable token metrics in %s', async locale => {
     const copy = benchmarkCopy(locale);
@@ -322,7 +328,8 @@ describe("Performance benchmark workflow", () => {
     await screen.findByText('Result deleted.');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(performanceRecords.readPerformanceHistory()).toEqual([older]);
-    expect(screen.getByRole('combobox', { name: 'Result history' })).toHaveTextContent('older.gguf');
+    openSection('Past results');
+    expect(chosenResult()).toHaveTextContent('older.gguf');
     fireEvent.click(screen.getByRole('button', { name: 'Delete result' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete result' }));
     await screen.findByText('No results yet');
@@ -331,7 +338,8 @@ describe("Performance benchmark workflow", () => {
     expect(screen.queryByText('Run configuration')).not.toBeInTheDocument();
     unmount();
     renderPanel();
-    expect(screen.queryByRole('combobox', { name: 'Result history' })).not.toBeInTheDocument();
+    openSection('Past results');
+    expect(screen.queryByRole('navigation', { name: 'Result history' })).not.toBeInTheDocument();
   });
 
   it("applies a benchmark model independently and freezes its configuration for a run", async () => {
@@ -390,7 +398,7 @@ describe("Performance benchmark workflow", () => {
     await waitFor(() => expect(summary).toHaveTextContent('Example Processor'));
     expect(summary).toHaveTextContent(selected.profile.name);
     expect(summary).toHaveTextContent('32.00 GiB RAM');
-    expect(screen.getByRole('heading', { name: 'Benchmark' }).closest('header')).not.toHaveTextContent('Example Processor');
+    expect(screen.getByRole('heading', { level: 1, name: /^Benchmark/ }).closest('header')).not.toHaveTextContent('Example Processor');
     expect(within(summary).getByText('GPU layers').nextSibling).toHaveTextContent('12');
     expect(within(summary).getByText('CPU threads').nextSibling).toHaveTextContent('6');
   });
@@ -686,7 +694,7 @@ describe("Performance benchmark workflow", () => {
     seedBenchmarkTarget(store.cfg!);
     const page = (hidden: boolean) => <I18nProvider initialLocale="en"><div hidden={hidden}><BenchPanel store={store} /></div></I18nProvider>;
     const { rerender } = render(page(false));
-    expect(screen.getByRole("heading", { name: "Benchmark" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: /^Benchmark/ })).toBeInTheDocument();
     expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Run benchmark' })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Run benchmark" }));
@@ -725,7 +733,8 @@ describe("Performance benchmark workflow", () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Export result' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Copy Markdown' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('combobox', { name: 'Result history' })).not.toBeInTheDocument();
+    openSection('Past results');
+    expect(screen.queryByRole('navigation', { name: 'Result history' })).not.toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem(PERFORMANCE_HISTORY_KEY) ?? '[]')).toEqual([]);
     expect(screen.getByText('No results yet')).toBeVisible();
     expect(getTaskSnapshot().find(task => task.id === 'performance-benchmark-active')?.state).toBe('cancelled');
@@ -744,7 +753,7 @@ describe("Performance benchmark workflow", () => {
     fireEvent.click(screen.getByRole('button', { name: 'Run benchmark' }));
     await screen.findByRole('button', { name: 'Export result' });
     rerender(<I18nProvider initialLocale="en"><BenchPanel store={{ ...store, cfg: { ...cfg, active_model: 'models/replaced.gguf', active_build: 'replacement-build' } }} /></I18nProvider>);
-    expect(screen.getByText('Frozen model label')).toBeVisible();
+    expect(screen.getByText('Frozen model label', { selector: '.performance-result-model' })).toBeVisible();
     const configuration = screen.getByText('Run configuration').closest('details')!;
     expect(configuration).toHaveTextContent('recorded-version');
     expect(configuration).toHaveTextContent('recorded-build');
@@ -875,8 +884,8 @@ describe("Performance benchmark workflow", () => {
     saved.result.engine_args = ["/synthetic/engine", "serve", "--port", "8080"];
     localStorage.setItem(PERFORMANCE_HISTORY_KEY, JSON.stringify([saved]));
     renderPanel();
-    fireEvent.click(screen.getByRole("combobox", { name: "Result history" }));
-    fireEvent.click(defined(within(screen.getByRole("listbox")).getAllByRole("option")[1]));
+    openSection('Past results');
+    fireEvent.click(defined(savedResults().getAllByRole('button').at(-1)));
     const summary = await screen.findByText("Launch command");
     const details = summary.closest("details")!;
     fireEvent.click(summary);
@@ -1010,10 +1019,9 @@ describe("Performance benchmark workflow", () => {
     fireEvent.click(screen.getByRole("option", { name: "CSV (.csv)" }));
     fireEvent.click(screen.getByRole("button", { name: "Export all history" }));
     await waitFor(() => expect(defined(csv.mock.calls[1])[0]).toEqual(prior));
-    await waitFor(() => expect(screen.getByRole("combobox", { name: "Result history" })).toBeEnabled());
-    fireEvent.click(screen.getByRole("combobox", { name: "Result history" }));
-    expect(within(screen.getByRole("listbox")).getAllByRole("option")).toHaveLength(2);
-    fireEvent.click(screen.getByRole("combobox", { name: "Result history" }));
+    openSection('Past results');
+    // The unsaved result is listed above the saved one.
+    expect(savedResults().getAllByRole('button')).toHaveLength(2);
   });
 
   it("loads saved serving results and copies Markdown tables", async () => {
@@ -1022,9 +1030,8 @@ describe("Performance benchmark workflow", () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
     renderPanel();
-    expect(screen.getByRole("button", { name: "Export all history" })).toBeEnabled();
-    fireEvent.click(screen.getByRole("combobox", { name: "Result history" }));
-    fireEvent.click(defined(within(screen.getByRole("listbox")).getAllByRole("option")[1]));
+    openSection('Past results');
+    fireEvent.click(defined(savedResults().getAllByRole('button').at(-1)));
     expect(screen.getByRole("button", { name: "Export result" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Export all history" })).not.toBeInTheDocument();
     expect(within(screen.getByRole("table", { name: "API serving results" })).getAllByText("N/A").length).toBeGreaterThan(0);
@@ -1044,8 +1051,8 @@ describe("Performance benchmark workflow", () => {
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
     renderPanel();
     const choose = (model: string) => {
-      fireEvent.click(screen.getByRole('combobox', { name: 'Result history' }));
-      fireEvent.click(screen.getByRole('option', { name: new RegExp(model) }));
+      openSection('Past results');
+      fireEvent.click(savedResults().getByRole('button', { name: new RegExp(model) }));
     };
     choose('first.gguf');
     fireEvent.click(screen.getByRole('button', { name: 'Copy Markdown' }));
@@ -1113,11 +1120,10 @@ describe("Performance benchmark workflow", () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Run benchmark' })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Run benchmark" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Current benchmark failed to start");
-    fireEvent.click(screen.getByRole("combobox", { name: "Result history" }));
-    expect(within(screen.getByRole("listbox")).getAllByRole("option")).toHaveLength(2);
-    fireEvent.click(screen.getByRole("combobox", { name: "Result history" }));
-    fireEvent.click(screen.getByRole("combobox", { name: "Result history" }));
-    fireEvent.click(defined(within(screen.getByRole("listbox")).getAllByRole("option")[1]));
+    openSection('Past results');
+    expect(savedResults().getAllByRole('button')).toHaveLength(2);
+    openSection('Past results');
+    fireEvent.click(defined(savedResults().getAllByRole('button').at(-1)));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByText("Current benchmark failed to start")).not.toBeInTheDocument();
     const disclosure = screen.getByText("Run configuration").closest("details")!;

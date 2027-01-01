@@ -68,6 +68,11 @@ export function resolvedGpuPlacement(placement: GpuPlacement): GpuPlacement {
   return placement.main_gpu === main && placement.split_mode === split ? placement : { ...placement, main_gpu: main, split_mode: split };
 }
 
+/** Whether the reported engine can answer a chat; an engine that reports nothing is assumed to. */
+export function isChatCapable(status: Pick<SessionStatus, "engine">): boolean {
+  return status.engine?.chat_supported !== false && (status.engine?.tasks?.includes("generate") ?? true);
+}
+
 export function missingGpuIds(placement: GpuPlacement | null | undefined, devices: GpuDevice[]): string[] {
   const ids = new Set(devices.map((device) => device.stable_id).filter((id): id is string => Boolean(id)));
   return [...new Set([...(placement?.gpu_ids ?? []), placement?.main_gpu, placement?.draft_gpu_id].filter((id): id is string => Boolean(id)))].filter((id) => !ids.has(id));

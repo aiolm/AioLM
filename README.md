@@ -14,8 +14,8 @@ Cold Prompt benchmarks (`openai-chat-serving@6`) use the same capped streaming c
 - In-app GGUF and HF/MLX safetensors downloads, with per-model weight selection, required loading files, a local model library and safe deletion
 - Managed llama.cpp runtimes (CPU/Vulkan/ROCm/CUDA/SYCL/OpenVINO), portable runtime archives and llama.cpp PR builds with provenance review
 - Settings profiles per engine, resource estimates before loading, and multimodal inputs where the model and engine support them
-- A real-time Dashboard of GPU, memory and CPU use, loaded models, prefill/decode throughput, event logs and engine output ([Dashboard and live telemetry](docs/reference/dashboard.md))
-- Several models loaded at once, each started, stopped and configured from the header's session switcher, the Dashboard, Chat and the library's saved sessions
+- A real-time Monitor of generation and prompt processing speeds, event logs and engine output, with a status panel on every screen for GPU, VRAM, CPU and RAM use and the loaded models ([Monitor and live telemetry](docs/reference/dashboard.md))
+- Several models loaded at once, each started, stopped and configured from the status panel, Chat and the saved sessions
 - A command palette (Ctrl+K, or ⌘K on macOS) to reach any screen, setting, conversation, model or engine
 - Streaming chat with local conversations, document search and MCP tools
 - Automatic chat titles: a short model-generated title after the first reply, on by default, switched off in **Settings → Chat**, and regenerable from a conversation's menus ([Chat titles](docs/reference/chat-projects.md#automatic-chat-titles))
@@ -29,44 +29,47 @@ Cold Prompt benchmarks (`openai-chat-serving@6`) use the same capped streaming c
 
 Search shows every repository. In-app downloads support GGUF files and complete HF/MLX safetensors model bundles: choose a weight file to include its required config, tokenizer and split parts without installing other weight variants. Whole-repository data snapshots remain available for repositories with root safetensors weights. Other formats stay visible with their model card; an external engine may still be able to run them. Search results do not select or favor an inference engine.
 
-Downloads show their rate and time left and can be paused. Paused, failed or app-interrupted transfers appear under **Discover → Paused downloads**. **Resume** keeps the original repository revision and verifies the complete file against its published digest; files without a digest restart rather than appending unverified bytes.
+Downloads show their rate and time left and can be paused. Paused, failed or app-interrupted transfers appear under **Models → Find → Paused downloads**. **Resume** keeps the original repository revision and verifies the complete file against its published digest; files without a digest restart rather than appending unverified bytes.
 
 Discarding a pending download removes its staged partials, including companion-file partials, but keeps completed files. Inference engines can be installed while a model downloads, and loaded models keep serving: downloads and resumes never require unloading. The library's **Update** action is the exception - it replaces installed files, so it waits until every session is stopped. Closing the window hides AioLM in the system tray by default, and **Settings → Server** can also start AioLM minimized to the system tray when you sign in.
 
-Loading a model makes it available to internal chat. To use loaded models from other applications, start **API server** from the sidebar and copy its URL, key and model ID. See [API server and model lifecycle](docs/guides/local-api.md).
+Loading a model makes it available to internal chat. To use loaded models from other applications, start the server under **Connections → API server** and copy its URL, key and model ID. See [API server and model lifecycle](docs/guides/local-api.md).
 
-To connect another engine, open **Inference engines → Add inference engine → Find automatically**, choose a model and **Connect**. AioLM registers the engine only after a real chat and streaming check. See [external engine connections](docs/reference/automatic-engine-connections.md).
+To connect another engine, open **Engines → Add inference engine → Find automatically**, choose a model and **Connect**. AioLM registers the engine only after a real chat and streaming check. See [external engine connections](docs/reference/automatic-engine-connections.md).
 
 ## Workspace
 
-The sidebar gives everyday use and model operations the same navigation depth:
+The header menu leads to every screen. Screens that belong together are sections of one page, chosen beside its title:
 
-| Group | Screens |
+| Menu | Sections |
 | --- | --- |
-| Workspace | Dashboard, Chat |
-| Model operations | Library, Discover, Inference engines, Benchmark |
-| Integrations | API server, MCP servers |
-| App | Settings |
+| Monitor | Speeds and logs |
+| Chat | Conversations, opened from the conversation title |
+| Models | My models, Find, Saved sessions |
+| Engines | Inference engines and runtimes |
+| Benchmark | Measurements and history |
+| Connections | API server, MCP servers |
+| Settings | App preferences |
 
-Collapse the desktop sidebar to an icon rail, or use the navigation drawer in a narrow window. Open panels keep their drafts when changing screens, theme, density or fonts.
+The status panel on the right stays the same on every screen; its button, or **Ctrl+B** (**⌘B** on macOS), folds it to the four graphs and the request counts. In a narrow window the menu and the status panel open over the page from the header. Pages with several sections, and the lists they choose from such as engines, MCP servers and past benchmark results, keep them in a column on the left; where there is no room for it, the sections move above the page. Open panels keep their drafts when changing screens, theme, density or fonts.
 
-**Dashboard** opens first. It shows GPU memory and compute load, host RAM (including memory held by loaded models), CPU use, every model session with its throughput and memory, prefill and decode charts, an event log and the selected engine's process output, all on one screen. It samples only while it is visible. See [Dashboard and live telemetry](docs/reference/dashboard.md) for what each value means and which sensors each platform reports.
+**Monitor** opens first. It lists each model's generation speed, prompt processing speed and time to first token beside their averages, and shows the event log or the selected engine's process output below. While no model is loaded, the same place offers a model, runtime and profile to load. The status panel draws GPU, VRAM, CPU and RAM use over the last two minutes, and lists the loaded models with what each is doing. Nothing is sampled while the window is minimized or hidden. See [Monitor and live telemetry](docs/reference/dashboard.md) for what each value means and which sensors each platform reports.
 
-Press **Ctrl+K** (**⌘K** on macOS) or use the header's **Command palette** button to search screens, quick actions, settings, conversations, installed models, inference engines, MCP servers, profiles and sessions, or to load a saved session with the engine, runtime and settings it was saved with. Spaces in the query are ignored, so "newchat" finds "New chat"; arrow keys move, Enter runs and Esc closes. Sessions with the same name, saved execution definition and profile settings appear once; different names or settings remain separate. **Ctrl+,** opens Settings, **Ctrl+B** collapses the sidebar and **Ctrl+N** starts a new chat in Chat.
+Press **Ctrl+K** (**⌘K** on macOS) or use the header's search button to search screens, quick actions, settings, conversations, installed models, inference engines, MCP servers, profiles and sessions, or to load a saved session with the engine, runtime and settings it was saved with. Spaces in the query are ignored, so "newchat" finds "New chat"; arrow keys move, Enter runs and Esc closes. Sessions with the same name, saved execution definition and profile settings appear once; different names or settings remain separate. **Ctrl+,** opens Settings, **Ctrl+B** shows or hides the status panel and **Ctrl+N** starts a new chat in Chat.
 
 Maximized windows expand the chat canvas and workspaces instead of retaining a narrow fixed-width layout. Settings, API panels and model options use multiple columns when space permits, with each option's name, description and input kept together. Model settings adapt to the window's width and height; narrower windows reduce the column count, and shorter windows scroll the content while keeping footer actions available.
 
-Workspace colors retain the original Orchid Periwinkle palette: pale sky-to-lilac navigation in light mode, softer periwinkle surfaces in dark mode, and pastel cyan-blue primary actions with dark labels. Brand gradients are limited to navigation and primary actions. Input boundaries, keyboard focus and success/warning/error states remain distinct.
+Light and dark themes share one palette: white or near-black pages, pale blue fills for fields and secondary buttons, and one blue for the main action. Blue, green, orange and pink mark GPU, VRAM, CPU and RAM in the graphs, and the sailboat logo takes the first three. Keyboard focus and success, warning and error states remain distinct.
 
-The chat header aligns with the message canvas. The answering model and runtime sit below the title; the session picker and Conversation settings share one control row, which moves below the title in narrow conversations.
+Conversations stay listed beside the chat, where you switch, search and manage them; in a narrow window, click the conversation title to open the list. The model that answers is chosen in the message box, and **Conversation settings** opens beside the title.
 
 A long text paste at the edge of the composer collapses the input to a bounded height;
 **Expand** restores the full draft for editing. Pasting in the middle of a sentence,
 IME composition and image pasting keep their existing behavior.
 
-The header follows one model session: the default session while it is loaded, otherwise another loaded session. Its status, model, runtime and Load/Unload controls all refer to that session, and **+N** counts the other loaded models. Click the model name to open the session switcher. It lists loaded and failed sessions. From it you can open a session's settings, retry or unload it, switch which session the header shows or unload all of them when multiple models are running, or choose **Load model** to load another model. Unloading is refused while a session is still answering requests from another application. The always-visible session selector in the chat header chooses the session that answers that conversation; choosing a worker does not change the default target. Retrieval and audio/video preprocessing are in **Conversation settings**. Attachments and selected tools/skills appear above the input, with attachment/tool/skill controls and Send/Stop below it.
+The status panel lists the default session and every other loaded, loading or failed session. Each row unloads or retries its model; select the row for the session's engine, address and settings. **Unload all** is in the menu beside the list's title. **Load model** loads another model beside them. Unloading is refused while a session is still answering requests from another application. The model picker in the message box chooses the session that answers that conversation; choosing a worker does not change the default target. Retrieval and audio/video preprocessing are in **Conversation settings**. Attachments and selected tools/skills appear above the input, with attachment/tool/skill controls and Send/Stop below it.
 
-Loading a saved answering session can be cancelled directly from Chat or the Library. Cancellation is reported as **Cancelled**, not a failed request. Selected MCP tools show **Not loaded** or **Unavailable** until discovered; their loading/removal controls stay beside the selection, while detailed guidance stays in the MCP tools panel.
+Loading a saved answering session can be cancelled directly from Chat, the status panel or the model library. Cancellation is reported as **Cancelled**, not a failed request. Selected MCP tools show **Not loaded** or **Unavailable** until discovered; their loading/removal controls stay beside the selection, while detailed guidance stays in the MCP tools panel.
 
 Model settings use **Choose runtime → Choose profile → Adjust options**. Downloading or previewing a model does not start it; saving a profile and starting execution remain separate actions.
 

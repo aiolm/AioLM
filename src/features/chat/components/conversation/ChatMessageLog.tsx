@@ -8,10 +8,12 @@ import type { Locale } from "@/shared/i18n/i18nCatalog";
 import { normalizeDisplayText } from "@/shared/lib/displayPaths";
 import MessageBubble from "../message/MessageBubble";
 import ContextSummaryDivider from "../message/ContextSummaryDivider";
+import Icon from "@/shared/components/display/Icon";
 import EmptyState from "@/shared/components/display/EmptyState";
 import FeedbackBanner from "@/shared/components/feedback/FeedbackBanner";
 import RuntimeFailureDetails from "@/shared/components/feedback/RuntimeFailureDetails";
 import type { StreamingDraftStore } from "../../lib/send/streamingDraftStore";
+import { chatScreenCopy } from "../../copy/chatScreenCopy";
 import { modelActions } from "@/shared/i18n/copy/modelActionsCopy";
 import { lifecycleErrorHint } from "@/shared/runtime/serverLifecycle";
 
@@ -201,11 +203,6 @@ function ChatMessageLog({
           {showsEmptyState && (
             <div className="chat-blocked-state">
               <EmptyState
-                icon={isFailed ? (
-                  <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><circle cx="10" cy="10" r="7" /><path d="M10 7v5M10 13.5h.01" strokeLinecap="round" /></svg>
-                ) : (
-                  <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4.5 5.5a1.6 1.6 0 0 1 1.6-1.6h7.8a1.6 1.6 0 0 1 1.6 1.6v5.4a1.6 1.6 0 0 1-1.6 1.6H8.3L5.8 14V12.5A1.6 1.6 0 0 1 4.5 11V5.5Z" /><path d="M7 7.2h6M7 9.7h3.5" /></svg>
-                )}
                 title={initialGuidance ? actions.choose : isFailed ? ct("requestFailed") : isStarting ? ct("startingServer") : !model ? modelSettingsLabel ?? ct("openModels") : serverOn ? ct("startingServer") : ct("modelReady")}
                 description={initialGuidance ? actions.noModelHint : isFailed ? ct("blockedFailedDescription") : isStarting ? ct("blockedStartingDescription") : !model ? ct("blockedNoModelDescription") : serverOn ? ct("blockedStartingDescription") : ct("blockedStoppedDescription")}
               >
@@ -224,9 +221,8 @@ function ChatMessageLog({
           {!disabled && msgs.length === 0 && (
             <div className="chat-empty-conversation">
               <EmptyState
-                icon={<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><path d="M4.5 5.5a1.6 1.6 0 0 1 1.6-1.6h7.8a1.6 1.6 0 0 1 1.6 1.6v5.4a1.6 1.6 0 0 1-1.6 1.6H8.3L5.8 14V12.5A1.6 1.6 0 0 1 4.5 11V5.5Z" /><path d="M7 7.2h6M7 9.7h3.5" strokeWidth="1.2" /></svg>}
-                title={emptyHeading?.title ?? ct("newConversationTitle")}
-                description={emptyHeading?.description ?? ct("newConversationDescription")}
+                title={emptyHeading?.title ?? chatScreenCopy[locale].emptyTitle}
+                description={emptyHeading?.description}
               />
               {start}
             </div>
@@ -297,9 +293,7 @@ function ChatMessageLog({
           aria-label={ct("scrollToBottom")}
           title={ct("scrollToBottom")}
         >
-          <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M10 4v11M5.5 11.5 10 16l4.5-4.5" />
-          </svg>
+          <Icon name="down" size={16} />
           <span>{ct("scrollToBottom")}</span>
         </button>
       )}

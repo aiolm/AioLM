@@ -7,8 +7,7 @@ import type { ChatTextKey } from "@/shared/i18n/chatI18n";
 import { translate } from "@/shared/i18n/i18nUnified";
 import { normalizeDisplayPath, normalizeDisplayText } from "@/shared/lib/displayPaths";
 import ModelIcon from "@/shared/components/model/ModelIcon";
-import Badge from "@/shared/components/display/Badge";
-import StableLabel from "@/shared/components/display/StableLabel";
+import Icon, { type IconName } from "@/shared/components/display/Icon";
 import type { Locale } from "@/shared/i18n/i18nCatalog";
 import ChatMarkdown from "./ChatMarkdown";
 import ChatToolActivityList from "../tools/ChatToolActivityList";
@@ -48,6 +47,14 @@ interface MessageBubbleProps {
   undoDisabled?: boolean;
 }
 
+function MessageAction({ icon, label, disabled, onClick }: { icon: IconName; label: string; disabled?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" className="app-icon-button app-icon-button--sm" aria-label={label} title={label} disabled={disabled} onClick={onClick}>
+      <Icon name={icon} size={16} />
+    </button>
+  );
+}
+
 /**
  * Memoized so a streaming tick — which only replaces the last message's content —
  * doesn't re-render every earlier bubble in a long conversation. That guarantee only
@@ -83,13 +90,13 @@ export function MessageBubble({
   return (
     <div className={`chat-message-row ${!stream && !ongoing ? "chat-message-completed " : ""}flex ${isUser ? "justify-end" : "justify-start"}`}>
       <div className={`chat-message ${isUser ? "chat-message-user" : "chat-message-assistant"}`}>
+        {message.documents?.length ? <ul className="chat-message-files" aria-label={text("document")}>{message.documents.map((document) => <li key={document.path} title={normalizeDisplayPath(document.path)}><Icon name="clip" size={15} />{normalizeDisplayText(document.name)}</li>)}</ul> : null}
         <div className={isUser ? "chat-bubble-user min-w-0" : "chat-bubble-assistant min-w-0"}>
         {!isUser && message.tools?.length ? <ChatToolActivityList tools={message.tools} locale={locale} active={ongoing} expandReasoning={expandReasoning} /> : null}
         {message.role === "assistant" && message.reasoning && (
           <ReasoningBlock reasoning={message.reasoning} expandReasoning={expandReasoning} locale={locale} />
         )}
         {message.images?.length ? <div className="mb-2.5 flex flex-wrap gap-2">{message.images.map((image) => <MediaPreview locale={locale} key={image.ref ?? image.dataUrl} attachment={image} />)}</div> : null}
-        {message.documents?.length ? <div className="mb-2 flex flex-wrap gap-1.5">{message.documents.map((document) => <Badge key={document.path}>{text("document")} · {normalizeDisplayText(document.name)}</Badge>)}</div> : null}
         {/* Only the assistant's side is markdown. What the user typed is shown
             back exactly as typed, since they did not ask for it to be formatted. */}
         {message.content && !isUser
@@ -113,9 +120,9 @@ export function MessageBubble({
         {!isUser && message.toolRound && <div className="mt-2 text-xs ui-color-warning" role="status">{message.toolRound === 'failed' ? replyState.toolFailed : replyState.toolCancelled}</div>}
         {!isUser && message.finishReason === 'length' && !message.interrupted && !message.failed && <div className="mt-2 text-xs ui-color-warning" role="status">{text("outputLimitReached")}</div>}
         </div>
-        {!isUser && <div className="chat-message-model flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs ui-color-muted">
+        {!isUser && <div className="chat-message-model">
           {message.model && <ModelIcon model={message.model} />}
-          <span className="min-w-0 [overflow-wrap:anywhere]">
+          <span>
             <span className="sr-only">{translate(locale, "ui.responseModel")}: </span>
             {message.model ? <ModelName model={message.model} /> : translate(locale, "ui.responseModelUnknown")}
           </span>
@@ -135,40 +142,9 @@ export function MessageBubble({
         {isUser && (message.content || onEditMessage || onBranchMessage || timeLabel) && (
           <div className="chat-message-user-actions">
             {timeLabel}
-            {message.content && (
-              <button
-                type="button"
-                onClick={() => onCopy(index, message.content)}
-                className="app-button app-button--ghost app-button--sm"
-                data-icon="copy"
-                aria-label={copied ? text("copied") : text("copyMessage")}
-                title={copied ? text("copied") : text("copyMessage")}
-              >
-                <StableLabel value={copied ? text("copied") : text("copy")} labels={[text("copy"), text("copied")]} />
-              </button>
-            )}
-            {onBranchMessage && (
-              <button
-                type="button"
-                onClick={() => onBranchMessage(index)}
-                disabled={branchDisabled}
-                className="app-button app-button--ghost app-button--sm"
-              >
-                {branchCopy.branchFromHere}
-              </button>
-            )}
-            {onEditMessage && (
-              <button
-                type="button"
-                onClick={() => onEditMessage(index)}
-                disabled={editDisabled}
-                className="app-button app-button--ghost app-button--sm"
-                data-icon="edit"
-                aria-label={text("editMessage")}
-              >
-                {text("editMessage")}
-              </button>
-            )}
+            {message.content && <MessageAction icon={copied ? "check" : "copy"} label={copied ? text("copied") : text("copyMessage")} onClick={() => onCopy(index, message.content)} />}
+            {onEditMessage && <MessageAction icon="edit" label={text("editMessage")} disabled={editDisabled} onClick={() => onEditMessage(index)} />}
+            {onBranchMessage && <MessageAction icon="branch" label={branchCopy.branchFromHere} disabled={branchDisabled} onClick={() => onBranchMessage(index)} />}
           </div>
         )}
         {/* One closing row for the answer: measurements along the left, actions
@@ -180,28 +156,20 @@ export function MessageBubble({
             pending={!!stream || ongoing || !!message.interrupted || !!message.failed || message.finishReason === "tool_calls"}
           />}
           <div className="chat-message-actions">
-            {message.fileChanges?.undone && <span className="chat-message-undone">{message.fileChanges.partial ? chatUndoCopy[locale].partlyUndone : chatUndoCopy[locale].undone}</span>}
-            {fallbackUndo && (
-              <button type="button" onClick={() => onUndoFileChanges?.(index)} disabled={undoDisabled} className="app-button app-button--ghost app-button--sm" data-icon="reset">
-                {chatUndoCopy[locale].action}
-              </button>
-            )}
-            {showBranch && (
-              <button type="button" onClick={() => onBranchMessage?.(index)} disabled={branchDisabled} className="app-button app-button--ghost app-button--sm">
-                {branchCopy.branchFromHere}
-              </button>
-            )}
+            {message.content && <MessageAction icon={copied ? "check" : "copy"} label={copied ? text("copied") : text("copy")} onClick={() => onCopy(index, message.content)} />}
+            {showLastActions && onRegenerate && <MessageAction icon="refresh" label={text("regenerate")} disabled={regenerateDisabled} onClick={onRegenerate} />}
+            {showBranch && <MessageAction icon="branch" label={branchCopy.branchFromHere} disabled={branchDisabled} onClick={() => onBranchMessage?.(index)} />}
             {showContinue && (
-              <button type="button" onClick={onContinue} disabled={regenerateDisabled} className="app-button app-button--ghost app-button--sm">
+              <button type="button" onClick={onContinue} disabled={regenerateDisabled} className="app-button app-button--ghost app-button--sm" data-icon="play">
                 {text("continueGenerating")}
               </button>
             )}
-            {showLastActions && onRegenerate && (
-              <button type="button" onClick={onRegenerate} disabled={regenerateDisabled} className="app-button app-button--ghost app-button--sm" data-icon="refresh">
-                {text("regenerate")}
+            {message.fileChanges?.undone && <span className="chat-message-undone">{message.fileChanges.partial ? chatUndoCopy[locale].partlyUndone : chatUndoCopy[locale].undone}</span>}
+            {fallbackUndo && (
+              <button type="button" onClick={() => onUndoFileChanges?.(index)} disabled={undoDisabled} className="app-button app-button--ghost app-button--sm">
+                <Icon name="undo" size={16} />{chatUndoCopy[locale].action}
               </button>
             )}
-            {message.content && <button type="button" onClick={() => onCopy(index, message.content)} className="chat-message-copy app-button app-button--ghost app-button--sm" data-icon="copy" aria-label={copied ? text("copied") : text("copy")}>{copied ? text("copied") : text("copy")}</button>}
           </div>
         </div>}
       </div>

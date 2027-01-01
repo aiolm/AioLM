@@ -10,7 +10,6 @@ import {
 import { isNativeRuntimeAvailable } from '@/shared/api/transport.ts';
 import { getTaskSnapshot } from '@/shared/state/taskRegistry.ts';
 import FeedbackBanner from '@/shared/components/feedback/FeedbackBanner.tsx';
-import Badge from '@/shared/components/display/Badge.tsx';
 import StableLabel from '@/shared/components/display/StableLabel.tsx';
 import { benchmarkManagementError, benchmarkRecoveryError } from '../../lib/sharing/benchmarkSharingActionError';
 
@@ -49,7 +48,6 @@ export function BenchmarkOwnedList({ busy, copy, revision = 0 }: { busy: boolean
   const [working, setWorking] = useState<string | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
-  const [expanded, setExpanded] = useState(true);
   const inFlight = useRef(false);
   const generation = useRef(0);
   const initialAttempted = useRef(false);
@@ -164,17 +162,10 @@ export function BenchmarkOwnedList({ busy, copy, revision = 0 }: { busy: boolean
   if (!isNativeRuntimeAvailable()) return null;
   if (!started && !loading && !error) return null;
   return (
-    <details className="app-card app-card--flush performance-card performance-details" open={expanded} onToggle={(event) => setExpanded(event.currentTarget.open)}>
-      <summary>
-        <span className="performance-owned-summary-title">
-          <span>{copy.ownedListTitle}</span>
-          {items.length > 0 && <Badge tone="neutral">{`${items.length}${cursor ? '+' : ''}`}</Badge>}
-        </span>
-      </summary>
-      <div className="performance-details-body">
+    <section className="performance-owned" aria-label={copy.ownedListTitle}>
       <p>{copy.ownedListHint}</p>
-      {/* The keep-private warning sits outside the restore disclosure so it stays
-          visible wherever the per-row backup save/copy actions are visible. */}
+      {/* The keep-private warning stays visible wherever the per-row backup
+          save/copy actions are visible. */}
       <p>{copy.backupHint}</p>
       {items.length > 0 && (
         <ul className="performance-owned-list">
@@ -213,7 +204,6 @@ export function BenchmarkOwnedList({ busy, copy, revision = 0 }: { busy: boolean
           <button type="button" className="app-button app-button--secondary app-button--sm" disabled={busy || importing || loading || working !== null} data-icon="upload" onClick={() => void importRecovery()}>{copy.recoveryImport}</button>
         </div>
       </details>
-      </div>
-    </details>
+    </section>
   );
 }

@@ -202,7 +202,7 @@ export function OptionField({
           />
         )}
         {invalid && (
-          <span id={errorId} role="alert" className="text-error">
+          <span id={errorId} role="alert" className="text-danger">
             {jsonNumberError ? runtimeOptionsCopy[locale].jsonNumberRange : copy.invalid}
           </span>
         )}

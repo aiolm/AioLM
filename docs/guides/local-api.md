@@ -1,8 +1,8 @@
 # API server and model lifecycle
 
 The desktop app controls model memory and the external API listener independently.
-All external API formats are configured on **API server**, under Integrations
-in the sidebar. Model loading remains in the model library and sessions.
+All external API formats are configured on **API server**, under
+**Connections** in the header menu. Model loading remains in the model library and sessions.
 Internal chat does not need the API server.
 
 | API server | Models | Available behavior |
@@ -13,7 +13,7 @@ Internal chat does not need the API server.
 
 ## Connect an application
 
-1. Open **API server** in the sidebar and start the server. Starting it before
+1. Open **Connections → API server** and start the server. Starting it before
    loading a model is also supported.
 2. Load the model you want to use from the model library (**Run a model**) or a
    session. The API server page has an **Open model library** action for this.

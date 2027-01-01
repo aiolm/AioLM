@@ -8,14 +8,14 @@ available for engines that need an explicit launch description.
 
 ## Connect automatically
 
-**Inference engines** opens an inventory of all engines, listed by name. Engines
+**Engines** opens an inventory of all engines, listed by name. Engines
 this computer cannot run are folded at the end. **Installs in AioLM** and
 **Connected** say where an engine's files come from. Opening `llama.cpp` or
 another engine browses its runtimes without changing which engine your models
 use. **All inference engines** returns to the inventory with its search and
 expanded details kept.
 
-1. Open **Inference engines → Add inference engine → Find running engines**.
+1. Open **Engines → Add inference engine → Find running engines**.
    This finds engines that are already running on this computer. An engine that
    is installed but not running is found by choosing its installation folder
    with **Choose installation folder**.
@@ -339,7 +339,7 @@ or the helper, remove the registration and register again.
 ### Queue status
 
 AioLM asks a connected engine for `/slots` and `/metrics` as it does any other
-engine, and the dashboard shows the queue depth and prompt progress it reports.
+engine, and the status panel shows the queue depth and prompt progress it reports.
 When AioLM reaches the engine through its own proxy, the proxy passes on both
 endpoints for authenticated requests only. It keeps only the counters of each
 slot, never conversation text, and removes known credentials from metrics.

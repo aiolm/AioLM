@@ -101,7 +101,7 @@ export default function ChatWebSettingsDialog({ locale, web, onClose }: { locale
         {provider !== null && (hasKey
           ? <div className="chat-tools-actions">
               <span className="chat-tools-hint">{copy.keySaved}</span>
-              <button type="button" className="app-button app-button--ghost app-button--sm" onClick={() => void web.clearKey(provider)} disabled={web.busy}>{copy.removeKey}</button>
+              <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="delete" onClick={() => void web.clearKey(provider)} disabled={web.busy}>{copy.removeKey}</button>
             </div>
           : <div className="chat-tools-field">
               <label className="chat-tools-section-label" htmlFor={`${id}-key`}>{copy.apiKey}</label>

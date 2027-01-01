@@ -116,7 +116,7 @@ const zh: BenchmarkCopy = {
 };
 
 const servingEn = {
-  inputBytes: 'Input UTF-8 bytes', outputCap: 'Maximum output token request',
+  inputBytes: 'Input UTF-8 bytes', outputCap: 'Maximum output tokens',
   tableInput: 'Input', tableConcurrency: 'Conc.',
   tableFirstOutput: 'TTFT', tableFirstOutputSub: '',
   tablePrefillRate: 'Prefill', tablePrefillRateSub: '',
@@ -162,6 +162,7 @@ const servingEn = {
   promptNonce: 'Prompt nonce',
   usageComplete: 'Complete', usagePartial: 'Partial', usageMissing: 'Not reported', usageInvalid: 'Invalid report',
   setupTitle: 'Setup', resultsTitle: 'Results',
+    tabRun: 'Measure', tabHistory: 'Past results', tabShared: 'Shared results', corpusHint: 'The kind of text the model reads.', headlineDecode: 'Generation, one request', headlinePrefill: 'Input processing, best', headlineFirst: 'First output, shortest',
   resultActions: 'Export and manage',
   admissionPending: 'Checking benchmark support for this target…',
   admissionUnknown: 'Benchmark support is not verified for this target. Review its model and engine configuration.',
@@ -176,7 +177,7 @@ type ServingCopy = { [K in keyof typeof servingEn]: string };
 const servingCopies: Record<Locale, ServingCopy> = {
   en: servingEn,
   ko: {
-    inputBytes: '입력 UTF-8 bytes', outputCap: '최대 출력 token 요청',
+    inputBytes: '입력 크기(UTF-8 바이트)', outputCap: '최대 출력 토큰',
     tableInput: '입력', tableConcurrency: '동시',
     tableFirstOutput: 'TTFT', tableFirstOutputSub: '첫 출력',
     tablePrefillRate: 'Prefill', tablePrefillRateSub: '입력 처리',
@@ -222,6 +223,7 @@ const servingCopies: Record<Locale, ServingCopy> = {
     promptNonce: '입력 nonce',
     usageComplete: '완전 보고', usagePartial: '부분 보고', usageMissing: '미보고', usageInvalid: '잘못된 보고',
     setupTitle: '측정 설정', resultsTitle: '결과',
+    tabRun: '측정', tabHistory: '지난 결과', tabShared: '공유한 결과', corpusHint: '모델이 읽을 글의 종류입니다.', headlineDecode: '생성, 단일 요청', headlinePrefill: '입력 처리, 최고', headlineFirst: '첫 출력, 최단',
     resultActions: '내보내기·관리',
     admissionPending: '이 대상의 벤치마크 지원을 확인하는 중…',
     admissionUnknown: '이 대상의 벤치마크 지원을 확인하지 못했습니다. 모델과 엔진 설정을 검토하세요.',
@@ -233,7 +235,7 @@ const servingCopies: Record<Locale, ServingCopy> = {
     recoverySelectPassed: '통과한 조건만 선택 ({count})',
   },
   ja: {
-    inputBytes: '入力UTF-8 bytes', outputCap: '最大出力tokenリクエスト',
+    inputBytes: '入力サイズ（UTF-8 バイト）', outputCap: '最大出力トークン',
     tableInput: '入力', tableConcurrency: '同時',
     tableFirstOutput: 'TTFT', tableFirstOutputSub: '初回出力',
     tablePrefillRate: 'Prefill', tablePrefillRateSub: '入力処理',
@@ -279,6 +281,7 @@ const servingCopies: Record<Locale, ServingCopy> = {
     promptNonce: '入力nonce',
     usageComplete: '完全報告', usagePartial: '部分報告', usageMissing: '未報告', usageInvalid: '無効な報告',
     setupTitle: '測定設定', resultsTitle: '結果',
+    tabRun: '測定', tabHistory: '過去の結果', tabShared: '共有した結果', corpusHint: 'モデルが読む文章の種類です。', headlineDecode: '生成、単一リクエスト', headlinePrefill: '入力処理、最高', headlineFirst: '最初の出力、最短',
     resultActions: '書き出し・管理',
     admissionPending: 'この対象のベンチマーク対応を確認中…',
     admissionUnknown: 'この対象のベンチマーク対応を確認できません。モデルとエンジン設定を確認してください。',
@@ -290,7 +293,7 @@ const servingCopies: Record<Locale, ServingCopy> = {
     recoverySelectPassed: '通過した条件のみ選択 ({count})',
   },
   zh: {
-    inputBytes: '输入 UTF-8 bytes', outputCap: '最大输出 token 请求',
+    inputBytes: '输入大小（UTF-8 字节）', outputCap: '最大输出 token 数',
     tableInput: '输入', tableConcurrency: '并发',
     tableFirstOutput: 'TTFT', tableFirstOutputSub: '首次输出',
     tablePrefillRate: 'Prefill', tablePrefillRateSub: '输入处理',
@@ -336,6 +339,7 @@ const servingCopies: Record<Locale, ServingCopy> = {
     promptNonce: '输入 nonce',
     usageComplete: '完整报告', usagePartial: '部分报告', usageMissing: '未报告', usageInvalid: '无效报告',
     setupTitle: '测试设置', resultsTitle: '结果',
+    tabRun: '测试', tabHistory: '历史结果', tabShared: '已分享的结果', corpusHint: '模型读取的文本类型。', headlineDecode: '生成，单个请求', headlinePrefill: '输入处理，最高', headlineFirst: '首次输出，最短',
     resultActions: '导出与管理',
     admissionPending: '正在检查此目标的基准测试支持…',
     admissionUnknown: '尚未验证此目标的基准测试支持。请检查模型和引擎配置。',

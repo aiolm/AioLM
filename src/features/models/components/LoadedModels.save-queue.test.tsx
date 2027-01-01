@@ -69,9 +69,6 @@ function queuedStore(transform: (saved: api.AppConfig) => api.AppConfig = saved 
 }
 
 /** Saved-session editing is a secondary area that starts collapsed. */
-function openSaved() {
-  fireEvent.click(screen.getByText('Saved sessions', { selector: 'summary > span' }).closest('summary')!);
-}
 
 describe('saved session name saves in the configuration queue', () => {
   beforeEach(() => { for (const task of getTaskSnapshot()) removeTask(task.id); vi.clearAllMocks(); });
@@ -79,7 +76,6 @@ describe('saved session name saves in the configuration queue', () => {
   it.each(['sessions', 'execution'] as const)('preserves earlier queued %s updates when saving a session name', async target => {
     const harness = queuedStore();
     render(<harness.Harness />);
-    openSaved();
     fireEvent.click(within(screen.getByRole('article', { name: 'Work session' })).getByRole('button', { name: /Work session/ }));
     fireEvent.change(screen.getByLabelText('Session name'), { target: { value: 'Renamed' } });
 
@@ -121,7 +117,6 @@ describe('saved session name saves in the configuration queue', () => {
   it('retains already-published newer execution settings and other sessions on a name save', async () => {
     const harness = queuedStore();
     render(<harness.Harness />);
-    openSaved();
     let head!: Promise<api.AppConfig>;
     await act(async () => { head = harness.store.updateConfig({ sessions: [
       { ...work, enabled: false, execution: { ...work.execution, ctx_size: 32768 } }, other, later,
@@ -141,7 +136,6 @@ describe('saved session name saves in the configuration queue', () => {
   ])('saves a new session with entered name %j only after explicit Save', async (name, savedName) => {
     const harness = queuedStore();
     render(<harness.Harness />);
-    openSaved();
     fireEvent.click(screen.getByRole('button', { name: 'New session' }));
     expect(harness.store.updateConfig).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText('Session name'), { target: { value: name } });
@@ -161,7 +155,6 @@ describe('saved session name saves in the configuration queue', () => {
   it('preserves the unsaved name and original definitions after failure, then saves on retry', async () => {
     const harness = queuedStore();
     render(<harness.Harness />);
-    openSaved();
     fireEvent.click(within(screen.getByRole('article', { name: 'Work session' })).getByRole('button', { name: /Work session/ }));
     fireEvent.change(screen.getByLabelText('Session name'), { target: { value: 'Keep my draft' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save session' }));
@@ -180,7 +173,6 @@ describe('saved session name saves in the configuration queue', () => {
     const harness = queuedStore(saved => ({ ...saved, sessions: saved.sessions?.map(item => item.id === 'work'
       ? { ...item, name: 'Saved canonical name', execution: { ...item.execution, ctx_size: 24576 } } : item) }));
     render(<harness.Harness />);
-    openSaved();
     fireEvent.click(within(screen.getByRole('article', { name: 'Work session' })).getByRole('button', { name: /Work session/ }));
     fireEvent.change(screen.getByLabelText('Session name'), { target: { value: 'Requested name' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save session' }));
@@ -196,7 +188,6 @@ describe('saved session name saves in the configuration queue', () => {
   it('preserves another selected session and its later unsaved name when an older save completes', async () => {
     const harness = queuedStore();
     render(<harness.Harness />);
-    openSaved();
     fireEvent.click(within(screen.getByRole('article', { name: 'Work session' })).getByRole('button', { name: /Work session/ }));
     fireEvent.change(screen.getByLabelText('Session name'), { target: { value: 'Saved work name' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save session' }));
@@ -217,7 +208,6 @@ describe('saved session name saves in the configuration queue', () => {
   it('does not recreate a session omitted from the authoritative saved configuration', async () => {
     const harness = queuedStore(saved => ({ ...saved, sessions: saved.sessions?.filter(item => item.id !== 'work') }));
     render(<harness.Harness />);
-    openSaved();
     fireEvent.click(within(screen.getByRole('article', { name: 'Work session' })).getByRole('button', { name: /Work session/ }));
     fireEvent.change(screen.getByLabelText('Session name'), { target: { value: 'Requested name' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save session' }));

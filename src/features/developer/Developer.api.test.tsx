@@ -48,8 +48,10 @@ function page(store: AppStore): ReactElement {
   return <I18nProvider initialLocale="en"><DeveloperPanel store={store} /></I18nProvider>;
 }
 
-/** Chooses an option the way a user does: open the labelled dropdown, then click the option. */
+/** Chooses an option the way a user does: pick the word in the row, or open the dropdown and click the option. */
 function chooseOption(label: string, option: string) {
+  const row = screen.queryByRole("radiogroup", { name: label });
+  if (row) { fireEvent.click(within(row).getByRole("radio", { name: option })); return; }
   fireEvent.click(screen.getByRole("combobox", { name: label }));
   fireEvent.click(screen.getByRole("option", { name: option }));
 }
@@ -170,7 +172,6 @@ describe("API server lifecycle", () => {
     expect(document.querySelector(".api-model-list")).not.toBeInTheDocument();
     expect(modelCount()).not.toBeInTheDocument();
     expect(screen.getByText("Start the API to see the models available to other apps.")).toBeInTheDocument();
-    expect(screen.getByText("Start the server when you want to connect another app.")).toBeInTheDocument();
     expect(document.querySelector(".developer-api-status")).toHaveTextContent("API stopped");
   });
 
@@ -571,19 +572,19 @@ describe("API key and connection details", () => {
 
     const keyInput = await screen.findByLabelText("API key");
     await waitFor(() => expect(keyInput).toBeEnabled());
-    const save = screen.getByRole("button", { name: "Save key" });
-    expect(save).toBeDisabled();
+    // Saving and resetting only apply to a draft.
+    expect(screen.queryByRole("button", { name: "Save key" })).not.toBeInTheDocument();
 
     fireEvent.change(keyInput, { target: { value: TYPED } });
     expect(api.setApiKey).not.toHaveBeenCalled();
     // Until saved, requests keep using the stored key.
     await waitFor(() => expect(api.localModels).toHaveBeenCalledWith(API_URL, SECRET));
 
-    fireEvent.click(save);
+    fireEvent.click(screen.getByRole("button", { name: "Save key" }));
     await waitFor(() => expect(api.setApiKey).toHaveBeenCalledWith(TYPED));
     await waitFor(() => expect(api.localModels).toHaveBeenCalledWith(API_URL, TYPED));
     expect(document.querySelector(".sr-only[role='status']")).toHaveTextContent("API key saved");
-    expect(screen.getByRole("button", { name: "Save key" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save key" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Copy API key" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(TYPED));
@@ -649,50 +650,47 @@ describe("API key and connection details", () => {
 
     const keyInput = await screen.findByLabelText("API key");
     await waitFor(() => expect(keyInput).toBeEnabled());
-    const reset = screen.getByRole("button", { name: "Reset to saved" });
-    const save = screen.getByRole("button", { name: "Save key" });
-    expect(reset).toBeDisabled();
+    const reset = () => screen.queryByRole("button", { name: "Reset to saved" });
+    const save = () => screen.queryByRole("button", { name: "Save key" });
+    expect(reset()).not.toBeInTheDocument();
 
     fireEvent.change(keyInput, { target: { value: "unsaved-draft-key" } });
-    expect(reset).toBeEnabled();
-    expect(save).toBeEnabled();
-    fireEvent.click(reset);
+    expect(reset()).toBeEnabled();
+    expect(save()).toBeEnabled();
+    fireEvent.click(reset()!);
     expect(keyInput).toHaveValue("");
-    expect(reset).toBeDisabled();
-    expect(save).toBeDisabled();
+    expect(reset()).not.toBeInTheDocument();
+    expect(save()).not.toBeInTheDocument();
     expect(api.setApiKey).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Generate random key" }));
-    expect(reset).toBeEnabled();
-    fireEvent.click(reset);
+    expect(reset()).toBeEnabled();
+    fireEvent.click(reset()!);
     expect(keyInput).toHaveValue("");
-    expect(reset).toBeDisabled();
-    expect(save).toBeDisabled();
+    expect(save()).not.toBeInTheDocument();
     expect(api.setApiKey).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Copy API key" }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(SECRET));
   });
 
-  it("keeps Save key disabled after clearing or entering whitespace so deletion still requires confirmation", async () => {
+  it("never saves a cleared or blank key so deletion still requires confirmation", async () => {
     vi.mocked(api.apiServerStatus).mockResolvedValue(runningApi);
     render(page(storeWith(privateModel)));
 
     const keyInput = await screen.findByLabelText("API key");
     await waitFor(() => expect(keyInput).toBeEnabled());
-    const save = screen.getByRole("button", { name: "Save key" });
+    const save = () => screen.queryByRole("button", { name: "Save key" });
 
     fireEvent.change(keyInput, { target: { value: "temporary-draft" } });
-    expect(save).toBeEnabled();
+    expect(save()).toBeEnabled();
 
     fireEvent.change(keyInput, { target: { value: "" } });
-    expect(save).toBeDisabled();
-    fireEvent.click(save);
-    expect(api.setApiKey).not.toHaveBeenCalled();
+    expect(save()).not.toBeInTheDocument();
 
     fireEvent.change(keyInput, { target: { value: "   " } });
-    expect(save).toBeDisabled();
-    fireEvent.click(save);
+    expect(save()).toBeDisabled();
+    fireEvent.click(save()!);
     expect(api.setApiKey).not.toHaveBeenCalled();
   });
 

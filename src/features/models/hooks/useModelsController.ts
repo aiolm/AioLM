@@ -1,7 +1,6 @@
-import { createElement, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createElement, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import * as api from "@/shared/api/index";
 import { ipcErrorCode } from "@/shared/api/ipcError";
-import { runtimeCatalogSnapshot, subscribeRuntimeCatalog } from '@/shared/api/providers';
 import { useFlashMessage } from "@/shared/hooks/useFlashMessage";
 import { useSessionPolling } from '@/shared/hooks/useSessionPolling';
 import { executionText } from '@/shared/i18n/copy/executionCopy';
@@ -69,11 +68,10 @@ function statusResourcePaths(status: api.ServerStatus | api.SessionStatus): stri
 /** A running benchmark owns the backend operation gate, which rejects deletion. */
 const benchmarkActive = () => getTaskSnapshot().some(task => task.kind === 'benchmark' && (task.state === 'running' || task.state === 'cancelling'));
 
-export type ModelsPanelProps = { store: AppStore; onSelectModel?: (model: api.GgufModel) => Promise<void>; onDiscoverModels?: () => void; onModels?: (models: api.GgufModel[]) => void; compact?: boolean; active?: boolean; sessions?: api.SessionStatus[]; sessionsReady?: boolean; children?: ReactNode };
+export type ModelsPanelProps = { store: AppStore; onSelectModel?: (model: api.GgufModel) => Promise<void>; onDiscoverModels?: () => void; onModels?: (models: api.GgufModel[]) => void; onModelCount?: (count: number) => void; compact?: boolean; active?: boolean; sessions?: api.SessionStatus[]; sessionsReady?: boolean };
 
 export function useModelsController({ store, onSelectModel, onModels, active = true, sessions: providedSessions, sessionsReady: providedSessionsReady = false }: ModelsPanelProps) {
   const { t, locale } = useI18n();
-  useSyncExternalStore(subscribeRuntimeCatalog, runtimeCatalogSnapshot, runtimeCatalogSnapshot);
   const copy = executionText[locale];
 
   const cfg = store.cfg;
@@ -87,7 +85,6 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
   const [modelQuery, setModelQuery] = useState("");
   const [modelSort, setModelSort] = useState<ModelSortOrder>('default');
   const modelFilterInput = useRef<HTMLInputElement>(null);
-  const [providerFilter, setProviderFilter] = useState<api.ProviderId | 'all'>('all');
   const [dirDraft, setDirDraft] = useState<string | null>(null);
   const dir = dirDraft ?? cfg?.models_dir?.trim() ?? "";
   const [folderAction, setFolderAction] = useState<'idle' | 'choosing' | 'saving'>('idle');
@@ -290,16 +287,14 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
 
   const normalizedQuery = modelQuery.trim().toLowerCase();
   const matchingModels = (models ?? []).filter((model) => {
-    if (providerFilter !== 'all' && !api.modelCompatibleForLibrary(model, providerFilter)) return false;
     if (!normalizedQuery) return true;
     return `${model.name} ${normalizeDisplayPath(model.path)}`.toLowerCase().includes(normalizedQuery);
   });
   const filteredVisible = showVision ? matchingModels : matchingModels.filter(model => !model.is_vision);
   const onlyHiddenVision = filteredVisible.length === 0 && !showVision && matchingModels.length > 0;
-  const hasModelFilters = normalizedQuery.length > 0 || providerFilter !== 'all';
+  const hasModelFilters = normalizedQuery.length > 0;
   const clearModelFilters = () => {
     setModelQuery('');
-    setProviderFilter('all');
     modelFilterInput.current?.focus();
   };
   const liveModel = loadedModelPath(store.status);
@@ -535,5 +530,5 @@ export function useModelsController({ store, onSelectModel, onModels, active = t
       onConfirm: () => void remove(),
     });
   };
-  return { t, locale, copy, cfg, models, updateCatalog, scanning, scanError, scanTruncated, modelQuery, setModelQuery, modelSort, setModelSort, modelFilterInput, providerFilter, setProviderFilter, dir, folderAction, folderError, setFolderError, setScanRequest, showVision, setShowVision, flash, notify, dismissFlash, copiedPath, pendingConfirm, setPendingConfirm, updatesCopy, sessionsReady, updateBlockedFor, modelUpdates, cancelScan, visible, onlyHiddenVision, hasModelFilters, clearModelFilters, liveModel, serverRunning, memoryLine, lifecycle, lifecycleLine, runtimeGap, modelUsage, modelInUse, selectModel, setProjector, browse, selectAndStart, copyPath, removeModel, modelSettings };
+  return { t, locale, copy, cfg, models, updateCatalog, scanning, scanError, scanTruncated, modelQuery, setModelQuery, modelSort, setModelSort, modelFilterInput, dir, folderAction, folderError, setFolderError, setScanRequest, showVision, setShowVision, flash, notify, dismissFlash, copiedPath, pendingConfirm, setPendingConfirm, updatesCopy, sessionsReady, updateBlockedFor, modelUpdates, cancelScan, visible, onlyHiddenVision, hasModelFilters, clearModelFilters, liveModel, serverRunning, memoryLine, lifecycle, lifecycleLine, runtimeGap, modelUsage, modelInUse, selectModel, setProjector, browse, selectAndStart, copyPath, removeModel, modelSettings };
 }

@@ -9,12 +9,31 @@ import { ggufModelName } from '../../lib/performance/benchmarkModelLabels.ts';
 type Copy = ReturnType<typeof benchmarkCopy>;
 
 const numberLabel = (value: number | null | undefined, unavailable: string, digits = 1): string =>
-  value == null || !Number.isFinite(value) ? unavailable : value.toFixed(digits);
+  value == null || !Number.isFinite(value) ? unavailable
+    : value.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
 
 function MetricCell({ stat, copy, memory = false }: { stat: ServingMetricStat | null; copy: Copy; memory?: boolean }) {
   if (!stat) return <td>{copy.unavailable}</td>;
   return <td>{memory ? formatBytes(stat.median) : numberLabel(stat.median, copy.unavailable)}</td>;
+}
+
+/** The three figures people compare first, taken from the table below without averaging again. */
+export function ServingHeadline({ points, copy }: { points: readonly ServingBenchmarkPoint[]; copy: Copy }) {
+  const medians = (key: ServingMetricKey, from: readonly ServingBenchmarkPoint[] = points) =>
+    from.map(point => point[key]?.median).filter((value): value is number => value != null && Number.isFinite(value));
+  const decode = medians('decode_tokens_per_second', points.filter(point => point.concurrency === 1));
+  const prefill = medians('prefill_tokens_per_second');
+  const first = medians('first_output_ms');
+  const figures = [
+    { label: copy.headlineDecode, value: decode.length ? Math.max(...decode) : null, unit: copy.tokens },
+    { label: copy.headlinePrefill, value: prefill.length ? Math.max(...prefill) : null, unit: copy.tokens },
+    { label: copy.headlineFirst, value: first.length ? Math.min(...first) : null, unit: copy.milliseconds },
+  ].filter(figure => figure.value !== null);
+  if (!figures.length) return null;
+  return <dl className="performance-headline">{figures.map(figure => (
+    <div key={figure.label}><dt>{figure.label}</dt><dd><strong>{numberLabel(figure.value, copy.unavailable)}</strong>{' '}<span>{figure.unit}</span></dd></div>
+  ))}</dl>;
 }
 
 /** Shared serving-point renderer: statistics are never averaged again by the UI. */
@@ -32,8 +51,7 @@ export function ServingResultTable({ points, copy, label = copy.servingResults }
     // Each memory cell carries its own binary unit, so the heading names none.
     peak_memory_bytes: [copy.tableMemory, copy.tableMemorySub, '', copy.memory],
   };
-  return <section className="app-card app-card--flush performance-card performance-results" aria-label={label}>
-    <div className="performance-card-heading"><h3>{label}</h3></div>
+  return <section className="performance-results" aria-label={label}>
     <p className="performance-hint">{copy.medianHint}</p>
     <BenchmarkTableScroll label={label} copy={copy}><table>
       <caption className="sr-only">{label}</caption>

@@ -11,6 +11,7 @@ import { testConfig } from '@/testing/appStore';
 import { getTaskSnapshot, registerTask, removeTask } from '@/shared/state/taskRegistry';
 import { defined } from '@/testing/assertDefined';
 import ModelsPanel from './Models';
+import { findRowCommand, rowCommand } from '@/testing/modelRow';
 
 vi.mock('@/shared/api/index', async importOriginal => ({
   ...await importOriginal<typeof import('@/shared/api/index')>(),
@@ -127,8 +128,8 @@ function firstDeletion(): Promise<void> {
 }
 
 async function beginAlphaDeletion() {
-  const remove = await screen.findByRole('button', { name: 'Delete: alpha.gguf' });
-  await waitFor(() => expect(remove).toBeEnabled());
+  const remove = await findRowCommand('alpha.gguf', 'Delete');
+  await waitFor(() => expect(remove).not.toHaveAttribute('aria-disabled'));
   fireEvent.click(remove);
   fireEvent.click(await screen.findByRole('button', { name: confirmLabel }));
   await waitFor(() => expect(api.deleteModel).toHaveBeenCalledOnce());
@@ -136,7 +137,7 @@ async function beginAlphaDeletion() {
 }
 
 async function selectBeta() {
-  const select = screen.getByRole('button', { name: 'Model settings: beta.gguf' });
+  const select = screen.getByRole('button', { name: 'Load: beta.gguf' });
   expect(select).toBeEnabled();
   fireEvent.click(select);
   await waitFor(() => expect(JSON.parse(screen.getByTestId('saved-model-config').textContent)).toMatchObject({ active_model: beta }));
@@ -169,11 +170,11 @@ describe('model deletion beside downloads', () => {
     const f = fixture(beta);
     render(<f.View />);
     act(() => { download(alpha, 'update'); });
-    const updating = await screen.findByRole('button', { name: 'Delete: alpha.gguf' });
-    const sibling = screen.getByRole('button', { name: 'Delete: beta.gguf' });
-    await waitFor(() => expect(updating).toBeDisabled());
+    const updating = await findRowCommand('alpha.gguf', 'Delete');
+    const sibling = rowCommand('beta.gguf', 'Delete');
+    await waitFor(() => expect(updating).toHaveAttribute('aria-disabled', 'true'));
     expect(updating).toHaveAttribute('title', 'Wait for the model update to finish before deleting it.');
-    expect(sibling).toBeEnabled();
+    expect(sibling).not.toHaveAttribute('aria-disabled');
 
     // Unrelated beta can be deleted while alpha is updating.
     fireEvent.click(sibling);
@@ -183,7 +184,7 @@ describe('model deletion beside downloads', () => {
     await waitFor(() => expect(f.removed).toEqual(new Set([beta])));
 
     act(() => { removeTask(`model-download:`); });
-    await waitFor(() => expect(updating).toBeEnabled());
+    await waitFor(() => expect(updating).not.toHaveAttribute('aria-disabled'));
   });
 
   it('allows deleting an unrelated model while the default server runs and blocks models used as primary or draft', async () => {
@@ -210,14 +211,14 @@ describe('model deletion beside downloads', () => {
     };
     render(<I18nProvider initialLocale="en"><ModelsPanel store={store} compact /></I18nProvider>);
 
-    const alphaDelete = await screen.findByRole('button', { name: 'Delete: alpha.gguf' });
-    const draftDelete = screen.getByRole('button', { name: 'Delete: draft.gguf' });
-    const betaDelete = screen.getByRole('button', { name: 'Delete: beta.gguf' });
-    expect(alphaDelete).toBeDisabled();
+    const alphaDelete = await findRowCommand('alpha.gguf', 'Delete');
+    const draftDelete = rowCommand('draft.gguf', 'Delete');
+    const betaDelete = rowCommand('beta.gguf', 'Delete');
+    expect(alphaDelete).toHaveAttribute('aria-disabled', 'true');
     expect(alphaDelete).toHaveAttribute('title', 'Unload the model before deleting a model.');
-    expect(draftDelete).toBeDisabled();
+    expect(draftDelete).toHaveAttribute('aria-disabled', 'true');
     expect(draftDelete).toHaveAttribute('title', 'Unload the model before deleting a model.');
-    expect(betaDelete).toBeEnabled();
+    expect(betaDelete).not.toHaveAttribute('aria-disabled');
 
     fireEvent.click(betaDelete);
     fireEvent.click(await screen.findByRole('button', { name: 'Delete model' }));
@@ -236,10 +237,10 @@ describe('model deletion beside downloads', () => {
       clearActionError: () => undefined, clearErrors: () => undefined,
     };
     render(<I18nProvider initialLocale="en"><ModelsPanel store={store} compact /></I18nProvider>);
-    const alphaDelete = await screen.findByRole('button', { name: 'Delete: alpha.gguf' });
-    const betaDelete = screen.getByRole('button', { name: 'Delete: beta.gguf' });
-    await waitFor(() => expect(betaDelete).toBeEnabled());
-    expect(alphaDelete).toBeDisabled();
+    const alphaDelete = await findRowCommand('alpha.gguf', 'Delete');
+    const betaDelete = rowCommand('beta.gguf', 'Delete');
+    await waitFor(() => expect(betaDelete).not.toHaveAttribute('aria-disabled'));
+    expect(alphaDelete).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(betaDelete);
     fireEvent.click(await screen.findByRole('button', { name: 'Delete model' }));
     await waitFor(() => expect(api.deleteModel).toHaveBeenCalledWith(beta, undefined, 'journal-1'));
@@ -262,8 +263,8 @@ describe('model deletion beside downloads', () => {
 describe('model deletion and current saved selection', () => {
   it('confirms what a release changes and saves it before the native deletion starts', async () => {
     const f = fixture(); render(<f.View />);
-    const remove = await screen.findByRole('button', { name: 'Delete: alpha.gguf' });
-    await waitFor(() => expect(remove).toBeEnabled());
+    const remove = await findRowCommand('alpha.gguf', 'Delete');
+    await waitFor(() => expect(remove).not.toHaveAttribute('aria-disabled'));
     fireEvent.click(remove);
     const dialog = await screen.findByRole('dialog', { name: 'Release the selection and delete?' });
     await waitFor(() => expect(dialog).toBeVisible());
@@ -275,7 +276,7 @@ describe('model deletion and current saved selection', () => {
     expect(f.writes).toEqual([released]);
     expect(f.writesAtNativeCall).toEqual([1]);
     await act(async () => { f.release(); await defined(vi.mocked(api.deleteModel).mock.results[0]).value; });
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete: alpha.gguf' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'More actions: alpha.gguf' })).not.toBeInTheDocument());
     expect(f.guardReads).toEqual([released]);
     expect(f.removed).toEqual(new Set([alpha]));
     expect(f.saved()).toEqual(released);
@@ -291,7 +292,7 @@ describe('model deletion and current saved selection', () => {
     const selected = f.saved();
     expect(selected).toEqual({ ...f.initial, active_model: beta });
     await act(async () => { f.release(); await defined(vi.mocked(api.deleteModel).mock.results[0]).value; });
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete: alpha.gguf' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'More actions: alpha.gguf' })).not.toBeInTheDocument());
     expect(f.guardReads).toEqual([selected]);
     expect(f.removed.has(alpha)).toBe(true);
     expect(f.saved()).toEqual(selected);
@@ -322,7 +323,7 @@ describe('model deletion and current saved selection', () => {
     const f = fixture(beta); render(<f.View />);
     await beginAlphaDeletion();
     await act(async () => { f.release(); await defined(vi.mocked(api.deleteModel).mock.results[0]).value; });
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete: alpha.gguf' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'More actions: alpha.gguf' })).not.toBeInTheDocument());
     expect(f.guardReads).toEqual([f.initial]);
     expect(f.removed.has(alpha)).toBe(true);
     expect(f.writes).toEqual([]);
@@ -353,16 +354,16 @@ describe('model deletion and current saved selection', () => {
     // Deletion has already accepted an unbound file. A separate config save
     // can commit while its native work/response remains outstanding.
     const held = f.holdNextSaveResponse();
-    fireEvent.click(screen.getByRole('button', { name: 'Model settings: alpha.gguf' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Load: alpha.gguf' }));
     await act(async () => { await held.started; });
     expect(f.saved()).toEqual(f.initial);
-    fireEvent.click(screen.getByRole('button', { name: 'Model settings: beta.gguf' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Load: beta.gguf' }));
     expect(JSON.parse(screen.getByTestId('saved-model-config').textContent)).toMatchObject({ active_model: alpha });
 
     await act(async () => { f.complete(); await defined(vi.mocked(api.deleteModel).mock.results[0]).value; });
     expect(f.removed.has(alpha)).toBe(true);
     await act(async () => { held.release(); });
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete: alpha.gguf' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'More actions: alpha.gguf' })).not.toBeInTheDocument());
     const selected = { ...f.initial, active_model: beta };
     await waitFor(() => expect(f.saved()).toEqual(selected));
     expect(JSON.parse(screen.getByTestId('saved-model-config').textContent)).toEqual(selected);
@@ -375,13 +376,13 @@ describe('model deletion and current saved selection', () => {
     await act(async () => { f.release(); await f.guarded; });
     expect(f.guardReads).toEqual([{ ...f.initial, active_model: beta }]);
     const held = f.holdNextSaveResponse();
-    fireEvent.click(screen.getByRole('button', { name: 'Model settings: alpha.gguf' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Load: alpha.gguf' }));
     await act(async () => { await held.started; });
     expect(f.saved()).toEqual(f.initial);
 
     await act(async () => { f.complete(); await defined(vi.mocked(api.deleteModel).mock.results[0]).value; });
     await act(async () => { held.release(); });
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete: alpha.gguf' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'More actions: alpha.gguf' })).not.toBeInTheDocument());
     await waitFor(() => expect(f.saved()).toEqual({ ...f.initial, active_model: '' }));
     expect(f.removed.has(alpha)).toBe(true);
   });
@@ -392,8 +393,8 @@ describe('confirming a deletion that only cleans references', () => {
     const f = fixture(beta, undefined, false, { api_listed_models: [alpha] });
     vi.mocked(api.modelDeletionPlan).mockImplementationOnce(async path => ({ ...planFor(f.saved(), path), api_listed_models: [alpha] }));
     render(<f.View />);
-    const remove = await screen.findByRole('button', { name: 'Delete: alpha.gguf' });
-    await waitFor(() => expect(remove).toBeEnabled());
+    const remove = await findRowCommand('alpha.gguf', 'Delete');
+    await waitFor(() => expect(remove).not.toHaveAttribute('aria-disabled'));
     fireEvent.click(remove);
     // The title is in the document before an effect opens the dialog.
     const title = await screen.findByText('Delete the model and update your settings?');
@@ -408,8 +409,8 @@ describe('confirming a deletion that only cleans references', () => {
 
 describe('model deletion record', () => {
   async function confirmAlphaDeletion() {
-    const remove = await screen.findByRole('button', { name: 'Delete: alpha.gguf' });
-    await waitFor(() => expect(remove).toBeEnabled());
+    const remove = await findRowCommand('alpha.gguf', 'Delete');
+    await waitFor(() => expect(remove).not.toHaveAttribute('aria-disabled'));
     fireEvent.click(remove);
     fireEvent.click(await screen.findByRole('button', { name: confirmLabel }));
   }
@@ -596,8 +597,8 @@ async function withPendingDeletionFixture(run: (f: ReturnType<typeof pendingDele
 
 async function confirmPendingDeletion(path: string) {
   const name = path.split('/').pop()!;
-  const remove = await screen.findByRole('button', { name: `Delete: ${name}` });
-  await waitFor(() => expect(remove).toBeEnabled());
+  const remove = await findRowCommand(`${name}`, 'Delete');
+  await waitFor(() => expect(remove).not.toHaveAttribute('aria-disabled'));
   fireEvent.click(remove);
   fireEvent.click(await screen.findByRole('button', { name: confirmLabel }));
   await waitFor(() => expect(screen.queryByRole('button', { name: confirmLabel })).not.toBeInTheDocument());
@@ -625,7 +626,7 @@ describe('model deletion request ownership', () => {
       await act(async () => { request.entry.resolve(); await request.guarded.promise; });
       expect(f.guardReads).toEqual([{ path: alpha, config: selected }]);
       await act(async () => { request.completion.resolve('success'); await request.native; });
-      await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete: alpha.gguf' })).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'More actions: alpha.gguf' })).not.toBeInTheDocument());
       expect(f.removed).toEqual(new Set([alpha]));
       expect(f.saved()).toEqual(selected);
       expect(JSON.parse(screen.getByTestId('saved-model-config').textContent)).toEqual(selected);
@@ -643,7 +644,7 @@ describe('model deletion request ownership', () => {
       await confirmPendingDeletion(alpha);
       expect(api.deleteModel).toHaveBeenCalledTimes(1);
       // The accepted deletion remains pending, but selection is still available.
-      const select = screen.getByRole('button', { name: 'Model settings: beta.gguf' });
+      const select = screen.getByRole('button', { name: 'Load: beta.gguf' });
       expect(select).toBeEnabled();
       fireEvent.click(select);
       await waitFor(() => expect(f.writes).toHaveLength(3));
@@ -673,7 +674,7 @@ describe('model deletion request ownership', () => {
       const retry = defined(f.requests[1]);
       await act(async () => { retry.entry.resolve(); await retry.guarded.promise; });
       await act(async () => { retry.completion.resolve('success'); await retry.native; });
-      await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete: alpha.gguf' })).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'More actions: alpha.gguf' })).not.toBeInTheDocument());
       expect(f.guardReads).toEqual([{ path: alpha, config: selected }, { path: alpha, config: selected }]);
       expect(f.saved()).toEqual(selected);
       expect(f.writes).toEqual([{ ...f.initial, active_model: '' }, selected]);
@@ -701,8 +702,8 @@ describe('model deletion request ownership', () => {
       const first = defined(f.requests[0]);
       await act(async () => { first.entry.resolve(); await first.guarded.promise; });
       await act(async () => { first.completion.resolve('success'); await first.native; });
-      await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete: alpha.gguf' })).not.toBeInTheDocument());
-      expect(screen.getByRole('button', { name: 'Delete: beta.gguf' })).toBeEnabled();
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'More actions: alpha.gguf' })).not.toBeInTheDocument());
+      expect(rowCommand('beta.gguf', 'Delete')).not.toHaveAttribute('aria-disabled');
       expect(f.removed).toEqual(new Set([alpha]));
       expect(f.saved()).toEqual(selected);
       expect(f.writes).toEqual([released, selected, released, selected]);
@@ -714,7 +715,7 @@ describe('model deletion request ownership', () => {
       await confirmPendingDeletion(alpha);
       await waitFor(() => expect(f.requests).toHaveLength(1));
       // Alpha is chosen again before its deletion enters, so the backend refuses.
-      fireEvent.click(screen.getByRole('button', { name: 'Model settings: alpha.gguf' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Load: alpha.gguf' }));
       await waitFor(() => expect(f.writes).toHaveLength(2));
       const first = defined(f.requests[0]);
       await act(async () => { first.entry.resolve(); await first.native.catch(() => undefined); });
@@ -727,7 +728,7 @@ describe('model deletion request ownership', () => {
       const retry = defined(f.requests[1]);
       await act(async () => { retry.entry.resolve(); await retry.guarded.promise; });
       await act(async () => { retry.completion.resolve('success'); await retry.native; });
-      await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete: alpha.gguf' })).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'More actions: alpha.gguf' })).not.toBeInTheDocument());
       const selected = { ...f.initial, active_model: beta };
       expect(f.saved()).toEqual(selected);
       expect(f.writes).toEqual([{ ...f.initial, active_model: '' }, f.initial, selected]);
@@ -748,20 +749,20 @@ describe('model deletion request ownership', () => {
     ]);
     try {
       await withPendingDeletionFixture(async f => {
-        const betaDelete = await screen.findByRole('button', { name: 'Delete: beta.gguf' });
-        await waitFor(() => expect(betaDelete).toBeDisabled());
+        const betaDelete = await findRowCommand('beta.gguf', 'Delete');
+        await waitFor(() => expect(betaDelete).toHaveAttribute('aria-disabled', 'true'));
         expect(betaDelete).toHaveAttribute('title', 'Unload the model before deleting a model.');
 
         await confirmPendingDeletion(alpha);
-        const select = screen.getByRole('button', { name: 'Model settings: beta.gguf' });
-        fireEvent.click(select);
+        // A busy model offers no load button, so it is chosen from its menu.
+        fireEvent.click(rowCommand('beta.gguf', 'Model settings'));
         await waitFor(() => expect(f.writes).toHaveLength(2));
 
         await waitFor(() => expect(f.requests).toHaveLength(1));
         const request = defined(f.requests[0]);
         await act(async () => { request.entry.resolve(); await request.guarded.promise; });
         await act(async () => { request.completion.resolve('success'); await request.native; });
-        await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete: alpha.gguf' })).not.toBeInTheDocument());
+        await waitFor(() => expect(screen.queryByRole('button', { name: 'More actions: alpha.gguf' })).not.toBeInTheDocument());
         expect(f.removed.has(alpha)).toBe(true);
         expect(screen.queryByText(/Synthetic quota full|QuotaExceededError/i)).not.toBeInTheDocument();
       });
@@ -792,8 +793,8 @@ describe('model deletion request ownership', () => {
         ],
       });
       render(<f.View />);
-      const remove = await screen.findByRole('button', { name: 'Delete: alpha.gguf' });
-      await waitFor(() => expect(remove).toBeEnabled());
+      const remove = await findRowCommand('alpha.gguf', 'Delete');
+      await waitFor(() => expect(remove).not.toHaveAttribute('aria-disabled'));
       fireEvent.click(remove);
       const items = await screen.findAllByRole('listitem');
       expect(items).toHaveLength(2);

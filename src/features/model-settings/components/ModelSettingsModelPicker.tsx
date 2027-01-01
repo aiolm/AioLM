@@ -2,10 +2,10 @@ import * as api from '@/shared/api';
 import { type Locale } from '@/shared/i18n/i18n';
 import { formatModelLabel, modelPathIdentity, normalizeDisplayPath, normalizeDisplayText } from '@/shared/lib/displayPaths';
 import { formatMebibytes } from '@/shared/lib/units';
-import Badge from '@/shared/components/display/Badge';
+import Icon from '@/shared/components/display/Icon';
 import FeedbackBanner from '@/shared/components/feedback/FeedbackBanner';
 import ModelBadges, { unknownFormat } from '@/shared/components/model/ModelBadges';
-import ModelIcon from '@/shared/components/model/ModelIcon';
+import ModelTile from '@/shared/components/model/ModelTile';
 import './model-settings.css';
 import type { ModelSettingsDialogController } from '../hooks/useModelSettingsDialogController';
 const modalityLabel: Record<Locale, Record<string, string>> = {
@@ -24,8 +24,8 @@ export default function ModelSettingsModelPicker({ controller }: { controller: M
               {api.isExternalProvider(provider) && <p className="app-section-hint">{catalog.selection?.source === 'runtime-bindings' ? copy.runtimeBindings : copy.unverifiedCatalog}</p>}
               {catalog.selection?.source === 'runtime-bindings' && <button type="button" className="app-button app-button--secondary" onClick={catalog.exploreLibrary}>{copy.exploreModels}</button>}
               <div role="search" className="model-settings-model-toolbar">
-                <input type="search" className="app-input" value={query} onChange={event => setQuery(event.target.value)} placeholder={copy.search} aria-label={copy.search} autoCorrect="off" autoCapitalize="none" spellCheck={false} />
-                <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="refresh" onClick={catalog.refresh}>{copy.refresh}</button>
+                <span className="app-search-field"><Icon name="search" /><input type="search" className="app-input" value={query} onChange={event => setQuery(event.target.value)} placeholder={copy.search} aria-label={copy.search} autoCorrect="off" autoCapitalize="none" spellCheck={false} /></span>
+                <button type="button" className="app-icon-button" aria-label={copy.refresh} title={copy.refresh} onClick={catalog.refresh}><Icon name="refresh" /></button>
               </div>
               {catalog.error && <FeedbackBanner tone="error">{normalizeDisplayText(catalog.error)}</FeedbackBanner>}
               {catalog.loading && <p role="status">{t('extra.loading')}</p>}
@@ -43,18 +43,19 @@ export default function ModelSettingsModelPicker({ controller }: { controller: M
                 const missingShards = model.shards?.missing.length
                   ? t('ui.modelShardsMissing', { count: model.shards.missing.length, total: model.shards.total })
                   : '';
-                const metaParts = [formatLabel, modalitiesLabel, sizeLabel].filter(Boolean);
+                // The file name already ends in the format of a GGUF model.
+                const metaParts = [model.artifact?.format === 'gguf' ? '' : formatLabel, modalitiesLabel, sizeLabel].filter(Boolean);
                 return <li key={model.path}><button type="button" onKeyDown={event => {
                   if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
                   const buttons = Array.from(event.currentTarget.closest('ul')!.querySelectorAll<HTMLButtonElement>('button:not([disabled])'));
                   const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
                   const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length;
                   event.preventDefault(); buttons[next]?.focus();
-                }} className={`app-list-row${isSelected ? ' is-selected' : ''}`} disabled={!!model.shards?.missing.length || !!model.artifact?.incomplete || !!model.artifact?.missing.length}
-                  onClick={() => chooseModel(model.path)} aria-describedby={`${id}-model-help`} aria-pressed={isSelected} title={normalizeDisplayPath(model.path)}><span><strong><ModelIcon model={model.name} />{formatModelLabel(model.name)}</strong><ModelBadges mode="compact" model={model.name} localPath={model.artifact && model.artifact.format !== 'gguf' ? undefined : model.path} metadata={isSelected ? selectedMetadata : undefined} artifact={model.artifact} />
+                }} className={`model-settings-model${isSelected ? ' is-selected' : ''}`} disabled={!!model.shards?.missing.length || !!model.artifact?.incomplete || !!model.artifact?.missing.length}
+                  onClick={() => chooseModel(model.path)} aria-describedby={`${id}-model-help`} aria-pressed={isSelected} title={normalizeDisplayPath(model.path)}><span className="app-radio-mark" aria-hidden="true" /><ModelTile model={model.name} size={34} /><span className="model-settings-model-text"><strong>{formatModelLabel(model.name)}</strong><ModelBadges mode="compact" model={model.name} localPath={model.artifact && model.artifact.format !== 'gguf' ? undefined : model.path} metadata={isSelected ? selectedMetadata : undefined} artifact={model.artifact} />
                   {metaParts.length > 0 && <span className="model-settings-model-meta">{metaParts.map((part, index) => <span key={index} className="model-settings-model-meta__item">{part}</span>)}</span>}
                   {missingShards && <small className="model-settings-model-alert ui-color-danger">{missingShards}</small>}
-                  {api.isExternalProvider(provider) && !api.modelLoadable(model, provider) && <small>{copy.unverifiedModel}</small>}</span>{isSelected && <Badge tone="info" className="shrink-0">{copy.selected}</Badge>}</button></li>;
+                  {api.isExternalProvider(provider) && !api.modelLoadable(model, provider) && <small>{copy.unverifiedModel}</small>}</span>{isSelected && <span className="sr-only">{copy.selected}</span>}</button></li>;
               })}</ul>
               {!catalog.loading && !models.length && <p className="app-section-hint">{copy.empty}</p>}
               <label>{copy.path}<input className="app-input" aria-label={copy.path} aria-describedby={`${id}-path-help`} value={pathDraft} onChange={event => setPathDraft(event.target.value)} {...pathImeHandlers} /><span id={`${id}-path-help`} className="app-section-hint">{api.isExternalProvider(provider) ? copy.externalModelPath : help.path}</span></label>

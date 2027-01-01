@@ -17,394 +17,154 @@
   flex: 1;
 }
 
-.models-panel .app-page-header > div:first-child {
-  flex: 1 1 11rem;
+.models-toolbar { margin-bottom: 14px; }
+
+/* The model table: one outlined line per file, under shared column names. A
+   name takes as many lines as it needs and the row grows with it; the space
+   above and below never shrinks, so no row has a fixed height. */
+.models-model-list {
+  display: grid;
+  flex: 0 0 auto;
+  gap: 8px;
 }
 
-.models-folder {
-  margin-bottom: 0;
-  flex: 0 1 40rem;
-  min-width: min(100%, 16rem);
-  margin-inline-start: auto;
+.models-model-row {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto minmax(122px, auto);
+  align-items: center;
+  column-gap: 14px;
+  min-height: 72px;
+  padding: 14px 10px 14px 16px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
 }
 
-.models-folder-actions {
+.models-model-head {
+  min-height: 0;
+  padding-block: 9px;
+  border-color: transparent;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+}
+
+.models-model-head > .models-model-name { grid-column: 1 / 3; }
+
+.models-model-tile { display: flex; }
+
+.models-model-name {
+  display: grid;
+  justify-items: start;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  text-align: start;
+}
+
+button.models-model-name:not(:disabled):hover .models-model-title { color: var(--color-accent); }
+
+.models-model-title {
+  overflow-wrap: anywhere;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-weight: 600;
+}
+
+.models-model-origin { display: flex; flex-wrap: wrap; gap: 0 10px; margin-top: 2px; color: var(--color-text-muted); font-size: var(--text-caption); }
+
+.models-model-facts {
+  display: grid;
+  grid-template-columns: 92px 60px 84px;
+  gap: 16px;
+  color: var(--color-text-muted);
+}
+
+.models-model-fact--end { text-align: end; }
+
+.models-model-size { color: var(--color-text); font-variant-numeric: tabular-nums; }
+
+.models-model-actions {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
-}
-
-.models-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 10px;
-  margin: 4px 0 12px;
-}
-
-.models-list-heading {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-inline-end: 4px;
-}
-
-.models-list-heading h2 {
-  font-size: var(--ui-text-section);
-  font-weight: 650;
-  line-height: 1.3;
-  letter-spacing: -0.01em;
-}
-
-.models-list-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.models-list-controls {
-  display: flex;
-  flex: 1 1 26rem;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
 }
 
-.models-list-controls .app-input {
-  min-height: 32px;
-  height: 32px;
-  padding-block: 4px;
-  font-size: var(--ui-text-support);
+.models-model-state { padding-inline: 10px; color: var(--color-text-muted); }
+
+.models-model-load > .app-icon { color: var(--color-accent); }
+
+.models-model-row > .app-feedback,
+.models-model-details {
+  grid-column: 2 / -1;
+  margin-top: 10px;
 }
 
-.models-list-count {
-  display: inline-flex;
+.models-model-details {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  min-width: 0;
+}
+
+.models-model-details > code {
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  overflow-wrap: anywhere;
+}
+
+.models-model-update-text--stacked { display: flex; flex-wrap: wrap; gap: 2px 16px; }
+
+/* Where the table reads from, kept under it because it rarely changes. */
+.models-folder {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 6px;
-  border-radius: var(--ui-radius-sm);
-  background: var(--ui-surface-muted);
-  color: var(--ui-muted);
-  font-size: var(--ui-text-caption);
-  font-weight: 500;
-  line-height: 1;
-  text-box: trim-both cap alphabetic;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
+  gap: 8px 16px;
+  margin-top: 28px;
 }
 
-.models-list-filter {
+.models-folder > .folder-path {
   flex: 1 1 14rem;
-  width: auto;
-  min-width: min(100%, 10rem);
+  max-width: none;
 }
 
-.models-list-controls > .app-custom-select-container {
-  min-width: min(100%, 8.75rem);
-}
+/* Beside the list, the folder closes the column it filters. */
+.app-page-side > .models-folder { margin-top: auto; padding: 22px 0 0 12px; }
 
-.models-model-path > .app-feedback {
-  flex-basis: 100%;
-}
+.app-page-side > .models-folder > .app-page-note { flex: 1 1 100%; margin-top: -8px; }
 
 .models-list-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding-inline: 2px;
-  color: var(--ui-muted);
-  font-size: var(--ui-text-support);
-  white-space: nowrap;
+  gap: 8px;
 }
 
-/* Elevated list container holding ruled model rows. */
-.models-panel .models-model-list {
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-panel);
-  background: var(--ui-panel);
-  box-shadow: var(--ui-elev-1);
-  overflow: clip;
-}
+@container workspace (max-width: 720px) {
+  .models-model-head { display: none; }
 
-.models-panel .models-model-row {
-  position: relative;
-  align-items: center;
-  gap: 0 16px;
-  padding: 10px 14px;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  transition: background-color var(--ui-duration-fast) var(--ui-ease);
-}
-
-.models-panel .models-model-row + .models-model-row {
-  border-top: 1px solid var(--ui-border);
-}
-
-.models-panel .models-model-row:hover {
-  background: var(--ui-row-hover);
-}
-
-.models-panel .models-model-row.is-loaded {
-  background: var(--ui-nav-active);
-  box-shadow: inset 3px 0 0 var(--ui-accent);
-}
-
-@media (forced-colors: active) {
-  .models-panel .models-model-list {
-    box-shadow: none;
+  .models-model-row {
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    row-gap: 2px;
   }
 
-  .models-panel .models-model-row.is-loaded {
-    box-shadow: none;
-    border-inline-start: 3px solid Highlight;
-  }
-}
+  .models-model-tile { grid-row: 1 / 3; }
 
-.models-panel .models-model-name {
-  grid-area: name;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
-  min-height: auto;
-  padding: 2px 0;
-  background: transparent;
-  color: var(--ui-ink);
-}
-
-.models-panel .models-model-name > .model-information {
-  padding-inline-start: 0;
-}
-
-/* The publisher and the badges share one row under the name; the badge summary
-   measures the width left after the publisher and folds the rest into its count. */
-.models-panel .models-model-name > .model-information--compact {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 4px;
-  inline-size: 100%;
-  min-inline-size: 0;
-}
-
-.models-panel .models-model-name .model-publishers {
-  flex: 0 1 auto;
-  max-inline-size: 50%;
-  margin-block: 0;
-}
-
-.models-panel .models-model-name .model-badge-summary {
-  flex: 1 1 0;
-  min-inline-size: 0;
-}
-
-.models-panel .models-model-name .model-badges {
-  margin-block: 0;
-}
-
-.models-model-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--ui-text);
-  font-weight: 600;
-  line-height: 1.45;
-  color: var(--ui-ink);
-}
-
-.models-model-title > .model-family-icon {
-  margin-top: 0;
-}
-
-.models-model-title > .app-badge {
-  flex: none;
-  white-space: nowrap;
-}
-
-.models-panel .models-model-name:focus-visible {
-  outline: 2px solid var(--ui-focus);
-  outline-offset: 2px;
-}
-
-.models-panel .models-model-actions > button,
-.models-panel .models-file-actions > button {
-  position: relative;
-  z-index: 2;
-}
-
-.models-panel .models-model-actions {
-  grid-area: actions;
-  width: auto;
-  max-width: none;
-  padding: 0;
-  overflow: visible;
-}
-
-.models-model-size {
-  grid-area: size;
-  color: var(--ui-muted);
-  font-size: var(--ui-text-support);
-  font-variant-numeric: tabular-nums;
-  text-align: end;
-  white-space: nowrap;
-}
-
-.models-model-path {
-  grid-area: path;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  min-width: 0;
-  padding-inline: 22px 0;
-  color: var(--ui-faint);
-  font-size: var(--ui-text-caption);
-  overflow-wrap: anywhere;
-}
-
-/* The full path wraps instead of being cut with an ellipsis, so the row
-   always shows where the model file actually lives. */
-.models-model-path > code {
-  min-width: 0;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-
-.models-model-update-text {
-  min-width: 0;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-}
-
-.models-model-update-text--stacked {
-  display: grid;
-  gap: 2px;
-}
-
-.models-model-update-part {
-  display: block;
-}
-
-.models-file-actions {
-  grid-area: files;
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 2px;
-  color: var(--ui-muted);
-}
-
-.models-model-actions .app-status-badge {
-  gap: 6px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font-size: var(--ui-text-support);
-  font-weight: 500;
-}
-
-.models-model-actions .app-badge--success .app-status-badge__dot {
-  background: var(--ui-status-success-dot);
-}
-
-/* Without its tinted fill, the success ink sits on the loaded row's accent wash
-   and falls just under 4.5:1 in light mode; lean it toward the body ink. */
-.models-model-row.is-loaded .models-model-actions .app-badge--success {
-  color: color-mix(in oklab, var(--tone-success-ink) 80%, var(--ui-ink));
-}
-
-.models-file-actions .app-button,
-.models-model-actions .app-button {
-  min-height: 30px;
-  padding: 3px 10px;
-  font-size: var(--ui-text-support);
-}
-
-@container workspace (min-width: 780px) {
-  .models-panel .models-model-list {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(5rem, max-content) fit-content(26rem);
-    column-gap: 16px;
-  }
-
-  .models-panel .models-model-list > :not(.models-model-row) {
-    grid-column: 1 / -1;
-  }
-
-  .models-panel .models-model-row {
-    grid-column: 1 / -1;
-    grid-template-columns: minmax(0, 1fr) minmax(5rem, max-content) fit-content(26rem);
-    grid-template-columns: subgrid;
-    grid-template-areas: none;
-    row-gap: 3px;
-  }
-
-  .models-panel .models-model-name {
-    grid-area: auto;
-    grid-column: 1;
-    grid-row: 1;
-  }
-
-  .models-panel .models-model-size {
-    grid-area: auto;
+  .models-model-facts {
+    grid-row: 2;
     grid-column: 2;
-    grid-row: 1;
-  }
-
-  .models-panel .models-model-actions {
-    grid-area: auto;
-    grid-column: 3;
-    grid-row: 1;
-    justify-content: flex-end;
-  }
-
-  .models-panel .models-model-path {
-    grid-area: auto;
-    grid-column: 1 / 3;
-    grid-row: 2;
-  }
-
-  .models-panel .models-file-actions {
-    grid-area: auto;
-    grid-column: 3;
-    grid-row: 2;
-  }
-}
-
-@container workspace (max-width: 779px) {
-  .models-folder-actions {
+    display: flex;
     flex-wrap: wrap;
+    gap: 0 12px;
+    font-size: var(--text-caption);
   }
 
-  .models-panel .models-model-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      "name size"
-      "path path"
-      "actions actions"
-      "files files";
-    row-gap: 8px;
-  }
-
-  .models-panel .models-model-path {
-    padding-inline: 0;
-  }
-
-  .models-file-actions {
-    justify-content: flex-start;
-  }
-
-  /* Late update buttons follow existing actions on narrow rows. */
-  .models-file-actions > [data-icon="refresh"] {
-    order: 1;
-  }
+  .models-model-actions { grid-row: 1 / 3; grid-column: 3; }
+  .models-model-actions > .app-badge { order: -1; }
 }

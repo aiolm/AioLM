@@ -4,7 +4,8 @@ import type { Locale } from "@/shared/i18n/i18nCatalog";
 import { chatSidebarCopy, fillSidebarCopy } from "../../copy/chatSidebarCopy";
 import { chatTitlePreview, displayChatTitle } from "../../lib/history/chatThreadTitle";
 import { relativeTime } from "../../lib/sidebar/groupThreads";
-import RowMenu, { type RowMenuHandle } from "./RowMenu";
+import Icon from "@/shared/components/display/Icon";
+import RowMenu, { type RowMenuHandle } from "@/shared/components/controls/RowMenu";
 
 export interface ThreadRowActions {
   onSelect: (thread: ChatThread) => void;
@@ -94,7 +95,7 @@ export default function ThreadRow({ thread, locale, fallbackTitle, selected, act
           <span className="chat-side-main-top">
             {unread && <span className="chat-side-unread" aria-hidden="true" />}
             {unread && <span id={unreadId} className="sr-only">{copy.unread}</span>}
-            {thread.pinned && !thread.archived && <svg className="chat-side-pin" width="11" height="11" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M12.5 2.5 17.5 7.5l-2.6.9-3.3 3.3.5 3.8-1.6 1.6-3.2-3.2-3.9 3.9-.9-.9 3.9-3.9-3.2-3.2L4.8 8.2l3.8.5 3.3-3.3z" /></svg>}
+            {thread.pinned && !thread.archived && <Icon name="pin" size={15} className="chat-side-pin" />}
             {isNaming && <span className="chat-thread-live-dot is-naming-dot is-pulsing" aria-hidden="true" />}
             <span className={`chat-side-title${isNaming ? " is-naming" : ""}`}>{chatTitlePreview(title)}</span>
             {thread.branchOf && <span className="chat-side-branch">{copy.branched}</span>}
@@ -123,23 +124,24 @@ export default function ThreadRow({ thread, locale, fallbackTitle, selected, act
         </button>
       )}
       {!renaming && <div className="chat-side-actions">
-        <RowMenu ref={menuRef} label={fillSidebarCopy(copy.threadMenu, { title: chatTitlePreview(title) })} items={[
-          { id: "rename", label: copy.rename, onSelect: () => setRenaming(true) },
+        <RowMenu ref={menuRef} className="chat-row-action" label={fillSidebarCopy(copy.threadMenu, { title: chatTitlePreview(title) })} items={[
+          { id: "rename", icon: <Icon name="edit" size={16} />, label: copy.rename, onSelect: () => setRenaming(true) },
           ...(actions.onRegenerateTitle ? [{
             id: "regenerate-title",
+            icon: <Icon name="refresh" size={16} />,
             label: copy.regenerateTitle,
             onSelect: () => actions.onRegenerateTitle?.(thread),
             disabled: empty || liveState !== null || isNaming || live.canRegenerateTitle === false,
           }] : []),
-          { id: "pin", label: thread.pinned ? copy.unpin : copy.pin, onSelect: () => actions.onTogglePin(thread), disabled: thread.archived === true },
-          { id: "unread", label: unread ? copy.markRead : copy.markUnread, onSelect: () => actions.onToggleUnread(thread), disabled: empty && !unread },
-          { id: "archive", label: thread.archived ? copy.unarchive : copy.archive, onSelect: () => actions.onToggleArchive(thread), disabled: empty && !thread.archived },
+          { id: "pin", icon: <Icon name="pin" size={16} />, label: thread.pinned ? copy.unpin : copy.pin, onSelect: () => actions.onTogglePin(thread), disabled: thread.archived === true },
+          { id: "unread", icon: <Icon name="eye" size={16} />, label: unread ? copy.markRead : copy.markUnread, onSelect: () => actions.onToggleUnread(thread), disabled: empty && !unread },
+          { id: "archive", icon: <Icon name="archive" size={16} />, label: thread.archived ? copy.unarchive : copy.archive, onSelect: () => actions.onToggleArchive(thread), disabled: empty && !thread.archived },
           { kind: "separator", id: "s1" },
-          { id: "copy", label: copy.copyMarkdown, onSelect: () => actions.onCopyMarkdown(thread), disabled: empty },
-          ...(actions.onExportMarkdown ? [{ id: "export", label: copy.exportMarkdown, onSelect: () => actions.onExportMarkdown?.(thread), disabled: empty }] : []),
-          ...(actions.onExportJson ? [{ id: "export-json", label: copy.exportJson, onSelect: () => actions.onExportJson?.(thread), disabled: empty }] : []),
+          { id: "copy", icon: <Icon name="copy" size={16} />, label: copy.copyMarkdown, onSelect: () => actions.onCopyMarkdown(thread), disabled: empty },
+          ...(actions.onExportMarkdown ? [{ id: "export", icon: <Icon name="download" size={16} />, label: copy.exportMarkdown, onSelect: () => actions.onExportMarkdown?.(thread), disabled: empty }] : []),
+          ...(actions.onExportJson ? [{ id: "export-json", icon: <Icon name="code" size={16} />, label: copy.exportJson, onSelect: () => actions.onExportJson?.(thread), disabled: empty }] : []),
           { kind: "separator", id: "s2" },
-          { id: "delete", label: copy.delete, danger: true, onSelect: () => actions.onDelete(thread) },
+          { id: "delete", icon: <Icon name="trash" size={16} />, label: copy.delete, danger: true, onSelect: () => actions.onDelete(thread) },
         ]} />
       </div>}
     </li>

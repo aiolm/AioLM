@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '@/shared/i18n/i18n';
 import { defined } from '@/testing/assertDefined';
@@ -58,7 +58,7 @@ describe('chat path presentation', () => {
       images: [{ name: raw, dataUrl: 'data:image/png;base64,AA==' }],
     };
     render(<MessageBubble message={message} index={0} isLast phase="idle" copied={false} locale="en" onCopy={vi.fn()} />);
-    expect(screen.getByText(`Document · ${display}`)).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Document' })).getByText(display)).toBeInTheDocument();
     expect(screen.getByRole('img')).toHaveAttribute('alt', display);
     expect(screen.getByText(message.content)).toBeInTheDocument();
     expect(defined(message.documents[0]).path).toBe(raw);

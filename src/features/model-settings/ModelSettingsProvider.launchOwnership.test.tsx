@@ -13,6 +13,7 @@ import { getTaskSnapshot, removeTask } from '@/shared/state/taskRegistry';
 import TaskStrip from '@/shared/components/tasks/TaskStrip';
 // Compile the real lazy dependency before the interaction's ordinary DOM waits.
 import './components/ModelSettingsDialog';
+import { settingsFlowCopy } from '@/shared/i18n/copy/settingsFlowCopy';
 
 vi.mock('@/shared/api/index', async importOriginal => ({
   ...await importOriginal<typeof import('@/shared/api/index')>(),
@@ -107,7 +108,7 @@ it('keeps an unrelated save free of launch cancellation after another target is 
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Model & settings' })).not.toBeInTheDocument());
     // Loading continues after this modal closes, so another target can be edited.
     fireEvent.click(screen.getByRole('button', { name: 'Open session target B' }));
-    const editorB = await screen.findByRole('dialog', { name: 'Model & settings' });
+    const editorB = await screen.findByRole('dialog', { name: 'Load model' });
     expect(editorB).toHaveTextContent('Session: Work');
     const saveProfile = profileActions(editorB).getByRole('button', { name: 'Save profile' });
     await waitFor(() => expect(saveProfile).toBeEnabled());
@@ -149,7 +150,7 @@ it('keeps the current launch cancellable outside the editor when a prior launch 
   render(<I18nProvider initialLocale="en"><ModelSettingsProvider store={store}><OpenTargets /></ModelSettingsProvider></I18nProvider>);
   try {
     fireEvent.click(screen.getByRole('button', { name: 'Open session target B' }));
-    const sessionEditor = await screen.findByRole('dialog', { name: 'Model & settings' });
+    const sessionEditor = await screen.findByRole('dialog', { name: 'Load model' });
     const sessionStart = editorActions(sessionEditor).getByRole('button', { name: 'Save profile & start' });
     await waitFor(() => expect(sessionStart).toBeEnabled());
     fireEvent.click(sessionStart);
@@ -187,7 +188,7 @@ it.each(['en', 'ko', 'ja', 'zh'] as const)('keeps a cancelled handed-off launch 
 
   try {
     fireEvent.click(screen.getByRole('button', { name: 'Open session target B' }));
-    const editor = await screen.findByRole('dialog', { name: copy.title });
+    const editor = await screen.findByRole('dialog', { name: settingsFlowCopy[locale].loadOnce });
     const start = editorActions(editor).getByRole('button', { name: copy.start });
     await waitFor(() => expect(start).toBeEnabled());
     fireEvent.click(start);
@@ -221,7 +222,7 @@ it('keeps a handed-off session launch failure that mentions cancellation visible
 
   try {
     fireEvent.click(screen.getByRole('button', { name: 'Open session target B' }));
-    const editor = await screen.findByRole('dialog', { name: 'Model & settings' });
+    const editor = await screen.findByRole('dialog', { name: 'Load model' });
     const start = editorActions(editor).getByRole('button', { name: 'Save profile & start' });
     await waitFor(() => expect(start).toBeEnabled());
     fireEvent.click(start);
@@ -276,7 +277,7 @@ it('keeps a late preflight failure outside a newer editor and recovers the saved
   vi.mocked(api.preflightLaunch).mockReturnValueOnce(preflight.promise);
   render(<I18nProvider initialLocale="en"><ModelSettingsProvider store={store}><OpenTargets /></ModelSettingsProvider></I18nProvider>);
   fireEvent.click(screen.getByRole('button', { name: 'Open session target B' }));
-  const original = await screen.findByRole('dialog', { name: 'Model & settings' });
+  const original = await screen.findByRole('dialog', { name: 'Load model' });
   const start = editorActions(original).getByRole('button', { name: 'Save profile & start' });
   await waitFor(() => expect(start).toBeEnabled());
   fireEvent.click(start);
@@ -293,7 +294,7 @@ it('keeps a late preflight failure outside a newer editor and recovers the saved
   const strip = within(screen.getByTestId('launch-task-strip'));
   expect(strip.getByRole('alert')).toHaveTextContent('selected runtime cannot load this model');
   fireEvent.click(strip.getByRole('button', { name: 'Review saved model settings' }));
-  const recovered = await screen.findByRole('dialog', { name: 'Model & settings' });
+  const recovered = await screen.findByRole('dialog', { name: 'Load model' });
   expect(recovered).toHaveTextContent('Session: Work');
   expect(recovered.querySelector<HTMLInputElement>('input[aria-label="Model path"]')).toHaveValue('models/b.gguf');
   expect(store.cfg?.sessions?.find(session => session.id === 'work')?.models.primary_model).toBe('models/b.gguf');
@@ -306,7 +307,7 @@ it('releases a stored preflight handoff when a post-preflight check aborts befor
     .mockResolvedValueOnce([{ id: 'work', name: 'Work', state: 'running', active_requests: 1, idle_seconds: 0 }]);
   render(<I18nProvider initialLocale="en"><ModelSettingsProvider store={store}><OpenTargets /></ModelSettingsProvider></I18nProvider>);
   fireEvent.click(screen.getByRole('button', { name: 'Open session target B' }));
-  const editor = await screen.findByRole('dialog', { name: 'Model & settings' });
+  const editor = await screen.findByRole('dialog', { name: 'Load model' });
   const start = editorActions(editor).getByRole('button', { name: 'Save profile & start' });
   await waitFor(() => expect(start).toBeEnabled());
   fireEvent.click(start);

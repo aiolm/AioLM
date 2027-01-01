@@ -30,7 +30,7 @@ export interface CommandPaletteCopy {
 const en: CommandPaletteCopy = {
   trigger: 'Command palette',
   title: 'Command palette',
-  placeholder: 'Search workspaces, settings, chats, models, engines…',
+  placeholder: 'Find pages, settings, chats, models',
   empty: 'No matching commands.',
   groupViews: 'Go to workspace',
   groupActions: 'Quick actions',
@@ -57,7 +57,7 @@ const en: CommandPaletteCopy = {
 const ko: CommandPaletteCopy = {
   trigger: '명령 팔레트',
   title: '명령 팔레트',
-  placeholder: '작업 공간, 설정, 채팅, 모델, 추론 엔진 검색…',
+  placeholder: '화면, 설정, 대화, 모델 찾기',
   empty: '일치하는 명령이 없습니다.',
   groupViews: '작업 공간 이동',
   groupActions: '빠른 작업',
@@ -84,7 +84,7 @@ const ko: CommandPaletteCopy = {
 const ja: CommandPaletteCopy = {
   trigger: 'コマンドパレット',
   title: 'コマンドパレット',
-  placeholder: 'ワークスペース、設定、チャット、モデル、推論エンジンを検索…',
+  placeholder: '画面、設定、会話、モデルを検索',
   empty: '一致するコマンドがありません。',
   groupViews: 'ワークスペースへ移動',
   groupActions: 'クイックアクション',
@@ -111,7 +111,7 @@ const ja: CommandPaletteCopy = {
 const zh: CommandPaletteCopy = {
   trigger: '命令面板',
   title: '命令面板',
-  placeholder: '搜索工作区、设置、对话、模型、推理引擎…',
+  placeholder: '查找页面、设置、对话、模型',
   empty: '没有匹配的命令。',
   groupViews: '前往工作区',
   groupActions: '快速操作',

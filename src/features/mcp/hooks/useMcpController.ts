@@ -5,15 +5,23 @@ import { useI18n } from "@/shared/i18n/i18n";
 import { normalizeDisplayText } from "@/shared/lib/displayPaths";
 import { finishTask, registerTask } from "@/shared/state/taskRegistry";
 import { approvalKey, canAutoApprove, loadMcpApprovalPolicy, saveMcpApprovalPolicy, type McpApprovalPolicy } from "../lib/approvalPolicy";
+import { publishMcpServerList } from "../lib/mcpServerList";
 import { formatMcpCommand, validateMcpServerDraft } from "../lib/mcpUtils";
 import { newId, POLICY_LABELS, requestCallCancellation, toolExecutionFailed, type Approval, type DeleteConfirmation, type DraftNavigation, type McpController, type ServerDraft, type ToolCall } from "../lib/mcpControllerSupport";
 
-export function useMcpController(serverRequest: { id: string; revision: number } | null = null): McpController {
+/**
+ * `serverRequest` opens a saved server, or a new one without an id. With
+ * `keepOpen` the page shows one server at a time beside its list, so a server
+ * is always open unless a new one is being written.
+ */
+export function useMcpController(serverRequest: { id: string | null; revision: number } | null = null, keepOpen = false): McpController {
   const { t } = useI18n();
   const policyLabel = (policy: McpApprovalPolicy) => t(`ui.${POLICY_LABELS[policy]}`);
 
   const [servers, setServers] = useState<api.McpServer[]>([]);
+  const [listRead, setListRead] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [command, setCommand] = useState("");
   const [commandEdited, setCommandEdited] = useState(false);
@@ -116,6 +124,7 @@ export function useMcpController(serverRequest: { id: string; revision: number }
     void api.mcpListServers().then(next => {
       if (generation !== serverListGeneration.current) return;
       setServers(next);
+      setListRead(true);
       setError(null);
     }).catch(caught => {
       if (generation === serverListGeneration.current) setError(caught instanceof Error ? caught.message : String(caught));
@@ -177,16 +186,29 @@ export function useMcpController(serverRequest: { id: string; revision: number }
     if (server) selectServer(server);
     else resetDraft();
   };
+  // Opening another server, or keeping the one being edited, ends the new-server form.
+  if (adding && selectedId !== null && pendingNavigation === null) setAdding(false);
+  const openNew = () => { setAdding(true); requestNavigation(null); };
+  const closeDetail = () => { setAdding(false); requestNavigation(null); };
+  useLayoutEffect(() => {
+    if (listRead || servers.length > 0) publishMcpServerList({ servers, selectedId, adding });
+  }, [listRead, servers, selectedId, adding]);
   const handledServerRequestRef = useRef(0);
-  const requestNavigationRef = useRef(requestNavigation);
-  requestNavigationRef.current = requestNavigation;
+  const openRef = useRef({ requestNavigation, openNew });
+  openRef.current = { requestNavigation, openNew };
   useEffect(() => {
-    if (!serverRequest || serverRequest.revision === handledServerRequestRef.current) return;
-    const target = servers.find((server) => server.id === serverRequest.id);
-    if (!target) return;
-    handledServerRequestRef.current = serverRequest.revision;
-    requestNavigationRef.current(target);
-  }, [serverRequest, servers]);
+    if (serverRequest && serverRequest.revision !== handledServerRequestRef.current) {
+      const target = servers.find((server) => server.id === serverRequest.id);
+      if (target || serverRequest.id === null) {
+        handledServerRequestRef.current = serverRequest.revision;
+        if (target) openRef.current.requestNavigation(target);
+        else openRef.current.openNew();
+        return;
+      }
+    }
+    const first = servers[0];
+    if (keepOpen && first && selectedId === null && !adding) openRef.current.requestNavigation(first);
+  }, [serverRequest, servers, keepOpen, selectedId, adding]);
 
   const keepEditing = () => {
     pendingNavigationRef.current = null;
@@ -409,7 +431,7 @@ export function useMcpController(serverRequest: { id: string; revision: number }
     tools, toolLoading, error, setError, notice, setNotice, selectedTool, setSelectedTool,
     argsJson, setArgsJson, approval, setApproval, approvalBusy, result, setResult,
     pendingDelete, removingIds, deleteButtonRefs, approvalSectionRef, reviewButtonRef,
-    openDeleteDialog, closeDeleteDialog, requestNavigation, keepEditing, discardDraft,
+    adding, openNew, closeDetail, openDeleteDialog, closeDeleteDialog, requestNavigation, keepEditing, discardDraft,
     save, doRemove, discoverTools, prepareCall, approveCall, cancelActiveCall, changeApprovalPolicy,
     selectedServer, displayMcpCommand, enabledCount, runningCall, resultFailed,
   };

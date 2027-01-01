@@ -14,7 +14,7 @@ import type { SessionDefinition } from "@/shared/api/types/sessions";
 import { formatMebibytes } from "@/shared/lib/units";
 import type { CommandPaletteItem } from "../components/palette/CommandPalette";
 import { buildSettingsPaletteItems } from "./commandPaletteSettings";
-import { navigationGroups, type ViewId } from "./navigation";
+import { navigationGroups, viewIcons, type ViewId } from "./navigation";
 import type { CommandPaletteDynamicData } from "../hooks/useCommandPaletteData";
 
 export const EMPTY_PALETTE_ITEMS: CommandPaletteItem[] = [];
@@ -31,6 +31,8 @@ const VIEW_SEARCH_KEYWORDS: Partial<Record<ViewId, string>> = {
   mcp: "mcp tools servers model context protocol 도구 서버",
   settings: "settings preferences theme font language updates backup 설정 환경설정 테마 언어 업데이트",
 };
+
+const RECENT_CHATS = 3;
 
 export interface BuildCommandPaletteItemsOptions {
   view: ViewId;
@@ -102,6 +104,7 @@ export function buildCommandPaletteItems({
       id: `view:${item.id}`,
       label: labelFor(item.id),
       group: "views" as const,
+      icon: viewIcons[item.id],
       keywords: `${item.id} ${groupLabels[group.id]} ${VIEW_SEARCH_KEYWORDS[item.id] ?? ""}`,
       shortcut: item.id === "settings" ? (isMacPlatform ? "⌘," : "Ctrl ,") : undefined,
       current: view === item.id,
@@ -112,6 +115,7 @@ export function buildCommandPaletteItems({
   const actionItems: CommandPaletteItem[] = [
     {
       id: "action:new-chat",
+      icon: "plus",
       label: paletteCopy.actionNewChat,
       group: "actions",
       keywords: "chat thread new conversation 새 대화",
@@ -125,6 +129,7 @@ export function buildCommandPaletteItems({
     },
     {
       id: "action:select-model",
+      icon: "model",
       label: paletteCopy.actionChooseModel,
       group: "actions",
       keywords: "model switch open settings 모델 선택 변경",
@@ -132,6 +137,7 @@ export function buildCommandPaletteItems({
     },
     {
       id: "action:toggle-server",
+      icon: isStopAction ? "eject" : "play",
       label: serverActionLabel,
       group: "actions",
       keywords: "server start stop model run load unload last launch 서버 시작 중지 로드 언로드 마지막 실행",
@@ -203,6 +209,8 @@ export function buildCommandPaletteItems({
     },
   ];
 
+  // The latest conversations are offered before anything is typed.
+  const recentChats = new Set([...data.threads].sort((left, right) => right.updatedAt - left.updatedAt).slice(0, RECENT_CHATS).map((thread) => thread.id));
   const chatItems: CommandPaletteItem[] = data.threads.map((thread) => {
     const title = displayChatTitle(thread.title, defaultChatTitle);
     const firstUserText = thread.messages.find((message) => message.role === "user")?.content.slice(0, 120) ?? "";
@@ -213,7 +221,7 @@ export function buildCommandPaletteItems({
       group: "chats",
       subtitle: countLabel,
       keywords: `chat thread conversation ${firstUserText} ${thread.systemPrompt.slice(0, 80)}`,
-      searchOnly: true,
+      searchOnly: !recentChats.has(thread.id),
       onSelect: () => openChatThread(thread.id),
     };
   });

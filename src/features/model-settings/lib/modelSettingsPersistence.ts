@@ -154,7 +154,7 @@ export function createProfilePersistence(options: ProfilePersistenceOptions) {
       if (task.kind === 'model-launch' && task.targetId === id && task.state !== 'running' && task.state !== 'cancelling') removeTask(task.id);
     }
     const taskId = owner ? registerTask({
-      id: owner.id, kind: 'model-launch', targetId: id,
+      id: owner.id, kind: 'model-launch', targetId: id, model: draft.active_model,
       label: `${targetLabel} · ${modelDisplayName(draft.active_model)}`,
       phase: modelSettingsLaunchCopy[locale].preparing, interruptible: true, cancel: owner.cancel,
     }) : undefined;

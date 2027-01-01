@@ -1,10 +1,10 @@
 import "./chat.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ConfirmDialog from "@/shared/components/feedback/ConfirmDialog";
+import { usePageFrame } from "@/shared/components/navigation/PageFrame";
 import ChatSidebar from "./components/sidebar/ChatSidebar";
 import { useSidebarState } from "./hooks/sidebar/useSidebarState";
 import { useChatSidebarActions } from "./hooks/sidebar/useChatSidebarActions";
-import RowMenu from "./components/sidebar/RowMenu";
 import { chatSidebarCopy, fillSidebarCopy } from "./copy/chatSidebarCopy";
 import FeedbackBanner from '@/shared/components/feedback/FeedbackBanner';
 import { displayChatTitle } from './lib/history/chatThreadTitle';
@@ -151,6 +151,8 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
     const usable = projectId && projects.projects?.some((project) => project.id === projectId && project.exists);
     startChat(usable ? projectId : undefined);
   };
+  // The conversation list stays beside the chat where both fit.
+  const { ref: frameRef, wide } = usePageFrame();
   const startNewThread = useCallback(() => startNewThreadRef.current(), []);
   useEffect(() => {
     if (!active) return;
@@ -228,43 +230,13 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
     };
   }, [liveThreads, autoTitle.namingIds, autoTitle.canRegenerateTitle, ct, locale, sideCopy.namingTitle]);
 
-  // The sidebar docks beside the chat from the same width the styles use;
-  // below it, it opens over the chat instead.
-  const pageRef = useRef<HTMLDivElement>(null);
-  const [docked, setDocked] = useState(false);
-  useEffect(() => {
-    const page = pageRef.current;
-    if (!page || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => setDocked(page.clientWidth >= 680));
-    observer.observe(page);
-    return () => observer.disconnect();
-  }, []);
-  const sidebarShown = docked ? !sidebarLayout.state.collapsed : threadPanelOpen;
-  const toggleSidebar = () => {
-    if (docked) sidebarLayout.toggleCollapsed();
-    else setThreadPanelOpen((value) => !value);
-  };
   const closeThreadPanel = useCallback(() => setThreadPanelOpen(false), [setThreadPanelOpen]);
-  const activeMessages = activeThread ? liveMessages(activeThread.id) ?? activeThread.messages : [];
-  const activeMenu = activeThread && <RowMenu label={fillSidebarCopy(sideCopy.threadMenu, { title: displayChatTitle(activeThread.title, fallbackTitle) })} items={[
-    {
-      id: 'regenerate-title',
-      label: sideCopy.regenerateTitle,
-      disabled: activeMessages.length === 0 || (liveThreads.get(activeThread.id)?.state ?? null) !== null || autoTitle.namingIds.has(activeThread.id) || !autoTitle.canRegenerateTitle,
-      onSelect: () => sidebar.threadActions.onRegenerateTitle?.(activeThread),
-    },
-    { id: 'pin', label: activeThread.pinned ? sideCopy.unpin : sideCopy.pin, disabled: activeThread.archived === true, onSelect: () => sidebar.threadActions.onTogglePin(activeThread) },
-    { id: 'unread', label: activeThread.unread ? sideCopy.markRead : sideCopy.markUnread, disabled: activeMessages.length === 0 && !activeThread.unread, onSelect: () => sidebar.threadActions.onToggleUnread(activeThread) },
-    { id: 'archive', label: activeThread.archived ? sideCopy.unarchive : sideCopy.archive, disabled: activeMessages.length === 0 && !activeThread.archived, onSelect: () => sidebar.threadActions.onToggleArchive(activeThread) },
-    { id: 'copy', label: sideCopy.copyMarkdown, disabled: activeMessages.length === 0, onSelect: () => sidebar.threadActions.onCopyMarkdown(activeThread) },
-    ...(nativeTools ? [
-      { id: 'export', label: sideCopy.exportMarkdown, disabled: activeMessages.length === 0, onSelect: () => sidebar.threadActions.onExportMarkdown?.(activeThread) },
-      { id: 'export-json', label: sideCopy.exportJson, disabled: activeMessages.length === 0, onSelect: () => sidebar.threadActions.onExportJson?.(activeThread) },
-    ] : []),
-    { kind: 'separator' as const, id: 's1' },
-    { id: 'delete', label: sideCopy.delete, danger: true, onSelect: () => deleteThread(activeThread) },
-  ]} />;
-
+  const toggleThreadPanel = useCallback(() => setThreadPanelOpen((open) => !open), [setThreadPanelOpen]);
+  const addProject = async () => {
+    const project = await projects.add();
+    if (project) sidebarLayout.openProject(project.id);
+    return project;
+  };
   const shared: ChatConversationShared = {
     store, preferences, onOpenModels, onOpenRuntimes, onOpenApi, active, preferredSessionId, sessionList, mcp, skillCatalog, webSearch, clearingWorkspace,
     commitMessages, updateThread, composerTextareaRef, composerNotice, showNotice, onLive, registerRequireIdle,
@@ -294,15 +266,16 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
   paneKeysRef.current = paneKeys;
 
   return (
-    <div ref={pageRef} className="app-page-scroll chat-page">
+    <div ref={frameRef} className="app-page-scroll chat-page">
 
-      <div className={`chat-layout${sidebarLayout.state.collapsed ? ' is-sidebar-collapsed' : ''}`}>
-        {threadPanelOpen && <div className="chat-thread-backdrop" aria-hidden="true" onClick={closeThreadPanel} />}
+      <div className="chat-layout">
+        {threadPanelOpen && !wide && <div className="chat-thread-backdrop" aria-hidden="true" onClick={closeThreadPanel} />}
         <ChatSidebar
           locale={locale}
           label={ct('conversations')}
           clearLabel={ct('clearAll')}
           open={threadPanelOpen}
+          docked={wide ? { title: t("tab.chat"), newChat: sideCopy.newChat, onNewChat: startNewThread } : undefined}
           active={active}
           onClose={closeThreadPanel}
           threads={visibleThreads}
@@ -319,10 +292,9 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
           onDeleteAllPlainChats={sidebar.onDeleteAllPlainChats}
           canDeletePlainChats={sidebar.canDeletePlainChats}
           onReorderProjects={(ids) => void projects.reorder(ids)}
-          onAddProject={nativeTools ? () => void projects.add().then((project) => { if (project) sidebarLayout.openProject(project.id); }) : undefined}
+          onAddProject={nativeTools ? () => void addProject() : undefined}
           projectActions={sidebar.projectActions}
           threadActions={sidebar.threadActions}
-          onCollapse={sidebarLayout.toggleCollapsed}
         />
 
         {openThreads.map((thread) => {
@@ -330,9 +302,8 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
           return <ChatConversationPane key={paneKeys.get(thread.id)} thread={thread} visible={visible} shared={shared}
             project={thread.projectId ? projects.projects?.find((project) => project.id === thread.projectId) : undefined}
             frame={{
-              onPreferencesChange, onDiscoverModels, sidebarShown, setThreadPanelOpen, onToggleSidebar: toggleSidebar,
-              onRename: (title) => { autoTitle.cancel(thread.id); updateThread(thread.id, { title, titleSource: 'user' }); },
-              menu: visible ? activeMenu : undefined, onNewThread: startNewThread, feedback,
+              onPreferencesChange, onDiscoverModels, listDocked: wide, threadPanelOpen, onToggleThreadPanel: toggleThreadPanel, onNewThread: startNewThread, feedback,
+              onWorkInFolder: nativeTools ? () => void addProject().then((added) => { if (added) startChat(added.id); }) : undefined,
             }} />;
         })}
       </div>

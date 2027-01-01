@@ -24,16 +24,12 @@ describe("ContextMeter", () => {
     expect(meter).toHaveClass("is-normal");
     expect(meter).toHaveAttribute("aria-valuenow", "12300");
     expect(meter).toHaveAttribute("aria-valuemax", "32768");
+    // With room to spare the share is enough; the counts stay in the tooltip.
     expect(Array.from(meter.children).map((child) => child.className)).toEqual([
-      "chat-context-meter-tokens",
-      "chat-context-meter-ring",
+      "chat-context-meter-label",
       "chat-context-meter-percent",
     ]);
-    expect(meter.children[0]).toHaveTextContent("12.3k / 32.8k");
-    const ring = meter.children[1] as HTMLElement;
-    expect(ring).toHaveAttribute("aria-hidden", "true");
-    expect(ring.style.getPropertyValue("--context-fill")).toBe("37.5");
-    expect(meter.children[2]).toHaveTextContent("38%");
+    expect(meter).toHaveTextContent("Context38%");
     expect(meter.getAttribute("title")).toContain("12,300 of 32,768 tokens");
     expect(meter.getAttribute("title")).toContain("The engine reported this size, or showed it by rejecting or cutting a request.");
     expect(meter.getAttribute("title")).toContain("Past 75%, earlier messages are summarized");
@@ -46,6 +42,7 @@ describe("ContextMeter", () => {
     const meter = screen.getByRole("meter", { name: /Context used/ });
     expect(meter).toHaveClass("is-warning");
     expect(meter.querySelector(".chat-context-meter-percent")).toHaveTextContent("76%");
+    expect(meter.querySelector(".chat-context-meter-tokens")).toHaveTextContent("25.0k / 32.8k");
   });
 
   it("marks the danger zone and a count from another model", () => {
@@ -64,8 +61,6 @@ describe("ContextMeter", () => {
   it("lets the user set the size of an engine that does not report one, or go back to automatic", () => {
     const onSetSize = show({ used: 3_000, limit: { size: 4096, source: "assumed" } });
     const button = screen.getByRole("button", { name: /Context used/ });
-    expect(button.querySelector(".chat-context-meter-tokens")).toHaveTextContent("3.0k / 4.1k?");
-    expect(button.querySelector(".chat-context-meter-ring")).not.toBeNull();
     expect(button.querySelector(".chat-context-meter-percent")).toHaveTextContent("73%");
     fireEvent.click(button);
     const dialog = screen.getByRole("dialog", { name: "Context size" });
@@ -92,8 +87,6 @@ describe("ContextMeter", () => {
   it("shows estimated counts without claiming engine measurement", () => {
     show({ used: 2_400, estimated: true, limit: { size: 16_384, source: "model" } });
     const meter = screen.getByRole("button", { name: /Context used/ });
-    expect(meter.querySelector(".chat-context-meter-tokens")).toHaveTextContent("~2.4k / 16.4k");
-    expect(meter.querySelector(".chat-context-meter-ring")).not.toBeNull();
     expect(meter.querySelector(".chat-context-meter-percent")).toHaveTextContent("15%");
     expect(meter).not.toHaveClass("is-prompt");
     expect(meter.getAttribute("title")).toContain("Estimated 2,400 of 16,384 tokens");
@@ -110,17 +103,13 @@ describe("ContextMeter", () => {
     );
     const button = screen.getByRole("button", { name: /Context used/ });
     expect(button).toHaveClass("is-prompt");
-    expect(button.querySelector(".chat-context-meter-tokens")).toHaveTextContent("~1.2k / 4.1k?");
-    expect(button.querySelector(".chat-context-meter-ring")).not.toBeNull();
     expect(button.querySelector(".chat-context-meter-percent")).toHaveTextContent("29%");
-    expect(button.querySelector(".chat-context-meter-action")).toHaveTextContent("· Set size");
+    expect(button.querySelector(".chat-context-meter-action")).toHaveTextContent("Set size");
     expect(button.getAttribute("title")).toContain("neither its context size nor token counts");
 
     fireEvent.click(button);
     fireEvent.click(within(screen.getByRole("dialog", { name: "Context size" })).getByRole("button", { name: "Cancel" }));
     expect(button).not.toHaveClass("is-prompt");
-    expect(button.querySelector(".chat-context-meter-tokens")).toHaveTextContent("~1.2k / 4.1k?");
-    expect(button.querySelector(".chat-context-meter-ring")).not.toBeNull();
     expect(button.querySelector(".chat-context-meter-percent")).toHaveTextContent("29%");
     expect(button.querySelector(".chat-context-meter-action")).toBeNull();
     first.unmount();
@@ -143,7 +132,7 @@ describe("ContextMeter", () => {
     expect(screen.getByRole("button", { name: /Context used/ })).toHaveClass("is-prompt");
   });
 
-  it("clamps the fill ring when usage exceeds the limit and omits ring and percentage without a limit", () => {
+  it("clamps the meter when usage exceeds the limit and shows the count alone without a limit", () => {
     const over = render(
       <I18nProvider initialLocale="en">
         <ContextMeter locale="en" used={5_000} limit={{ size: 4096, source: "engine" }} stale={false} autoCompact />
@@ -151,8 +140,8 @@ describe("ContextMeter", () => {
     );
     const overMeter = screen.getByRole("meter", { name: /Context used/ });
     expect(overMeter).toHaveAttribute("aria-valuenow", "4096");
-    expect((overMeter.querySelector(".chat-context-meter-ring") as HTMLElement).style.getPropertyValue("--context-fill")).toBe("100");
     expect(overMeter.querySelector(".chat-context-meter-percent")).toHaveTextContent("122%");
+    expect(overMeter.querySelector(".chat-context-meter-tokens")).toHaveTextContent("5.0k / 4.1k");
     over.unmount();
 
     const unloaded = render(
@@ -162,7 +151,6 @@ describe("ContextMeter", () => {
     );
     const noLimit = screen.getByRole("img", { name: /Context used/ });
     expect(noLimit.querySelector(".chat-context-meter-tokens")).toHaveTextContent("1.5k");
-    expect(noLimit.querySelector(".chat-context-meter-ring")).toBeNull();
     expect(noLimit.querySelector(".chat-context-meter-percent")).toBeNull();
 
     unloaded.rerender(

@@ -163,7 +163,7 @@ export default function TuningSliderField({
       </div>
       {headerAction && <div className="tuning-slider-field__action">{headerAction}</div>}
       {resolvedHint && <span id={hintId} className="tuning-slider-field__hint">{resolvedHint}</span>}
-      {invalid && <span id={errorId} className="text-error" role="alert">{executionText[locale].invalidNumber} ({formatAcceptedRange({ min: resolvedMin, max: resolvedMax, allowZero, minExclusive, excludedValues })})</span>}
+      {invalid && <span id={errorId} className="text-danger" role="alert">{executionText[locale].invalidNumber} ({formatAcceptedRange({ min: resolvedMin, max: resolvedMax, allowZero, minExclusive, excludedValues })})</span>}
     </div>
   );
 }

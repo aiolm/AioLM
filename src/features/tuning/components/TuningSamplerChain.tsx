@@ -171,7 +171,7 @@ export default function TuningSamplerChain({
         <CustomSelect id={`${id}-sampler-add`} ariaDescribedBy={`${id}-sampler-chain-hint`} value={selectedToAdd} onChange={setSelectedToAdd} disabled={disabled || availableOptions.length === 0} className="tuning-sampler-chain__select" ariaLabel={t("extra.samplerChainAdd")} options={[{ value: "", label: t("extra.samplerChainAddPlaceholder") }, ...availableOptions.map(option => ({ value: option, label: option }))]} />
         <button
           type="button"
-          className="app-button app-button--secondary app-button--sm"
+          className="app-button app-button--secondary app-button--sm" data-icon="add"
           disabled={disabled || !selectedToAdd}
           onClick={() => {
             if (!selectedToAdd) return;

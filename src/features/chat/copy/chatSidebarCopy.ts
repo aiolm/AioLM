@@ -63,8 +63,7 @@ interface ChatSidebarCopy {
   pathCopied: string;
   exported: string;
   copyFailed: string;
-  collapse: string;
-  expand: string;
+  closeList: string;
   renameLabel: string;
   emptyInProject: string;
   branchFromHere: string;
@@ -128,7 +127,7 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     deleteAllIncludesArchived: 'Includes {archived} archived conversations.',
     deleteAllIncludesPinnedArchived: 'Includes {pinned} pinned and {archived} archived conversations.',
     removeTitle: 'Remove project?',
-    removeBody: '{name} leaves the sidebar. The folder and its files stay as they are.',
+    removeBody: '{name} leaves the conversation list. The folder and its files stay as they are.',
     removeKeepNote: 'Its conversations move to Chats and can no longer use the file tools.',
     removeAlsoDelete: 'Also delete its {count} conversations',
     removeConfirm: 'Remove',
@@ -136,15 +135,14 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     pathCopied: 'Path copied.',
     exported: 'Conversation saved.',
     copyFailed: 'Could not copy to the clipboard.',
-    collapse: 'Hide sidebar',
-    expand: 'Show sidebar',
+    closeList: 'Close conversation list',
     renameLabel: 'New name',
     emptyInProject: 'What should we do in {name}?',
     branchFromHere: 'Branch from here',
     branched: 'Branched',
   },
   ko: {
-    newChat: '새 채팅',
+    newChat: '새 대화',
     newPlainChat: '폴더 없이 새 채팅',
     search: '대화 검색',
     pinned: '고정됨',
@@ -198,7 +196,7 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     deleteAllIncludesArchived: '보관된 대화 {archived}개가 포함됩니다.',
     deleteAllIncludesPinnedArchived: '고정된 대화 {pinned}개와 보관된 대화 {archived}개가 포함됩니다.',
     removeTitle: '프로젝트를 제거할까요?',
-    removeBody: '{name}을(를) 사이드바에서 뺍니다. 폴더와 그 안의 파일은 그대로 남습니다.',
+    removeBody: '{name}을(를) 대화 목록에서 뺍니다. 폴더와 그 안의 파일은 그대로 남습니다.',
     removeKeepNote: '이 프로젝트의 대화는 채팅으로 옮겨지고, 파일 도구는 더 쓸 수 없습니다.',
     removeAlsoDelete: '대화 {count}개도 함께 삭제',
     removeConfirm: '제거',
@@ -206,8 +204,7 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     pathCopied: '경로를 복사했습니다.',
     exported: '대화를 저장했습니다.',
     copyFailed: '클립보드에 복사하지 못했습니다.',
-    collapse: '사이드바 숨기기',
-    expand: '사이드바 보이기',
+    closeList: '대화 목록 닫기',
     renameLabel: '새 이름',
     emptyInProject: '{name}에서 무엇을 할까요?',
     branchFromHere: '여기서 분기',
@@ -268,7 +265,7 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     deleteAllIncludesArchived: 'アーカイブ済みの会話 {archived} 件も含まれます。',
     deleteAllIncludesPinnedArchived: 'ピン留めされた会話 {pinned} 件とアーカイブ済みの会話 {archived} 件も含まれます。',
     removeTitle: 'プロジェクトを削除しますか?',
-    removeBody: '{name} をサイドバーから外します。フォルダーとその中のファイルはそのまま残ります。',
+    removeBody: '{name} を会話一覧から外します。フォルダーとその中のファイルはそのまま残ります。',
     removeKeepNote: 'このプロジェクトの会話はチャットに移り、ファイルツールは使えなくなります。',
     removeAlsoDelete: '会話 {count} 件も削除する',
     removeConfirm: '削除',
@@ -276,8 +273,7 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     pathCopied: 'パスをコピーしました。',
     exported: '会話を保存しました。',
     copyFailed: 'クリップボードにコピーできませんでした。',
-    collapse: 'サイドバーを隠す',
-    expand: 'サイドバーを表示',
+    closeList: '会話リストを閉じる',
     renameLabel: '新しい名前',
     emptyInProject: '{name} で何をしますか?',
     branchFromHere: 'ここから分岐',
@@ -338,7 +334,7 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     deleteAllIncludesArchived: '包含 {archived} 个已归档对话。',
     deleteAllIncludesPinnedArchived: '包含 {pinned} 个已置顶对话和 {archived} 个已归档对话。',
     removeTitle: '移除项目？',
-    removeBody: '{name} 将从侧边栏移除。文件夹及其中的文件保持不变。',
+    removeBody: '{name} 将从对话列表移除。文件夹及其中的文件保持不变。',
     removeKeepNote: '该项目的对话会移到聊天中，不能再使用文件工具。',
     removeAlsoDelete: '同时删除其 {count} 个对话',
     removeConfirm: '移除',
@@ -346,8 +342,7 @@ export const chatSidebarCopy: Record<Locale, ChatSidebarCopy> = {
     pathCopied: '已复制路径。',
     exported: '已保存对话。',
     copyFailed: '无法复制到剪贴板。',
-    collapse: '隐藏侧边栏',
-    expand: '显示侧边栏',
+    closeList: '关闭对话列表',
     renameLabel: '新名称',
     emptyInProject: '要在 {name} 中做什么？',
     branchFromHere: '从这里分支',

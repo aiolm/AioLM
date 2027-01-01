@@ -773,7 +773,7 @@ describe('Chat UX improvements', () => {
     expect(menuButton.className).toContain('app-icon-button--sm');
     expect(menuButton).toHaveAttribute('aria-haspopup', 'menu');
 
-    const toggle = container.querySelector<HTMLButtonElement>('.chat-thread-toggle');
+    const toggle = container.querySelector<HTMLButtonElement>('#chat-thread-toggle-button');
     expect(toggle).not.toBeNull();
     fireEvent.click(toggle!);
     const backdrop = container.querySelector<HTMLDivElement>('.chat-thread-backdrop');

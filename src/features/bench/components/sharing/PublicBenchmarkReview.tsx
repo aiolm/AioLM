@@ -104,7 +104,7 @@ export function PublicBenchmarkReview({ record, busy, copy, onPublished, onWorki
   }, [snapshot, submissionId, copy.hydrateError, hydrationRevision]);
   const actionsReady = hydration === 'ready';
   return (
-    <details className="app-card app-card--flush performance-card performance-details performance-share" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details className="performance-details performance-share" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>{copy.publicReview}</summary>
       <div className="performance-details-body">
       <p>{copy.publicHint}</p>

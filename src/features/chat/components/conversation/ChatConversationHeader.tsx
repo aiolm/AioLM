@@ -1,15 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import type { ChatThread } from "@/shared/api/types/conversations";
 import type { ChatPhase } from "../../lib/send/chatSendTypes";
 import type { ChatTextKey } from "@/shared/i18n/chatI18n";
 import { CustomSelect } from "@/shared/components/controls/CustomSelect";
 import { chatTitlePreview, displayChatTitle, isGeneratedChatTitle } from '../../lib/history/chatThreadTitle';
-import { InlineRename } from '../sidebar/ThreadRow';
-import { FolderIcon } from '../sidebar/ProjectGroup';
+import Icon from '@/shared/components/display/Icon';
 
 interface ChatConversationHeaderProps {
+  /** The conversation list stands beside the chat and carries the page's title. */
+  listDocked?: boolean;
   threadPanelOpen: boolean;
-  setThreadPanelOpen: (updater: (value: boolean) => boolean) => void;
+  onToggleThreadPanel: () => void;
   activeThread: ChatThread | undefined;
   phase: ChatPhase;
   targetBusy?: boolean;
@@ -21,12 +22,8 @@ interface ChatConversationHeaderProps {
   mediaControls?: ReactNode;
   /** The project the conversation works in, shown before its title. */
   project?: { name: string; path: string };
-  /** Replaces the overlay toggle: on a wide window it shows a hidden sidebar again. */
-  onToggleSidebar?: () => void;
-  toggleLabel?: string;
-  /** Rename by clicking the title. */
-  onRename?: (title: string) => void;
-  renameLabel?: string;
+  onNewThread?: () => void;
+  newThreadLabel?: string;
   /** True while background title generation is running for this conversation. */
   namingTitle?: boolean;
   namingTitleLabel?: string;
@@ -34,16 +31,13 @@ interface ChatConversationHeaderProps {
   branchLabel?: string;
   /** Identifies an archived conversation. */
   archivedLabel?: string;
-  /** The conversation's `⋯` menu, shown before its settings. */
-  menu?: ReactNode;
 }
 
 export default function ChatConversationHeader({
-  threadPanelOpen, setThreadPanelOpen, activeThread, phase, onUpdateThread,
+  listDocked = false, threadPanelOpen, onToggleThreadPanel, activeThread, phase, onUpdateThread,
   openSettingsRevision = 0, ct, embedding, mediaControls, targetBusy = false, threadFieldsLocked,
-  project, onToggleSidebar, toggleLabel, onRename, renameLabel, namingTitle = false, namingTitleLabel, branchLabel, archivedLabel, menu,
+  project, onNewThread, newThreadLabel, namingTitle = false, namingTitleLabel, branchLabel, archivedLabel,
 }: ChatConversationHeaderProps) {
-  const [renaming, setRenaming] = useState(false);
   const threadLocked = threadFieldsLocked ?? (phase !== "idle" || targetBusy);
   const detailsRef = useRef<HTMLDetailsElement>(null);
   const summaryRef = useRef<HTMLElement>(null);
@@ -123,43 +117,28 @@ export default function ChatConversationHeader({
   return (
     <header className="chat-conversation-heading">
       <div className="chat-heading-title">
-        <button
-          id="chat-thread-toggle-button"
-          type="button"
-          onClick={() => onToggleSidebar ? onToggleSidebar() : setThreadPanelOpen((current) => !current)}
-          className={`chat-thread-toggle ${onToggleSidebar ? "app-icon-button" : "app-button app-button--secondary"}`}
-          aria-expanded={threadPanelOpen}
-          aria-controls="chat-thread-panel"
-          aria-label={onToggleSidebar ? ct("conversations") : undefined}
-          title={onToggleSidebar ? toggleLabel ?? ct("conversations") : undefined}
-        >
-          {onToggleSidebar
-            ? <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2" /><path d="M8 4v12" /></svg>
-            : ct("conversations")}
-        </button>
         {project && <span className="chat-heading-project" title={project.path}>
-          <FolderIcon /><span>{project.name}</span>
-          <span className="chat-heading-separator" aria-hidden="true">›</span>
+          <Icon name="folder" size={16} /><span>{project.name}</span>
+          <Icon name="right" size={14} />
         </span>}
-        {/* Keep long conversation titles to one line so the controls stay visible. */}
+        {/* Without room for the conversation list beside the chat, the title opens it; long ones stay on one line. */}
         <div className="chat-conversation-title">
-          {renaming && onRename
-            ? <InlineRename value={title} label={renameLabel ?? title} onDone={(next) => { setRenaming(false); if (next) onRename(next); }} />
-            : <>
-                {onRename && !threadLocked
-                  ? <h1 title={title} aria-label={title} className={`chat-page-title${namingTitle ? " is-naming" : ""}`}><button type="button" className="chat-page-title-button" title={renameLabel ? `${renameLabel}: ${title}` : title} aria-label={renameLabel ? `${renameLabel}: ${title}` : title} onClick={() => setRenaming(true)}>{chatTitlePreview(title)}</button></h1>
-                  : <h1 title={title} aria-label={title} className={`chat-page-title${namingTitle ? " is-naming" : ""}`}>{chatTitlePreview(title)}</h1>}
-                {namingTitle && <span className="chat-title-naming" role="status">
-                  <span className="chat-thread-live-dot is-pulsing" aria-hidden="true" />
-                  {namingTitleLabel && <span>{namingTitleLabel}</span>}
-                </span>}
-                {activeThread?.branchOf && branchLabel && <span className="chat-title-branch">{branchLabel}</span>}
-                {activeThread?.archived && archivedLabel && <span className="chat-title-branch">{archivedLabel}</span>}
-              </>}
+          {listDocked ? <h2 className={`chat-page-title${namingTitle ? " is-naming" : ""}`} title={title}><span>{chatTitlePreview(title)}</span></h2>
+          : <h1 className={`chat-page-title${namingTitle ? " is-naming" : ""}`}>
+            <button id="chat-thread-toggle-button" type="button" className="chat-page-title-button" onClick={onToggleThreadPanel}
+              aria-expanded={threadPanelOpen} aria-controls="chat-thread-panel" aria-label={title} title={`${title}\n${ct("conversations")}`}>
+              <span>{chatTitlePreview(title)}</span><Icon name="down" size={18} />
+            </button>
+          </h1>}
+          {namingTitle && <span className="chat-title-naming" role="status">
+            <span className="chat-thread-live-dot is-pulsing" aria-hidden="true" />
+            {namingTitleLabel && <span>{namingTitleLabel}</span>}
+          </span>}
+          {activeThread?.branchOf && branchLabel && <span className="chat-title-branch">{branchLabel}</span>}
+          {activeThread?.archived && archivedLabel && <span className="chat-title-branch">{archivedLabel}</span>}
         </div>
       </div>
       <div className="chat-heading-controls">
-      {menu}
       {/* Escape is delegated from descendant controls after their own handlers. */}
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
       <details
@@ -174,11 +153,11 @@ export default function ChatConversationHeader({
           }
         }}
       >
-        <summary ref={summaryRef} className="chat-settings-summary app-button app-button--secondary app-button--sm cursor-pointer list-none"
-          data-icon="settings" aria-label={ct("conversationSettings")} title={ct("conversationSettings")}>
-          <span className="sr-only">{ct("conversationSettings")}</span>
+        <summary ref={summaryRef} className="chat-settings-summary app-icon-button cursor-pointer list-none"
+          aria-label={ct("conversationSettings")} title={ct("conversationSettings")}>
+          <Icon name="tool" />
         </summary>
-        <div ref={popoverRef} className="chat-settings-popover app-card app-card--raised"
+        <div ref={popoverRef} className="chat-settings-popover"
           onFocusCapture={(event) => {
             const popup = event.currentTarget;
             const field = event.target;
@@ -252,6 +231,7 @@ export default function ChatConversationHeader({
           </div>
         </div>
       </details>
+      {onNewThread && <button type="button" className="app-button app-button--secondary" data-icon="add" onClick={onNewThread}>{newThreadLabel}</button>}
       </div>
     </header>
   );

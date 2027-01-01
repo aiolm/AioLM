@@ -30,11 +30,11 @@ export default function RuntimeArgumentList({ label, tokens, disabled, onChange,
       <input id={`${id}-${index}`} name={`${label}-${index}`} className="app-input" value={token} disabled={disabled}
         aria-label={`${label} ${copy.token} ${index + 1}`} autoCorrect="off" autoCapitalize="off" spellCheck={false}
         onChange={event => onChange(tokens.map((current, i) => i === index ? unquotePastedPathArg(event.target.value) : current))} />
-      <button type="button" className="app-button app-button--secondary" disabled={disabled}
+      <button type="button" className="app-button app-button--secondary" data-icon="delete" disabled={disabled}
         onClick={() => onChange(tokens.filter((_, i) => i !== index))}>{copy.removeToken}</button>
     </span>)}
     <span className="app-page-actions">
-      <button type="button" className="app-button app-button--secondary" disabled={disabled} onClick={() => onChange([...tokens, ''])}>{copy.addToken}</button>
+      <button type="button" className="app-button app-button--secondary" data-icon="add" disabled={disabled} onClick={() => onChange([...tokens, ''])}>{copy.addToken}</button>
       {onFile && <button type="button" className="app-button app-button--secondary" disabled={disabled} onClick={() => {
         const generation = ++pickerGeneration.current;
         void pickRuntimePath('file').then(path => {

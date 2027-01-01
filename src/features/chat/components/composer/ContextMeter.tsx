@@ -1,6 +1,7 @@
-import { useId, useState, type CSSProperties } from "react";
+import { useId, useState } from "react";
 import ConfirmDialog from "@/shared/components/feedback/ConfirmDialog";
 import type { Locale } from "@/shared/i18n/i18nCatalog";
+import { chatScreenCopy } from "../../copy/chatScreenCopy";
 import { chatContextMeterCopy, fillContextCopy } from "../../copy/chatContextCopy";
 import {
   canSetContextSize, hasSeenContextSizePrompt, markContextSizePromptSeen, MAX_CONTEXT_SIZE, MIN_CONTEXT_SIZE, SUMMARY_THRESHOLD, type ContextLimit,
@@ -34,9 +35,9 @@ export interface ContextMeterProps {
 
 /**
  * How much of the model's context the conversation fills, by the engine's own
- * count for the newest reply, laid out inline as `[tokens] [ring] [percent]`
- * (e.g. `12.3k / 32.8k` + fill ring + `38%`). Past the summary threshold it
- * turns to a warning, and near the end to danger. Where the engine does not
+ * count for the newest reply, as its share of the size. Past the summary
+ * threshold it turns to a warning and adds the counts, and near the end to
+ * danger; the tooltip always holds them. Where the engine does not
  * report its size, it opens a dialog to set one.
  */
 export default function ContextMeter({ locale, used, estimated = false, limit, stale, autoCompact, promptKey, onSetSize }: ContextMeterProps) {
@@ -46,7 +47,6 @@ export default function ContextMeter({ locale, used, estimated = false, limit, s
   if (used === null) return null;
   const share = limit ? used / limit.size : null;
   const percent = share === null ? null : Math.round(share * 100);
-  const fill = share === null ? 0 : Math.min(100, Math.max(0, Math.round(share * 1000) / 10));
   const level = share === null ? "normal" : share >= DANGER_SHARE ? "danger" : share >= SUMMARY_THRESHOLD ? "warning" : "normal";
   const editable = !!limit && !!onSetSize && canSetContextSize(limit);
   const key = promptKey ?? "__default__";
@@ -68,17 +68,13 @@ export default function ContextMeter({ locale, used, estimated = false, limit, s
   ].filter((line): line is string => line !== null).join("\n");
   const count = shortTokens(used, estimated);
   const tokensText = limit ? `${count} / ${shortTokens(limit.size, false, false)}${limit.source === "assumed" ? "?" : ""}` : count;
-  const ringStyle = { "--context-fill": fill } as CSSProperties;
+  // A roomy context needs only its share; the counts come back once it fills up.
   const content = (
     <>
-      <span className="chat-context-meter-tokens">{tokensText}</span>
-      {limit && (
-        <>
-          <span className="chat-context-meter-ring" style={ringStyle} aria-hidden="true" />
-          <span className="chat-context-meter-percent">{percent}%</span>
-          {promptForSize && <span className="chat-context-meter-action">· {copy.setSizeAction}</span>}
-        </>
-      )}
+      <span className="chat-context-meter-label">{chatScreenCopy[locale].context}</span>
+      {limit && <span className="chat-context-meter-percent">{percent}%</span>}
+      {(!limit || level !== "normal") && <span className="chat-context-meter-tokens">{tokensText}</span>}
+      {promptForSize && <span className="chat-context-meter-action">{copy.setSizeAction}</span>}
     </>
   );
   const className = `chat-context-meter text-xs tabular-nums is-${level}${stale ? " is-stale" : ""}${promptForSize ? " is-prompt" : ""}`;

@@ -52,7 +52,7 @@ export function DeviceMemoryDetails() {
 
   return (
     <details
-      className="border-b px-4 py-3 ui-border-color-border"
+      className="discover-section"
       onToggle={(event) => {
         if (event.currentTarget.open && state === 'idle') void load();
       }}
@@ -65,7 +65,7 @@ export function DeviceMemoryDetails() {
             <p role="status">{copy.unavailable}</p>
             <button
               type="button"
-              className="app-button app-button--secondary app-button--sm justify-self-start"
+              className="app-button app-button--secondary app-button--sm justify-self-start" data-icon="refresh"
               onClick={() => void load()}
             >
               {copy.retry}

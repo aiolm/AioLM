@@ -46,10 +46,10 @@ export function EntrypointEntryStep({ controller }: StepProps) {
             <input className="app-input" name={`env-value-${index}`} aria-label={`${copy.variableValue} ${index + 1}`} value={value} disabled={disabled}
               autoCorrect="off" autoCapitalize="off" spellCheck={false}
               onChange={event => setEnv(env.map((pair, i) => (i === index ? [pair[0], event.target.value] : pair)))} />
-            <button type="button" className="app-button app-button--secondary" disabled={disabled} onClick={() => setEnv(env.filter((_, i) => i !== index))}>{copy.remove}</button>
+            <button type="button" className="app-button app-button--secondary" data-icon="delete" disabled={disabled} onClick={() => setEnv(env.filter((_, i) => i !== index))}>{copy.remove}</button>
           </span>
         ))}
-        <button type="button" className="app-button app-button--secondary" disabled={disabled} onClick={() => setEnv([...env, ['', '']])}>{copy.addVariable}</button>
+        <button type="button" className="app-button app-button--secondary" data-icon="add" disabled={disabled} onClick={() => setEnv([...env, ['', '']])}>{copy.addVariable}</button>
       </fieldset>
       <fieldset>
         <legend>{copy.protocol}</legend>
@@ -76,7 +76,7 @@ export function EntrypointEntryStep({ controller }: StepProps) {
           aria-describedby={`${id}-metadata-hint${metadata.ok ? '' : ` ${id}-metadata-error`}`} aria-invalid={!metadata.ok || undefined}
           onChange={event => setMetadataText(event.target.value)} />
         <p id={`${id}-metadata-hint`} className="app-section-hint">{copy.optionMetadataHint}</p>
-        {!metadata.ok && <span id={`${id}-metadata-error`} className="text-error" role="alert">{copy.optionMetadataInvalid}</span>}
+        {!metadata.ok && <span id={`${id}-metadata-error`} className="text-danger" role="alert">{copy.optionMetadataInvalid}</span>}
       </div>
     </div>
   );

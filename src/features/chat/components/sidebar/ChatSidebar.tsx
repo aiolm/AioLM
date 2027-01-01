@@ -5,8 +5,9 @@ import type { ChatThread } from "@/shared/api/types/conversations";
 import type { Locale } from "@/shared/i18n/i18nCatalog";
 import { chatSidebarCopy, fillSidebarCopy } from "../../copy/chatSidebarCopy";
 import { groupThreads, hasDeletableThreads, isPlainChatThread } from "../../lib/sidebar/groupThreads";
-import ProjectGroup, { FolderIcon, GroupList, PlusIcon, type ProjectActions } from "./ProjectGroup";
-import RowMenu from "./RowMenu";
+import ProjectGroup, { GroupList, PlusIcon, type ProjectActions } from "./ProjectGroup";
+import RowMenu from "@/shared/components/controls/RowMenu";
+import Icon from "@/shared/components/display/Icon";
 import type { useSidebarState } from "../../hooks/sidebar/useSidebarState";
 import ThreadRow, { type ThreadRowActions, type ThreadRowLive } from "./ThreadRow";
 import { moveId, useProjectDrag } from "../../hooks/sidebar/useProjectDrag";
@@ -22,8 +23,10 @@ export interface ChatSidebarProps {
   /** The landmark's name, "Conversations". */
   label: string;
   clearLabel: string;
-  /** Open as an overlay on a narrow window; a wide window always shows the docked sidebar. */
+  /** Shown under the conversation's title, over the chat. */
   open: boolean;
+  /** Stands beside the chat all the time, under the page's title, instead of opening over it. */
+  docked?: { title: string; newChat: string; onNewChat: () => void };
   active?: boolean;
   onClose?: () => void;
   /** Conversations matching the search, newest first. */
@@ -47,23 +50,20 @@ export interface ChatSidebarProps {
   onReorderProjects?: (ids: string[]) => void;
   projectActions: ProjectActions;
   threadActions: ThreadRowActions;
-  onCollapse?: () => void;
 }
 
-const SearchIcon = () => (
-  <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><circle cx="9" cy="9" r="5.5" /><path d="m13.2 13.2 3.3 3.3" /></svg>
-);
-
 /**
- * The chat's navigation, grouped the way the work is: pinned conversations,
+ * The conversation list, grouped the way the work is: pinned conversations,
  * then each project folder with its conversations and its own `+` and `⋯`,
  * then chats without a folder.
  */
 export default function ChatSidebar({
-  locale, label, clearLabel, open, active = true, onClose, threads, allThreads, projectsLoaded, query, setQuery, projects, selectedId, fallbackTitle, live, layout,
-  onNewPlainChat, onDeleteAllPlainChats, canDeletePlainChats, onAddProject, onReorderProjects, projectActions, threadActions, onCollapse,
+  locale, label, clearLabel, open: opened, docked, active = true, onClose: closeList, threads, allThreads, projectsLoaded, query, setQuery, projects, selectedId, fallbackTitle, live, layout,
+  onNewPlainChat, onDeleteAllPlainChats, canDeletePlainChats, onAddProject, onReorderProjects, projectActions, threadActions,
 }: ChatSidebarProps) {
   const copy = chatSidebarCopy[locale];
+  const open = opened && !docked;
+  const onClose = docked ? undefined : closeList;
   const searchRef = useRef<HTMLInputElement>(null);
   const groups = useMemo(() => groupThreads(threads, projects ?? [], query), [threads, projects, query]);
   const projectName = useMemo(() => new Map((projects ?? []).map((project) => [project.id, project.name])), [projects]);
@@ -97,10 +97,10 @@ export default function ChatSidebar({
   const canReorder = !!onReorderProjects && !searching && projectIds.length > 1;
   const drag = useProjectDrag(projectIds, useCallback(() => scrollRef.current, []), reorder, canReorder);
 
-  // The overlay closes on Escape and returns focus to the button that opened it.
+  // The list closes on Escape and returns focus to the button that opened it.
   useEffect(() => {
     if (!open || !active) return;
-    if (document.getElementById("chat-thread-toggle-button")?.getClientRects().length) searchRef.current?.focus();
+    searchRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open], [role='menu']")) return;
       event.stopPropagation();
@@ -130,28 +130,27 @@ export default function ChatSidebar({
 
   return (
     <aside id="chat-thread-panel" aria-label={label} role={open ? "region" : undefined}
-      className={`chat-thread-sidebar chat-side${open ? " is-open" : ""}`}>
+      className={`chat-thread-sidebar chat-side${open ? " is-open" : ""}${docked ? " is-docked" : ""}`}>
+      {docked && <div className="chat-side-page-head">
+        <h1 className="app-page-title">{docked.title}</h1>
+        <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="add" onClick={docked.onNewChat}>{docked.newChat}</button>
+      </div>}
       <div className="chat-side-top">
-        <label className="chat-side-search">
-          <SearchIcon />
-          <span className="sr-only">{copy.search}</span>
-          <input ref={searchRef} type="text" value={query} placeholder={copy.search} className="chat-side-search-input"
+        <div className="app-search-field">
+          <Icon name="search" />
+          <input ref={searchRef} type="text" value={query} placeholder={copy.search} aria-label={copy.search} className="app-input"
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Escape" && query) { event.preventDefault(); event.stopPropagation(); setQuery(""); }
             }} />
-          {query && <button type="button" className="app-icon-button app-icon-button--sm chat-side-search-clear" aria-label={clearLabel} title={clearLabel}
+          {query && <button type="button" className="app-icon-button app-icon-button--sm app-search-clear" aria-label={clearLabel} title={clearLabel}
             onClick={() => { setQuery(""); searchRef.current?.focus(); }}>
-            <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 3 9 9M9 3 3 9" /></svg>
+            <Icon name="close" size={14} />
           </button>}
-        </label>
-        {onCollapse && <button type="button" className="chat-side-collapse app-icon-button app-icon-button--sm" onClick={onCollapse}
-          aria-label={copy.collapse} title={copy.collapse}>
-          <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2" /><path d="M8 4v12" /></svg>
-        </button>}
-        {onClose && <button type="button" className="app-icon-button app-icon-button--sm chat-thread-close" aria-label={copy.collapse} title={copy.collapse}
+        </div>
+        {onClose && <button type="button" className="app-icon-button app-icon-button--sm chat-thread-close" aria-label={copy.closeList} title={copy.closeList}
           onClick={() => { onClose(); document.getElementById("chat-thread-toggle-button")?.focus(); }}>
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M2 2l8 8M10 2l-8 8" /></svg>
+          <Icon name="close" size={16} />
         </button>}
       </div>
 
@@ -169,7 +168,7 @@ export default function ChatSidebar({
             <h2 id="chat-side-projects" className="chat-side-heading">{copy.projects}</h2>
             {onAddProject && <button type="button" className="chat-row-action app-icon-button app-icon-button--sm is-visible"
               onClick={onAddProject} aria-label={copy.addProject} title={copy.addProject}>
-              <span className="chat-side-add-folder"><FolderIcon /><PlusIcon /></span>
+              <PlusIcon />
             </button>}
           </div>
           {projects.length === 0
@@ -202,8 +201,8 @@ export default function ChatSidebar({
                 onClick={() => { onNewPlainChat(); onClose?.(); }} aria-label={copy.newPlainChat} title={copy.newPlainChat}>
                 <PlusIcon />
               </button>
-              {onDeleteAllPlainChats && <RowMenu label={copy.chatsMenu} className="is-visible" items={[
-                { id: "delete-all", label: copy.deleteAllChats, danger: true, disabled: !canDeletePlain, hint: !canDeletePlain ? copy.noDeletableChats : undefined, onSelect: onDeleteAllPlainChats },
+              {onDeleteAllPlainChats && <RowMenu label={copy.chatsMenu} className="chat-row-action is-visible" items={[
+                { id: "delete-all", icon: <Icon name="trash" size={16} />, label: copy.deleteAllChats, danger: true, disabled: !canDeletePlain, hint: !canDeletePlain ? copy.noDeletableChats : undefined, onSelect: onDeleteAllPlainChats },
               ]} />}
             </div>
           </div>
@@ -213,11 +212,11 @@ export default function ChatSidebar({
                 onToggleExpanded={() => toggleExpanded(PLAIN_GROUP)} locale={locale} render={(thread) => row(thread)} />}
         </section>}
 
-        {groups.archived.length > 0 && <section className="chat-side-section" aria-labelledby="chat-side-archived">
+        {groups.archived.length > 0 && <section className="chat-side-section chat-side-section--archived" aria-labelledby="chat-side-archived">
           <h2 className="chat-side-heading chat-side-heading--toggle">
             <button type="button" id="chat-side-archived" className="chat-side-heading-toggle" aria-expanded={archivedOpen}
               disabled={searching} onClick={() => toggleExpanded(ARCHIVED_SECTION)}>
-              <svg className="chat-side-heading-caret" width="8" height="8" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><path d="M3 1.5 7 5 3 8.5z" /></svg>
+              <Icon name="right" size={14} className="chat-side-heading-caret" />
               <span>{fillSidebarCopy(copy.archivedCount, { count: groups.archived.length })}</span>
               {archivedLiveState && <span className={`chat-thread-live-dot${archivedLiveState === "approval" || archivedLiveState === "paused" ? " is-approval" : ""}`} aria-hidden="true" />}
               {!archivedLiveState && archivedUnread && <span className="chat-side-unread" aria-hidden="true" />}

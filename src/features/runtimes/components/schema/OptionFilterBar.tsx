@@ -1,11 +1,12 @@
 import { useId } from 'react';
-import { CustomSelect } from '@/shared/components/controls/CustomSelect';
+import ChoiceTabs from '@/shared/components/controls/ChoiceTabs';
+import Icon, { type IconName } from '@/shared/components/display/Icon';
 import { runtimeOptionsCopy } from '@/shared/i18n/copy/runtimeOptionsCopy';
 import { useI18n } from '@/shared/i18n/i18n';
 
 /** Search and group choice above a list of options, the same for every engine. */
 export function OptionFilterBar({ search, group, groups, onSearch, onGroup }: {
-  search: string; group: string; groups: readonly { id: string; title: string }[];
+  search: string; group: string; groups: readonly { id: string; title: string; icon?: IconName }[];
   onSearch: (search: string) => void; onGroup: (group: string) => void;
 }) {
   const { locale } = useI18n();
@@ -13,15 +14,14 @@ export function OptionFilterBar({ search, group, groups, onSearch, onGroup }: {
   const id = useId();
   return (
     <fieldset className="schema-option-filter">
-      <legend>{copy.legend}</legend>
-      <label htmlFor={`${id}-search`}>{copy.search}
-        <input id={`${id}-search`} name="schema-search" className="app-input" type="search" value={search}
+      <legend className="sr-only">{copy.legend}</legend>
+      <span className="app-search-field">
+        <Icon name="search" />
+        <input id={`${id}-search`} name="schema-search" className="app-input" type="search" value={search} placeholder={copy.search} aria-label={copy.search}
           autoCorrect="off" autoCapitalize="off" spellCheck={false} onChange={event => onSearch(event.target.value)} />
-      </label>
-      <label>{copy.group}
-        <CustomSelect ariaLabel={copy.group} value={group}
-          options={[{ value: '', label: copy.allGroups }, ...groups.map(({ id: value, title }) => ({ value, label: title }))]} onChange={onGroup} />
-      </label>
+      </span>
+      <ChoiceTabs layout="list" aria-label={copy.group} value={group} onChange={onGroup}
+        options={[{ value: '', label: copy.allGroups, ...(groups[0]?.icon ? { icon: 'menu' as const } : {}) }, ...groups.map(({ id: value, title, icon }) => ({ value, label: title, ...(icon ? { icon } : {}) }))]} />
     </fieldset>
   );
 }

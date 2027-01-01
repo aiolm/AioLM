@@ -5,24 +5,23 @@
     100dvh - var(--app-window-chrome-height, 0px) - var(--palette-top-gap) - var(--palette-bottom-gap)
   );
   box-sizing: border-box;
-  width: min(560px, calc(100% - 24px));
+  width: min(640px, calc(100% - 24px));
   max-width: calc(100% - 24px);
   max-height: var(--palette-max-height);
   margin-block: var(--palette-top-gap) auto;
   margin-inline: auto;
   overflow: hidden;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-dialog);
-  background: var(--ui-panel);
-  color: var(--ui-ink);
-  box-shadow: var(--ui-elev-2);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-overlay);
 }
 
 .aiolm-palette__panel {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   min-height: 0;
-  max-height: calc(var(--palette-max-height) - 2px);
+  max-height: min(600px, var(--palette-max-height));
 }
 
 .aiolm-palette__search {
@@ -30,19 +29,13 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-surface);
+  padding: 8px 10px 8px 20px;
+  border-bottom: 1px solid var(--color-border);
 }
 
 .aiolm-palette__search > button {
   flex-shrink: 0;
   white-space: nowrap;
-}
-
-.aiolm-palette__search-icon {
-  flex-shrink: 0;
-  color: var(--ui-muted);
 }
 
 .aiolm-palette__input {
@@ -51,13 +44,13 @@
   border: 0;
   padding: 4px 0;
   background: transparent;
-  color: var(--ui-ink);
-  font-size: 15px;
+  color: var(--color-text);
+  font-size: 1rem;
   line-height: 1.5;
 }
 
 .aiolm-palette__input::placeholder {
-  color: var(--ui-muted);
+  color: var(--color-text-muted);
   opacity: 1;
 }
 
@@ -82,17 +75,14 @@
 
 .aiolm-palette__group {
   display: grid;
-  gap: 2px;
 }
 
 .aiolm-palette__group-title {
   margin: 0;
-  padding: 6px 10px 4px;
-  color: var(--ui-faint);
-  font-size: var(--ui-text-caption);
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  padding: 8px 12px 4px;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  font-weight: 400;
 }
 
 .aiolm-palette__item {
@@ -102,32 +92,24 @@
   gap: 12px;
   width: 100%;
   min-width: 0;
-  min-height: 38px;
-  padding: 8px 10px;
-  border: 1px solid transparent;
-  border-radius: var(--ui-radius-control);
+  min-height: 36px;
+  padding: 6px 10px 6px 12px;
+  border: 0;
+  border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--ui-ink);
-  font-size: var(--ui-text);
-  font-weight: 500;
+  color: var(--color-text);
+  font-size: var(--text-body);
   line-height: 1.4;
   text-align: start;
   cursor: pointer;
-  transition: background-color var(--ui-duration-fast) var(--ui-ease),
-    border-color var(--ui-duration-fast) var(--ui-ease);
 }
 
-.aiolm-palette__item:hover:not(:disabled) {
-  background: var(--ui-row-hover);
-}
+.aiolm-palette__item > .app-icon { flex: none; color: var(--color-text-muted); }
 
-.aiolm-palette__item.is-active {
-  background: var(--ui-accent-soft);
-  border-color: var(--ui-border-accent);
-}
+.aiolm-palette__item:is(:hover:not(:disabled), .is-active) { background: var(--color-surface-muted); }
 
 .aiolm-palette__item:disabled {
-  color: var(--ui-faint);
+  color: var(--color-text-muted);
   opacity: 0.5;
   cursor: not-allowed;
 }
@@ -147,8 +129,8 @@
 
 .aiolm-palette__item-subtitle {
   min-width: 0;
-  color: var(--ui-muted);
-  font-size: var(--ui-text-caption);
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
   font-weight: 400;
   line-height: 1.35;
   /* Subtitles can carry a session's model path; wrap it whole, no ellipsis. */
@@ -170,8 +152,8 @@
   margin: 0;
   padding: 28px 16px;
   text-align: center;
-  color: var(--ui-muted);
-  font-size: var(--ui-text-support);
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
 }
 
 .aiolm-palette__footer {
@@ -180,11 +162,10 @@
   align-items: center;
   justify-content: space-between;
   gap: 4px 12px;
-  padding: 8px 14px;
-  border-top: 1px solid var(--ui-border);
-  background: var(--ui-surface-muted);
-  color: var(--ui-faint);
-  font-size: var(--ui-text-caption);
+  padding: 10px 20px;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
   line-height: 1.45;
 }
 
@@ -213,8 +194,8 @@
 
 @media (prefers-reduced-motion: no-preference) {
   :root:not(.app-reduce-motion) .aiolm-palette[open] {
-    transition: opacity var(--ui-duration-normal) var(--ui-ease),
-      transform var(--ui-duration-normal) var(--ui-ease);
+    transition: opacity var(--motion-normal) var(--motion-easing),
+      transform var(--motion-normal) var(--motion-easing);
   }
 
   @starting-style {

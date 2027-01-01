@@ -32,6 +32,8 @@ export interface AppStore {
   updateConfig: (patch: ConfigPatch<api.AppConfig>, options?: ConfigSaveOptions) => Promise<api.AppConfig>;
   start: (cfgOverride?: api.AppConfig, replaceRunning?: boolean, options?: api.LaunchOptions) => Promise<string>;
   retryLastStart?: () => Promise<string>;
+  /** The model of the start `retryLastStart` would run again, until a start succeeds. */
+  failedStartModel?: () => string | null;
   stop: (operationId?: string) => Promise<void>;
   clearActionError: () => void;
   clearErrors: () => void;
@@ -407,12 +409,13 @@ export function useAppStore(options: { pollIntervalMs?: number; autoStart?: bool
   }, [options.autoStart, cfg, status.state, busy, start, initialStatusLoaded]);
 
   const retryLastStart = useCallback(() => start(lastFailedStartConfigRef.current ?? undefined), [start]);
+  const failedStartModel = useCallback(() => lastFailedStartConfigRef.current?.active_model ?? null, []);
 
   return useMemo(() => ({
     cfg, status, busy, bootError, bootState, actionError, actionErrorCause, actionErrorKind, statusPollError,
-    getConfig, getConfigRevision, loadConfig, refreshStatus, updateConfig, start, retryLastStart, stop, clearActionError, clearErrors,
+    getConfig, getConfigRevision, loadConfig, refreshStatus, updateConfig, start, retryLastStart, failedStartModel, stop, clearActionError, clearErrors,
   }), [
     cfg, status, busy, bootError, bootState, actionError, actionErrorCause, actionErrorKind, statusPollError,
-    getConfig, getConfigRevision, loadConfig, refreshStatus, updateConfig, start, retryLastStart, stop, clearActionError, clearErrors,
+    getConfig, getConfigRevision, loadConfig, refreshStatus, updateConfig, start, retryLastStart, failedStartModel, stop, clearActionError, clearErrors,
   ]);
 }

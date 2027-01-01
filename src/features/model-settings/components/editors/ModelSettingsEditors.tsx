@@ -81,10 +81,9 @@ export default function ModelSettingsEditors({ controller }: { controller: Model
     );
   };
 
-  // Every engine opens on the same first panel: these instructions belong to
-  // the conversation, so they sit outside the options and their search.
-  const promptSection = !benchmark && (
-    <section className="model-settings-section" data-settings-section="prompt">
+  // Every engine opens on the same first section: the conversation's instructions.
+  const promptSection = (hidden = false) => !benchmark && (
+    <section className="model-settings-section" data-settings-section="prompt" hidden={hidden || undefined}>
       <h4>{copy.promptSection}</h4>
       <div className="model-settings-prompt">
         <label htmlFor={`${id}-system-prompt`}>{profileCopy.prompt}</label>
@@ -97,7 +96,7 @@ export default function ModelSettingsEditors({ controller }: { controller: Model
   if (!llama) {
     return (
       <div className="model-settings-options-stack">
-        {promptSection}
+        {promptSection()}
         <ProviderOptions benchmark={benchmark} collapseTools hideDefaultsReset key={`${provider}:${editorRevision}`} cfg={cfg} disabled={disabled} onChange={change} onInvalid={setFieldInvalid} onChecking={setProviderOptionsPending} />
       </div>
     );
@@ -142,14 +141,18 @@ export default function ModelSettingsEditors({ controller }: { controller: Model
     copy.rawChat,
     copy.options,
   );
+  const promptMatch = matchesOptionFilter(normalizedQuery, copy.promptSection, profileCopy.prompt, copy.promptScope);
   const optionGroups = [
-    { id: 'runtime', title: copy.runtime, matches: runtimeMatch },
-    { id: 'tuning', title: copy.tuning, matches: tuningMatches.tuning },
-    ...(benchmark ? [] : [{ id: 'sampling', title: copy.sampling, matches: tuningMatches.sampling }]),
-    { id: 'reasoning', title: copy.reasoning, matches: tuningMatches.reasoning },
-    { id: 'adapters', title: copy.adapters, matches: tuningMatches.speculative || adaptersExtraMatch },
+    ...(benchmark ? [] : [{ id: 'prompt', icon: 'chat' as const, title: copy.promptSection, matches: promptMatch }]),
+    { id: 'runtime', icon: 'engine' as const, title: copy.runtime, matches: runtimeMatch },
+    { id: 'tuning', icon: 'gauge' as const, title: copy.tuning, matches: tuningMatches.tuning },
+    ...(benchmark ? [] : [{ id: 'sampling', icon: 'wave' as const, title: copy.sampling, matches: tuningMatches.sampling }]),
+    { id: 'reasoning', icon: 'bulb' as const, title: copy.reasoning, matches: tuningMatches.reasoning },
+    { id: 'adapters', icon: 'plug' as const, title: copy.adapters, matches: tuningMatches.speculative || adaptersExtraMatch },
+    { id: 'advanced', icon: 'terminal' as const, title: copy.advanced, matches: advancedMatch },
   ];
-  const hasAnyMatch = advancedMatch || optionGroups.some(item => item.matches && (!optionGroup || item.id === optionGroup));
+  const shows = (id: string) => optionGroup === '' || optionGroup === id;
+  const hasAnyMatch = optionGroups.some(item => item.matches && shows(item.id));
 
   const draftModelSlot = sidecar('spec_draft_model', copy.draftModel, false, draftModelInactiveReason);
 
@@ -164,7 +167,7 @@ export default function ModelSettingsEditors({ controller }: { controller: Model
           <button type="button" className="app-button app-button--secondary app-button--sm" aria-describedby={`${id}-lora-help`} data-icon="add" disabled={disabled} onClick={() => void api.pickLoraAdapter().then(path => { if (path) change({ lora_adapters: [...latest.current.lora_adapters.filter(item => item.path !== path), { path, enabled: true, scale: 1 }] }); }).catch(cause => setError(String(cause)))}>{copy.addLora}</button>
         </div>
         <p id={`${id}-lora-help`} className="app-section-hint" hidden={hasQuery || undefined}>{help.loraPath}</p>
-        {cfg.lora_adapters.map((adapter, index) => <div key={adapter.path} className="model-settings-lora app-card app-card--tight"><div className="model-settings-lora-info"><strong title={normalizeDisplayPath(adapter.path)}><ModelIcon model={adapter.path} /><span>{modelDisplayName(adapter.path)}</span></strong><ModelBadges mode="compact" model={adapter.path} localPath={adapter.path} /></div><span className="model-settings-lora-toggle"><label htmlFor={`${id}-lora-${index}-enabled`}>{copy.enabled}</label><Switch id={`${id}-lora-${index}-enabled`} aria-describedby={`${id}-lora-enabled-help`} checked={adapter.enabled} disabled={disabled} onChange={enabled => change({ lora_adapters: cfg.lora_adapters.map((item, i) => i === index ? { ...item, enabled } : item) })} /></span>
+        {cfg.lora_adapters.map((adapter, index) => <div key={adapter.path} className="model-settings-lora"><div className="model-settings-lora-info"><strong title={normalizeDisplayPath(adapter.path)}><ModelIcon model={adapter.path} /><span>{modelDisplayName(adapter.path)}</span></strong><ModelBadges mode="compact" model={adapter.path} localPath={adapter.path} /></div><span className="model-settings-lora-toggle"><label htmlFor={`${id}-lora-${index}-enabled`}>{copy.enabled}</label><Switch id={`${id}-lora-${index}-enabled`} aria-describedby={`${id}-lora-enabled-help`} checked={adapter.enabled} disabled={disabled} onChange={enabled => change({ lora_adapters: cfg.lora_adapters.map((item, i) => i === index ? { ...item, enabled } : item) })} /></span>
           <label>{copy.scale}<input className="app-input" aria-describedby={`${id}-lora-scale-help`} type="number" min="0" max="4" step="0.05" value={adapter.scale} disabled={disabled} onChange={event => { const scale = Number(event.target.value); if (Number.isFinite(scale) && scale >= 0 && scale <= 4) change({ lora_adapters: cfg.lora_adapters.map((item, i) => i === index ? { ...item, scale } : item) }); }} /></label>
           <button type="button" className="app-button app-button--ghost app-button--danger app-button--sm" data-icon="delete" disabled={disabled} onClick={() => change({ lora_adapters: cfg.lora_adapters.filter((_, i) => i !== index) })}>{copy.remove}</button></div>)}
         {cfg.lora_adapters.length > 0 && <div className="app-section-hint"><p id={`${id}-lora-enabled-help`}>{help.loraEnabled}</p><p id={`${id}-lora-scale-help`}>{help.loraScale}</p></div>}
@@ -173,13 +176,12 @@ export default function ModelSettingsEditors({ controller }: { controller: Model
   );
 
   return (
-    <div className="model-settings-options-stack">
-      {promptSection}
-      <div className="schema-option-form">
-        <OptionFilterBar search={optionQuery} group={optionGroup} groups={optionGroups} onSearch={setOptionQuery} onGroup={setOptionGroup} />
-      </div>
+    <div className="model-settings-options-split">
+      <OptionFilterBar search={optionQuery} group={optionGroup} groups={optionGroups} onSearch={setOptionQuery} onGroup={setOptionGroup} />
+      <div className="model-settings-options-stack">
+      {promptSection(!promptMatch || !shows('prompt'))}
       <OptionFilterContext.Provider value={normalizedQuery}>
-        <section className="model-settings-section" data-settings-section="runtime" hidden={!runtimeMatch || (optionGroup !== '' && optionGroup !== 'runtime') || undefined}>
+        <section className="model-settings-section" data-settings-section="runtime" hidden={!runtimeMatch || !shows('runtime') || undefined}>
           <div className="model-settings-section-heading">
             <h4>{copy.runtime}</h4>
             {onManageRuntimes && <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="settings" onClick={manageRuntimes}>{copy.manageRuntime}</button>}
@@ -208,7 +210,7 @@ export default function ModelSettingsEditors({ controller }: { controller: Model
           onMoreSamplingOpenChange={setMoreSamplingOpen}
         />
 
-        <section className="model-settings-section" data-settings-section="advanced" hidden={!advancedMatch || undefined}>
+        <section className="model-settings-section" data-settings-section="advanced" hidden={!advancedMatch || !shows('advanced') || undefined}>
           <h4>{copy.advanced}</h4>
           <SettingsPasteBox cfg={cfg} options={runtime.options} disabled={disabled} benchmark={benchmark} onChange={change} />
           <details
@@ -237,6 +239,7 @@ export default function ModelSettingsEditors({ controller }: { controller: Model
 
         {hasQuery && !hasAnyMatch && <p className="app-section-hint" role="status">{copy.optionFilterEmpty}</p>}
       </OptionFilterContext.Provider>
+      </div>
     </div>
   );
 }

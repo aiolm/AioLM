@@ -216,10 +216,3 @@ export function modelSelectable(model: GgufModel, provider: ProviderId): boolean
     ? model.compatibility?.find(value => value.provider === provider)?.status !== 'unsupported'
     : modelLoadable(model, provider);
 }
-
-/** Library filters include companions that are configured alongside a primary model. */
-export function modelCompatibleForLibrary(model: GgufModel, provider: ProviderId): boolean {
-  if (isExternalProvider(provider)) return modelSelectable(model, provider);
-  if (model.is_vision || model.artifact?.role === 'projector') return provider === 'llama.cpp' && (!model.artifact || model.artifact.format === 'gguf');
-  return modelLoadable(model, provider);
-}

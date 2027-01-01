@@ -1,6 +1,6 @@
-import ModelBadges from '@/shared/components/model/ModelBadges';
 import Badge from '@/shared/components/display/Badge';
-import ModelIcon from '@/shared/components/model/ModelIcon';
+import Icon from '@/shared/components/display/Icon';
+import ModelTile from '@/shared/components/model/ModelTile';
 import type { useDiscoverController } from '../hooks/useDiscoverController';
 
 type DiscoverController = ReturnType<typeof useDiscoverController>;
@@ -14,14 +14,11 @@ export function DiscoverRepoList({ controller }: { controller: DiscoverControlle
 
   return (
     <div
-      className="discover-results relative min-h-0 overflow-auto app-card app-card--flush"
+      className="discover-results relative min-h-0 overflow-auto"
       role="region"
       tabIndex={0}
       aria-label={t("extra.searchResults")}
     >
-      <div className="sticky top-0 z-10 border-b px-4 py-2.5 text-xs font-semibold ui-border-color-border ui-background-surface-muted ui-color-faint">
-        {t("extra.searchResults")} {results.length ? `(${results.length})` : ""}
-      </div>
       {searching && results.length === 0 && (
         <div className="p-6 text-center text-sm ui-color-muted" role="status">
           {t("extra.searching")}
@@ -38,36 +35,25 @@ export function DiscoverRepoList({ controller }: { controller: DiscoverControlle
         </div>
       )}
       {results.length > 0 && (
-        <div role="list" className="space-y-1.5 px-4 py-3">
+        <div role="list" className="discover-repo-list">
           {results.map((model) => (
             <div key={model.id} role="listitem">
               <button
                 type="button"
                 onClick={() => void inspect(model)}
                 aria-current={selected?.id === model.id ? "true" : undefined}
-                className={`app-list-row block w-full${selected?.id === model.id ? " is-selected" : ""}`}
+                className={`discover-repo${selected?.id === model.id ? " is-selected" : ""}`}
               >
-                <div className="flex min-w-0 items-center gap-2">
-                  <ModelIcon model={model.id} />
-                  <span className="min-w-0 app-text-wrap text-sm font-medium ui-color-ink">{model.id}</span>
-                </div>
-                <ModelBadges
-                  mode="compact"
-                  model={model.id}
-                  repository={model.id}
-                  tags={[...model.tags, ...(model.pipeline_tag ? [model.pipeline_tag] : [])]}
-                />
-                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums ui-color-faint">
-                  <span>
-                    {formatCount(locale, model.downloads)} {t("panel.downloads")}
+                <ModelTile model={model.id} size={34} />
+                <span className="min-w-0">
+                  <span className="discover-repo__name app-text-wrap">{model.id}</span>
+                  <span className="discover-repo__facts">
+                    <span>{formatCount(locale, model.downloads)} {t("panel.downloads")}</span>
+                    <span>{t("panel.likes")} {formatCount(locale, model.likes)}</span>
+                    {model.gated && <Badge tone="warning">{t("panel.gated")}</Badge>}
                   </span>
-                  <span>
-                    <span aria-hidden="true">♥ </span>
-                    <span className="sr-only">{t("panel.likes")} </span>
-                    {formatCount(locale, model.likes)}
-                  </span>
-                  {model.gated && <Badge tone="warning">{t("panel.gated")}</Badge>}
-                </div>
+                </span>
+                <Icon name="right" size={16} />
               </button>
             </div>
           ))}

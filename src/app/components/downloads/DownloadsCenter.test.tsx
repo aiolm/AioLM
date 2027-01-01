@@ -555,7 +555,7 @@ describe('DownloadsCenter', () => {
       <I18nProvider initialLocale="en">
         <PanelFeedbackProvider>
           <DownloadsCenter />
-          <ActivityCenter hasActivity={false} title="Tasks" attentionMessage="Attention" globalError={false}>
+          <ActivityCenter hasActivity={false} attentionMessage="Attention" globalError={false}>
             <PanelFeedbackOutlet />
           </ActivityCenter>
         </PanelFeedbackProvider>
@@ -772,8 +772,8 @@ describe('DownloadsCenter', () => {
     const row = within(popover).getByTestId('download-center-paused-row');
     expect(row).toHaveAttribute('data-runtime-pending-id', 'rt-cuda');
     expect(row).toHaveTextContent('llama.cpp · CUDA (NVIDIA) · b10638');
-    expect(within(row).getByText('llama-b10638-bin-win-cuda-x64.zip')).toBeVisible();
-    expect(within(row).getByText('400 B / 1000 B')).toBeVisible();
+    expect(within(row).getByText(/llama-b10638-bin-win-cuda-x64\.zip/)).toBeVisible();
+    expect(row).toHaveTextContent('400 B / 1000 B');
 
     fireEvent.click(within(row).getByRole('button', { name: /^Resume: llama\.cpp/ }));
     await waitFor(() => expect(api.rtInstall).toHaveBeenCalledWith('cuda', 'b10638'));

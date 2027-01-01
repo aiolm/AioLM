@@ -97,7 +97,7 @@ export default function AdapterSetupPanel({ disabled, onBusyChange, onPrepared }
     <h4 id={`${id}-title`} className="adapter-setup__title">{copy.title}</h4>
     <p className="app-section-hint">{copy.hint}</p>
     <div className="app-page-actions">
-      <button type="button" className="app-button app-button--secondary" disabled={locked} onClick={() => void load()}>{copy.import}</button>
+      <button type="button" className="app-button app-button--secondary" data-icon="upload" disabled={locked} onClick={() => void load()}>{copy.import}</button>
     </div>
     <p className="app-section-hint">{copy.fileHint}</p>
     {recipe && <form action="#" method="POST" className="adapter-setup__recipe" onSubmit={event => { event.preventDefault(); void prepare(); }}>
@@ -111,7 +111,7 @@ export default function AdapterSetupPanel({ disabled, onBusyChange, onPrepared }
             <input id={`${id}-${field.key}`} name={field.key} className="app-input" value={inputs[field.key] ?? ''} required={field.required}
               autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} maxLength={32768}
               onChange={event => setInputs(current => ({ ...current, [field.key]: event.target.value }))} />
-            {field.kind !== 'text' && <button type="button" className="app-button app-button--secondary" onClick={() => void pick(field)}>{copy.choose}</button>}
+            {field.kind !== 'text' && <button type="button" className="app-button app-button--secondary" data-icon="folder" onClick={() => void pick(field)}>{copy.choose}</button>}
           </span>
         </div>)}
       </fieldset>

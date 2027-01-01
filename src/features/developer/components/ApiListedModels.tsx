@@ -4,7 +4,7 @@ import { useI18n } from '@/shared/i18n/i18n';
 import { formatModelLabel, modelDisplayName, modelPathIdentity, normalizeDisplayPath } from '@/shared/lib/displayPaths';
 import { useModelCatalog } from '@/shared/hooks/useModelCatalog';
 import Badge from '@/shared/components/display/Badge';
-import ModelIcon from '@/shared/components/model/ModelIcon';
+import ModelTile from '@/shared/components/model/ModelTile';
 import Switch from '@/shared/components/controls/Switch';
 import { apiServerCopy } from '../copy/apiServerCopy';
 
@@ -79,7 +79,7 @@ export default function ApiListedModels({ store, active, onSaved, onError }: Pro
       const labelId = `api-listed-model-${index}`;
       return <li key={row.path}>
         <span className="api-listed-name">
-          <code id={labelId} title={normalizeDisplayPath(row.path)}><ModelIcon model={row.path} />{row.label}</code>
+          <ModelTile model={row.path} size={32} /><span id={labelId} title={normalizeDisplayPath(row.path)}>{row.label}</span>
           {row.missing && <Badge tone="warning">{copy.listedMissing}</Badge>}
         </span>
         <Switch id={`api-listed-switch-${index}`} checked={listedIds.has(modelPathIdentity(row.path))} aria-labelledby={labelId} aria-describedby="api-listed-hint"

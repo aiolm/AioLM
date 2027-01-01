@@ -125,7 +125,7 @@ describe("CommandPalette", () => {
     expect(screen.getByRole("button", { name: /Reduce motion/ })).toBeInTheDocument();
 
     fireEvent.change(search, { target: { value: "settings" } });
-    const buttons = screen.getAllByRole("button").filter((btn) => !btn.textContent?.includes("Close"));
+    const buttons = screen.getAllByRole("button").filter((btn) => btn.textContent !== "Esc");
     expect(buttons[0]).toHaveTextContent("Settings");
 
     fireEvent.keyDown(search, { key: "Enter" });
@@ -159,7 +159,7 @@ describe("CommandPalette", () => {
 
   it("does not select a command while an input method is confirming Enter", async () => {
     const onSelect = vi.fn();
-    const { onClose } = renderPalette({ items: makeItems({ chat: onSelect }) });
+    const { onClose } = renderPalette({ items: makeItems({ newChat: onSelect }) });
     const search = await screen.findByRole("searchbox");
     fireEvent.keyDown(search, { key: "Enter", keyCode: 229, isComposing: true });
     expect(onSelect).not.toHaveBeenCalled();
@@ -186,21 +186,23 @@ describe("CommandPalette", () => {
   });
 
   it("moves active selection with ArrowDown and ArrowUp and wraps across groups", async () => {
-    const onNewChat = vi.fn();
+    const onSettings = vi.fn();
     renderPalette({
-      items: makeItems({ newChat: onNewChat }),
+      items: makeItems({ settings: onSettings }),
     });
 
     const search = await screen.findByRole("searchbox");
-    const chatBtn = screen.getByRole("button", { name: "Chat" });
-    const newChatBtn = screen.getByRole("button", { name: /New chat/ });
-    expect(chatBtn).toHaveClass("is-active");
+    // Actions are listed before the pages.
+    expect(screen.getByRole("button", { name: /New chat/ })).toHaveClass("is-active");
+    fireEvent.keyDown(search, { key: "ArrowDown" });
+    expect(screen.getByRole("button", { name: "Chat" })).toHaveClass("is-active");
 
     fireEvent.keyDown(search, { key: "ArrowUp" });
-    expect(newChatBtn).toHaveClass("is-active");
+    fireEvent.keyDown(search, { key: "ArrowUp" });
+    expect(screen.getByRole("button", { name: /Settings/ })).toHaveClass("is-active");
 
     fireEvent.keyDown(search, { key: "Enter" });
-    expect(onNewChat).toHaveBeenCalledTimes(1);
+    expect(onSettings).toHaveBeenCalledTimes(1);
   });
 
   it("shows empty state message when no command matches", async () => {

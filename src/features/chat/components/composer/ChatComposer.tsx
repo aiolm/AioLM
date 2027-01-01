@@ -25,6 +25,8 @@ import { chatMcpSelectionCopy, chatReplyStateCopy } from '../../copy/chatRetryCo
 import { chatComposerPaletteCopy } from '../../copy/chatComposerPaletteCopy';
 import { filterSkills } from '../../lib/context/chatPersonalization';
 import { CustomSelect } from "@/shared/components/controls/CustomSelect";
+import Icon from "@/shared/components/display/Icon";
+import { chatScreenCopy } from "../../copy/chatScreenCopy";
 import ModelIcon from "@/shared/components/model/ModelIcon";
 import type { ChatSessionOption } from "../../hooks/conversation/useChatSession";
 import ChatComposerPalette, { type ComposerPaletteItem, type ComposerPaletteMode, type ComposerPaletteNotice } from "./ChatComposerPalette";
@@ -968,6 +970,7 @@ export default function ChatComposer({
     );
   };
 
+  const screenCopy = chatScreenCopy[locale];
   const responseStatus = responseState === 'failed' ? ct('requestFailed')
     : responseState === 'rejected' ? chatToolCopy[locale].rejectedStatus
     : responseState === 'interrupted' ? (responseWithoutOutput ? chatReplyStateCopy[locale].stoppedEmpty : ct('interrupted'))
@@ -979,6 +982,10 @@ export default function ChatComposer({
     : phase !== 'idle' ? { state: ct(phase), count: null }
     : responseStatus ? { state: responseStatus, count: `${msgsLength} ${ct('messages')}` }
     : msgsLength === 0 ? { state: ct('emptyConversation'), count: null } : { state: `${msgsLength} ${ct('messages')}`, count: null };
+
+  // A finished or empty conversation speaks for itself; only work, problems and notices take the line.
+  const quietStatus = !composerNotice && phase === "idle" && !toolCallInProgress && !pendingToolCall && !toolCheckpoint
+    && (responseState === "none" || (responseState === "complete" && responseFinishReason !== "length"));
 
   const isSlashActive = pickerMode === null && activeMode === "slash" && activePalette !== null;
   const activeSlashItem = isSlashActive && effectiveHighlightIndex >= 0 ? paletteItems[effectiveHighlightIndex] : undefined;
@@ -1129,10 +1136,10 @@ export default function ChatComposer({
       <div className="chat-attachment-status-slot">
         {attachmentStatus !== "idle" && <div className="text-xs ui-color-faint" role="status" aria-live="polite">{attachmentStatus === "reading" ? ct("attachmentReading") : attachmentStatus === "ready" ? ct("attachmentReady") : ct("attachmentFailed")}</div>}
       </div>
-      {attachments.length > 0 && <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label={ct("pendingMedia")}>{attachments.map((image) => <div key={image.ref ?? image.dataUrl} className="flex items-start gap-1"><MediaPreview locale={locale} attachment={image} small /><button type="button" onClick={() => onRemoveAttachment(image.ref ?? image.dataUrl)} disabled={controlsLocked} className="app-icon-button app-icon-button--sm app-icon-button--danger" aria-label={`${ct("removeAttachment")}: ${normalizeDisplayText(image.name)}`}><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 3 9 9M9 3 3 9" /></svg></button></div>)}</div>}
-      {documents.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={ct("pendingDocuments")}>{documents.map((document) => <div key={document.path} className="app-list-row flex items-center gap-1.5 px-2.5 py-1 text-xs ui-color-muted"><span className="max-w-48 app-text-wrap">{normalizeDisplayText(document.name)}</span><button type="button" onClick={() => onRemoveDocument(document.path)} disabled={controlsLocked} className="app-icon-button app-icon-button--sm app-icon-button--danger" aria-label={`${ct("removeAttachment")}: ${normalizeDisplayText(document.name)}`}><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 3 9 9M9 3 3 9" /></svg></button></div>)}</div>}
+      {attachments.length > 0 && <div className="flex flex-wrap gap-2" role="group" aria-label={ct("pendingMedia")}>{attachments.map((image) => <div key={image.ref ?? image.dataUrl} className="flex items-start gap-1"><MediaPreview locale={locale} attachment={image} small /><button type="button" onClick={() => onRemoveAttachment(image.ref ?? image.dataUrl)} disabled={controlsLocked} className="app-icon-button app-icon-button--sm" aria-label={`${ct("removeAttachment")}: ${normalizeDisplayText(image.name)}`}><Icon name="close" size={14} /></button></div>)}</div>}
+      {documents.length > 0 && <div className="flex flex-wrap gap-1.5" role="group" aria-label={ct("pendingDocuments")}>{documents.map((document) => <div key={document.path} className="chat-attachment"><Icon name="clip" size={15} /><span className="max-w-48 app-text-wrap">{normalizeDisplayText(document.name)}</span><button type="button" onClick={() => onRemoveDocument(document.path)} disabled={controlsLocked} className="app-icon-button app-icon-button--sm" aria-label={`${ct("removeAttachment")}: ${normalizeDisplayText(document.name)}`}><Icon name="close" size={14} /></button></div>)}</div>}
       </div>}
-        {selectedSkills.length > 0 && <div className="col-span-full flex flex-wrap gap-1.5" role="group" aria-label={selectedSkillsLabel}>{selectedSkills.map((skill) => <div key={skill.id} className="app-list-row flex items-center gap-1.5 px-2.5 py-1 text-xs ui-color-muted"><span className="max-w-48 app-text-wrap">{normalizeDisplayText(skill.name)}</span><button type="button" onClick={() => onRemoveSkill?.(skill.id)} disabled={skillsLocked} className="app-icon-button app-icon-button--sm app-icon-button--danger" aria-label={`${removeSkillLabel}: ${normalizeDisplayText(skill.name)}`}><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 3 9 9M9 3 3 9" /></svg></button></div>)}</div>}
+        {selectedSkills.length > 0 && <div className="col-span-full flex flex-wrap gap-1.5" role="group" aria-label={selectedSkillsLabel}>{selectedSkills.map((skill) => <div key={skill.id} className="chat-attachment"><span className="max-w-48 app-text-wrap">{normalizeDisplayText(skill.name)}</span><button type="button" onClick={() => onRemoveSkill?.(skill.id)} disabled={skillsLocked} className="app-icon-button app-icon-button--sm" aria-label={`${removeSkillLabel}: ${normalizeDisplayText(skill.name)}`}><Icon name="close" size={14} /></button></div>)}</div>}
         {selectedMcpTools.length > 0 && <div className="chat-selected-tools flex flex-wrap gap-1.5" role="group" aria-label={ct("mcpTools")}>
           {selectedTools.map(({ key, resolved, serverName, toolName, label }) => (
             <div key={key} className="flex min-w-0 max-w-full items-center gap-1">
@@ -1150,9 +1157,9 @@ export default function ChatComposer({
                 )}
               </Badge>
               <button type="button" onClick={() => toggleMcpTool(key)} disabled={controlsLocked}
-                className="app-icon-button app-icon-button--sm app-icon-button--danger"
+                className="app-icon-button app-icon-button--sm"
                 aria-label={`${mcpCopy.remove}: ${label}`} title={normalizeDisplayText(key)}>
-                <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 3 9 9M9 3 3 9" /></svg>
+                <Icon name="close" size={14} />
               </button>
             </div>
           ))}
@@ -1167,7 +1174,7 @@ export default function ChatComposer({
             {steering && <QueuedRow item={steering} badge={queueCopy.next} attachmentsLabel={queueCopy.attachments} />}
             {queue.map((item) => <QueuedRow key={item.id} item={item} attachmentsLabel={queueCopy.attachments}>
               {onSteerQueued && !modelUnavailable && <button type="button" onClick={() => onSteerQueued(item.id)} title={pendingToolCall ? queueCopy.steerRejectTitle : queueCopy.steerTitle} className="app-button app-button--ghost app-button--sm">{queueCopy.sendNow}</button>}
-              {onRemoveQueued && <button type="button" onClick={() => onRemoveQueued(item.id)} className="app-icon-button app-icon-button--sm app-icon-button--danger" aria-label={`${queueCopy.remove}: ${previewText(item)}`}><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 3 9 9M9 3 3 9" /></svg></button>}
+              {onRemoveQueued && <button type="button" onClick={() => onRemoveQueued(item.id)} className="app-icon-button app-icon-button--sm" aria-label={`${queueCopy.remove}: ${previewText(item)}`}><Icon name="close" size={14} /></button>}
             </QueuedRow>)}
           </ol>
         </div>}
@@ -1220,8 +1227,8 @@ export default function ChatComposer({
           <div className="chat-composer-tools">
             {addMenu ? addMenu({ label: ct("attachFile"), disabled: attachBlocked, onAttach: () => void onAddAttachment() }) : (
               <button type="button" onClick={() => void onAddAttachment()} disabled={attachBlocked}
-                className="chat-attach-button app-icon-button" title={ct("attachFile")} aria-label={ct("attachFile")}>
-                <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true"><path d="M10 4v12M4 10h12" /></svg>
+                className="chat-attach-button" title={ct("attachFile")} aria-label={ct("attachFile")}>
+                <Icon name="clip" size={16} />
               </button>
             )}
             {sessionTarget && <div className="chat-session-target">
@@ -1244,8 +1251,9 @@ export default function ChatComposer({
                 }))}
               />
             </div>}
+            {contextMeter}
           </div>
-          <span className="chat-composer-status text-xs tabular-nums ui-color-faint" role="status" aria-label={ct("conversation")} aria-live="polite">
+          <span className={`chat-composer-status${quietStatus ? " sr-only" : ""} text-xs tabular-nums ui-color-faint`} role="status" aria-label={ct("conversation")} aria-live="polite">
             {composerNotice ? composerNotice : (
               <>
                 <span>{conversationStatusLines.state}</span>
@@ -1254,14 +1262,13 @@ export default function ChatComposer({
             )}
           </span>
           <div className="chat-send-actions">
-            {contextMeter}
-            {queueActions === 'none' && phase === "idle" && <button type="button" onClick={handleSendAction} disabled={sendButtonDisabled} className="chat-send-button app-button app-button--sm app-button--primary shrink-0" data-icon="play" title={ct("send")} aria-label={ct("send")}><span className="chat-send-label">{ct("send")}</span></button>}
+            {queueActions === 'none' && phase === "idle" && <button type="button" onClick={handleSendAction} disabled={sendButtonDisabled} className="chat-send-button app-button app-button--sm app-button--primary shrink-0" title={ct("send")} aria-label={ct("send")}>{screenCopy.send}</button>}
             {queueModes.map((mode, index) => (
               <button key={mode} type="button" onClick={mode === 'queue' ? onQueue : onSteer}
                 className={"chat-queue-button app-button app-button--sm shrink-0 " + (index === 0 ? "app-button--primary" : "app-button--secondary")}
                 title={mode === 'steer' ? (pendingToolCall ? queueCopy.steerRejectTitle : queueCopy.steerTitle) : waitsForLoad ? queueCopy.queueUntilLoadedTitle : queueCopy.queueTitle}>{mode === 'steer' ? queueCopy.steer : waitsForLoad ? queueCopy.queueUntilLoaded : queueCopy.queue}</button>
             ))}
-            {phase !== "idle" && <button type="button" onClick={onStop} disabled={aborting} className="chat-send-button app-button app-button--sm app-button--danger shrink-0" data-icon="stop" title={ct("stop")} aria-label={ct("stop")}><span className="chat-send-label"><StableLabel value={aborting ? ct("stopping") : ct("stop")} labels={[ct("stop"), ct("stopping")]} /></span></button>}
+            {phase !== "idle" && <button type="button" onClick={onStop} disabled={aborting} className="chat-send-button app-button app-button--sm app-button--secondary shrink-0" title={ct("stop")} aria-label={aborting ? ct("stopping") : ct("stop")}>{aborting ? ct("stopping") : screenCopy.stop}</button>}
           </div>
         </div>
       </div>

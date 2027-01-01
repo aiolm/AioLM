@@ -1,3 +1,4 @@
+import Icon from "@/shared/components/display/Icon";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { PendingDownload, PendingRuntimeDownload } from "@/shared/api/types";
 import { useI18n } from "@/shared/i18n/i18n";
@@ -241,7 +242,7 @@ export default function DownloadsCenter({
       <button
         ref={triggerRef}
         type="button"
-        className={`app-icon-button aiolm-header-icon-btn${active.length > 0 ? " is-active" : ""}${hasErrorBadge ? " is-error" : ""}${totalItems > 0 ? " has-items" : ""}`}
+        className={`app-icon-button app-header__icon${active.length > 0 ? " is-active" : ""}${hasErrorBadge ? " is-error" : ""}${totalItems > 0 ? " has-items" : ""}`}
         aria-label={triggerAriaLabel}
         title={triggerAriaLabel}
         aria-expanded={open}
@@ -249,29 +250,17 @@ export default function DownloadsCenter({
         data-testid="downloads-center-trigger"
         onClick={() => setOpen((current) => !current)}
       >
-        <svg
-          aria-hidden="true"
-          width="16"
-          height="16"
-          viewBox="0 0 20 20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.7"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M10 3.5v9M6.5 9 10 12.5 13.5 9M4 16h12" />
-        </svg>
+        <Icon name="download" />
         {(badgeCount > 0 || hasErrorBadge) ? (
           <span
-            className={`aiolm-header-icon-badge${hasErrorBadge ? " is-error" : active.length > 0 ? " is-accent" : ""}`}
+            className={`app-header__count${hasErrorBadge ? " is-error" : active.length > 0 ? " is-accent" : ""}`}
             data-testid="downloads-center-badge"
             aria-hidden="true"
           >
             {hasErrorBadge && badgeCount === 0 ? "!" : badgeCount > 9 ? "9+" : badgeCount}
           </span>
         ) : (
-          hasReadyDot && <span className="aiolm-header-icon-dot" aria-hidden="true" />
+          hasReadyDot && <span className="app-header__dot" aria-hidden="true" />
         )}
       </button>
 
@@ -302,9 +291,7 @@ export default function DownloadsCenter({
               aria-label={copy.closePopover}
               onClick={() => setOpen(false)}
             >
-              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
-                <path d="M3 3 9 9M9 3 3 9" />
-              </svg>
+              <Icon name="close" size={16} />
             </button>
           </div>
 

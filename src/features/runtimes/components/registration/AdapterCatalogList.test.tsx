@@ -30,7 +30,7 @@ it('lists every engine in one name-ordered inventory and folds only those this d
   expect(screen.getByRole('button', { name: 'MLX' })).not.toBeVisible();
   fireEvent.click(screen.getByText('Unavailable on this device (1)'));
   expect(screen.getByRole('button', { name: 'MLX' })).toBeVisible();
-  expect(screen.getByRole('button', { name: 'llama.cpp' })).toHaveAccessibleDescription(/llama-server Installs in AioLM 1 runtime\(s\) installed/);
+  expect(screen.getByRole('button', { name: 'llama.cpp' })).toHaveAccessibleDescription(/llama-server, Installs in AioLM 1 runtime\(s\) installed/);
   expect(screen.getByRole('button', { name: 'Synthetic' })).toHaveAccessibleDescription(/Connected 1 runtime\(s\) registered Runtime needs attention/);
   expect(screen.getByRole('button', { name: 'MLX' })).toHaveAccessibleDescription(/Unavailable on this device/);
   expect(screen.getByRole('button', { name: 'vLLM' })).toHaveAccessibleDescription(/No runtime installed/);
@@ -46,17 +46,12 @@ it('shows an unavailable engine directly when a search finds it', () => {
   expect(screen.queryByText(/^Unavailable on this device \(/)).not.toBeInTheDocument();
 });
 
-it('filters an engine unknown to the app, expands its details with the keyboard and opens it explicitly', () => {
+it('filters an engine unknown to the app, lists its runtimes under it and opens it explicitly', () => {
   const onOpen = renderList();
   fireEvent.change(screen.getByRole('searchbox', { name: "Search engines" }), { target: { value: 'synth' } });
   expect(screen.queryByRole('button', { name: 'llama.cpp' })).not.toBeInTheDocument();
   expect(screen.getByRole('status')).toHaveTextContent('1 of 4 engines');
-  const details = screen.getByRole('button', { name: 'Details Synthetic' });
-  expect(details).toHaveAttribute('aria-expanded', 'false');
-  details.focus();
-  fireEvent.click(details);
-  expect(details).toHaveAttribute('aria-expanded', 'true');
-  const panel = document.getElementById(details.getAttribute('aria-controls')!);
+  const panel = screen.getByRole('list', { name: /^Synthetic:/ });
   expect(panel).toHaveTextContent('build-1');
   expect(panel).toHaveTextContent('external');
   expect(panel).toHaveTextContent('registered');

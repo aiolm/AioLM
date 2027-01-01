@@ -3,7 +3,8 @@ import ModelBadges from '@/shared/components/model/ModelBadges';
 import StableLabel from '@/shared/components/display/StableLabel';
 import FeedbackBanner from '@/shared/components/feedback/FeedbackBanner';
 import Badge from '@/shared/components/display/Badge';
-import ModelIcon from '@/shared/components/model/ModelIcon';
+import ModelTile from '@/shared/components/model/ModelTile';
+import Icon from '@/shared/components/display/Icon';
 import { providerCopy } from '@/shared/i18n/copy/providerCopy';
 import { formatModelLabel } from '@/shared/lib/displayPaths';
 import { discoverRecoveryCopy } from '../copy/discoverRecoveryCopy';
@@ -111,7 +112,7 @@ export function DiscoverDetailPane({ controller }: { controller: DiscoverControl
 
   return (
     <div
-      className="discover-detail relative min-h-0 overflow-auto app-card app-card--flush"
+      className="discover-detail relative min-h-0 overflow-auto"
       role="region"
       tabIndex={0}
       aria-label={t("panel.ariaRepositoryFiles")}
@@ -123,10 +124,21 @@ export function DiscoverDetailPane({ controller }: { controller: DiscoverControl
       )}
       {selected && (
         <>
-          <div className="discover-repository border-b px-4 py-3 ui-border-color-border ui-background-surface-muted">
-            <div className="flex min-w-0 items-center gap-2">
-              <ModelIcon model={selected.id} />
-              <span className="min-w-0 app-text-wrap text-sm font-semibold ui-color-ink">{selected.id}</span>
+          <div className="discover-repository">
+            <div className="discover-repository__head">
+              <ModelTile model={selected.id} size={48} />
+              <h2 className="discover-repository__name app-text-wrap">{selected.id}</h2>
+              {validateHfRepoId(selected.id) && (
+                <a
+                  className="app-button app-button--secondary app-button--sm" data-icon="external"
+                  href={`https://huggingface.co/${selected.id}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={openModelCard}
+                >
+                  {t("ui.discoverModelCard")}
+                </a>
+              )}
             </div>
             <ModelBadges
               mode="detail"
@@ -134,18 +146,6 @@ export function DiscoverDetailPane({ controller }: { controller: DiscoverControl
               repository={selected.id}
               tags={[...selected.tags, ...(selected.pipeline_tag ? [selected.pipeline_tag] : [])]}
             />
-            {validateHfRepoId(selected.id) && (
-              <a
-                className="mt-2 inline-flex items-center gap-1 text-xs font-medium underline underline-offset-4 ui-color-accent"
-                href={`https://huggingface.co/${selected.id}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={openModelCard}
-              >
-                {t("ui.discoverModelCard")}
-                <span aria-hidden="true">↗</span>
-              </a>
-            )}
             {(fileFormats.length > 0 || checkingInstalled) && (
               <div className="discover-detail-meta">
                 {fileFormats.length > 0 && (
@@ -169,7 +169,7 @@ export function DiscoverDetailPane({ controller }: { controller: DiscoverControl
           <DeviceMemoryDetails />
 
           {files?.some((file) => file.companions_available) && (
-            <div className="border-b ui-border-color-border px-4 py-3 text-xs ui-color-muted">
+            <div className="discover-section text-xs ui-color-muted">
               <p>{providerCopy[locale].ggufPrerequisites}</p>
               <label className="mt-2 flex items-center gap-2">
                 <input
@@ -183,7 +183,7 @@ export function DiscoverDetailPane({ controller }: { controller: DiscoverControl
           )}
 
           {snapshotCandidate && (
-            <div className="border-b px-4 py-3 ui-border-color-border">
+            <div className="discover-section">
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -206,7 +206,7 @@ export function DiscoverDetailPane({ controller }: { controller: DiscoverControl
                 {readyWholePath && (
                   <button
                     type="button"
-                    className="app-button app-button--ghost"
+                    className="app-button app-button--ghost" data-icon="settings"
                     onClick={() => configureDownloaded({ path: readyWholePath, projector: false })}
                   >
                     {modelCopy.configure}
@@ -241,7 +241,7 @@ export function DiscoverDetailPane({ controller }: { controller: DiscoverControl
           {selected.gated && !hfTokenConfigured && (
             <FeedbackBanner
               tone="warning"
-              className="mx-4 my-3"
+              className="my-3"
               title={tokenCopy.gatedTitle}
               action={{
                 label: tokenCopy.gatedConfigure,
@@ -259,7 +259,7 @@ export function DiscoverDetailPane({ controller }: { controller: DiscoverControl
           {!loadingFiles && currentInspectionError && (
             <FeedbackBanner
               tone="error"
-              className="mx-4 my-3"
+              className="my-3"
               title={discoverRecoveryCopy[locale]}
               action={{ label: t("panel.retry"), onClick: () => void inspect(selected) }}
             >
@@ -269,7 +269,7 @@ export function DiscoverDetailPane({ controller }: { controller: DiscoverControl
                   <div className="mt-2">
                     <button
                       type="button"
-                      className="app-button app-button--secondary app-button--sm"
+                      className="app-button app-button--secondary app-button--sm" data-icon="key"
                       onClick={openHfTokenDialog}
                     >
                       {tokenCopy.gatedConfigure}
@@ -287,11 +287,12 @@ export function DiscoverDetailPane({ controller }: { controller: DiscoverControl
             </div>
           )}
           {!loadingFiles && totalFileGroups > 1 && (
-            <div className="discover-file-filter px-4 pt-3">
+            <div className="discover-file-filter">
               <label className="sr-only" htmlFor={fileFilterId}>
                 {tokenCopy.filterFiles}
               </label>
               <div className="app-search-field">
+                <Icon name="search" />
                 <input
                   id={fileFilterId}
                   type="search"
@@ -316,18 +317,7 @@ export function DiscoverDetailPane({ controller }: { controller: DiscoverControl
                     aria-label={tokenCopy.clearFilter}
                     title={tokenCopy.clearFilter}
                   >
-                    <svg
-                      width="12"
-                      height="12"
-                      viewBox="0 0 12 12"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.5"
-                      strokeLinecap="round"
-                      aria-hidden="true"
-                    >
-                      <path d="M3 3 9 9M9 3 3 9" />
-                    </svg>
+                    <Icon name="close" size={16} />
                   </button>
                 )}
               </div>
@@ -339,7 +329,7 @@ export function DiscoverDetailPane({ controller }: { controller: DiscoverControl
               <button
                 type="button"
                 onClick={() => setFileFilter('')}
-                className="app-button app-button--secondary app-button--sm mt-2"
+                className="app-button app-button--secondary app-button--sm mt-2" data-icon="close"
               >
                 {tokenCopy.clearFilter}
               </button>
@@ -359,7 +349,6 @@ export function DiscoverDetailPane({ controller }: { controller: DiscoverControl
               controller={controller}
               selectedId={selected.id}
               groups={filteredGgufGroups}
-              hasTopDivider={filteredSafetensorsGroups.length > 0}
             />
           )}
         </>

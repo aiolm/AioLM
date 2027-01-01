@@ -30,7 +30,7 @@ export function PathField({ label, value, kind, disabled, required = false, copy
       <span className="entrypoint-path">
         <input id={id} name={label} className="app-input" value={value} disabled={disabled} required={required}
           autoCorrect="off" autoCapitalize="off" spellCheck={false} onChange={event => onChange(event.target.value)} />
-        <button type="button" className="app-button app-button--secondary" disabled={disabled}
+        <button type="button" className="app-button app-button--secondary" data-icon="folder" disabled={disabled}
           onClick={choose}>{copy.choose}</button>
       </span>
       {error && <FeedbackBanner tone="error">{error}</FeedbackBanner>}

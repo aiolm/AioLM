@@ -13,9 +13,9 @@ import ActivityCenter from "@/app/components/centers/ActivityCenter";
 import { PanelFeedbackOutlet, PanelFeedbackProvider } from "@/shared/components/feedback/PanelFeedback";
 import { panelText } from "@/shared/i18n/panelI18n";
 import { normalizeDisplayPath } from "@/shared/lib/displayPaths";
-import { providerCopy } from "@/shared/i18n/copy/providerCopy";
 import { useAppStore } from "@/shared/state/store";
 import { defined } from "@/testing/assertDefined";
+import { findModelRow, findRowCommand, rowCommand } from '@/testing/modelRow';
 
 vi.mock("@/shared/api/index", async importOriginal => ({
   ...await importOriginal<typeof import("@/shared/api/index")>(),
@@ -120,17 +120,18 @@ describe("ModelsPanel layout", () => {
     expect(container.textContent).not.toContain("private-key");
   });
 
-  it("holds each row's update line while the update lookup runs so rows keep their height", async () => {
+  it("shows the update lookup and its answer on one line of the open details", async () => {
     const path = "C:/synthetic/models/example.gguf";
     vi.mocked(api.listModels).mockResolvedValueOnce({ models: [{ name: "example.gguf", path, size_mb: 100, is_vision: false }], truncated: false });
     let answer!: (statuses: Awaited<ReturnType<typeof ModelApi.hfCheckModelUpdates>>) => void;
     const { hfCheckModelUpdates } = await import("@/shared/api/models");
     vi.mocked(hfCheckModelUpdates).mockReturnValueOnce(new Promise(resolve => { answer = resolve; }));
-    const { container } = render(createElement(I18nProvider, {
+    render(createElement(I18nProvider, {
       initialLocale: "en",
       children: createElement(ModelsPanel, { store: { ...store, cfg: { ...cfg, models_dir: "C:/synthetic/models" } } }),
     }));
-    const row = await waitFor(() => defined(container.querySelector<HTMLElement>(".models-model-row")));
+    const row = await findModelRow("example.gguf");
+    fireEvent.click(rowCommand("example.gguf", "Show details"));
     await waitFor(() => expect(row.querySelector(".models-model-update-text")).toHaveTextContent("Checking for updates…"));
     await act(async () => answer([{ path, supported: true, update_available: false, changed_files: 0, removed_files: 0, download_bytes: 0, reused_bytes: 0 }]));
     expect(row.querySelectorAll(".models-model-update-text")).toHaveLength(1);
@@ -151,13 +152,13 @@ describe("model library loaded path identity", () => {
     const base = createTestStore({ active_model: "", models_dir: "C:/models" });
     render(<I18nProvider initialLocale="en"><ModelsPanel store={base} compact onSelectModel={vi.fn()} /></I18nProvider>);
 
-    const button = await screen.findByRole("button", { name: "Model settings: Example.gguf" });
+    const listed = await findModelRow("Example.gguf");
     await waitFor(() => expect(api.sessionList).toHaveBeenCalled());
     await act(async () => { await defined(vi.mocked(api.sessionList).mock.results[0]).value; });
-    const row = within(button.closest<HTMLElement>('[role="listitem"]')!);
-    expect.soft(row.queryByText("Running")).toBeVisible();
-    const remove = row.getByRole("button", { name: "Delete: Example.gguf" });
-    expect(remove).toBeDisabled();
+    const row = within(listed);
+    expect.soft(row.queryByText("Loaded")).toBeVisible();
+    const remove = rowCommand("Example.gguf", 'Delete');
+    expect(remove).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(remove);
     expect(api.deleteModel).not.toHaveBeenCalled();
     expect(base.cfg?.active_model).toBe("");
@@ -172,14 +173,12 @@ describe("model library loaded path identity", () => {
     const base = createTestStore({ active_model: "", models_dir: "/models" });
     render(<I18nProvider initialLocale="en"><ModelsPanel store={base} compact onSelectModel={vi.fn()} /></I18nProvider>);
 
-    const upper = await screen.findByRole("button", { name: "Model settings: Example.gguf" });
-    const lower = await screen.findByRole("button", { name: "Model settings: example.gguf" });
-    const upperRow = within(upper.closest<HTMLElement>('[role="listitem"]')!);
-    const lowerRow = within(lower.closest<HTMLElement>('[role="listitem"]')!);
-    await waitFor(() => expect(lowerRow.getByText("Running")).toBeVisible());
-    expect(upperRow.queryByText("Running")).not.toBeInTheDocument();
-    expect(upperRow.getByRole("button", { name: "Delete: Example.gguf" })).toBeEnabled();
-    expect(lowerRow.getByRole("button", { name: "Delete: example.gguf" })).toBeDisabled();
+    const upperRow = within(await findModelRow("Example.gguf"));
+    const lowerRow = within(await findModelRow("example.gguf"));
+    await waitFor(() => expect(lowerRow.getByText("Loaded")).toBeVisible());
+    expect(upperRow.queryByText("Loaded")).not.toBeInTheDocument();
+    expect(rowCommand("Example.gguf", 'Delete')).not.toHaveAttribute('aria-disabled');
+    expect(rowCommand("example.gguf", 'Delete')).toHaveAttribute('aria-disabled', 'true');
     expect(api.deleteModel).not.toHaveBeenCalled();
   });
 
@@ -191,10 +190,9 @@ describe("model library loaded path identity", () => {
     base.status = { state: "running", model: "served-alias", execution: { active_model: "c:\\models\\example.gguf" } };
     render(<I18nProvider initialLocale="en"><ModelsPanel store={base} compact onSelectModel={vi.fn()} /></I18nProvider>);
 
-    const button = await screen.findByRole("button", { name: "Model settings: Example.gguf" });
-    const row = within(button.closest<HTMLElement>('[role="listitem"]')!);
-    expect(row.getByText("Running")).toBeVisible();
-    expect(button.closest<HTMLElement>('[role="listitem"]')!.querySelector('.models-model-name')).toHaveAttribute("title", String.raw`C:\Models\Example.gguf`);
+    const listed = await findModelRow("Example.gguf");
+    expect(within(listed).getByText("Loaded")).toBeVisible();
+    expect(listed.querySelector('.models-model-name')).toHaveAttribute("title", String.raw`C:\Models\Example.gguf`);
     expect(base.cfg?.active_model).toBe("C:/Models/Other.gguf");
     expect(base.updateConfig).not.toHaveBeenCalled();
   });
@@ -209,18 +207,18 @@ describe("model library loaded path identity", () => {
     const select = vi.fn();
     render(<I18nProvider initialLocale="en"><ModelsPanel store={base} compact onSelectModel={select} /></I18nProvider>);
 
-    const button = await screen.findByRole("button", { name: "Model settings: Shard.gguf" });
+    const listed = await findModelRow("Shard.gguf");
     await waitFor(() => expect(api.sessionList).toHaveBeenCalled());
     await act(async () => { await defined(vi.mocked(api.sessionList).mock.results[0]).value; });
-    const row = within(button.closest<HTMLElement>('[role="listitem"]')!);
-    expect(row.getByText("Running")).toBeVisible();
-    const remove = row.getByRole("button", { name: "Delete: Shard.gguf" });
-    expect(remove).toBeDisabled();
+    const row = within(listed);
+    expect(row.getByText("Loaded")).toBeVisible();
+    const remove = rowCommand("Shard.gguf", 'Delete');
+    expect(remove).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(remove);
     expect(api.deleteModel).not.toHaveBeenCalled();
-    fireEvent.click(button);
+    fireEvent.click(rowCommand("Shard.gguf", "Model settings"));
     expect(select).toHaveBeenCalledWith(expect.objectContaining({ path: first, shards: { files, total: 2, missing: [] } }));
-    expect(button.closest<HTMLElement>('[role="listitem"]')!.querySelector('.models-model-name')).toHaveAttribute("title", String.raw`C:\Models\Shard-00001-of-00002.gguf`);
+    expect(listed.querySelector('.models-model-name')).toHaveAttribute("title", String.raw`C:\Models\Shard-00001-of-00002.gguf`);
     expect(model.shards.files).toEqual([first, "C:/Models/Shard-00002-of-00002.gguf"]);
   });
 });
@@ -229,10 +227,10 @@ describe('model library empty results and filter recovery', () => {
   const primary: api.GgufModel = { name: 'Example.gguf', path: 'C:/synthetic/models/Example.gguf', size_mb: 1, is_vision: false };
   const sidecar: api.GgufModel = { name: 'mmproj-vision.gguf', path: 'C:/synthetic/models/mmproj-vision.gguf', size_mb: 1, is_vision: true };
   const localCopy = [
-    { locale: 'en', checkbox: "Show supporting model files", title: 'No matching models', description: 'None of the scanned models are shown with the current filters. Clear the search and engine filters to view the scanned models.', clear: 'Clear filters' },
-    { locale: 'ko', checkbox: "모델 보조 파일 표시", title: '조건에 맞는 모델이 없습니다', description: '현재 필터에서는 검색된 모델이 표시되지 않습니다. 검색어와 추론 엔진 필터를 지우면 검색된 모델을 볼 수 있습니다.', clear: '필터 지우기' },
-    { locale: 'ja', checkbox: "モデルの補助ファイルを表示", title: '条件に一致するモデルがありません', description: '現在のフィルターでは、検索済みのモデルが表示されません。検索語と推論エンジンのフィルターをクリアすると、検索済みのモデルを確認できます。', clear: 'フィルターをクリア' },
-    { locale: 'zh', checkbox: "显示模型辅助文件", title: '没有符合条件的模型', description: '当前筛选条件下未显示扫描到的模型。清除搜索和推理引擎筛选条件即可查看扫描到的模型。', clear: '清除筛选条件' },
+    { locale: 'en', checkbox: "Show supporting model files", title: 'No matching models', description: 'None of the scanned models are shown with the current filters. Clear the search to view the scanned models.', clear: 'Clear filters' },
+    { locale: 'ko', checkbox: "모델 보조 파일 표시", title: '조건에 맞는 모델이 없습니다', description: '현재 필터에서는 검색된 모델이 표시되지 않습니다. 검색어를 지우면 검색된 모델을 볼 수 있습니다.', clear: '필터 지우기' },
+    { locale: 'ja', checkbox: "モデルの補助ファイルを表示", title: '条件に一致するモデルがありません', description: '現在のフィルターでは、検索済みのモデルが表示されません。検索語をクリアすると、検索済みのモデルを確認できます。', clear: 'フィルターをクリア' },
+    { locale: 'zh', checkbox: "显示模型辅助文件", title: '没有符合条件的模型', description: '当前筛选条件下未显示扫描到的模型。清除搜索条件即可查看扫描到的模型。', clear: '清除筛选条件' },
   ] as const;
 
   beforeEach(() => {
@@ -252,11 +250,6 @@ describe('model library empty results and filter recovery', () => {
     const view = render(<I18nProvider initialLocale={locale}><ModelsPanel store={base} compact onSelectModel={vi.fn(async () => undefined)} onModels={onModels} /></I18nProvider>);
     await waitFor(() => expect(onModels).toHaveBeenCalledWith(catalog));
     return { base, before, onModels, view };
-  }
-
-  async function filterToVllm() {
-    fireEvent.click(screen.getByRole('combobox', { name: providerCopy.en.engine }));
-    fireEvent.click(await screen.findByRole('option', { name: api.providerDisplayName('vllm') }));
   }
 
   it.each(localCopy)('explains query no-matches in $locale and restores the scanned rows without changing the folder', async ({ locale, checkbox, title, description, clear }) => {
@@ -283,25 +276,31 @@ describe('model library empty results and filter recovery', () => {
     expect(catalog).toEqual([primary, sidecar]);
   });
 
-  it('clears combined search and engine filters while retaining an explicit sidecar display choice', async () => {
+  it('clears the search while retaining an explicit sidecar display choice', async () => {
     const { base, before } = await library(structuredClone([primary, sidecar]));
     const input = screen.getByRole('textbox', { name: panelText.en.searchModels });
     const vision = screen.getByRole('checkbox', { name: panelText.en.visionModels });
     fireEvent.click(vision);
-    await filterToVllm();
     fireEvent.change(input, { target: { value: 'nothing matches' } });
     const recover = await screen.findByRole('button', { name: 'Clear filters' });
     recover.focus();
     fireEvent.click(recover);
-    expect(await screen.findByRole('button', { name: 'Model settings: Example.gguf' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Load: Example.gguf' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Use as projector: mmproj-vision.gguf' })).toBeVisible();
     expect(input).toHaveValue('');
     expect(input).toHaveFocus();
-    expect(screen.getByRole('combobox', { name: providerCopy.en.engine })).toHaveTextContent(providerCopy.en.all);
     expect(vision).toBeChecked();
     expect(base.cfg).toEqual(before);
     expect(base.updateConfig).not.toHaveBeenCalled();
     expect(api.listModels).toHaveBeenCalledOnce();
+  });
+
+  it('sorts no model by engine, because its format does not decide which engines can run it', async () => {
+    await library(structuredClone([primary]));
+    const row = within(await screen.findByTestId('models-list')).getByRole('listitem');
+    expect(row).not.toHaveTextContent(/llama\.cpp|vLLM|MLX/);
+    expect(screen.getAllByRole('combobox')).toHaveLength(1);
+    expect(screen.queryByText('llama.cpp')).not.toBeInTheDocument();
   });
 
   it('offers an explicit sidecar reveal and keeps sidecars hidden by default on a fresh library view', async () => {
@@ -324,12 +323,9 @@ describe('model library empty results and filter recovery', () => {
     expect(await screen.findByRole('heading', { name: 'Supporting model files are hidden' })).toBeVisible();
     expect(screen.getByRole('checkbox', { name: panelText.en.visionModels })).not.toBeChecked();
   });
-  it.each(localCopy)('reveals matching hidden sidecars in a mixed library without clearing search or engine in $locale', async ({ locale, checkbox }) => {
+  it.each(localCopy)('reveals matching hidden sidecars in a mixed library without clearing the search in $locale', async ({ locale, checkbox }) => {
     const { base, before } = await library(structuredClone([primary, sidecar]), locale);
     const input = screen.getByRole('textbox', { name: panelText[locale].searchModels });
-    const engine = screen.getByRole('combobox', { name: providerCopy[locale].engine });
-    fireEvent.click(engine);
-    fireEvent.click(await screen.findByRole('option', { name: api.providerDisplayName('llama.cpp') }));
     fireEvent.change(input, { target: { value: 'mmproj' } });
     const recover = await screen.findByRole('button', { name: checkbox });
     expect(screen.queryByRole('button', { name: panelText[locale].chooseFolder })).not.toBeInTheDocument();
@@ -341,7 +337,6 @@ describe('model library empty results and filter recovery', () => {
     expect(list.queryByText(primary.name)).not.toBeInTheDocument();
     expect(input).toHaveValue('mmproj');
     expect(input).toHaveFocus();
-    expect(engine).toHaveTextContent(api.providerDisplayName('llama.cpp'));
     expect(screen.getByRole('checkbox', { name: checkbox })).toBeChecked();
     expect(base.cfg).toEqual(before);
     expect(base.updateConfig).not.toHaveBeenCalled();
@@ -349,9 +344,8 @@ describe('model library empty results and filter recovery', () => {
   });
 
 
-  it('clears genuinely unmatched filters before offering a separate sidecar reveal', async () => {
+  it('clears a search without matches before offering a separate sidecar reveal', async () => {
     const { base, before } = await library(structuredClone([sidecar]));
-    await filterToVllm();
     const input = screen.getByRole('textbox', { name: panelText.en.searchModels });
     fireEvent.change(input, { target: { value: 'nothing matches' } });
     const recover = await screen.findByRole('button', { name: 'Clear filters' });
@@ -363,7 +357,6 @@ describe('model library empty results and filter recovery', () => {
     expect(await screen.findByRole('button', { name: 'Use as projector: mmproj-vision.gguf' })).toBeVisible();
     expect(input).toHaveValue('');
     expect(input).toHaveFocus();
-    expect(screen.getByRole('combobox', { name: providerCopy.en.engine })).toHaveTextContent(providerCopy.en.all);
     expect(screen.getByRole('checkbox', { name: panelText.en.visionModels })).toBeChecked();
     expect(base.cfg).toEqual(before);
     expect(base.updateConfig).not.toHaveBeenCalled();
@@ -410,7 +403,7 @@ describe('model library empty results and filter recovery', () => {
     expect(screen.getByText(truncated)).toBeVisible();
     recover.focus();
     fireEvent.click(recover);
-    expect(await screen.findByRole('button', { name: 'Model settings: Example.gguf' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Load: Example.gguf' })).toBeVisible();
     expect(input).toHaveFocus();
     expect(screen.getByText(truncated)).toBeVisible();
     expect(api.listModels).toHaveBeenCalledTimes(3);
@@ -446,18 +439,18 @@ describe('model folder persistence', () => {
 
   it('keeps the committed library through an optimistic save failure and switches only to the successful response on retry', async () => {
     render(<FolderHarness />);
-    await screen.findByRole('button', { name: 'Model settings: A.gguf' });
+    await screen.findByRole('button', { name: 'Load: A.gguf' });
     expect(screen.getByLabelText('Configuration state')).toHaveTextContent('ready');
     let rejectSave!: (cause: Error) => void;
     vi.mocked(api.saveConfig).mockImplementationOnce(() => new Promise((_, reject) => { rejectSave = reject; }));
     vi.mocked(api.saveConfig).mockClear();
     vi.mocked(api.listModels).mockClear();
-    const browse = screen.getByRole('button', { name: panelText.en.browse });
+    const browse = screen.getByRole('button', { name: 'Change folder' });
     act(() => { fireEvent.click(browse); fireEvent.click(browse); });
     await waitFor(() => expect(api.saveConfig).toHaveBeenCalledOnce());
     await act(async () => {});
-    expect(screen.getByRole('group', { name: panelText.en.modelsDirectory })).toHaveTextContent(folderA);
-    expect(screen.getByRole('button', { name: 'Model settings: A.gguf' })).toBeVisible();
+    expect(screen.getByRole('group', { name: 'Model folder' })).toHaveTextContent(folderA);
+    expect(screen.getByRole('button', { name: 'Load: A.gguf' })).toBeVisible();
     expect(screen.getByRole('button', { name: /Saving/ })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Rescan' })).toBeDisabled();
     expect(api.pickModelsDir).toHaveBeenCalledOnce();
@@ -466,16 +459,16 @@ describe('model folder persistence', () => {
     const error = screen.getByRole('alert');
     expect(error).toHaveTextContent('synthetic models directory save failure');
     expect(screen.getByLabelText('Saved folder')).toHaveTextContent(folderA);
-    expect(screen.getByRole('group', { name: panelText.en.modelsDirectory })).toHaveTextContent(folderA);
-    expect(screen.getByRole('button', { name: 'Model settings: A.gguf' })).toBeVisible();
+    expect(screen.getByRole('group', { name: 'Model folder' })).toHaveTextContent(folderA);
+    expect(screen.getByRole('button', { name: 'Load: A.gguf' })).toBeVisible();
     expect(screen.queryByText(panelText.en.modelsSaved)).not.toBeInTheDocument();
     fireEvent.click(within(error).getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
     vi.mocked(api.saveConfig).mockImplementationOnce(async value => ({ ...value, models_dir: savedB }));
-    fireEvent.click(screen.getByRole('button', { name: panelText.en.browse }));
-    expect(await screen.findByRole('button', { name: 'Model settings: B.gguf' })).toBeVisible();
-    expect(screen.getByRole('group', { name: panelText.en.modelsDirectory })).toHaveTextContent(savedB);
+    fireEvent.click(screen.getByRole('button', { name: 'Change folder' }));
+    expect(await screen.findByRole('button', { name: 'Load: B.gguf' })).toBeVisible();
+    expect(screen.getByRole('group', { name: 'Model folder' })).toHaveTextContent(savedB);
     expect(screen.getByLabelText('Saved folder')).toHaveTextContent(savedB);
     expect(api.listModels).toHaveBeenCalledOnce();
     expect(defined(vi.mocked(api.listModels).mock.calls[0])[0]).toBe(savedB);
@@ -483,19 +476,19 @@ describe('model folder persistence', () => {
 
   it.each([null, '   '])('keeps the current catalog without saving or scanning when the picker returns %j', async chosen => {
     render(<FolderHarness />);
-    await screen.findByRole('button', { name: 'Model settings: A.gguf' });
+    await screen.findByRole('button', { name: 'Load: A.gguf' });
     vi.mocked(api.saveConfig).mockClear();
     vi.mocked(api.listModels).mockClear();
     let finishPicker!: (path: string | null) => void;
     vi.mocked(api.pickModelsDir).mockImplementationOnce(() => new Promise(resolve => { finishPicker = resolve; }));
-    const browse = screen.getByRole('button', { name: panelText.en.browse });
+    const browse = screen.getByRole('button', { name: 'Change folder' });
     act(() => { fireEvent.click(browse); fireEvent.click(browse); });
     expect(browse).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Rescan' })).toBeDisabled();
     expect(api.pickModelsDir).toHaveBeenCalledOnce();
     await act(async () => { finishPicker(chosen); });
-    expect(screen.getByRole('group', { name: panelText.en.modelsDirectory })).toHaveTextContent(folderA);
-    expect(screen.getByRole('button', { name: 'Model settings: A.gguf' })).toBeVisible();
+    expect(screen.getByRole('group', { name: 'Model folder' })).toHaveTextContent(folderA);
+    expect(screen.getByRole('button', { name: 'Load: A.gguf' })).toBeVisible();
     expect(api.saveConfig).not.toHaveBeenCalled();
     expect(api.listModels).not.toHaveBeenCalled();
     expect(browse).toBeEnabled();
@@ -515,7 +508,7 @@ describe('model folder persistence', () => {
     render(<I18nProvider initialLocale="en"><ModelsPanel store={base} compact onSelectModel={vi.fn()} /></I18nProvider>);
 
     const list = await screen.findByTestId("models-list");
-    const rowOrder = () => within(list).getAllByRole("listitem").map((item) => item.querySelector(".models-model-name")!.textContent);
+    const rowOrder = () => within(list).getAllByRole("listitem").map((item) => item.querySelector(".models-model-title")!.textContent);
 
     await waitFor(() => expect(rowOrder()).toEqual(["zeta.gguf", "alpha.gguf", "beta.gguf"]));
 
@@ -561,13 +554,13 @@ describe('model folder persistence', () => {
     const view = render(<I18nProvider initialLocale="en"><ModelsPanel store={base} compact active onSelectModel={vi.fn()} /></I18nProvider>);
 
     const list = await screen.findByTestId("models-list");
-    expect(within(list).getByRole("button", { name: /^Model settings: alpha\.gguf/ })).toBeVisible();
+    expect(within(list).getByRole("button", { name: /^Load: alpha\.gguf/ })).toBeVisible();
     expect(api.listModels).toHaveBeenCalledTimes(1);
 
     // Deactivating and reactivating an idle completed scan preserves loaded rows without re-scanning.
     view.rerender(<I18nProvider initialLocale="en"><ModelsPanel store={base} compact active={false} onSelectModel={vi.fn()} /></I18nProvider>);
     view.rerender(<I18nProvider initialLocale="en"><ModelsPanel store={base} compact active onSelectModel={vi.fn()} /></I18nProvider>);
-    expect(within(list).getByRole("button", { name: /^Model settings: alpha\.gguf/ })).toBeVisible();
+    expect(within(list).getByRole("button", { name: /^Load: alpha\.gguf/ })).toBeVisible();
     expect(api.listModels).toHaveBeenCalledTimes(1);
 
     // Rescanning a populated list keeps existing rows mounted instead of inserting a Scanning placeholder div.
@@ -575,7 +568,7 @@ describe('model folder persistence', () => {
     vi.mocked(api.listModels).mockImplementationOnce(() => new Promise((resolve) => { finishRescan = resolve; }));
     fireEvent.click(screen.getByRole("button", { name: "Rescan" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Cancel scan" })).toBeVisible());
-    expect(within(list).getByRole("button", { name: /^Model settings: alpha\.gguf/ })).toBeVisible();
+    expect(within(list).getByRole("button", { name: /^Load: alpha\.gguf/ })).toBeVisible();
     expect(list.querySelector("div[role='status']")).toBeNull();
 
     await act(async () => finishRescan(initial));
@@ -613,7 +606,7 @@ describe('model folder persistence', () => {
     render(
       <I18nProvider initialLocale="en">
         <PanelFeedbackProvider>
-          <ActivityCenter hasActivity={false} title="Tasks" attentionMessage="Attention needed" globalError={false}>
+          <ActivityCenter hasActivity={false} attentionMessage="Attention needed" globalError={false}>
             <PanelFeedbackOutlet />
           </ActivityCenter>
           <ModelsPanel store={base} />
@@ -621,16 +614,16 @@ describe('model folder persistence', () => {
       </I18nProvider>,
     );
 
-    const copyButton = await screen.findByRole("button", { name: "Copy path: alpha.gguf" });
+    const copyButton = await findRowCommand("alpha.gguf", 'Copy path');
     const popover = screen.getByTestId("activity-center-popover");
     fireEvent.click(copyButton);
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(normalizeDisplayPath("C:/Models/alpha.gguf")));
-    await waitFor(() => expect(copyButton).toHaveTextContent(panelText.en.copied));
+    await waitFor(() => expect(screen.getByText(panelText.en.copied)).toBeVisible());
     expect(popover).toHaveAttribute("hidden");
     expect(within(popover).queryByText("Model path copied.")).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: panelText.en.browse }));
+    fireEvent.click(screen.getByRole("button", { name: 'Change folder' }));
     await waitFor(() => expect(base.updateConfig).toHaveBeenCalledWith({ models_dir: "/synthetic/next-models" }));
     expect(popover).toHaveAttribute("hidden");
     expect(within(popover).queryByText(panelText.en.modelsSaved)).not.toBeInTheDocument();
@@ -641,7 +634,7 @@ describe('model folder persistence', () => {
     expect(within(popover).queryByText("Model unloaded.")).not.toBeInTheDocument();
 
     writeText.mockRejectedValueOnce(new Error("clipboard denied"));
-    fireEvent.click(copyButton);
+    fireEvent.click(rowCommand("alpha.gguf", "Copy path"));
     await waitFor(() => expect(popover).not.toHaveAttribute("hidden"));
     expect(within(popover).getByText(/clipboard denied/)).toBeVisible();
     unload.mockRestore();

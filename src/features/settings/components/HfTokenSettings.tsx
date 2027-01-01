@@ -174,7 +174,7 @@ export default function HfTokenSettings({ query = "" }: { query?: string }) {
               onClick={() => void handleCheck()}
               disabled={busy || input.trim().length > 0}
               title={input.trim().length > 0 ? copy.saveBeforeCheck : undefined}
-              className="app-button app-button--secondary"
+              className="app-button app-button--secondary" data-icon="probe"
             >
               <StableLabel value={checking ? copy.checking : copy.check} labels={[copy.check, copy.checking]} />
             </button>
@@ -184,7 +184,7 @@ export default function HfTokenSettings({ query = "" }: { query?: string }) {
               type="button"
               onClick={() => void handleClear()}
               disabled={busy}
-              className="app-button app-button--secondary"
+              className="app-button app-button--secondary" data-icon="delete"
             >
               {copy.clear}
             </button>

@@ -1,19 +1,8 @@
 @import "tailwindcss";
-@theme {
- --color-ink: var(--ui-ink); --color-muted: var(--ui-muted); --color-faint: var(--ui-faint);
- --color-canvas: var(--ui-bg); --color-surface: var(--ui-panel); --color-subtle: var(--ui-surface-muted);
- --color-line: var(--ui-border); --color-line-strong: var(--ui-border-strong);
- --color-accent: var(--ui-accent); --color-accent-soft: var(--ui-accent-soft); --color-accent-line: var(--ui-border-accent);
- --color-success: var(--tone-success-ink); --color-success-soft: var(--tone-success-bg); --color-success-line: var(--tone-success-border);
- --color-error: var(--tone-error-ink); --color-error-soft: var(--tone-error-bg); --color-error-line: var(--tone-error-border);
- --color-warning: var(--tone-warning-ink); --color-warning-soft: var(--tone-warning-bg); --color-warning-line: var(--tone-warning-border);
- --font-sans: "SUIT Variable", "Segoe UI Variable", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
- --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
- /* Utility sizes follow the same interface, section and page type scale. */
- --text-xs: 0.75rem; --text-xs--line-height: 1.5; --text-sm: 0.8125rem; --text-sm--line-height: 1.5;
- --text-base: 0.875rem; --text-base--line-height: 1.5; --text-lg: 1rem; --text-lg--line-height: 1.4; --text-xl: 1.375rem; --text-xl--line-height: 1.3;
-}
-@font-face { font-family: "SUIT Variable"; src: url("/fonts/SUIT-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@import "./app-tokens.css";
+@font-face { font-family: "DM Sans"; src: url("/fonts/DMSans-Variable.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: "Figtree"; src: url("/fonts/Figtree-Variable.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
+@font-face { font-family: "Noto Sans KR"; src: url("/fonts/NotoSansKR-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: "JetBrains Mono"; src: url("/fonts/JetBrainsMono-Variable.woff2") format("woff2"); font-weight: 100 800; font-display: swap; }
 @layer base {
  :root { font-family: var(--font-sans); font-synthesis: none; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; }
@@ -23,30 +12,30 @@
     anywhere it keeps whole words in min-content, so flex and grid items do not
     shrink into mid-word breaks. Korean keeps eojeol intact; other locales use
     their normal line-breaking rules. */
-  body { background: var(--ui-bg); color: var(--ui-ink); font-size: var(--ui-text); line-height: var(--ui-text-leading); overflow: hidden; overflow-wrap: break-word; accent-color: var(--ui-accent); }
+  body { background: var(--color-bg); color: var(--color-text); font-size: var(--text-body); line-height: var(--leading-body); overflow: hidden; overflow-wrap: break-word; accent-color: var(--color-accent); }
  :root:lang(ko) body { word-break: keep-all; }
   button, input, textarea { font: inherit; }
   button, summary { cursor: pointer; }
   button:disabled { cursor: not-allowed; }
  button { transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease; }
- :focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+ :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
  :focus:not(:focus-visible) { outline: none; }
  h1, h2, h3, h4, p { margin: 0; }
  h1, h2 { text-wrap: balance; }
- h1 { font-size: var(--ui-text-title); font-weight: 650; line-height: 1.3; letter-spacing: -.01em; }
- h2 { font-size: var(--ui-text-section); font-weight: 650; line-height: 1.4; }
- h3 { font-size: var(--ui-text-group); font-weight: 600; line-height: 1.4; }
+ h1 { font-size: var(--text-title); font-weight: 650; line-height: 1.3; letter-spacing: -.01em; }
+ h2 { font-size: var(--text-heading); font-weight: 650; line-height: 1.4; }
+ h3 { font-size: var(--text-body); font-weight: 600; line-height: 1.4; }
  img, svg { max-width: 100%; }
  input, textarea { min-width: 0; }
- input::placeholder, textarea::placeholder { color: var(--ui-faint); opacity: 1; }
+ input::placeholder, textarea::placeholder { color: var(--color-text-muted); opacity: 1; }
  /* Checked and range controls use the visible foreground accent. */
- input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; flex-shrink: 0; accent-color: var(--ui-accent); }
- input[type="range"] { width: 100%; accent-color: var(--ui-accent); }
+ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; flex-shrink: 0; accent-color: var(--color-accent); }
+ input[type="range"] { width: 100%; accent-color: var(--color-accent); }
  textarea { resize: vertical; }
- code, pre { font-family: var(--font-mono); font-size: var(--ui-text-support); font-variant-numeric: tabular-nums; }
- pre { background: var(--ui-mono-bg); color: var(--ui-mono-ink); }
- a { color: var(--ui-accent); }
- * { scrollbar-width: thin; scrollbar-color: var(--ui-border-strong) transparent; }
+ code, pre { font-family: var(--font-mono); font-size: var(--text-caption); font-variant-numeric: tabular-nums; }
+ pre { background: var(--color-surface-muted); color: var(--color-text); }
+ a { color: var(--color-accent); }
+ * { scrollbar-width: thin; scrollbar-color: var(--color-border-control) transparent; }
 }
 [hidden] { display: none !important; }
 .app-text-wrap { min-width: 0; white-space: normal; overflow-wrap: break-word; }
@@ -58,7 +47,7 @@
 .initial-surface, .initial-surface-content { width: 100%; height: 100%; min-width: 0; min-height: 0; position: relative; }
 .initial-surface-content[data-ready="false"], .initial-surface-content[data-ready="false"] * { visibility: hidden !important; }
 .initial-surface-content > .app-page-scroll { height: 100%; }
-.surface-loading { position: absolute; inset: 0; display: grid; place-items: center; background: var(--ui-bg); }
+.surface-loading { position: absolute; inset: 0; display: grid; place-items: center; background: var(--color-bg); }
 .app-reduce-motion *, .app-reduce-motion *::before, .app-reduce-motion *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
 @media (prefers-reduced-motion: reduce) {
  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; scroll-behavior: auto !important; }

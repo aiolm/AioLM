@@ -66,7 +66,7 @@ describe('model settings editor', { timeout: 45000 }, () => {
     expect(edit.library.entries.filter(profile => (profile.provider ?? 'llama.cpp') === 'llama.cpp')).toHaveLength(1);
     expect(edit.library.entries.filter(profile => (profile.provider ?? 'llama.cpp') === 'llama.cpp')[0]).toMatchObject({ id: source.id, name: source.name, settings: { ngl: 25 } });
     expect(getSaved().settings_profiles?.entries.filter(profile => (profile.provider ?? 'llama.cpp') === 'llama.cpp')[0]).toMatchObject({ id: source.id, settings: { ngl: 25 } });
-    expect(screen.getByRole('dialog', { name: 'Model & settings' })).toBeVisible();
+    expect(screen.getByRole('dialog', { name: mode === 'session' ? 'Load model' : 'Model & settings' })).toBeVisible();
     expect(onApply).not.toHaveBeenCalled(); expect(onClose).not.toHaveBeenCalled();
   });
 

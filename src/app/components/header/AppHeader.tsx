@@ -1,41 +1,29 @@
-import type { ComponentProps, ReactNode, RefObject } from "react";
-import type * as api from "@/shared/api/index";
-import { modelStatusKey } from "@/shared/runtime/serverLifecycle";
-import { modelActions } from "@/shared/i18n/copy/modelActionsCopy";
-import { headerSessionsCopy } from "../../copy/headerSessionsCopy";
+import type { ReactNode, RefObject } from "react";
+import { useTelemetry } from "@/features/dashboard/telemetryContext";
+import Icon from "@/shared/components/display/Icon";
 import { useI18n } from "@/shared/i18n/i18n";
+import { navigationText, primaryEntryOf, type ViewId } from "../../lib/navigation";
+import { requestTotals } from "../../lib/statusSessions";
 import ActivityCenter from "../centers/ActivityCenter";
 import DownloadsCenter from "../downloads/DownloadsCenter";
-import LaunchStatusCenter from "../centers/LaunchStatusCenter";
-import RuntimeSelectionLabel from "@/shared/components/model/RuntimeSelectionLabel";
-import StableLabel from "@/shared/components/display/StableLabel";
-import { navigationText } from "../../lib/navigation";
-import HeaderSessionSwitcher from "./HeaderSessionSwitcher";
-import type { HeaderSession, HeaderSessionsController, HeaderSessionTone } from "../../hooks/useHeaderSessions";
+import { AppBrand, PrimaryNav } from "./AppMenu";
 
 interface AppHeaderProps {
+  view: ViewId;
+  navigate: (next: ViewId) => void;
+  /** The window is too narrow for the menu row and the status panel. */
+  compact: boolean;
   menuButtonRef: RefObject<HTMLButtonElement | null>;
   menuOpen: boolean;
   onOpenMenu: () => void;
-  title: string;
-  /** State of the session the header is focused on. */
-  serverState: api.ServerState;
-  statusTone: HeaderSessionTone;
-  serverStatusLabels: string[];
-  sessions: HeaderSessionsController;
-  liveModel: string | undefined;
-  liveModelName: string;
-  runtimeConfig: ComponentProps<typeof RuntimeSelectionLabel>["config"];
-  backendLabel: string;
-  serverActionLabel: string;
-  /** Names the model the action unloads, so it is clear which session stops. */
-  serverActionAriaLabel?: string;
-  serverActionTitle?: string;
-  canControlServer: boolean;
-  onOpenModels: () => void;
-  onOpenSessionSettings: (session: HeaderSession) => void;
-  onOpenRuntimeSettings: () => void;
-  onToggleServer: () => void;
+  statusButtonRef: RefObject<HTMLButtonElement | null>;
+  /** The status panel, open or folded, is beside the page, so the header does not offer to open it. */
+  statusShown: boolean;
+  statusOpen: boolean;
+  statusNeedsAttention: boolean;
+  onOpenStatus: () => void;
+  theme: "light" | "dark";
+  onToggleTheme: () => void;
   paletteOpen: boolean;
   paletteTriggerLabel: string;
   paletteShortcut: string;
@@ -47,27 +35,50 @@ interface AppHeaderProps {
   children: ReactNode;
 }
 
+/** Whether apps can reach the local API now, and on which port. */
+function ApiStatus({ onOpen }: { onOpen: () => void }) {
+  const { locale } = useI18n();
+  const copy = navigationText[locale];
+  const { snapshot, stale } = useTelemetry();
+  const api = snapshot?.api;
+  // Whether it still answers is unknown once readings stop arriving.
+  if (!api || stale) return null;
+  return (
+    <button type="button" className="app-header__api" onClick={onOpen}>
+      {api.running ? <>{copy.apiOn} <span>:{api.port}</span></> : copy.apiOff}
+    </button>
+  );
+}
+
+function StatusButton({ buttonRef, open, attention, onOpen }: { buttonRef: RefObject<HTMLButtonElement | null>; open: boolean; attention: boolean; onOpen: () => void }) {
+  const { locale } = useI18n();
+  const copy = navigationText[locale];
+  const telemetry = useTelemetry();
+  const problem = attention || telemetry.stale;
+  const running = telemetry.stale ? 0 : requestTotals(telemetry.sessions).running;
+  const label = problem ? `${copy.openStatus}: ${copy.statusProblem}` : copy.openStatus;
+  return (
+    <button ref={buttonRef} type="button" className="app-icon-button app-header__icon app-header__status" aria-label={running > 0 ? `${label} (${running})` : label} title={label} aria-haspopup="dialog" aria-expanded={open} onClick={onOpen}>
+      <Icon name="panel" />
+      {(problem || running > 0) && <span className={`app-header__count${problem ? " is-error" : ""}`} aria-hidden="true">{problem ? "!" : running > 9 ? "9+" : running}</span>}
+    </button>
+  );
+}
+
 export default function AppHeader({
+  view,
+  navigate,
+  compact,
   menuButtonRef,
   menuOpen,
   onOpenMenu,
-  title,
-  serverState,
-  statusTone,
-  serverStatusLabels,
-  sessions,
-  liveModel,
-  liveModelName,
-  runtimeConfig,
-  backendLabel,
-  serverActionLabel,
-  serverActionAriaLabel,
-  serverActionTitle,
-  canControlServer,
-  onOpenModels,
-  onOpenSessionSettings,
-  onOpenRuntimeSettings,
-  onToggleServer,
+  statusButtonRef,
+  statusShown,
+  statusOpen,
+  statusNeedsAttention,
+  onOpenStatus,
+  theme,
+  onToggleTheme,
   paletteOpen,
   paletteTriggerLabel,
   paletteShortcut,
@@ -80,127 +91,39 @@ export default function AppHeader({
 }: AppHeaderProps) {
   const { locale, t } = useI18n();
   const copy = navigationText[locale];
-  const modelCopy = modelActions(locale);
+  const themeLabel = theme === "dark" ? copy.useLight : copy.useDark;
 
+  // Empty parts of the header move the window; the attribute applies only to
+  // the element that carries it, so the controls inside stay clickable.
   return (
-    <header className="aiolm-header">
-      <div className="aiolm-heading">
-        <button
-          ref={menuButtonRef}
-          type="button"
-          className="app-icon-button aiolm-menu-trigger"
-          aria-label={copy.openMenu}
-          aria-expanded={menuOpen}
-          onClick={onOpenMenu}
-        >
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            width="16"
-            height="16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.7"
-          >
-            <path d="M4 6h16M4 12h16M4 18h16" />
-          </svg>
+    <header className="app-header" data-tauri-drag-region>
+      {compact && (
+        <button ref={menuButtonRef} type="button" className="app-icon-button app-header__icon" aria-label={copy.openMenu} title={copy.openMenu} aria-haspopup="dialog" aria-expanded={menuOpen} onClick={onOpenMenu}>
+          <Icon name="menu" />
         </button>
-        <span className="aiolm-location">{title}</span>
-      </div>
-
-      <div className="aiolm-runtime-context" role="group" aria-label={headerSessionsCopy[locale].title}>
-        <LaunchStatusCenter
-          statusLabel={t(modelStatusKey(serverState))}
-          statusLabels={serverStatusLabels}
-          statusTone={statusTone}
-          serverStarting={serverState === "starting"}
-        />
-        <HeaderSessionSwitcher
-          controller={sessions}
-          triggerModel={liveModel ?? ""}
-          triggerName={liveModelName}
-          onOpenSettings={onOpenSessionSettings}
-          onOpenModels={onOpenModels}
-        />
-        <button
-          type="button"
-          className="app-button app-button--ghost aiolm-context-runtime"
-          aria-label={modelCopy.settings}
-          title={liveModel ? backendLabel : modelCopy.settings}
-          onClick={onOpenRuntimeSettings}
-        >
-          <span className="aiolm-context-label">
-            {liveModel ? <RuntimeSelectionLabel config={runtimeConfig} separator=" · " /> : modelCopy.settings}
-          </span>
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            width="14"
-            height="14"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
-            <circle cx="16" cy="7" r="2" />
-            <circle cx="10" cy="17" r="2" />
-          </svg>
+      )}
+      <AppBrand />
+      {compact
+        ? <span className="app-header__location">{copy[primaryEntryOf(view).id]}</span>
+        : <PrimaryNav view={view} navigate={navigate} className="app-header__nav" />}
+      <div className="app-header__end">
+        <ApiStatus onOpen={() => navigate("api")} />
+        {!statusShown && <StatusButton buttonRef={statusButtonRef} open={statusOpen} attention={statusNeedsAttention} onOpen={onOpenStatus} />}
+        <button type="button" className="app-icon-button app-header__icon app-header__search" aria-label={paletteTriggerLabel} title={`${paletteTriggerLabel} (${paletteShortcut})`} aria-haspopup="dialog" aria-expanded={paletteOpen} onClick={onOpenPalette}>
+          <Icon name="search" />
         </button>
-        <button
-          type="button"
-          className="app-button app-button--secondary aiolm-context-action"
-          disabled={!canControlServer}
-          aria-label={serverActionAriaLabel}
-          title={serverActionTitle ?? serverActionAriaLabel}
-          onClick={onToggleServer}
+        <DownloadsCenter onConfigureModel={onConfigureDownloadedModel} />
+        <ActivityCenter
+          hasActivity={activityHasAttention}
+          attentionMessage={t("error.attention")}
+          globalError={activityHasError}
+          globalAttentionKeys={activityErrorText ? [activityErrorText] : undefined}
         >
-          <StableLabel
-            value={serverActionLabel}
-            labels={[t("action.start"), t("action.stop"), t("status.working")]}
-          />
+          {children}
+        </ActivityCenter>
+        <button type="button" className="app-icon-button app-header__icon app-header__theme" aria-label={themeLabel} title={themeLabel} onClick={onToggleTheme}>
+          <Icon name={theme === "dark" ? "sun" : "moon"} />
         </button>
-      </div>
-
-      <div className="aiolm-header-end">
-        <div className="aiolm-header-utilities">
-          <button
-            type="button"
-            className="app-button app-button--ghost app-button--sm aiolm-palette-trigger"
-            aria-haspopup="dialog"
-            aria-expanded={paletteOpen}
-            title={`${paletteTriggerLabel} (${paletteShortcut})`}
-            onClick={onOpenPalette}
-          >
-            <svg
-              aria-hidden="true"
-              viewBox="0 0 24 24"
-              width="15"
-              height="15"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M21 21l-4.35-4.35" />
-              <circle cx="11" cy="11" r="7" />
-            </svg>
-            <span className="aiolm-palette-trigger__label">{paletteTriggerLabel}</span>
-            <kbd className="aiolm-kbd" aria-hidden="true">{paletteShortcut}</kbd>
-          </button>
-          <DownloadsCenter onConfigureModel={onConfigureDownloadedModel} />
-          <ActivityCenter
-            hasActivity={activityHasAttention}
-            title={t("ui.taskStripTitle")}
-            attentionMessage={t("error.attention")}
-            globalError={activityHasError}
-            globalAttentionKeys={activityErrorText ? [activityErrorText] : undefined}
-          >
-            {children}
-          </ActivityCenter>
-        </div>
       </div>
     </header>
   );

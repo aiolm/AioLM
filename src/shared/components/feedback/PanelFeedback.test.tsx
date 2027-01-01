@@ -12,15 +12,15 @@ describe("panel notices", () => {
       const [notice, setNotice] = useState(false);
       return <PanelFeedbackProvider>
         <button onClick={() => setNotice(true)}>Notify</button>
-        <ActivityCenter hasActivity={false} title="Activity" attentionMessage="Check notices" globalError={false}><PanelFeedbackOutlet /></ActivityCenter>
+        <ActivityCenter hasActivity={false} attentionMessage="Check notices" globalError={false}><PanelFeedbackOutlet /></ActivityCenter>
         <PanelFeedback>{notice && <div role="alert">Save failed<button onClick={() => setNotice(false)}>Dismiss</button></div>}</PanelFeedback>
       </PanelFeedbackProvider>;
     }
     render(<I18nProvider initialLocale="en"><Fixture /></I18nProvider>);
-    const trigger = screen.getByRole("button", { name: "Activity" });
-    expect(trigger).toHaveAccessibleName("Activity");
+    const trigger = screen.getByRole("button", { name: "Notifications" });
+    expect(trigger).toHaveAccessibleName("Notifications");
     fireEvent.click(screen.getByText('Notify'));
-    expect(trigger).toHaveAccessibleName("Activity: Check notices (1)");
+    expect(trigger).toHaveAccessibleName("Notifications: Check notices (1)");
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole('alert')).toBeVisible();
     fireEvent.click(trigger);
@@ -28,7 +28,7 @@ describe("panel notices", () => {
     fireEvent.click(trigger);
     expect(trigger).toHaveAttribute("aria-expanded", "true");
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(trigger).toHaveAccessibleName("Activity");
+    expect(trigger).toHaveAccessibleName("Notifications");
     expect(trigger).toHaveAttribute("aria-expanded", "false");
   });
   it("keeps notices actionable in the shared drawer and only includes the active page", () => {
@@ -41,23 +41,23 @@ describe("panel notices", () => {
         <div data-testid="page"><ActivePanelContext.Provider value={active}>
           <PanelFeedback>{error && <div role="alert">Load failed<button onClick={retry}>Retry</button><button onClick={() => setError(false)}>Dismiss</button></div>}</PanelFeedback>
         </ActivePanelContext.Provider></div>
-        <ActivityCenter hasActivity={false} title="Activity" attentionMessage="Check notices" globalError={false}><PanelFeedbackOutlet /></ActivityCenter>
+        <ActivityCenter hasActivity={false} attentionMessage="Check notices" globalError={false}><PanelFeedbackOutlet /></ActivityCenter>
       </PanelFeedbackProvider>;
     }
     render(<I18nProvider initialLocale="en"><Fixture /></I18nProvider>);
     expect(within(screen.getByTestId("page")).queryByRole("alert")).not.toBeInTheDocument();
     expect(within(screen.getByTestId("activity-center-popover")).getByRole("alert")).toHaveTextContent("Load failed");
-    expect(screen.getByTestId("activity-center-trigger")).toHaveAccessibleName("Activity: Check notices (1)");
+    expect(screen.getByTestId("activity-center-trigger")).toHaveAccessibleName("Notifications: Check notices (1)");
     fireEvent.click(screen.getByText("Retry"));
     expect(retry).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByText("Navigate"));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.getByTestId("activity-center-trigger")).toHaveAccessibleName("Activity");
+    expect(screen.getByTestId("activity-center-trigger")).toHaveAccessibleName("Notifications");
     fireEvent.click(screen.getByText("Navigate"));
     expect(screen.getByRole("alert")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Dismiss"));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-    expect(screen.getByTestId("activity-center-trigger")).toHaveAccessibleName("Activity");
+    expect(screen.getByTestId("activity-center-trigger")).toHaveAccessibleName("Notifications");
   });
 
   it("shows successful saves as notices and updates severity even when the notice count stays the same", () => {
@@ -69,20 +69,20 @@ describe("panel notices", () => {
         <button onClick={() => setTone("error")}>Fail</button>
         <button onClick={() => setGlobalError(true)}>Global error</button>
         <PanelFeedback><FeedbackBanner tone={tone}>Save result</FeedbackBanner></PanelFeedback>
-        <ActivityCenter hasActivity={false} title="Activity" attentionMessage="Check notices" globalError={globalError}><PanelFeedbackOutlet /></ActivityCenter>
+        <ActivityCenter hasActivity={false} attentionMessage="Check notices" globalError={globalError}><PanelFeedbackOutlet /></ActivityCenter>
       </PanelFeedbackProvider></I18nProvider>;
     }
     render(<Fixture />);
     const trigger = screen.getByTestId("activity-center-trigger");
-    expect(trigger).toHaveAccessibleName("Activity (1)");
+    expect(trigger).toHaveAccessibleName("Notifications (1)");
     fireEvent.click(screen.getByText("Success"));
-    expect(trigger).toHaveAccessibleName("Activity (1)");
+    expect(trigger).toHaveAccessibleName("Notifications (1)");
     fireEvent.click(screen.getByText("Fail"));
-    expect(trigger).toHaveAccessibleName("Activity: Check notices (1)");
+    expect(trigger).toHaveAccessibleName("Notifications: Check notices (1)");
     fireEvent.click(screen.getByText("Success"));
-    expect(trigger).toHaveAccessibleName("Activity (1)");
+    expect(trigger).toHaveAccessibleName("Notifications (1)");
     fireEvent.click(screen.getByText("Global error"));
-    expect(trigger).toHaveAccessibleName("Activity: Check notices (1)");
+    expect(trigger).toHaveAccessibleName("Notifications: Check notices (1)");
   });
 
   it("renders standalone notices inline and renders nothing for empty children", () => {

@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { commandPaletteCopy, type CommandPaletteCopy } from "../../copy/commandPaletteCopy";
+import Icon, { type IconName } from "@/shared/components/display/Icon";
 import { useI18n } from "@/shared/i18n/i18n";
 import { useImeEnterGuard } from "@/shared/hooks/useImeEnterGuard";
 import "./command-palette.css";
@@ -22,6 +23,8 @@ export type CommandPaletteItem = {
   subtitle?: string;
   keywords?: string;
   shortcut?: string;
+  /** Defaults to the group's icon. */
+  icon?: IconName;
   current?: boolean;
   disabled?: boolean;
   /** Indexed only while searching so the resting open state stays compact. */
@@ -36,9 +39,9 @@ type CommandPaletteProps = {
 };
 
 const GROUP_ORDER: readonly CommandPaletteGroup[] = [
-  "views",
   "actions",
   "chats",
+  "views",
   "engines",
   "models",
   "mcp",
@@ -55,6 +58,17 @@ const GROUP_PRIORITY: Record<CommandPaletteGroup, number> = {
   mcp: 3,
   profiles: 2,
   settings: 1,
+};
+
+const GROUP_ICONS: Record<CommandPaletteGroup, IconName> = {
+  views: "panel",
+  actions: "right",
+  chats: "chat",
+  engines: "engine",
+  models: "model",
+  mcp: "wrench",
+  profiles: "book",
+  settings: "tool",
 };
 
 const MAX_RESULTS_PER_DYNAMIC_GROUP: Partial<Record<CommandPaletteGroup, number>> = {
@@ -269,21 +283,7 @@ export default function CommandPalette({ open, items, onClose }: CommandPaletteP
       {open ? (
         <div className="aiolm-palette__panel">
           <div className="aiolm-palette__search">
-            <svg
-              aria-hidden="true"
-              className="aiolm-palette__search-icon"
-              viewBox="0 0 24 24"
-              width="16"
-              height="16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M21 21l-4.35-4.35" />
-              <circle cx="11" cy="11" r="7" />
-            </svg>
+            <Icon name="search" />
             <input
               ref={inputRef}
               type="search"
@@ -300,9 +300,10 @@ export default function CommandPalette({ open, items, onClose }: CommandPaletteP
             <button
               type="button"
               className="app-button app-button--ghost app-button--sm"
+              aria-label={copy.close}
               onClick={onClose}
             >
-              {copy.close}
+              Esc
             </button>
           </div>
           <div className="aiolm-palette__list">
@@ -328,6 +329,7 @@ export default function CommandPalette({ open, items, onClose }: CommandPaletteP
                           onMouseEnter={() => { if (!item.disabled) setActiveIndex(globalIndex); }}
                           onClick={() => selectItem(item)}
                         >
+                          <Icon name={item.icon ?? GROUP_ICONS[item.group]} />
                           <span className="aiolm-palette__item-main">
                             <span className="aiolm-palette__item-label">{item.label}</span>
                             {item.subtitle && (

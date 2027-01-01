@@ -59,6 +59,11 @@ export interface ModelSettingsContext {
    * launch models may omit it.
    */
   startLast?: () => Promise<boolean>;
+  /**
+   * Starts a complete request in the default slot without opening the editor.
+   * Resolves false when it lacks a configuration or a profile.
+   */
+  start?: (request: ModelSettingsRequest) => Promise<boolean>;
 }
 
 // Provider implementation updates must retain the context used by mounted consumers.

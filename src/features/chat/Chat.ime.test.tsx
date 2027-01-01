@@ -59,7 +59,7 @@ beforeEach(() => {
 describe('chat Enter and IME confirmation', () => {
   it.each([
     { locale: 'en', hint: 'Message (/ commands, @ files · Enter for newline; use the send button)', send: 'Send message' },
-    { locale: 'ko', hint: '메시지 (/ 명령, @ 첨부 · Enter 줄바꿈, 전송 버튼으로 전송)', send: '메시지 전송' },
+    { locale: 'ko', hint: '메시지 (/ 명령, @ 첨부 · Enter 줄바꿈, 전송 버튼으로 전송)', send: '메시지 보내기' },
     { locale: 'ja', hint: 'メッセージ（/ コマンド、@ 添付 · Enterで改行、送信ボタンで送信）', send: 'メッセージを送信' },
     { locale: 'zh', hint: '消息（/ 命令、@ 附件 · Enter 换行，使用发送按钮发送）', send: '发送消息' },
   ] as const)('explains newline Enter and sends only with the button when Enter-to-send is off ($locale)', async ({ locale, hint, send }) => {

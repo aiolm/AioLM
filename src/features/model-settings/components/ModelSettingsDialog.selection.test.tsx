@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { captureProfile, defaultSettingsProfile, emptyProfileLibrary, materializeProfileApplication, profileTargetKey } from '@/shared/config/profiles/settingsProfiles';
 import * as api from '@/shared/api';
+import { settingsFlowCopy } from '@/shared/i18n/copy/settingsFlowCopy';
 import { effectiveSchema, schemaOption } from '@/testing/effectiveSchema';
 
 const match: { objectContaining: (value: Record<string, unknown>) => unknown } = expect;
@@ -42,7 +43,8 @@ describe('model settings editor', { timeout: 45000 }, () => {
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Continue to model' }));
     expect(screen.getByRole('heading', { name: 'Choose model' })).toBeVisible();
-    expect(document.querySelector('.model-settings-target')).toHaveTextContent('a.gguf');
+    // The list itself marks the chosen model, so the header does not repeat it.
+    expect(document.querySelector('.model-settings-target')).not.toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Model path' })).toBeVisible();
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Runtime' })).not.toBeInTheDocument();
@@ -616,7 +618,7 @@ describe('model settings editor', { timeout: 45000 }, () => {
   it('keeps the selected model summary compact and exposes all metadata without changing settings', async () => {
     vi.mocked(api.modelMetadata).mockResolvedValueOnce({ architecture: 'future-architecture', author: 'Synthetic Author',
       context_length: 32768, tags: ['reasoning', 'base_model:original/long-model-name', 'license:apache-2.0'] });
-    const { onApply, onProfileCommit } = mount({ initialSection: 'model' });
+    const { onApply, onProfileCommit } = mount({ initialSection: 'tuning' });
     const summary = await screen.findByText(/All model information/);
     const disclosure = summary.closest('details')!;
     expect(disclosure).not.toHaveAttribute('open');
@@ -888,7 +890,11 @@ describe('model settings editor', { timeout: 45000 }, () => {
     expect(within(rowB).getByText('community-b')).toBeVisible();
     expect(within(rowA).getByText('배포자')).toBeVisible();
     expect(within(rowA).getByText('community-a')).toBeVisible();
-    const headerPublishers = document.querySelector<HTMLElement>('.model-settings-header .model-publishers')!;
+    const next = screen.getByRole('button', { name: settingsFlowCopy.ko.nextOptions });
+    await waitFor(() => expect(next).toBeEnabled());
+    fireEvent.click(next);
+    await waitFor(() => expect(document.querySelector('.model-settings-context .model-publishers')).toBeInTheDocument());
+    const headerPublishers = document.querySelector<HTMLElement>('.model-settings-context .model-publishers')!;
     expect(within(headerPublishers).getByText('배포자')).toBeVisible();
     expect(within(headerPublishers).getByText('community-b')).toBeVisible();
   });
@@ -931,7 +937,11 @@ describe('model settings editor', { timeout: 45000 }, () => {
     await waitFor(() => expect(rowB).toHaveAttribute('aria-pressed', 'true'));
     await waitFor(() => expect(within(rowB).getByText('PublisherB')).toBeVisible());
     expect(within(rowB).getByText('배포자')).toBeVisible();
-    const headerPublishers = document.querySelector<HTMLElement>('.model-settings-header .model-publishers')!;
+    const next = screen.getByRole('button', { name: settingsFlowCopy.ko.nextOptions });
+    await waitFor(() => expect(next).toBeEnabled());
+    fireEvent.click(next);
+    await waitFor(() => expect(document.querySelector('.model-settings-context .model-publishers')).toBeInTheDocument());
+    const headerPublishers = document.querySelector<HTMLElement>('.model-settings-context .model-publishers')!;
     expect(within(headerPublishers).getByText('배포자')).toBeVisible();
     expect(within(headerPublishers).getByText('PublisherB')).toBeVisible();
   });

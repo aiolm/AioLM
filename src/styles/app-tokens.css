@@ -1,86 +1,208 @@
-/* Geometry, elevation, motion, and typography tokens independent of semantic palette. */
+/* Design tokens: one name per role, with a light and a dark value. Tailwind reads
+   the colors, radii and text sizes from @theme, so utilities and plain rules
+   share them. */
+@theme static {
+  --color-bg: #ffffff;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f1f4fb;
+  --color-surface-hover: #e6ebf6;
+  /* What can be pressed has a fill of its own, on the page and on a tinted panel. */
+  --color-control: #edf1fa;
+  --color-control-hover: #e0e7f6;
+  --color-control-raised: #ffffff;
+  --color-control-raised-hover: #e6ebf6;
+  /* List items and ruled rows; quieter dividers inside them use the plain border. */
+  --color-line: #d5dbe7;
+  --color-line-strong: #aab4c8;
+  --color-border: #e1e6f0;
+  --color-border-strong: #c3cad8;
+  --color-border-control: #818ca4;
+  --color-text: #10192e;
+  --color-text-muted: #58627a;
+  --color-text-disabled: #8f98ab;
+  --color-accent: #1f55d8;
+  --color-accent-hover: #1846ba;
+  --color-on-accent: #ffffff;
+  --color-accent-soft: #eaf0fe;
+  --color-danger: #bd1f3b;
+  --color-danger-soft: #fdecef;
+  --color-on-danger: #ffffff;
+  --color-warning: #834d00;
+  --color-warning-soft: #fdf1dc;
+  --color-success: #0b6f5a;
+  --color-success-soft: #e4f5f0;
+  --color-gpu: #1f55d8;
+  --color-gpu-soft: #eaf0fe;
+  --color-vram: #0b8068;
+  --color-vram-soft: #e4f5f0;
+  --color-cpu: #d9661a;
+  --color-cpu-soft: #fdefe4;
+  --color-ram: #b03a7c;
+  --color-ram-soft: #fbeaf3;
+  --color-logo: #1f55d8;
+  --color-tile: #ffffff;
+  --color-overlay: #10192e66;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 14px;
+  --radius-2xl: 22px;
+  --radius-full: 999px;
+
+  --text-number-lg: 1.875rem;
+  --text-number-lg--line-height: 2.25rem;
+  --text-number-md: 1.25rem;
+  --text-number-md--line-height: 1.625rem;
+  --text-number-sm: 0.96875rem;
+  --text-number-sm--line-height: 1.375rem;
+  --text-title: 1.5rem;
+  --text-title--line-height: 2rem;
+  --text-heading: 1.0625rem;
+  --text-heading--line-height: 1.5rem;
+  --text-chat: 1rem;
+  --text-chat--line-height: 1.7;
+  --text-body: 0.90625rem;
+  --text-body--line-height: 1.375rem;
+  --text-log: 0.84375rem;
+  --text-log--line-height: 1.25rem;
+  --text-caption: 0.8125rem;
+  --text-caption--line-height: 1.1875rem;
+  --text-mono: 0.78125rem;
+  --text-mono--line-height: 1.1875rem;
+  /* Small utilities follow the same scale. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.1875rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.1875rem;
+  --text-base: 0.90625rem;
+  --text-base--line-height: 1.375rem;
+
+  /* Korean comes from Noto Sans KR, which carries no Han or kana, so Japanese
+     and Chinese fall through to the system font for the document language. */
+  --font-sans: "DM Sans", "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  /* Changing figures and figures that line up in a column. */
+  --font-number: Figtree, "DM Sans", "Noto Sans KR", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, ui-monospace, "Noto Sans KR", monospace;
+}
+
 :root,
 :root[data-theme="light"] {
   color-scheme: light;
-  --ui-overlay: rgb(15 23 42 / 42%);
-  --ui-elev-1: 0 1px 3px rgb(15 23 42 / 5%), inset 0 1px 0 rgb(255 255 255 / 80%);
-  --ui-elev-bar: 0 1px 2px rgb(15 23 42 / 4%);
-  --ui-elev-menu: 0 10px 30px -4px rgb(15 23 42 / 12%), 0 4px 10px -2px rgb(15 23 42 / 6%);
-  --ui-elev-sidebar-float: 10px 0 28px -4px rgb(15 23 42 / 14%), 2px 0 8px -2px rgb(15 23 42 / 6%);
-  --ui-elev-2: 0 20px 56px -12px rgb(15 23 42 / 22%), 0 4px 16px -4px rgb(15 23 42 / 8%);
-  --ui-action-edge: none;
+  --shadow-raised: 0 1px 2px rgb(16 30 70 / 5%), 0 6px 20px rgb(16 30 70 / 8%), 0 0 0 1px var(--color-border);
+  --shadow-menu: 0 12px 28px rgb(16 30 70 / 13%), 0 0 0 1px var(--color-border-strong);
+  --shadow-overlay: 0 16px 40px rgb(16 30 70 / 16%), 0 0 0 1px var(--color-border-control);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --ui-overlay: rgb(6 9 16 / 68%);
-  --ui-elev-1: 0 1px 2px rgb(0 0 0 / 20%), inset 0 1px 0 rgb(255 255 255 / 3.5%);
-  --ui-elev-bar: 0 1px 2px rgb(0 0 0 / 24%);
-  --ui-elev-menu: 0 12px 32px -4px rgb(0 0 0 / 48%), 0 0 0 1px rgb(255 255 255 / 6%);
-  --ui-elev-sidebar-float: 14px 0 36px -4px rgb(0 0 0 / 52%), 2px 0 10px -2px rgb(0 0 0 / 28%);
-  --ui-elev-2: 0 24px 64px -12px rgb(0 0 0 / 64%), 0 0 0 1px rgb(255 255 255 / 7%);
-  --ui-action-edge: none;
+  --color-bg: #12151d;
+  --color-surface: #181c26;
+  --color-surface-muted: #212635;
+  --color-surface-hover: #2a3042;
+  --color-control: #242a39;
+  --color-control-hover: #2f364a;
+  --color-control-raised: #30374a;
+  --color-control-raised-hover: #3a4259;
+  --color-line: #353d51;
+  --color-line-strong: #566079;
+  --color-border: #2e3547;
+  --color-border-strong: #475069;
+  --color-border-control: #707b95;
+  --color-text: #f1f4fb;
+  --color-text-muted: #a5afc4;
+  --color-text-disabled: #6b7489;
+  --color-accent: #8fb1ff;
+  --color-accent-hover: #a9c3ff;
+  --color-on-accent: #0c1c47;
+  --color-accent-soft: #1b2645;
+  --color-danger: #ff8d9d;
+  --color-danger-soft: #3b1c25;
+  --color-on-danger: #3d0a14;
+  --color-warning: #f0ba5e;
+  --color-warning-soft: #382b14;
+  --color-success: #4fc4a7;
+  --color-success-soft: #143430;
+  --color-gpu: #7da2fb;
+  --color-gpu-soft: #1b2645;
+  --color-vram: #3fb598;
+  --color-vram-soft: #143430;
+  --color-cpu: #ee8f4c;
+  --color-cpu-soft: #3a2619;
+  --color-ram: #e07fb3;
+  --color-ram-soft: #3a1f30;
+  --color-logo: #7da2fb;
+  --color-tile: #ffffff;
+  --color-overlay: #06080fa8;
+  --shadow-raised: 0 0 0 1px var(--color-border);
+  --shadow-menu: 0 12px 28px rgb(0 0 0 / 42%), 0 0 0 1px var(--color-border-strong);
+  --shadow-overlay: 0 16px 40px rgb(0 0 0 / 50%), 0 0 0 1px var(--color-border-control);
 }
 
 :root {
-  --ui-radius-sm: 5px;
-  --ui-radius-md: 7px;
-  --ui-radius-lg: 10px;
-  --ui-radius-xl: 14px;
-  --ui-radius-pill: 999px;
-  --ui-radius-control: 7px;
-  --ui-radius-menu: 9px;
-  --ui-radius-panel: 10px;
-  --ui-radius-dialog: 14px;
+  --motion-fast: 120ms;
+  --motion-normal: 180ms;
+  --motion-easing: cubic-bezier(0.2, 0.7, 0.2, 1);
 
-  --ui-header-height: 52px;
-  --ui-control: 36px;
-  --ui-menu-row: 36px;
-  --ui-nav-row: 40px;
-  --ui-page-padding: 16px;
-  --ui-canvas-padding: 20px;
-  --ui-row-space: 12px;
-  --ui-control-pad-block: 6px;
-  --ui-control-pad-inline: 12px;
+  --leading-body: 1.5;
+  --tracking-body: -0.02em;
+  --tracking-caption: -0.01em;
 
-  --ui-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --ui-duration-fast: 120ms;
-  --ui-duration-normal: 180ms;
+  --size-header: 78px;
+  --size-status-panel: 336px;
+  --size-control: 36px;
+  --size-control-sm: 32px;
+  --size-menu-row: 36px;
+  --size-nav-row: 40px;
+  --pad-control-block: 6px;
+  --pad-control-inline: 14px;
 
-  --ui-text: 0.875rem;
-  --ui-text-leading: 1.5;
-  --ui-text-support: 0.8125rem;
-  --ui-text-support-leading: 1.5;
-  --ui-text-caption: 0.75rem;
-  --ui-text-title: 1.375rem;
-  --ui-text-section: 1rem;
-  --ui-text-group: 0.875rem;
+  /* Page gutters, the gap to the status panel, and padding inside panels. */
+  --space-page: 36px;
+  --space-page-top: 34px;
+  --space-page-bottom: 40px;
+  /* The list beside a page's body. */
+  --size-page-side: 208px;
+  --space-header-end: 20px;
+  --space-panel: 20px;
+  --space-row: 14px;
 
-  --ui-success: var(--tone-success-ink);
-  --ui-warning: var(--tone-warning-ink);
-  --ui-danger: var(--tone-error-ink);
-  --ui-danger-strong: var(--tone-error-ink);
-  --ui-success-solid: var(--tone-success-ink);
-  --ui-border-success: var(--tone-success-border);
-  --ui-bg-success: var(--tone-success-bg);
-  --ui-bg-danger-strong: var(--ui-danger-solid);
-  --ui-bg-elevated: var(--ui-surface-muted);
-  --ui-bg-elevated-strong: var(--ui-border);
-  --ui-secondary-hover: var(--ui-input-hover);
   --font-chat-code: var(--font-mono);
 }
 
 :root[data-density="compact"] {
-  --ui-control: 32px;
-  --ui-menu-row: 32px;
-  --ui-nav-row: 34px;
-  --ui-row-space: 8px;
-  --ui-control-pad-block: 4px;
+  --size-control: 32px;
+  --size-control-sm: 28px;
+  --size-menu-row: 32px;
+  --size-nav-row: 34px;
+  --space-row: 9px;
+  --pad-control-block: 4px;
 }
 
-@media (max-width: 639px) {
+/* Short windows give their height to the work instead of the header. */
+@media (max-height: 840px) {
   :root {
-    --ui-canvas-padding: 16px;
+    --size-header: 66px;
+    --space-page-top: 22px;
+    --space-page-bottom: 24px;
+  }
+}
+
+@media (max-width: 1360px) {
+  :root {
+    --space-page: 32px;
+    --size-status-panel: 316px;
+  }
+}
+
+@media (max-width: 719px) {
+  :root {
+    --size-header: 56px;
+    --space-page: 16px;
+    --space-header-end: 4px;
+    --space-page-top: 10px;
+    --space-page-bottom: 16px;
+    --space-panel: 16px;
   }
 }
 
@@ -88,8 +210,9 @@
 @media (pointer: coarse) {
   :root,
   :root[data-density="compact"] {
-    --ui-control: 44px;
-    --ui-menu-row: 44px;
-    --ui-nav-row: 44px;
+    --size-control: 44px;
+    --size-control-sm: 44px;
+    --size-menu-row: 44px;
+    --size-nav-row: 44px;
   }
 }

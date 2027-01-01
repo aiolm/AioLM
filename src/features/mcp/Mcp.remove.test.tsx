@@ -45,6 +45,7 @@ describe('MCP removal ownership', () => {
     vi.mocked(api.mcpListServers).mockReturnValueOnce(inventory.promise);
     vi.mocked(api.mcpSaveServer).mockImplementationOnce(async server => [server]);
     render(<I18nProvider initialLocale="en"><McpPanel store={createTestStore()} /></I18nProvider>);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add server' })[0]!);
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Synthetic saved server' } });
     fireEvent.change(screen.getByLabelText('Executable / command'), { target: { value: 'synthetic-server' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save server' }));
@@ -66,7 +67,7 @@ describe('MCP removal ownership', () => {
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Keep beta draft' } });
     await act(async () => pending.resolve([defined(servers[1])]));
     expect(screen.queryByText('alpha tools')).not.toBeInTheDocument();
-    expect(screen.getByText('beta tools').closest('button')).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByText('beta tools').closest('button')).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByLabelText('Name')).toHaveValue('Keep beta draft');
     expect(screen.getByLabelText('Arguments, one per line')).toHaveValue('original');
     expect(api.mcpSaveServer).not.toHaveBeenCalled();
@@ -90,6 +91,8 @@ describe('MCP removal ownership', () => {
     await act(async () => pending.resolve([defined(servers[1])]));
     expect(screen.queryByText('alpha tools')).not.toBeInTheDocument();
     expect(screen.getByText('beta tools')).toBeVisible();
+    expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
     expect(screen.getByLabelText('Name')).toHaveValue('');
     expect(screen.getByLabelText('Arguments, one per line')).toHaveValue('');
     expect(api.mcpSaveServer).not.toHaveBeenCalled();
@@ -103,7 +106,7 @@ describe('MCP removal ownership', () => {
     await confirmAlphaRemoval();
     await act(async () => pending.reject(new Error('Synthetic current removal failure')));
     expect(await screen.findByText('Synthetic current removal failure')).toBeVisible();
-    expect(screen.getByText('alpha tools').closest('button')).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByText('alpha tools').closest('button')).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByLabelText('Name')).toHaveValue('Keep alpha draft');
     expect(api.mcpSaveServer).not.toHaveBeenCalled();
   });
@@ -119,7 +122,7 @@ describe('MCP removal ownership', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discover tools' }));
     await screen.findByRole('button', { name: 'Prepare call: beta_echo' });
     await act(async () => pending.reject(new Error('Retired alpha removal failure')));
-    expect(screen.getByText('beta tools').closest('button')).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByText('beta tools').closest('button')).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByLabelText('Name')).toHaveValue('Keep beta draft');
     expect(screen.getByRole('button', { name: 'Prepare call: beta_echo' })).toBeEnabled();
     expect(screen.queryByText('Retired alpha removal failure')).not.toBeInTheDocument();
@@ -158,6 +161,8 @@ describe('MCP removal ownership', () => {
     await act(async () => pending.resolve([defined(servers[1])]));
     expect(screen.queryByText('alpha tools')).not.toBeInTheDocument();
     expect(screen.getByText('beta tools')).toBeVisible();
+    expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
     expect(screen.getByLabelText('Name')).toHaveValue('');
     expect(screen.getByLabelText('Arguments, one per line')).toHaveValue('');
     expect(api.mcpSaveServer).not.toHaveBeenCalled();
@@ -191,7 +196,7 @@ describe('MCP removal ownership', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discover tools' }));
     await screen.findByRole('button', { name: 'Prepare call: beta_echo' });
     await act(async () => outcome === 'success' ? pending.resolve([defined(servers[1])]) : pending.reject(new Error('Retired unrelated alpha failure')));
-    expect(screen.getByText('beta tools').closest('button')).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByText('beta tools').closest('button')).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByLabelText('Name')).toHaveValue('Keep beta draft');
     expect(screen.queryByText('Retired unrelated alpha failure')).not.toBeInTheDocument();
     expect(screen.queryByText('MCP server removed.')).not.toBeInTheDocument();
@@ -217,7 +222,7 @@ describe('MCP removal ownership', () => {
       flushFrames();
       expect(input).toHaveFocus();
       expect(input).toHaveValue('beta tools');
-      expect(screen.getByText('beta tools').closest('button')).toHaveAttribute('aria-current', 'true');
+      expect(screen.getByText('beta tools').closest('button')).toHaveAttribute('aria-expanded', 'true');
     } finally { animation.mockRestore(); }
   });
   function holdAnimationFrames() {
@@ -266,7 +271,7 @@ describe('MCP removal ownership', () => {
       frames.flush();
       expect(input).toHaveFocus();
       expect(input).toHaveValue('Keep beta focus and draft');
-      expect(screen.getByText('beta tools').closest('button')).toHaveAttribute('aria-current', 'true');
+      expect(screen.getByText('beta tools').closest('button')).toHaveAttribute('aria-expanded', 'true');
       expect(screen.getByRole('button', { name: 'Remove alpha tools' })).toBeVisible();
       expect(api.mcpRemoveServer).toHaveBeenCalledTimes(1);
       expect(api.mcpRemoveServer).toHaveBeenCalledWith('alpha');
@@ -323,7 +328,7 @@ describe('MCP removal ownership', () => {
       }
       frames.flush();
       expect(screen.getByRole('button', { name: 'Remove alpha tools' })).toHaveFocus();
-      expect(screen.getByText('alpha tools').closest('button')).toHaveAttribute('aria-current', 'true');
+      expect(screen.getByText('alpha tools').closest('button')).toHaveAttribute('aria-expanded', 'true');
       expect(screen.getByLabelText('Name')).toHaveValue('alpha tools');
       expect(api.mcpRemoveServer).toHaveBeenCalledTimes(outcome === 'cancel' ? 0 : 1);
       expect(api.mcpSaveServer).not.toHaveBeenCalled();

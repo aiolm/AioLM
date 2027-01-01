@@ -6,7 +6,8 @@ import { normalizeDisplayPath } from "@/shared/lib/displayPaths";
 import { chatSidebarCopy, fillSidebarCopy } from "../../copy/chatSidebarCopy";
 import { chatToolCopy } from "../../copy/chatToolCopy";
 import { chatProjectCopy } from "../../copy/chatProjectCopy";
-import RowMenu, { type RowMenuHandle } from "./RowMenu";
+import Icon from "@/shared/components/display/Icon";
+import RowMenu, { type RowMenuHandle } from "@/shared/components/controls/RowMenu";
 import ThreadRow, { InlineRename, type ThreadRowActions, type ThreadRowLive } from "./ThreadRow";
 
 /** Conversations a group shows before "Show N more". */
@@ -24,17 +25,7 @@ export interface ProjectActions {
   onRemove: (project: ChatProject) => void;
 }
 
-export const PlusIcon = () => (
-  <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11" /></svg>
-);
-
-export const FolderIcon = ({ open = false }: { open?: boolean }) => (
-  <svg width="15" height="15" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" aria-hidden="true">
-    {open
-      ? <path d="M2.8 6.2c0-.9.7-1.7 1.6-1.7h3.3l1.6 1.8h5.6c.9 0 1.6.7 1.6 1.6v.6H6.4L4 14.8H4.4c-.9 0-1.6-.7-1.6-1.6V6.2ZM4 14.8l2.4-6.3h11.1L15 14.8H4Z" />
-      : <path d="M2.8 6.2c0-.9.7-1.7 1.6-1.7h3.3l1.6 1.8h6.3c.9 0 1.6.7 1.6 1.6v5.3c0 .9-.7 1.6-1.6 1.6H4.4c-.9 0-1.6-.7-1.6-1.6V6.2Z" />}
-  </svg>
-);
+export const PlusIcon = () => <Icon name="plus" size={16} />;
 
 export function GroupList({ threads, expanded, onToggleExpanded, locale, render }: {
   threads: ChatThread[];
@@ -125,11 +116,11 @@ export default function ProjectGroup({ project, threads, totalThreadCount, local
               requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-project-id="${CSS.escape(id)}"] .chat-side-project-row .chat-side-main`)?.focus());
             }}>
             <span className="chat-side-main-top">
-              <svg className={`chat-side-caret${open ? " is-open" : ""}`} width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><path d="M3 1.5 7 5 3 8.5z" /></svg>
-              <FolderIcon open={open} />
+              <Icon name="right" size={14} className={`chat-side-caret${open ? " is-open" : ""}`} />
+              <Icon name="folder" size={18} />
               <span className="chat-side-title">{project.name}</span>
               {!project.exists && <span className="chat-side-warning" title={copy.folderMissing}>
-                <svg width="12" height="12" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10 2.5 18.5 17h-17L10 2.5Zm-.9 5v4.8h1.8V7.5H9.1Zm0 6.3v1.8h1.8v-1.8H9.1Z" /></svg>
+                <Icon name="warn" size={14} />
                 <span className="sr-only">{copy.folderMissing}</span>
               </span>}
             </span>
@@ -141,14 +132,14 @@ export default function ProjectGroup({ project, threads, totalThreadCount, local
             onClick={() => actions.onNewChat(project)}>
             <PlusIcon />
           </button>
-          <RowMenu ref={menuRef} label={fillSidebarCopy(copy.projectMenu, { name: project.name })} items={[
-            { id: "new", label: copy.newChat, disabled: !project.exists, onSelect: () => actions.onNewChat(project) },
-            { id: "open", label: copy.openFolder, disabled: !project.exists, onSelect: () => actions.onOpenFolder(project) },
-            { id: "path", label: copy.copyPath, onSelect: () => actions.onCopyPath(project) },
-            { id: "rename", label: copy.rename, onSelect: () => setRenaming(true) },
+          <RowMenu ref={menuRef} className="chat-row-action" label={fillSidebarCopy(copy.projectMenu, { name: project.name })} items={[
+            { id: "new", icon: <Icon name="plus" size={16} />, label: copy.newChat, disabled: !project.exists, onSelect: () => actions.onNewChat(project) },
+            { id: "open", icon: <Icon name="folder" size={16} />, label: copy.openFolder, disabled: !project.exists, onSelect: () => actions.onOpenFolder(project) },
+            { id: "path", icon: <Icon name="copy" size={16} />, label: copy.copyPath, onSelect: () => actions.onCopyPath(project) },
+            { id: "rename", icon: <Icon name="edit" size={16} />, label: copy.rename, onSelect: () => setRenaming(true) },
             ...(order && order.count > 1 ? [
-              { id: "up", label: copy.moveUp, disabled: order.index === 0, onSelect: () => order.onMove(-1) },
-              { id: "down", label: copy.moveDown, disabled: order.index === order.count - 1, onSelect: () => order.onMove(1) },
+              { id: "up", icon: <Icon name="up" size={16} />, label: copy.moveUp, disabled: order.index === 0, onSelect: () => order.onMove(-1) },
+              { id: "down", icon: <Icon name="lower" size={16} />, label: copy.moveDown, disabled: order.index === order.count - 1, onSelect: () => order.onMove(1) },
             ] : []),
             { kind: "separator", id: "s1" },
             { kind: "label", id: "mode-label", label: copy.defaultMode, hint: copy.defaultModeHint },
@@ -163,8 +154,8 @@ export default function ProjectGroup({ project, threads, totalThreadCount, local
               onSelect: () => actions.onSetInstructions(project, !project.instructions),
             },
             { kind: "separator", id: "s3" },
-            { id: "delete-chats", label: copy.deleteAllChats, danger: true, disabled: (totalThreadCount ?? threads.length) === 0, hint: (totalThreadCount ?? threads.length) === 0 ? copy.noDeletableChats : undefined, onSelect: () => actions.onDeleteAllChats(project) },
-            { id: "remove", label: copy.removeProject, danger: true, onSelect: () => actions.onRemove(project) },
+            { id: "delete-chats", icon: <Icon name="trash" size={16} />, label: copy.deleteAllChats, danger: true, disabled: (totalThreadCount ?? threads.length) === 0, hint: (totalThreadCount ?? threads.length) === 0 ? copy.noDeletableChats : undefined, onSelect: () => actions.onDeleteAllChats(project) },
+            { id: "remove", icon: <Icon name="close" size={16} />, label: copy.removeProject, danger: true, onSelect: () => actions.onRemove(project) },
           ]} />
         </div>}
       </div>

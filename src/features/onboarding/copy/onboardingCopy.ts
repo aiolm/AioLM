@@ -2,7 +2,6 @@ import type { Locale } from '@/shared/i18n/i18n';
 
 const en = {
   welcome: 'Welcome to AioLM',
-  intro: 'A few choices to make this space yours.',
   steps: ['Language', 'Appearance', 'Model folder'],
   progress: 'Setup progress',
   titles: ['Choose your language', 'Make yourself at home', 'Give your models a home'],
@@ -26,7 +25,7 @@ type SetupCopy = { [K in keyof typeof en]: typeof en[K] };
 export const onboardingCopy: Record<Locale, SetupCopy> = {
   en,
   ko: {
-    welcome: 'AioLM에 오신 것을 환영합니다', intro: '몇 가지 설정으로 나만의 작업 공간을 준비하세요.',
+    welcome: 'AioLM에 오신 것을 환영합니다',
     steps: ['언어', '테마', '모델 폴더'], progress: '초기 설정 진행',
     titles: ['언어를 선택하세요', '편안한 테마를 선택하세요', '모델을 보관할 폴더를 선택하세요'],
     descriptions: ['AioLM에서 사용할 언어를 선택하세요.', '테마를 선택하면 화면에 바로 적용됩니다.', '로컬 모델을 찾고 새로 다운로드한 모델을 저장할 위치를 선택하세요.'],
@@ -40,7 +39,7 @@ export const onboardingCopy: Record<Locale, SetupCopy> = {
     systemHint: '기기 설정에 맞춰', lightHint: '밝고 선명하게', darkHint: '눈이 편안하게',
   },
   ja: {
-    welcome: 'AioLMへようこそ', intro: 'いくつかの設定で、自分だけのワークスペースに。',
+    welcome: 'AioLMへようこそ',
     steps: ['言語', 'テーマ', 'モデルフォルダー'], progress: '初期設定の進行状況',
     titles: ['言語を選択', 'テーマを選択', 'モデルの保存先を選択'],
     descriptions: ['AioLMで使用する言語を選択してください。', 'テーマを選ぶと、すぐに画面に反映されます。', 'ローカルモデルの検索先と、新しいモデルのダウンロード先を選択してください。'],
@@ -54,7 +53,7 @@ export const onboardingCopy: Record<Locale, SetupCopy> = {
     systemHint: 'デバイスに合わせる', lightHint: '明るく鮮明に', darkHint: '目にやさしく',
   },
   zh: {
-    welcome: '欢迎使用 AioLM', intro: '只需几项设置，即可打造你的工作空间。',
+    welcome: '欢迎使用 AioLM',
     steps: ['语言', '主题', '模型文件夹'], progress: '初始设置进度',
     titles: ['选择语言', '选择喜欢的主题', '选择模型存储位置'],
     descriptions: ['选择你在 AioLM 中使用的语言。', '选择主题，即刻预览效果。', '选择查找本地模型和保存新下载模型的位置。'],

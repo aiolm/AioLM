@@ -9,7 +9,6 @@ import type { AppStore } from "@/shared/state/store";
 import { createTestStore } from "@/testing/appStore";
 import {
   buildHeaderSessions,
-  headerStatusTone,
   headerTrayState,
   resolveFocusedSession,
   sessionStopBlocked,
@@ -33,7 +32,6 @@ describe("header session focus", () => {
     const focused = resolveFocusedSession(sessions, null);
     expect(focused.isDefault).toBe(true);
     expect(focused.model).toBe("models/default.gguf");
-    expect(headerStatusTone(focused, sessions)).toBe("neutral");
   });
 
   it("names the model a crashed default was running, not the saved selection", () => {
@@ -61,15 +59,9 @@ describe("header session focus", () => {
     expect(resolveFocusedSession(defaultStopped, "vision").id).toBe("coder");
   });
 
-  it("focuses the first failure when nothing is live and raises the tone for other sessions", () => {
+  it("focuses the first failure when nothing is live", () => {
     const failed = buildHeaderSessions({ state: "stopped" }, [summary("coder", "crashed")], cfg);
-    const focused = resolveFocusedSession(failed, null);
-    expect(focused.id).toBe("coder");
-    expect(headerStatusTone(focused, failed)).toBe("danger");
-    const mixed = buildHeaderSessions({ state: "running" }, [summary("coder", "failed"), summary("vision", "starting")], cfg);
-    expect(headerStatusTone(resolveFocusedSession(mixed, null), mixed)).toBe("danger");
-    const loading = buildHeaderSessions({ state: "running" }, [summary("vision", "starting")], cfg);
-    expect(headerStatusTone(resolveFocusedSession(loading, null), loading)).toBe("warning");
+    expect(resolveFocusedSession(failed, null).id).toBe("coder");
   });
 
   it("takes a named session's runtime from its saved execution and reported engine, and lists saved sessions as ready", () => {
@@ -152,7 +144,6 @@ describe("useHeaderSessions", () => {
     store.status = { state: "running", model: "models/default.gguf" };
     const view = mount(store, [summary("coder", "running"), summary("vision", "running")]);
     await waitFor(() => expect(view.result.current.liveSessions).toHaveLength(3));
-    expect(view.result.current.extraLiveCount).toBe(2);
     act(() => view.result.current.selectSession("coder"));
     expect(view.result.current.focused.id).toBe("coder");
 
@@ -160,7 +151,7 @@ describe("useHeaderSessions", () => {
     await act(async () => { await view.result.current.stopSession("coder"); });
     expect(view.unload).toHaveBeenCalledWith("coder");
     await waitFor(() => expect(view.result.current.focused.id).toBe("default"));
-    expect(view.result.current.extraLiveCount).toBe(1);
+    await waitFor(() => expect(view.result.current.liveSessions).toHaveLength(2));
     view.unmount();
   });
 

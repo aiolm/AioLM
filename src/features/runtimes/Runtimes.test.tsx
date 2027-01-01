@@ -1635,7 +1635,7 @@ describe('neutral inference engine inventory', () => {
       <I18nProvider initialLocale="en">
         <PanelFeedbackProvider>
           <DownloadsCenter />
-          <ActivityCenter hasActivity={false} title="Tasks" attentionMessage="Attention needed" globalError={false}>
+          <ActivityCenter hasActivity={false} attentionMessage="Attention needed" globalError={false}>
             <PanelFeedbackOutlet />
           </ActivityCenter>
           <RuntimesPanel store={store} engineRequest={LLAMA_REQUEST} />

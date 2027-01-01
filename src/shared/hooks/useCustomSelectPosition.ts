@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useState, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { CustomSelectProps } from "../components/controls/CustomSelect";
 
 interface DropdownPosition {
@@ -11,6 +11,7 @@ interface DropdownPosition {
 }
 
 const MENU_EDGE = 8;
+const MENU_MAX_HEIGHT = 380;
 /** Longest line a menu grows to for options wider than their trigger. */
 const MENU_READABLE_WIDTH = "30rem";
 
@@ -30,6 +31,9 @@ export function useCustomSelectPosition({
 }: CustomSelectPositionOptions) {
   const [menuPosition, setMenuPosition] = useState<DropdownPosition | null>(null);
   const menuMounted = menuPosition !== null;
+  /** Scroll offset that put the current choice on the trigger; set once per opening,
+   * so scrolling the list never moves the list itself. */
+  const alignedScrollRef = useRef<number | null>(null);
   const canObserveResize = typeof ResizeObserver !== 'undefined';
 
   const clampMenuLeft = useCallback((left: number) => {
@@ -47,17 +51,9 @@ export function useCustomSelectPosition({
     const chromeInset = typeof window !== "undefined"
       ? (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--app-window-chrome-height")) || 0)
       : 0;
-    const gap = 4;
-    const spaceBelow = Math.max(0, window.innerHeight - rect.bottom - edge - gap);
-    const spaceAbove = Math.max(0, rect.top - (edge + chromeInset) - gap);
-    const opensAbove = spaceBelow < 160 && spaceAbove > spaceBelow;
-    const availableSpace = opensAbove ? spaceAbove : spaceBelow;
-    const maxHeight = availableSpace > 0 ? Math.min(240, availableSpace) : 64;
     const viewportWidth = Math.max(0, window.innerWidth - edge * 2);
     const minWidth = Math.min(rect.width, viewportWidth);
-
-    const nextPosition: DropdownPosition = {
-      top: opensAbove ? rect.top - gap : rect.bottom + gap,
+    const width = {
       // Aligned with the trigger until the rendered width is known (see below).
       left: clampMenuLeft(rect.left),
       // A narrow trigger must not squeeze long options into a column a few
@@ -65,9 +61,41 @@ export function useCustomSelectPosition({
       // line length and never beyond the viewport.
       minWidth,
       maxWidth: `max(${minWidth}px, min(${viewportWidth}px, ${MENU_READABLE_WIDTH}))`,
-      maxHeight,
-      opensAbove,
     };
+    let nextPosition: DropdownPosition;
+    if (editable) {
+      // Typing stays visible, so suggestions continue from the field's own edge.
+      const spaceBelow = Math.max(0, window.innerHeight - rect.bottom - edge);
+      const spaceAbove = Math.max(0, rect.top - (edge + chromeInset));
+      const opensAbove = spaceBelow < 160 && spaceAbove > spaceBelow;
+      const availableSpace = opensAbove ? spaceAbove : spaceBelow;
+      nextPosition = {
+        ...width, opensAbove,
+        top: opensAbove ? rect.top : rect.bottom,
+        maxHeight: availableSpace > 0 ? Math.min(240, availableSpace) : 64,
+      };
+    } else {
+      // The list opens in place: the current choice covers the text it was
+      // opened from, and the rest of the list runs up and down from there.
+      const topLimit = edge + chromeInset;
+      const maxHeight = Math.max(64, Math.min(MENU_MAX_HEIGHT, window.innerHeight - edge - topLimit));
+      const menu = menuRef.current;
+      const current = menu?.querySelector<HTMLElement>('[aria-selected="true"]') ?? menu?.firstElementChild as HTMLElement | null | undefined;
+      const center = rect.top + rect.height / 2;
+      const offset = current ? current.offsetTop + Math.min(current.offsetHeight, rect.height || current.offsetHeight) / 2 : rect.height / 2;
+      const height = Math.min(menu?.offsetHeight ?? 0, maxHeight);
+      const bottomLimit = Math.max(topLimit, window.innerHeight - edge - height);
+      if (menu && alignedScrollRef.current === null) {
+        // A list longer than its box scrolls until the current choice can sit on the trigger.
+        const overflow = menu.scrollHeight - menu.clientHeight;
+        if (overflow > 0) menu.scrollTop = Math.max(0, Math.min(overflow, offset - height / 2));
+        alignedScrollRef.current = menu.scrollTop;
+      }
+      nextPosition = {
+        ...width, maxHeight, opensAbove: false,
+        top: Math.round(Math.max(topLimit, Math.min(center - offset + (alignedScrollRef.current ?? 0), bottomLimit))),
+      };
+    }
     setMenuPosition(previous => previous
       && previous.top === nextPosition.top
       && previous.left === nextPosition.left
@@ -77,7 +105,7 @@ export function useCustomSelectPosition({
       && previous.opensAbove === nextPosition.opensAbove
       ? previous
       : nextPosition);
-  }, [clampMenuLeft, triggerRef]);
+  }, [clampMenuLeft, editable, menuRef, triggerRef]);
 
   const alignMenuLeft = useCallback(() => {
     const menu = menuRef.current;
@@ -91,9 +119,13 @@ export function useCustomSelectPosition({
   }, [menuRef]);
 
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open) {
+      alignedScrollRef.current = null;
+      return;
+    }
     updateMenuPosition();
-  }, [className, editable, menuClassName, open, overlayContainer, portalContainer, size, triggerClassName, updateMenuPosition, value]);
+    // `menuMounted` runs it again with the rendered list, before the first paint.
+  }, [className, editable, menuClassName, menuMounted, open, overlayContainer, portalContainer, size, triggerClassName, updateMenuPosition, value]);
 
   // The menu's width follows its options, so its far edge is only known once it
   // is rendered: shift it toward the start just enough to stay inside the viewport.

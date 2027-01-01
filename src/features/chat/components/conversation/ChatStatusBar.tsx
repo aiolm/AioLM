@@ -7,8 +7,8 @@ import { normalizeDisplayPath } from "@/shared/lib/displayPaths";
 import { chatInteractionCopy } from "../../copy/chatInteractionCopy";
 import { chatToolCopy, fillToolCopy } from "../../copy/chatToolCopy";
 import { chatProjectCopy, describeProjectFiles, fillProjectCopy } from "../../copy/chatProjectCopy";
-import RowMenu from "../sidebar/RowMenu";
-import { FolderIcon } from "../sidebar/ProjectGroup";
+import RowMenu from "@/shared/components/controls/RowMenu";
+import Icon from "@/shared/components/display/Icon";
 import type { ChatWorkspaceState } from "../../hooks/tools/useChatWorkspace";
 
 const MODES: ChatToolAccessMode[] = ["ask", "workspace", "full"];
@@ -38,14 +38,14 @@ export default function ChatStatusBar({ locale, workspace }: { locale: Locale; w
             setOpenError(isIpcErrorKind(caught, "not_found") ? chatInteractionCopy[locale].fileNotFound : chatInteractionCopy[locale].fileOpenFailed);
           });
         }}>
-        <FolderIcon />
+        <Icon name="folder" size={15} />
         <span>{info.name}</span>
       </button>
       <RowMenu label={copy.accessLabel} trigger={{
         title: copy.accessHint,
         className: `chat-status-item chat-status-mode is-${info.mode}`,
         content: <>
-          <svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true"><path d="M10 2.8 16 5v4.6c0 3.6-2.5 6.4-6 7.6-3.5-1.2-6-4-6-7.6V5l6-2.2Z" /></svg>
+          <Icon name="key" size={15} />
           <span className="sr-only">{copy.accessLabel}: </span><span>{copy.modes[info.mode]}</span>
         </>,
       }} items={MODES.map((mode) => ({
@@ -73,7 +73,7 @@ function FolderInstructions({ locale, workspace }: { locale: Locale; workspace: 
     title: hint,
     className: `chat-status-item chat-status-instructions${info.instructions ? " is-on" : ""}`,
     content: <>
-      <svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5.5 2.8h6.2l3.8 3.8v10.6H5.5V2.8Z" /><path d="M11.5 2.8v4h4M8 10.5h5M8 13.5h3.5" /></svg>
+      <Icon name="file" size={15} />
       <span>{copy.instructionsLabel}: {info.instructions ? copy.instructionsOn : copy.instructionsOff}</span>
     </>,
   }} items={[{

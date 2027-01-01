@@ -4,7 +4,7 @@ import type { ActiveRequestProgress, SessionTelemetry } from "@/shared/api/telem
 import { dashboardCopy } from "../copy/dashboardCopy";
 import { buildSessionActivity } from "./sessionProgress";
 
-const copy = dashboardCopy.en.sessions;
+const copy = dashboardCopy.en.activity;
 
 function makeSession(overrides: Partial<SessionTelemetry> = {}): SessionTelemetry {
   return {
@@ -81,13 +81,14 @@ describe("buildSessionActivity", () => {
           key: "slot-0-t",
           indexLabel: null,
           percent: 50,
-          text: "Prompt 50% · 2,048 / 4,096 tok",
+          label: "Processing prompt",
+          note: "50%, 2,048 / 4,096 tokens",
           tone: "prompt",
         },
       ],
       overflow: 0,
     });
-    expect(result?.items[0]?.text).not.toMatch(/Prefill|Decode/i);
+    expect(result?.items[0]?.label).not.toMatch(/Prefill|Decode/i);
   });
 
   it("omits the bar for unbounded generation and shows a determinate bar only when maxTokens is known", () => {
@@ -105,7 +106,8 @@ describe("buildSessionActivity", () => {
           key: "req-1",
           indexLabel: null,
           percent: null,
-          text: "Generating · 64 tok · 42.5 tok/s",
+          label: "Generating",
+          note: "64 tokens, 42.5 tok/s",
           tone: "generating",
         },
       ],
@@ -132,7 +134,8 @@ describe("buildSessionActivity", () => {
           key: "slot-0-t",
           indexLabel: null,
           percent: null,
-          text: "Generating · 64 / 128 tok",
+          label: "Generating",
+          note: "64 / 128 tokens",
           tone: "generating",
         },
       ],
@@ -170,17 +173,19 @@ describe("buildSessionActivity", () => {
     expect(result?.items[0]).toMatchObject({
       indexLabel: "#1",
       percent: 50,
-      text: "Prompt 50% · 2,048 / 4,096 tok",
+      label: "Processing prompt",
+          note: "50%, 2,048 / 4,096 tokens",
       tone: "prompt",
     });
     expect(result?.items[1]).toMatchObject({
       indexLabel: "#2",
       percent: null,
-      text: "Generating · 64 / 128 tok · 42.5 tok/s",
+      label: "Generating",
+      note: "64 / 128 tokens, 42.5 tok/s",
       tone: "generating",
     });
     for (const item of result?.items ?? []) {
-      expect(item.text).not.toMatch(/Prefill|Decode/i);
+      expect(`${item.label} ${item.note}`).not.toMatch(/Prefill|Decode/i);
     }
   });
 
@@ -213,9 +218,9 @@ describe("buildSessionActivity", () => {
     );
     expect(withElapsed).toEqual({
       items: [
-        { key: "p", indexLabel: "#1", percent: null, text: "Preparing · 1.20s", tone: "processing" },
-        { key: "t", indexLabel: "#2", percent: null, text: "Tool · 800ms", tone: "processing" },
-        { key: "bare", indexLabel: "#3", percent: null, text: "Processing", tone: "processing" },
+        { key: "p", indexLabel: "#1", percent: null, label: "Preparing", note: "1.2 s", tone: "processing" },
+        { key: "t", indexLabel: "#2", percent: null, label: "Running tool", note: "0.8 s", tone: "tool" },
+        { key: "bare", indexLabel: "#3", percent: null, label: "Processing", note: "", tone: "processing" },
       ],
       overflow: 0,
     });
@@ -236,7 +241,7 @@ describe("buildSessionActivity", () => {
       [makeReq({ phase: "decoding", decodedTokens: null, elapsedMs: 900 })],
       copy,
     )).toEqual({
-      items: [{ key: "req-1", indexLabel: null, percent: null, text: "Generating · 900ms", tone: "generating" }],
+      items: [{ key: "req-1", indexLabel: null, percent: null, label: "Generating", note: "0.9 s", tone: "generating" }],
       overflow: 0,
     });
   });

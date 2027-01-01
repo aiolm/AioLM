@@ -5,7 +5,8 @@ and command tools run there, under the access mode shown below the composer.
 This page covers what else a project adds, how to decline a tool call with an
 instruction, how to undo a reply's file changes, what happens when a
 conversation no longer fits the model's context window, how conversations get
-their titles, and how archived and unread conversations appear in the sidebar.
+their titles, and how archived and unread conversations appear in the conversation list, which
+stands beside the chat or, in a narrow window, opens from the conversation title.
 
 ## Folder instructions and skills
 
@@ -17,7 +18,7 @@ A project folder can carry its own guidance for the model:
 
 These files are off for every project until you turn them on, because anyone
 who can write to the folder can tell the model what to do. Turn them on from
-the project's menu in the sidebar (**Use this folder's instructions and
+the project's menu in the conversation list (**Use this folder's instructions and
 skills**) or from **Folder instructions** below the composer, which appears
 once the folder has any of these files and names what it found. Turning them
 on asks for confirmation in a native system dialog; turning them off does not.
@@ -164,13 +165,13 @@ earlier rounds' results are shortened and it is sent once more.
 
 After the first reply finishes, AioLM can ask the model for a short title for
 the conversation. The request runs on the same model with extra tokens and no
-tools, while the sidebar and header show the conversation as *Naming…*. It
+tools, while the conversation list and header show the conversation as *Naming…*. It
 runs only once, for a conversation that has exactly one completed reply and a
 title you have not changed.
 
 This is on by default; turn it off in **Settings → Chat → Generate chat titles
 automatically**, and the first message is used as the title instead.
-**Regenerate title**, in a conversation's sidebar row menu and header menu,
+**Regenerate title**, in a conversation's row menu in the list and header menu,
 asks for a new title on demand and stays available while automatic titles are
 off. An automatic title request never replaces a title you set yourself.
 
@@ -183,7 +184,7 @@ automatic request passes silently and keeps the current title; a failed
 
 ## Exporting conversations
 
-A conversation's sidebar row menu and header menu offer **Save as Markdown…**
+A conversation's row menu in the list and header menu offer **Save as Markdown…**
 and **Save as JSON…** in the desktop app. Both use a native save dialog and
 leave the conversation unchanged. JSON is UTF-8 without a byte-order mark and
 uses the `aiolm.conversation.v1` schema. It keeps message text, reasoning,
@@ -196,14 +197,14 @@ left out rather than invented.
 
 ## Archived and unread conversations
 
-**Archive**, in a conversation's sidebar row menu and header menu, moves it
+**Archive**, in a conversation's row menu in the list and header menu, moves it
 out of Pinned, its project and Chats into a closed **Archived** section at the
-end of the sidebar. Archiving changes nothing else: the conversation keeps its
-messages, project and pin, still opens and answers, and sidebar search finds it
+end of the list. Archiving changes nothing else: the conversation keeps its
+messages, project and pin, still opens and answers, and the list search finds it
 with the section open. **Restore from archive** puts it back where it was.
 
 A reply that finishes while another conversation is on screen marks its
-conversation unread: an accent dot and a bold title in the sidebar, which
+conversation unread: an accent dot and a bold title in the list, which
 screen readers announce as unread. Opening the conversation clears it. **Mark
 as unread** and **Mark as read** in the row menu set it by hand; a
 conversation marked unread while open stays unread until you leave it and

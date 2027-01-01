@@ -1,31 +1,30 @@
 /* Shared execution and tuning rules imported globally across workspace panels and settings dialogs. */
-.models-model-actions, .models-folder-actions { gap: 8px; }
-.models-status-line { color: var(--ui-muted); font-size: var(--ui-text-support); }
+.models-status-line { color: var(--color-text-muted); font-size: var(--text-caption); }
 .tuning-field-list { display: flex; flex-direction: column; }
 .tuning-default-field { display: flex; flex-direction: column; min-width: 0; gap: 6px; }
-.tuning-field-list > .tuning-default-field { padding: 8px 0; border-bottom: 1px solid color-mix(in oklab, var(--ui-border) 65%, transparent); }
+.tuning-field-list > .tuning-default-field { padding: 8px 0; border-bottom: 1px solid color-mix(in oklab, var(--color-border) 65%, transparent); }
 .tuning-field-list > .tuning-default-field:last-child { border-bottom: 0; }
 .tuning-default-field__content { display: flex; flex-direction: column; min-width: 0; gap: 4px; container: tuning-field / inline-size; }
 .tuning-default-field__content > .text-xs { line-height: 1.45; }
-.tuning-option-metadata { display: flex; flex-direction: column; min-width: 0; gap: 2px; font-size: var(--ui-text-caption); line-height: 1.35; color: var(--ui-muted); }
+.tuning-option-metadata { display: flex; flex-direction: column; min-width: 0; gap: 2px; font-size: var(--text-caption); line-height: 1.35; color: var(--color-text-muted); }
 .tuning-option-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
 .tuning-default-note { flex: 0 0 auto; white-space: nowrap; }
-.tuning-option-flag--none { background: none; color: var(--ui-faint); font-style: italic; }
-.tuning-option-note { margin-top: 2px; color: var(--ui-muted); font-size: var(--ui-text-support); line-height: 1.6; }
-.tuning-option-inactive-note { margin: 2px 0 0; color: var(--ui-muted); font-size: var(--ui-text-support); line-height: 1.45; }
+.tuning-option-flag--none { background: none; color: var(--color-text-muted); font-style: italic; }
+.tuning-option-note { margin-top: 2px; color: var(--color-text-muted); font-size: var(--text-caption); line-height: 1.6; }
+.tuning-option-inactive-note { margin: 2px 0 0; color: var(--color-text-muted); font-size: var(--text-caption); line-height: 1.45; }
 .tuning-option-flag { flex: 0 1 auto; min-width: 0; max-width: 100%; }
 .tuning-option-summary .option-default-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-inline-end: auto; }
-.tuning-default-note { margin-inline-start: 4px; color: var(--ui-muted); }
+.tuning-default-note { margin-inline-start: 4px; color: var(--color-text-muted); }
 /* Inline reference links use the shared link language (accent + underline),
    so they never read as plain muted text. */
-a.tuning-default-note { color: var(--ui-accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+a.tuning-default-note { color: var(--color-accent); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
 a.tuning-default-note:hover { text-decoration-thickness: 2px; }
-.tuning-default-active { margin-inline-start: 4px; color: var(--tone-success-ink); }
+.tuning-default-active { margin-inline-start: 4px; color: var(--color-success); }
 .tuning-option-metadata code, .option-default-value code { font-size: inherit; white-space: normal; overflow-wrap: anywhere; }
-.option-default-value { display: block; font-size: var(--ui-text-support); line-height: 1.45; color: var(--ui-muted); }
+.option-default-value { display: block; font-size: var(--text-caption); line-height: 1.45; color: var(--color-text-muted); }
 .option-default-automatic { display: block; flex-basis: 100%; margin-top: 2px; }
-.option-default-source { display: inline; margin-inline-start: 8px; font-size: var(--ui-text-support); }
-.option-default-value > code { color: var(--ui-ink); font-family: inherit; font-variant-numeric: tabular-nums; }
+.option-default-source { display: inline; margin-inline-start: 8px; font-size: var(--text-caption); }
+.option-default-value > code { color: var(--color-text); font-family: inherit; font-variant-numeric: tabular-nums; }
 .tuning-section { min-width: 0; container: fields / inline-size; }
 .tuning-section + .tuning-section { margin-top: 24px; }
 .tuning-section .app-form-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }

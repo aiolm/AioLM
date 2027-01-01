@@ -46,6 +46,10 @@ export interface McpController {
   deleteButtonRefs: RefObject<Record<string, HTMLButtonElement | null>>;
   approvalSectionRef: RefObject<HTMLElement | null>;
   reviewButtonRef: RefObject<HTMLButtonElement | null>;
+  /** The form of a new server is open. */
+  adding: boolean;
+  openNew: () => void;
+  closeDetail: () => void;
   openDeleteDialog: (server: api.McpServer) => void;
   closeDeleteDialog: () => void;
   requestNavigation: (server: api.McpServer | null) => void;

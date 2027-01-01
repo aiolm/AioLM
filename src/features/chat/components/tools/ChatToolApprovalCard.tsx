@@ -110,8 +110,8 @@ function InstructionForm({ locale, enterToSend, disabled = false, onSubmit, onCa
       />
       <p id={`${id}-hint`} className="chat-tool-approval-note">{copy.instructHint}</p>
       <div className="chat-tool-approval-actions">
-        <button type="submit" disabled={disabled || !text.trim()} onKeyDown={handleEscape} className="app-button app-button--primary app-button--sm">{copy.instructSend}</button>
-        <button type="button" onClick={onCancel} onKeyDown={handleEscape} className="app-button app-button--secondary app-button--sm">{copy.instructCancel}</button>
+        <button type="submit" disabled={disabled || !text.trim()} onKeyDown={handleEscape} className="app-button app-button--primary">{copy.instructSend}</button>
+        <button type="button" onClick={onCancel} onKeyDown={handleEscape} className="app-button app-button--secondary">{copy.instructCancel}</button>
       </div>
     </form>
   );
@@ -139,29 +139,29 @@ export default function ChatToolApprovalCard({ pending, locale, ct, onApprove, o
     requestAnimationFrame(() => openRef.current?.focus());
   };
   return (
-    <div className="chat-tool-approval app-card app-card--warning app-card--tight text-xs ui-color-warning-ink" role="alert">
+    <div className="chat-tool-approval" role="alert">
       {builtin ? <>
         <div className="chat-tool-approval-heading">
-          <span className="font-semibold">{copy.approvalTitle}</span>
-          <span className="ui-color-ink">{copy.toolNames[builtin.toolName] ?? builtin.toolName}</span>
+          <strong>{copy.toolNames[builtin.toolName] ?? builtin.toolName}</strong>
           {builtin.request.outside && <span className="chat-tool-outside">{copy.approvalOutside}</span>}
+          <span className="chat-tool-approval-badge">{copy.approvalTitle}</span>
         </div>
         <BuiltinDetails pending={builtin} locale={locale} />
         {keep && <p className="chat-tool-approval-note" id={`chat-tool-keep-${pending.call.id}`}>{fillToolCopy(copy.keepScope, { rule: keepRule(keep, locale) })}</p>}
         <p className="chat-tool-approval-note">{copy.approvalNative}</p>
       </> : mcp && <>
-        <div className="font-semibold">{ct("mcpApprovalRequired")}</div>
-        <div className="chat-tool-approval-mcp mt-1">
-          <span className="ui-color-ink">{normalizeDisplayText(mcp.serverName)}</span>
+        <div className="chat-tool-approval-heading">
+          <strong>{normalizeDisplayText(mcp.serverName)}</strong>
           <code className="font-mono">{normalizeDisplayText(mcp.toolName)}</code>
+          <span className="chat-tool-approval-badge">{ct("mcpApprovalRequired")}</span>
         </div>
         <pre role="region" aria-label={ct("mcpApprovalRequired")} tabIndex={0} className="chat-tool-arguments font-mono">{normalizeDisplayText(JSON.stringify(mcp.argumentsValue, null, 2))}</pre>
       </>}
       <div className="chat-tool-approval-actions">
-        <button type="button" onClick={() => onApprove()} className={`app-button app-button--sm ${instructing && onRejectWithInstruction ? "app-button--secondary" : "app-button--primary"}`}>{ct("approveTool")}</button>
-        {keep && <button type="button" onClick={() => onApprove(true)} aria-describedby={`chat-tool-keep-${pending.call.id}`} className="app-button app-button--secondary app-button--sm">{copy.keepAllow}</button>}
-        <button type="button" data-icon="close" onClick={onReject} className="app-button app-button--secondary app-button--sm">{ct("rejectTool")}</button>
-        {onRejectWithInstruction && !instructing && <button ref={openRef} type="button" onClick={() => setInstructing(true)} className="app-button app-button--ghost app-button--sm">{copy.instructOpen}</button>}
+        <button type="button" onClick={() => onApprove()} className={`app-button ${instructing && onRejectWithInstruction ? "app-button--secondary" : "app-button--primary"}`}>{ct("approveTool")}</button>
+        {keep && <button type="button" onClick={() => onApprove(true)} aria-describedby={`chat-tool-keep-${pending.call.id}`} className="app-button app-button--secondary">{copy.keepAllow}</button>}
+        {onRejectWithInstruction && !instructing && <button ref={openRef} type="button" onClick={() => setInstructing(true)} className="app-button app-button--secondary">{copy.instructOpen}</button>}
+        <button type="button" onClick={onReject} className="app-button app-button--ghost chat-tool-approval-reject">{ct("rejectTool")}</button>
       </div>
       {instructing && <InstructionForm locale={locale} enterToSend={enterToSend} disabled={!onRejectWithInstruction} onSubmit={(text) => onRejectWithInstruction?.(text)} onCancel={closeInstruction} />}
     </div>

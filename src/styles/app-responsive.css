@@ -1,94 +1,5 @@
-@media (min-width: 960px) and (max-width: 1079px) {
-  .app-shell:not(.app-shell--rail) {
-    --aiolm-sidebar-width: 200px;
-    --aiolm-sidebar-expanded-width: 200px;
-  }
-}
-
-@media (max-width: 1079px) {
-  .aiolm-palette-trigger {
-    width: var(--ui-control);
-    min-width: var(--ui-control);
-    padding: 0;
-  }
-
-  .aiolm-palette-trigger__label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  .aiolm-palette-trigger .aiolm-kbd {
-    display: none;
-  }
-}
-
-@media (max-width: 1199px) {
-  .aiolm-header {
-    grid-template-columns: minmax(76px, auto) minmax(0, 640px) auto;
-    gap: 12px;
-  }
-
-  .aiolm-runtime-context {
-    max-width: 640px;
-  }
-}
-
+/* Task rows stack their columns once the page is narrow. */
 @media (max-width: 959px) {
-  .app-shell {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .aiolm-sidebar {
-    display: none;
-  }
-
-  .aiolm-menu-trigger {
-    display: inline-flex;
-  }
-
-  .aiolm-location {
-    color: var(--ui-ink);
-    font-size: var(--ui-text);
-    font-weight: 600;
-  }
-
-  /* The end column holds three icon buttons and must fit them, or they spill over
-     the model execution bar; the title keeps its width up to a cap, and the bar
-     (capped at 540px below) takes what is left. */
-  .aiolm-header {
-    grid-template-columns: fit-content(220px) minmax(0, 1fr) max-content;
-    padding-inline: var(--ui-canvas-padding);
-    gap: 10px;
-  }
-
-  .aiolm-runtime-context {
-    max-width: 540px;
-  }
-
-  /* Once the sidebar folds into the menu, the status shows as its colored dot
-     (the label stays its accessible name and tooltip) so the model name keeps
-     room in every locale. */
-  .aiolm-runtime-context .aiolm-status-sizer {
-    display: none;
-  }
-
-  .aiolm-runtime-context .aiolm-status-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
   .app-feedback-layer,
   .app-task-strip {
     margin-inline: 16px;
@@ -133,79 +44,32 @@
   }
 }
 
-@media (max-width: 639px) {
-  :root {
-    --ui-page-padding: 16px;
-    --ui-canvas-padding: 16px;
-  }
+@media (max-width: 719px) {
+  .app-header { gap: 2px; }
 
-  /* Phone width: location and utility icons stay on the first line, the unified
-     model execution bar gets the full second line so every segment stays clear. */
-  .aiolm-header {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) max-content;
-    grid-template-rows: minmax(44px, auto) auto;
-    height: auto;
-    padding-block: 4px 8px;
-  }
+  .app-header > .app-icon-button:first-child { margin-inline: -6px 8px; }
 
-  .aiolm-runtime-context {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    max-width: none;
-    width: 100%;
-    justify-self: stretch;
-    grid-template-columns: auto minmax(0, 1.3fr) minmax(0, 0.9fr) auto;
-  }
+  .app-brand strong,
+  .app-header__api,
+  .app-header__end > .app-header__search,
+  .app-header__end > .app-header__theme { display: none; }
 
-  .aiolm-header-end {
-    grid-column: 2;
-    grid-row: 1;
-    justify-self: end;
-    gap: 6px;
-  }
+  .app-header__location { margin-inline-start: 10px; color: var(--color-text); font-weight: 600; }
 
-  .app-confirm-dialog__panel {
-    padding: 20px;
-  }
+  .app-confirm-dialog__panel { padding: 20px; }
 
-  .tuning-sampler-chain__add {
-    flex-wrap: wrap;
-  }
+  .tuning-sampler-chain__add { flex-wrap: wrap; }
 }
 
-/* Between phone layout and roomy tablet widths the bar still shares the first
-   line with the title and icons: the runtime slot keeps only its icon. */
-@media (min-width: 640px) and (max-width: 767px) {
-  .aiolm-header {
-    grid-template-columns: fit-content(160px) minmax(0, 1fr) max-content;
-  }
-
-  .aiolm-runtime-context {
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
-  }
-
-  .aiolm-context-runtime .aiolm-context-label {
-    display: none;
-  }
-}
-
+/* Window buttons leave room for little else here, so downloads and notices
+   show only while there is something to open. */
 @media (max-width: 479px) {
-  .aiolm-runtime-context {
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
-  }
+  .app-header__location { visibility: hidden; }
 
-  .aiolm-context-runtime .aiolm-context-label {
-    display: none;
-  }
+  .aiolm-header-center:not(:has(> .has-items, > [aria-expanded="true"])) { display: none; }
 }
 
 /* Break at the width of the page, after sidebar, padding and scrollbar space. */
-@container workspace (min-width: 680px) {
-  .app-master-detail {
-    grid-template-columns: clamp(15rem, 22cqi, 20rem) minmax(0, 1fr);
-  }
-}
 
 @container fields (max-width: 719px) {
   .tuning-field-list > .tuning-default-field {

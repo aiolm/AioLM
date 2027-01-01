@@ -535,11 +535,12 @@ describe("CustomSelect", () => {
       const { rerender } = render(<CustomSelect value="light" options={OPTIONS} onChange={vi.fn()} ariaLabel="Theme" />);
       const trigger = screen.getByRole("combobox", { name: "Theme" });
       fireEvent.click(trigger);
-      expect(screen.getByRole("listbox")).toHaveStyle({ top: "144px" });
+      // The list opens in place, so it stays centred on the trigger.
+      expect(screen.getByRole("listbox")).toHaveStyle({ top: "120px" });
 
       rerender(<CustomSelect value="light" options={OPTIONS} onChange={vi.fn()} ariaLabel="Theme" size="sm" />);
 
-      expect(screen.getByRole("listbox")).toHaveStyle({ top: "124px" });
+      expect(screen.getByRole("listbox")).toHaveStyle({ top: "110px" });
     } finally {
       rect.mockRestore();
       window.innerWidth = previousWidth;

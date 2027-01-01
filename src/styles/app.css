@@ -1,5 +1,3 @@
-@import "./app-tokens.css";
-@import "./app-palette.css";
 @import "./app-base.css";
 @import "./app-components.css";
 @import "./app-shell.css";
@@ -9,9 +7,12 @@
 @import "./app-responsive.css";
 @import "./app-execution.css";
 
-.model-family-icon { display: inline-block; width: 16px; height: 16px; flex-shrink: 0; vertical-align: middle; object-fit: contain; padding: 1px; border-radius: 4px; background: white; margin-inline-end: 6px; }
+.model-family-icon { display: inline-block; width: 18px; height: 18px; flex-shrink: 0; vertical-align: middle; object-fit: contain; padding: 2px; border-radius: 5px; background: var(--color-tile); box-shadow: inset 0 0 0 1px var(--color-border); margin-inline-end: 6px; }
 :is(.discover-results .flex, .discover-repository .flex, .performance-target-name, .performance-result-model, .model-settings-target, .model-settings-models strong, .api-model-list code, .chat-message-model, .models-model-title) > .model-family-icon { margin-inline-end: 0; }
-:root[data-theme="dark"] .model-family-icon { background: var(--ui-surface-muted); border: 1px solid var(--ui-border); }
+
+/* A model's maker, on a white tile in both themes so every mark stays legible. */
+.model-tile { display: grid; place-items: center; flex: none; overflow: hidden; background: #fff; color: #10192e; box-shadow: inset 0 0 0 1px var(--color-border); }
+.model-tile .model-family-icon { width: 60%; height: 60%; margin: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; }
 
 .model-badges { display: inline-flex; max-width: 100%; flex-wrap: wrap; align-items: center; gap: 4px; margin-block: 4px; vertical-align: middle; }
 
@@ -19,7 +20,7 @@
 .model-publishers { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; margin-block: 6px 3px; min-width: 0; }
 .model-publisher { display: inline-grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; min-width: 0; }
 .model-publisher-label { font-weight: 400; white-space: nowrap; }
-.model-publisher strong { color: var(--ui-ink); font-size: inherit; font-weight: 600; overflow-wrap: anywhere; }
+.model-publisher strong { color: var(--color-text); font-size: inherit; font-weight: 600; overflow-wrap: anywhere; }
 
 /* List summaries fit their actual column; complete values live in the details view. */
 .model-information--compact, .model-information--detail { inline-size: 100%; }
@@ -30,13 +31,13 @@
 .model-badge { flex: 0 0 auto; min-inline-size: 0; max-inline-size: min(14rem, 100%); }
 .model-badge-value { display: block; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-badge-value[data-measure-value]::before { content: attr(data-measure-value); }
-.model-badge-more { color: var(--ui-muted); font-variant-numeric: tabular-nums; }
+.model-badge-more { color: var(--color-text-muted); font-variant-numeric: tabular-nums; }
 .model-badge-summary > .model-badges--measure { position: absolute; inset-block-start: 0; inset-inline-start: 0; inline-size: 100%; flex-wrap: nowrap; overflow: clip; visibility: hidden; pointer-events: none; }
-.model-metadata-details { min-inline-size: 0; margin-block-start: 4px; font-size: var(--ui-text-support); font-weight: 400; }
-.model-metadata-details > summary { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--ui-muted); }
+.model-metadata-details { min-inline-size: 0; margin-block-start: 4px; font-size: var(--text-caption); font-weight: 400; }
+.model-metadata-details > summary { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--color-text-muted); }
 .model-metadata-details > summary::after { float: none; margin: 0; }
-.model-metadata-details > summary:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.model-metadata-details > summary:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 .model-metadata-fields { display: grid; gap: 6px; max-block-size: min(16rem, 25dvh); overflow-y: auto; margin-block: 8px; }
 .model-metadata-fields > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 3fr); gap: 8px; }
-.model-metadata-fields dt { color: var(--ui-muted); overflow-wrap: anywhere; }
-.model-metadata-fields dd { min-inline-size: 0; margin: 0; color: var(--ui-ink); overflow-wrap: anywhere; }
+.model-metadata-fields dt { color: var(--color-text-muted); overflow-wrap: anywhere; }
+.model-metadata-fields dd { min-inline-size: 0; margin: 0; color: var(--color-text); overflow-wrap: anywhere; }

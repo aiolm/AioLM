@@ -5,13 +5,9 @@
   gap: 6px 10px;
   min-width: 0;
   max-width: min(100%, 32rem);
-  padding: 6px 12px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-control);
-  background: var(--ui-surface);
   text-align: start;
-  font-size: var(--ui-text-caption);
-  color: var(--ui-muted);
+  font-size: var(--text-caption);
+  color: var(--color-text-muted);
 }
 
 .folder-path__label {
@@ -21,6 +17,6 @@
 
 .folder-path__value {
   min-width: 0;
-  color: var(--ui-ink);
+  color: var(--color-text);
   overflow-wrap: anywhere;
 }

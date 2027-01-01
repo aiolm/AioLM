@@ -62,7 +62,7 @@ export function InlineActiveTransfer({
             taskId={task.id}
             pending={task.state === "cancelling"}
             onClick={() => onCancel(task.id)}
-            className="app-button app-button--ghost app-button--sm"
+            className="app-button app-button--ghost app-button--sm" data-icon="pause"
           >
             <StableLabel
               value={task.state === "cancelling" ? t("ui.taskCancelling") : t("ui.downloadPause")}
@@ -117,7 +117,7 @@ export function InlinePausedTransfer({
           </button>
           <button
             type="button"
-            className="app-button app-button--ghost app-button--sm"
+            className="app-button app-button--ghost app-button--sm" data-icon="delete"
             disabled={busy}
             aria-label={`${t("ui.pendingDiscard")}: ${label}`}
             onClick={() => onDiscard(entry)}

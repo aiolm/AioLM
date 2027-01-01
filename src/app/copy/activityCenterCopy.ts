@@ -12,12 +12,6 @@ export interface ActivityCenterCopy {
   closePopover: string;
   clearAll: string;
   configureAction: string;
-  launchTitle: string;
-  launchLoadingSingle: string;
-  launchLoadingMulti: (count: number) => string;
-  launchError: string;
-  launchReady: string;
-  launchEmpty: string;
   activityTitle: string;
   activityEmpty: string;
 }
@@ -35,13 +29,7 @@ const copy: Record<Locale, ActivityCenterCopy> = {
     closePopover: "Close",
     clearAll: "Clear all",
     configureAction: "Configure",
-    launchTitle: "Model loading",
-    launchLoadingSingle: "Loading",
-    launchLoadingMulti: (count) => `Loading (${count})`,
-    launchError: "Load failed",
-    launchReady: "Ready",
-    launchEmpty: "No model loads in progress.",
-    activityTitle: "Activity & notices",
+    activityTitle: "Notifications",
     activityEmpty: "No active tasks or notices.",
   },
   ko: {
@@ -56,13 +44,7 @@ const copy: Record<Locale, ActivityCenterCopy> = {
     closePopover: "닫기",
     clearAll: "모두 지우기",
     configureAction: "설정",
-    launchTitle: "모델 로딩",
-    launchLoadingSingle: "로딩 중",
-    launchLoadingMulti: (count) => `로딩 중 (${count})`,
-    launchError: "로딩 실패",
-    launchReady: "완료",
-    launchEmpty: "진행 중인 모델 로딩이 없습니다.",
-    activityTitle: "작업 및 알림",
+    activityTitle: "알림",
     activityEmpty: "진행 중인 작업이나 알림이 없습니다.",
   },
   ja: {
@@ -77,13 +59,7 @@ const copy: Record<Locale, ActivityCenterCopy> = {
     closePopover: "閉じる",
     clearAll: "すべて消去",
     configureAction: "設定",
-    launchTitle: "モデル読み込み",
-    launchLoadingSingle: "読み込み中",
-    launchLoadingMulti: (count) => `読み込み中 (${count})`,
-    launchError: "読み込み失敗",
-    launchReady: "完了",
-    launchEmpty: "進行中のモデル読み込みはありません。",
-    activityTitle: "アクティビティと通知",
+    activityTitle: "通知",
     activityEmpty: "進行中のタスクや通知はありません。",
   },
   zh: {
@@ -98,13 +74,7 @@ const copy: Record<Locale, ActivityCenterCopy> = {
     closePopover: "关闭",
     clearAll: "全部清除",
     configureAction: "配置",
-    launchTitle: "模型加载",
-    launchLoadingSingle: "正在加载",
-    launchLoadingMulti: (count) => `正在加载 (${count})`,
-    launchError: "加载失败",
-    launchReady: "就绪",
-    launchEmpty: "当前没有模型加载任务。",
-    activityTitle: "活动与通知",
+    activityTitle: "通知",
     activityEmpty: "当前没有进行中的任务或通知。",
   },
 };

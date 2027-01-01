@@ -50,18 +50,21 @@ function storedPreferenceValues(): unknown {
   return stored.values;
 }
 
+/** Answers the one query about the window width; every other media query stays unmatched. */
+const windowIsWide = (wide: boolean) => vi.stubGlobal("matchMedia", (query: string) => ({ matches: wide && query === "(min-width: 1180px)", media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
+
 describe("Workspace navigation", () => {
-  beforeEach(() => { localStorage.clear(); resetPendingDownloadsStoreForTests(); store = createTestStore(); showBenchmarkCancel = false; benchmarkLoading = null; cancelBenchmark.mockReset(); dashboardRenders = 0; });
-  afterEach(() => { act(() => { resetPendingDownloadsStoreForTests(); for (const task of getTaskSnapshot()) removeTask(task.id); setSessionActivity("default", false); }); vi.restoreAllMocks(); });
+  beforeEach(() => { windowIsWide(true); localStorage.clear(); resetPendingDownloadsStoreForTests(); store = createTestStore(); showBenchmarkCancel = false; benchmarkLoading = null; cancelBenchmark.mockReset(); dashboardRenders = 0; });
+  afterEach(() => { act(() => { resetPendingDownloadsStoreForTests(); for (const task of getTaskSnapshot()) removeTask(task.id); setSessionActivity("default", false); }); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
   const mount = () => render(<I18nProvider initialLocale="en"><App /></I18nProvider>);
   const mainTab = (name: string) => within(screen.getByRole("navigation", { name: "Primary navigation" })).getByRole("button", { name });
-  /** The header model slot opens the session switcher; its footer opens model selection. */
-  const chooseModel = async (trigger: HTMLElement) => {
-    fireEvent.click(trigger);
-    const switcher = await screen.findByRole("dialog", { name: "Model sessions" });
-    fireEvent.click(within(switcher).getByRole("button", { name: "Load model" }));
+  const statusPanel = () => within(screen.getByTestId("status-panel"));
+  /** One loaded or failed model in the status panel. */
+  const sessionRow = async (id: string) => {
+    await waitFor(() => expect(document.querySelector(`[data-session-id="${id}"]`)).toBeInTheDocument());
+    return within(document.querySelector<HTMLElement>(`[data-session-id="${id}"]`)!);
   };
-
+  const chooseModel = () => { fireEvent.click(statusPanel().getByRole("button", { name: "Load model" })); };
   it('waits for configuration and completes first-run setup before mounting the workspace', async () => {
     const returning = mount();
     expect(await screen.findByText('Dashboard overview')).toBeVisible();
@@ -251,18 +254,19 @@ describe("Workspace navigation", () => {
     expect(cancelBenchmark).toHaveBeenCalledOnce();
   });
 
-  it("shows the grouped model name in the header while retaining the first shard path", async () => {
+  it("shows the grouped model name in the status panel while retaining the first shard path", async () => {
     const name = "Qwen3.8-Flash-Next-AD-4.27bpw-Q4_K_M-M64";
     const path = `C:/models/${name}-00001-of-00033.gguf`;
     store = createTestStore({ active_model: path });
     store.status = { state: 'running', model: path };
     mount();
-    const model = screen.getByRole("button", { name: `Choose model: ${name}.gguf` });
-    expect(model).toHaveAttribute("title", `C:\\models\\${name}-00001-of-00033.gguf`);
-    await chooseModel(model);
+    const row = await sessionRow("default");
+    expect(row.getByText(`${name}.gguf`)).toBeVisible();
+    expect(row.getByRole("button", { expanded: false })).toHaveAttribute("title", `C:\\models\\${name}-00001-of-00033.gguf`);
+    chooseModel();
     expect(await screen.findByRole("dialog", { name: "Model settings editor" })).toBeVisible();
     expect(screen.getByLabelText("Editor model")).toHaveValue(path);
-    expect(mainTab("Dashboard")).toHaveAttribute("aria-current", "page");
+    expect(mainTab("Monitor")).toHaveAttribute("aria-current", "page");
     expect(store.cfg?.active_model).toBe(path);
     expect(store.updateConfig).not.toHaveBeenCalled();
   });
@@ -271,8 +275,9 @@ describe("Workspace navigation", () => {
     store = createTestStore({ active_model: 'models/next.gguf', ctx_size: 8192 });
     store.status = { state: 'running', model: 'models/loaded.gguf', execution: { active_model: 'models/loaded.gguf', ctx_size: 4096 } };
     mount();
+    expect((await sessionRow('default')).getByText('loaded.gguf')).toBeVisible();
     expect(screen.queryByText('next.gguf')).not.toBeInTheDocument();
-    await chooseModel(screen.getByRole('button', { name: 'Choose model: loaded.gguf' }));
+    chooseModel();
     // The loaded default keeps serving, so the choice can be run beside it.
     const editor = await screen.findByRole('dialog', { name: 'Model settings editor' });
     expect(editor).toHaveAttribute('data-mode', 'session');
@@ -283,20 +288,18 @@ describe("Workspace navigation", () => {
     expect(store.updateConfig).not.toHaveBeenCalled();
   });
 
-  it('names the default execution controls and opens model settings at the options step within that group', async () => {
+  it('describes the loaded model in the status panel and opens its settings over the page', async () => {
     store = createTestStore({ active_model: 'models/next.gguf' });
     store.status = { state: 'running', model: 'models/loaded.gguf' };
     mount();
-    const execution = screen.getByRole('group', { name: 'Model sessions' });
-    expect(execution.querySelector('.aiolm-context-scope')).toBeNull();
-    expect(within(execution).getByTestId('launch-status-trigger')).toHaveTextContent('model loaded');
-    expect(within(execution).getByRole('button', { name: 'Unload loaded.gguf' })).toBeEnabled();
-    expect(within(execution).getByRole('button', { name: 'Choose model: loaded.gguf' })).toBeEnabled();
-    const runtimeButton = within(execution).getByRole('button', { name: 'Model settings' });
-    expect(runtimeButton).toHaveTextContent('llama.cpp · cpu · b123');
-    fireEvent.click(runtimeButton);
-    const settings = await screen.findByRole('dialog', { name: 'Model settings editor' });
-    expect(settings).toHaveTextContent('tuning');
+    const row = await sessionRow('default');
+    expect(row.getByText('Ready')).toBeVisible();
+    expect(row.getByRole('button', { name: 'Unload loaded.gguf' })).toBeEnabled();
+    fireEvent.click(row.getByRole('button', { expanded: false }));
+    expect(row.getByText('Engine').nextElementSibling).toHaveTextContent('llama.cpp');
+    fireEvent.click(row.getByRole('button', { name: 'Settings for loaded.gguf' }));
+    expect(await screen.findByRole('dialog', { name: 'Model settings editor' })).toHaveAttribute('data-mode', 'default');
+    expect(mainTab('Monitor')).toHaveAttribute('aria-current', 'page');
     expect(store.start).not.toHaveBeenCalled();
     expect(store.updateConfig).not.toHaveBeenCalled();
   });
@@ -304,11 +307,9 @@ describe("Workspace navigation", () => {
   it('opens the last saved model settings when stopped without starting the model', async () => {
     store.status = { state: 'stopped', model: 'model.gguf' };
     mount();
-    expect(screen.queryByText('model.gguf')).not.toBeInTheDocument();
-    expect(document.querySelector('.aiolm-context-runtime')).toHaveTextContent('Model settings');
-    expect(document.querySelector('.aiolm-context-runtime')).not.toHaveTextContent('llama.cpp');
-    expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled();
-    await chooseModel(screen.getByRole('button', { name: 'Choose model' }));
+    expect(statusPanel().getByText('No models loaded.')).toBeVisible();
+    expect(statusPanel().getByRole('button', { name: 'Load model.gguf' })).toBeEnabled();
+    chooseModel();
     const editor = await screen.findByRole('dialog', { name: 'Model settings editor' });
     expect(editor).toHaveAttribute('data-fresh', 'true');
     expect(editor).toHaveTextContent('runtime');
@@ -317,13 +318,13 @@ describe("Workspace navigation", () => {
     expect(store.updateConfig).not.toHaveBeenCalled();
   });
 
-  it('reopens the last launch from Load model, starts it from the header Start, and loads another model from the runtime', async () => {
+  it('reopens the last launch from Load model, starts it again in one click, and loads another model from the runtime', async () => {
     store = createTestStore({ active_model: 'models/startup.gguf' });
     store.status = { state: 'stopped' };
     saveLastModelLaunch({ ...store.cfg!, active_model: 'models/recent.gguf', ctx_size: 1024 },
       { model: 'models/recent.gguf', settings: {}, system_prompt: 'Synthetic prompt' });
     const view = mount();
-    await chooseModel(screen.getByRole('button', { name: 'Choose model' }));
+    chooseModel();
     const editor = await screen.findByRole('dialog', { name: 'Model settings editor' });
     expect(editor).toHaveAttribute('data-mode', 'default');
     expect(editor).toHaveAttribute('data-fresh', 'true');
@@ -334,7 +335,7 @@ describe("Workspace navigation", () => {
     vi.spyOn(api, 'sessionList').mockResolvedValue([]);
     vi.spyOn(api, 'serverStatus').mockResolvedValue({ state: 'stopped' });
     vi.spyOn(api, 'preflightLaunch').mockImplementation(async cfg => structuredClone(cfg));
-    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    fireEvent.click(statusPanel().getByRole('button', { name: 'Load recent.gguf' }));
     await waitFor(() => expect(store.start).toHaveBeenCalledOnce());
     const [started, restart, options] = vi.mocked(store.start).mock.calls[0] ?? [];
     expect(started).toMatchObject({ active_model: 'models/recent.gguf', ctx_size: 1024 });
@@ -345,7 +346,7 @@ describe("Workspace navigation", () => {
     view.unmount();
     store.status = { state: 'running', model: 'models/recent.gguf' };
     mount();
-    await chooseModel(screen.getByRole('button', { name: 'Choose model: recent.gguf' }));
+    chooseModel();
     const another = await screen.findByRole('dialog', { name: 'Model settings editor' });
     expect(another).toHaveAttribute('data-mode', 'session');
     expect(another).toHaveTextContent('runtime');
@@ -437,32 +438,34 @@ describe("Workspace navigation", () => {
     expect(screen.queryByTestId("activity-center-badge")).not.toBeInTheDocument();
   });
 
-  it("keeps failed model launches in their floating header popover without opening ordinary activity", async () => {
+  it("explains a failed load in the status panel, showing a hidden panel again, without opening ordinary activity", async () => {
+    localStorage.setItem("aiolm.statusPanelHidden", "true");
     mount();
     await screen.findByText("Dashboard overview");
+    expect(screen.queryByTestId("status-panel")).not.toBeInTheDocument();
     act(() => { registerTask({ id: "separate-launch", kind: "model-launch", label: "Work model", interruptible: true }); });
+    expect(screen.queryByTestId("status-panel")).not.toBeInTheDocument();
     act(() => { finishTask("separate-launch", "failed", "Model engine could not start"); });
-    const activityPopover = screen.getByTestId("activity-center-popover");
-    expect(activityPopover).toHaveAttribute("hidden");
+    const row = await sessionRow("separate-launch");
+    expect(row.getByRole("alert")).toHaveTextContent("Model engine could not start");
+    expect(screen.getByTestId("activity-center-popover")).toHaveAttribute("hidden");
     expect(screen.queryByTestId("activity-center-badge")).not.toBeInTheDocument();
-    const launch = await screen.findByTestId("launch-status-popover");
-    expect(within(launch).getByRole("alert")).toHaveTextContent("Model engine could not start");
-    fireEvent.click(within(launch).getByRole("button", { name: "Dismiss: Work model" }));
-    expect(screen.queryByTestId("launch-status-popover")).not.toBeInTheDocument();
-    expect(screen.getByTestId("launch-status-trigger")).toBeVisible();
+    fireEvent.click(row.getByRole("button", { name: "Dismiss Work model" }));
+    expect(screen.queryByText("Work model")).not.toBeInTheDocument();
+    expect(screen.getByTestId("status-panel")).toBeVisible();
   });
 
   it("guards navigation while settings can open without leaving the current workspace", async () => {
     mount();
-    fireEvent.click(mainTab("Inference engines"));
+    fireEvent.click(mainTab("Engines"));
     await screen.findByText("Saved runtime settings");
     act(() => { registerTask({id:"blocked-navigation",kind:"other",label:"Saving work",interruptible:false}); });
-    fireEvent.click(mainTab("Library"));
+    fireEvent.click(mainTab("Models"));
     const confirmation = await screen.findByRole("dialog", { name: "Confirm" });
     expect(confirmation).toHaveTextContent("Leaving now may interrupt Saving work. Continue?");
     fireEvent.click(within(confirmation).getByRole("button", { name: "Cancel" }));
     expect(screen.getByRole("button", { name: "Saved runtime settings" })).toBeVisible();
-    await chooseModel(screen.getByRole("button",{name:"Choose model"}));
+    chooseModel();
     await screen.findByRole("dialog", { name: "Model settings editor" });
     fireEvent.click(screen.getByRole("button", { name: "Close editor" }));
     fireEvent.click(screen.getByText("Saved runtime settings"));
@@ -470,7 +473,7 @@ describe("Workspace navigation", () => {
     expect(screen.queryByRole("dialog", { name: "Confirm" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Saved runtime settings" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Close editor" }));
-    fireEvent.click(mainTab("Library"));
+    fireEvent.click(mainTab("Models"));
     fireEvent.click(within(await screen.findByRole("dialog", { name: "Confirm" })).getByRole("button", { name: "Confirm" }));
     expect(await screen.findByText("Model library")).toBeVisible();
   });
@@ -501,7 +504,7 @@ describe("Workspace navigation", () => {
     mount();
     fireEvent.click(mainTab("Chat"));
     fireEvent.change(await screen.findByLabelText("Conversation draft"), { target: { value: "Keep this" } });
-    fireEvent.click(mainTab("Inference engines"));
+    fireEvent.click(mainTab("Engines"));
     fireEvent.click(await screen.findByText("Saved runtime settings"));
     expect(await screen.findByText("profiles")).toBeVisible();
     expect(store.start).not.toHaveBeenCalled();
@@ -509,16 +512,16 @@ describe("Workspace navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close editor" }));
     fireEvent.click(mainTab("Chat"));
     expect(screen.getByLabelText("Conversation draft")).toHaveValue("Keep this");
-    fireEvent.click(mainTab("Inference engines"));
+    fireEvent.click(mainTab("Engines"));
     expect(screen.getByRole("button", { name: "Saved runtime settings" })).toBeVisible();
   });
 
   it("offers one API server destination and no separate gateways page", async () => {
     mount();
     const navigation = screen.getByRole("navigation", { name: "Primary navigation" });
-    expect(within(navigation).getAllByRole("button", { name: /API server|Gateways|Local API/ })).toHaveLength(1);
+    expect(within(navigation).getAllByRole("button", { name: /Connections|API server|Gateways|Local API/ })).toHaveLength(1);
     expect(within(navigation).queryByRole("button", { name: /Gateways/ })).not.toBeInTheDocument();
-    fireEvent.click(mainTab("API server"));
+    fireEvent.click(mainTab("Connections"));
     expect(await screen.findByText("API server content")).toBeVisible();
   });
 
@@ -543,129 +546,147 @@ describe("Workspace navigation", () => {
 
   it("lets the API server page send people to the model library to load a model", async () => {
     mount();
-    fireEvent.click(mainTab("API server"));
+    fireEvent.click(mainTab("Connections"));
     fireEvent.click(await screen.findByRole("button", { name: "Load a model" }));
     expect(await screen.findByText("Model library")).toBeVisible();
-    expect(mainTab("Library")).toHaveAttribute("aria-current", "page");
+    expect(mainTab("Models")).toHaveAttribute("aria-current", "page");
   });
 
-  it("keeps ten destinations and opens model selection over the current screen", async () => {
+  it("keeps seven destinations and opens model selection over the current screen", async () => {
     mount();
-    fireEvent.click(mainTab("Library"));
+    fireEvent.click(mainTab("Models"));
     await screen.findByText("Model library");
-    expect(within(screen.getByRole("navigation", { name: "Primary navigation" })).getAllByRole("button")).toHaveLength(10);
-    fireEvent.click(mainTab("Inference engines"));
+    expect(within(screen.getByRole("navigation", { name: "Primary navigation" })).getAllByRole("button")).toHaveLength(7);
+    fireEvent.click(mainTab("Engines"));
     await screen.findByText("Saved runtime settings");
-    await chooseModel(screen.getByRole("button", { name: "Choose model" }));
+    chooseModel();
     expect(await screen.findByRole("dialog", { name: "Model settings editor" })).toBeVisible();
-    expect(mainTab("Inference engines")).toHaveAttribute("aria-current", "page");
+    expect(mainTab("Engines")).toHaveAttribute("aria-current", "page");
   });
 
-  it("starts collapsed as a named icon rail, floats on hover, and pins open when toggled", async () => {
-    const { container } = mount();
-    const toggle = screen.getByRole("button", { name: "Expand sidebar" });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    const sidebar = document.getElementById(toggle.getAttribute("aria-controls")!)!;
-    expect(sidebar).toContainElement(toggle);
-    expect(container.querySelectorAll(`[id="${sidebar.id}"]`)).toHaveLength(1);
-    expect(container.querySelector(".app-shell")).toHaveClass("app-shell--rail");
-
-    const rail = within(sidebar).getByRole("navigation", { name: "Primary navigation" });
-    expect(within(rail).getAllByRole("button")).toHaveLength(10);
-    expect(within(rail).getByRole("heading", { name: "Workspace" })).toBeInTheDocument();
-    expect(within(rail).getByRole("button", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
-
-    fireEvent.click(within(rail).getByRole("button", { name: "Chat" }));
-    expect(await screen.findByLabelText("Conversation draft")).toBeVisible();
-    expect(within(rail).getByRole("button", { name: "Chat" })).toHaveAttribute("aria-current", "page");
-    expect(within(rail).getByRole("button", { name: "Chat" })).toHaveAttribute("title", "Chat");
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-
-    const drawerLinks = container.querySelectorAll(".aiolm-drawer .aiolm-nav-link");
-    expect(drawerLinks).toHaveLength(10);
-    drawerLinks.forEach(link => expect(link).not.toHaveAttribute("title"));
-
-    fireEvent.pointerEnter(sidebar, { pointerType: "mouse" });
-    await waitFor(() => expect(sidebar).toHaveClass("is-floating"));
-    expect(container.querySelector(".app-shell")).toHaveClass("app-shell--rail");
-    expect(within(rail).getByRole("button", { name: "Chat" })).not.toHaveAttribute("title");
-    fireEvent.pointerLeave(sidebar, { pointerType: "mouse" });
-    await waitFor(() => expect(sidebar).not.toHaveClass("is-floating"));
-    expect(within(rail).getByRole("button", { name: "Chat" })).toHaveAttribute("title", "Chat");
-
-    toggle.focus();
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAccessibleName("Collapse sidebar");
-    expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expect(toggle).toHaveFocus();
-    expect(container.querySelector(".app-shell")).not.toHaveClass("app-shell--rail");
-    expect(within(rail).getByRole("button", { name: "Chat" })).not.toHaveAttribute("title");
-
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAccessibleName("Expand sidebar");
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(container.querySelector(".app-shell")).toHaveClass("app-shell--rail");
-  });
-
-  it("provides a single global unload action even during model load", async () => {
-    store.status = { state: "starting" }; store.busy = true;
+  it("folds and unfolds the status panel from its own button, and keeps it folded on other pages", async () => {
     mount();
-    expect(document.querySelector(".aiolm-status")).toHaveTextContent("loading model");
-    const stop = screen.getByRole("button", { name: "Unload" });
-    expect(stop).toBeEnabled();
-    fireEvent.click(stop);
-    expect(store.stop).toHaveBeenCalledOnce();
-    fireEvent.click(mainTab("Library"));
-    await screen.findByText("Model library");
-    expect(screen.getAllByRole("button", { name: "Unload" })).toHaveLength(1);
+    await screen.findByText("Dashboard overview");
+    const fold = within(screen.getByTestId("status-panel")).getByRole("button", { expanded: true, name: /status panel/ });
+    fireEvent.click(fold);
+    const unfold = within(screen.getByTestId("status-rail")).getByRole("button", { expanded: false, name: "Open status panel" });
+    expect(unfold).toHaveFocus();
+    fireEvent.click(mainTab("Settings"));
+    expect(screen.getByTestId("status-rail")).toBeVisible();
+    fireEvent.click(unfold);
+    expect(screen.queryByTestId("status-rail")).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("status-panel")).getByRole("button", { expanded: true, name: /status panel/ })).toHaveFocus();
   });
 
-  it("describes the header in model terms and unloads the model while a response is active", () => {
-    store.status = { state: "running" };
+  it("shows a picture beside every menu name without changing the names", async () => {
+    mount();
+    await screen.findByText("Dashboard overview");
+    for (const name of ["Monitor", "Chat", "Models", "Engines", "Benchmark", "Connections", "Settings"]) {
+      const picture = mainTab(name).querySelector("svg");
+      expect(picture).toHaveAttribute("aria-hidden", "true");
+    }
+  });
+
+  it("moves the menu and the status panel into sheets in a narrow window", async () => {
+    windowIsWide(false);
+    store.status = { state: "running", model: "models/loaded.gguf" };
+    mount();
+    await screen.findByText("Dashboard overview");
+    expect(screen.queryByRole("navigation", { name: "Primary navigation" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("status-panel")).not.toBeInTheDocument();
+
+    const menuButton = screen.getByRole("button", { name: "Open navigation" });
+    fireEvent.click(menuButton);
+    const menu = within(await screen.findByRole("dialog", { name: "Primary navigation" }));
+    expect(within(menu.getByRole("navigation")).getAllByRole("button")).toHaveLength(7);
+    fireEvent.click(menu.getByRole("button", { name: "Use dark theme" }));
+    expect(storedPreferenceValues()).toMatchObject({ theme: "dark" });
+    fireEvent.click(menu.getByRole("button", { name: "Chat" }));
+    expect(await screen.findByLabelText("Conversation draft")).toBeVisible();
+    expect(screen.queryByRole("dialog", { name: "Primary navigation" })).not.toBeInTheDocument();
+    expect(menuButton).toHaveFocus();
+
+    const statusButton = screen.getByRole("button", { name: "Open status panel" });
+    fireEvent.click(statusButton);
+    const sheet = await screen.findByRole("dialog", { name: "Status" });
+    expect(within(sheet).getByText("loaded.gguf")).toBeVisible();
+    // Everything outside a modal dialog is inert, so its menus have to open inside it.
+    fireEvent.click(within(sheet).getByRole("button", { name: "Session actions" }));
+    expect(sheet).toContainElement(screen.getByRole("menu", { name: "Session actions" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Close status panel" }));
+    expect(screen.queryByTestId("status-panel")).not.toBeInTheDocument();
+    expect(statusButton).toHaveFocus();
+  });
+
+  it("opens the status sheet of a narrow window when a load fails", async () => {
+    windowIsWide(false);
+    mount();
+    await screen.findByText("Dashboard overview");
+    act(() => { registerTask({ id: "narrow-launch", kind: "model-launch", label: "Work model", interruptible: true }); });
+    act(() => { finishTask("narrow-launch", "failed", "Model engine could not start"); });
+    const sheet = await screen.findByRole("dialog", { name: "Status" });
+    expect(within(sheet).getByRole("alert")).toHaveTextContent("Model engine could not start");
+    expect(screen.getByRole("button", { name: "Open status panel: needs attention" })).toBeInTheDocument();
+  });
+
+  it("offers one way to cancel a model load from any page", async () => {
+    store.status = { state: "starting", model: "models/slow.gguf" }; store.busy = true;
+    mount();
+    const row = await sessionRow("default");
+    expect(row.getByText("Loading")).toBeVisible();
+    await act(async () => { fireEvent.click(row.getByRole("button", { name: "Cancel loading slow.gguf" })); });
+    expect(store.stop).toHaveBeenCalledOnce();
+    fireEvent.click(mainTab("Models"));
+    await screen.findByText("Model library");
+    expect(screen.getAllByRole("button", { name: "Cancel loading slow.gguf" })).toHaveLength(1);
+  });
+
+  it("unloads the model while this window's own response is active", async () => {
+    store.status = { state: "running", model: "models/loaded.gguf", active_requests: 1 };
     setSessionActivity("default", true);
     mount();
-    expect(document.querySelector(".aiolm-status")).toHaveTextContent("model loaded");
-    fireEvent.click(screen.getByRole("button", { name: "Unload" }));
+    await act(async () => { fireEvent.click((await sessionRow("default")).getByRole("button", { name: "Unload loaded.gguf" })); });
     expect(store.stop).toHaveBeenCalledOnce();
     expect(screen.queryByRole("dialog", { name: "Model settings editor" })).not.toBeInTheDocument();
     expect(store.start).not.toHaveBeenCalled();
   });
 
-  it("keeps the header Start/Unload toggle fixed and starts a saved model or opens settings when none is set", async () => {
+  it("loads the startup model in one click and only offers model choice when none is set", async () => {
     store = createTestStore({ active_model: "models/ready.gguf" });
     store.status = { state: "stopped" };
     const view = mount();
     expect(screen.getByTestId("downloads-center-trigger")).toBeVisible();
     expect(screen.getByTestId("activity-center-trigger")).toBeVisible();
-    expect(screen.getByTestId("launch-status-trigger")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    fireEvent.click(statusPanel().getByRole("button", { name: "Load ready.gguf" }));
     await waitFor(() => expect(store.start).toHaveBeenCalledOnce());
 
     view.unmount();
     store = createTestStore({ active_model: "" });
     store.status = { state: "stopped" };
     mount();
-    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    expect(statusPanel().queryByRole("button", { name: /^Load .*gguf/ })).not.toBeInTheDocument();
+    chooseModel();
     expect(await screen.findByRole("dialog", { name: "Model settings editor" })).toBeVisible();
     expect(store.start).not.toHaveBeenCalled();
   });
 
-  it('names the loaded snapshot in the header even when the public model ID and next selected model differ', () => {
+  it('names the loaded snapshot even when the public model ID and next selected model differ', async () => {
     const path = '/synthetic/cache/models--community--Qwen-model/snapshots/' + 'a'.repeat(40);
     store = createTestStore({ active_model: '/synthetic/next-model' });
     store.status = { state: 'running', model: 'served-alias', execution: { active_model: path } };
     mount();
-    expect(screen.getByRole('button', { name: 'Choose model: Qwen-model' })).toHaveAttribute('title', path);
-    expect(document.querySelector('.aiolm-context-model')).toHaveTextContent('Qwen-model');
+    const row = await sessionRow('default');
+    expect(row.getByText('Qwen-model')).toBeVisible();
+    expect(row.getByRole('button', { expanded: false })).toHaveAttribute('title', path);
     expect(store.status.model).toBe('served-alias');
   });
 
   it("keeps benchmark state when changing tuning sections", async () => {
     mount();
-    fireEvent.click(mainTab("Library"));
+    fireEvent.click(mainTab("Models"));
     fireEvent.click(mainTab("Benchmark"));
     fireEvent.change(await screen.findByLabelText("Benchmark result"), { target: { value: "completed 24 t/s" } });
-    fireEvent.click(mainTab("Inference engines"));
+    fireEvent.click(mainTab("Engines"));
     fireEvent.click(await screen.findByText('Saved runtime settings'));
     expect(await screen.findByText("profiles")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Close editor" }));
@@ -683,13 +704,13 @@ describe("Workspace navigation", () => {
     const unload = vi.spyOn(api, "sessionUnload").mockResolvedValue(undefined);
     store.status = { state: "stopped" };
     mount();
-    expect(await screen.findByRole("button", { name: "Choose model: coder.gguf" })).toBeVisible();
-    expect(screen.getByTestId("launch-status-trigger")).toHaveTextContent("model loaded");
+    const row = await sessionRow("coder");
+    expect(row.getByText("Ready")).toBeVisible();
     await waitFor(() => expect(syncSpy).toHaveBeenLastCalledWith("en", "running", "coder.gguf"));
 
-    fireEvent.click(screen.getByRole("button", { name: "Model settings" }));
-    const editor = await screen.findByRole("dialog", { name: "Model settings editor" });
-    expect(editor).toHaveTextContent("tuning");
+    fireEvent.click(row.getByRole("button", { expanded: false }));
+    fireEvent.click(row.getByRole("button", { name: "Settings for coder.gguf" }));
+    expect(await screen.findByRole("dialog", { name: "Model settings editor" })).toHaveAttribute("data-mode", "session");
     expect(screen.getByLabelText("Editor model")).toHaveValue("models/coder.gguf");
     fireEvent.click(screen.getByRole("button", { name: "Close editor" }));
 
@@ -697,11 +718,11 @@ describe("Workspace navigation", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Unload coder.gguf" })); });
     expect(unload).toHaveBeenCalledWith("coder");
     expect(store.stop).not.toHaveBeenCalled();
-    expect(await screen.findByRole("button", { name: "Choose model" })).toBeVisible();
+    expect(await screen.findByText("No models loaded.")).toBeVisible();
     await waitFor(() => expect(syncSpy).toHaveBeenLastCalledWith("en", "stopped", null));
   });
 
-  it("aims the header action at a failed named session it shows instead of the default slot", async () => {
+  it("retries or clears a failed named session instead of acting on the default slot", async () => {
     vi.spyOn(api, "isNativeRuntimeAvailable").mockReturnValue(true);
     vi.spyOn(api, "syncTrayState").mockResolvedValue(undefined);
     const load = vi.spyOn(sessionLoad, "loadSession").mockResolvedValue(undefined);
@@ -719,17 +740,17 @@ describe("Workspace navigation", () => {
     const view = mount();
 
     // A saved failure is retried as that session, never by starting the default model.
-    const retry = await screen.findByRole("button", { name: "Load coder.gguf" });
+    const retry = await screen.findByRole("button", { name: "Retry coder.gguf" });
     await act(async () => { fireEvent.click(retry); });
     expect(load).toHaveBeenCalledWith(coder, expect.anything());
     expect(load.mock.calls[0]?.[1]).not.toHaveProperty("stopExisting");
     expect(store.start).not.toHaveBeenCalled();
     view.unmount();
 
-    // A failure that was never saved cannot be retried from the header, only cleared.
+    // A failure that was never saved cannot be retried, only cleared.
     summaries.mockResolvedValue([{ id: "vision", name: "vision", state: "crashed", model: "models/vision.gguf" }]);
     mount();
-    const clear = await screen.findByRole("button", { name: "Unload vision.gguf" });
+    const clear = await screen.findByRole("button", { name: "Dismiss vision.gguf" });
     await act(async () => { fireEvent.click(clear); });
     expect(unload).toHaveBeenCalledWith("vision");
     expect(store.start).not.toHaveBeenCalled();
@@ -742,32 +763,36 @@ describe("Workspace navigation", () => {
     const newThreadListener = vi.fn();
     window.addEventListener("aiolm:chat-new-thread", newThreadListener);
     try {
-      const { container } = mount();
+      mount();
       await screen.findByText("Dashboard overview");
       await waitFor(() => expect(syncSpy).toHaveBeenCalledWith("en", "stopped", null));
       fireEvent.click(mainTab("Chat"));
       await screen.findByLabelText("Conversation draft");
 
-      expect(container.querySelector(".app-shell")).toHaveClass("app-shell--rail");
+      expect(screen.getByTestId("status-panel")).toBeVisible();
       fireEvent.keyDown(window, { key: "b", ctrlKey: true });
-      expect(container.querySelector(".app-shell")).not.toHaveClass("app-shell--rail");
+      expect(screen.queryByTestId("status-panel")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /^Open status panel/ })).toBeVisible();
+      // Folding hides the model list, not the machine's figures.
+      const rail = screen.getByTestId("status-rail");
+      for (const name of ["GPU", "CPU", "RAM"]) expect(within(rail).getByText(name)).toBeVisible();
 
       fireEvent.keyDown(window, { key: "n", ctrlKey: true });
       expect(newThreadListener).toHaveBeenCalledTimes(1);
 
       const input = screen.getByLabelText("Conversation draft");
       fireEvent.keyDown(input, { key: "b", ctrlKey: true });
-      expect(container.querySelector(".app-shell")).not.toHaveClass("app-shell--rail");
+      expect(screen.queryByTestId("status-panel")).not.toBeInTheDocument();
       fireEvent.keyDown(input, { key: "n", ctrlKey: true });
       expect(newThreadListener).toHaveBeenCalledTimes(2);
 
       fireEvent.keyDown(window, { key: "b", ctrlKey: true });
-      expect(container.querySelector(".app-shell")).toHaveClass("app-shell--rail");
+      expect(screen.getByTestId("status-panel")).toBeVisible();
 
       fireEvent.keyDown(window, { key: ",", ctrlKey: true });
       expect(mainTab("Settings")).toHaveAttribute("aria-current", "page");
 
-      fireEvent.click(mainTab("Library"));
+      fireEvent.click(mainTab("Models"));
       await screen.findByText("Model library");
       fireEvent.keyDown(window, { key: "n", ctrlKey: true });
       expect(newThreadListener).toHaveBeenCalledTimes(2);
@@ -786,11 +811,11 @@ describe("Workspace navigation", () => {
 
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     expect(dialog).not.toHaveAttribute("open");
-    expect(screen.queryByRole("searchbox", { name: /Search workspaces/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("searchbox", { name: /Find pages/ })).not.toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: "k", ctrlKey: true });
     const reopenedDialog = await screen.findByRole("dialog", { name: "Command palette" });
-    const searchReopened = within(reopenedDialog).getByRole("searchbox", { name: /Search workspaces/ });
+    const searchReopened = within(reopenedDialog).getByRole("searchbox", { name: /Find pages/ });
     expect(searchReopened).not.toBe(search);
     expect(within(reopenedDialog).getByRole("button", { name: /New chat/ })).toBeInTheDocument();
     expect(within(reopenedDialog).getByRole("button", { name: /Select model/ })).toBeInTheDocument();
@@ -803,7 +828,7 @@ describe("Workspace navigation", () => {
 
     expect(await screen.findByRole("tab", { name: "Appearance" }, { timeout: 5000 })).toBeVisible();
     expect(screen.queryByRole("dialog", { name: "Command palette" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("searchbox", { name: /Search workspaces/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("searchbox", { name: /Find pages/ })).not.toBeInTheDocument();
   });
 
   it("deep-links from Ctrl+K to detailed settings, inference engines, and saved chats", async () => {

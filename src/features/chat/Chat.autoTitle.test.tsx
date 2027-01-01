@@ -10,7 +10,7 @@ import { cancelSessionActivity } from "@/shared/state/sessionActivity";
 import type { AppStore } from "@/shared/state/store";
 import { createTestStore } from "@/testing/appStore";
 import ChatPanel from "./Chat";
-import { chooseThreadMenuItem } from "./components/sidebar/sidebarTestUtils";
+import { chooseThreadMenuItem, threadList } from "./components/sidebar/sidebarTestUtils";
 import { clearChatWorkspace, loadChatWorkspace, saveChatWorkspace } from "./lib/history/chatHistory";
 import { ChatTitleTimeoutError, TITLE_TIMEOUT_MS } from "./lib/history/chatTitleGeneration";
 import { createChatThread } from "./lib/history/chatWorkspace";
@@ -201,7 +201,7 @@ describe("ChatPanel automatic and manual title generation", () => {
     const heading = screen.getByRole("heading", { name: "New conversation" });
     expect(heading).toHaveClass("is-naming");
     expect(screen.getByRole("status", { name: "" })).toHaveTextContent("Naming…");
-    const sidebarRow = screen.getByRole("button", { name: "New conversation" });
+    const sidebarRow = threadList().getByRole("button", { name: "New conversation" });
     expect(within(sidebarRow).getByText("Naming…")).toBeInTheDocument();
     expect(sidebarRow.querySelector(".chat-side-title")).toHaveClass("is-naming");
 

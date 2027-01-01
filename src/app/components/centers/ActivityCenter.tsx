@@ -1,3 +1,4 @@
+import Icon from "@/shared/components/display/Icon";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "@/shared/i18n/i18n";
 import { dismissTask, isDownloadCenterTask, useTasks } from "@/shared/state/taskRegistry";
@@ -9,14 +10,12 @@ const EMPTY_KEYS: readonly string[] = [];
 
 export default function ActivityCenter({
   hasActivity,
-  title,
   attentionMessage,
   globalError,
   globalAttentionKeys = EMPTY_KEYS,
   children,
 }: {
   hasActivity: boolean;
-  title: string;
   attentionMessage: string;
   globalError: boolean;
   globalAttentionKeys?: readonly string[];
@@ -24,6 +23,7 @@ export default function ActivityCenter({
 }) {
   const { locale } = useI18n();
   const copy = activityCenterCopy(locale);
+  const title = copy.activityTitle;
   const allTasks = useTasks();
   const tasks = useMemo(
     () => allTasks.filter((task) => task.kind !== "model-launch" && !isDownloadCenterTask(task)),
@@ -62,7 +62,7 @@ export default function ActivityCenter({
   const popoverId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLElement>(null);
-  const seen = useRef({ count: 0, attention: 0 });
+  const seen = useRef({ attention: 0 });
   const seenAttentionKeys = useRef(new Set<string>());
   const previousHasItems = useRef(false);
 
@@ -70,17 +70,17 @@ export default function ActivityCenter({
     const newFailure = combinedAttentionKeys.some((key) => !seenAttentionKeys.current.has(key));
     if (
       newFailure ||
-      noticeCount > seen.current.count ||
+      // Plain news only raises the count; it does not cover the page.
       noticeAttention > seen.current.attention
     ) {
       setOpen(true);
     } else if (previousHasItems.current && !hasItems) {
       setOpen(false);
     }
-    seen.current = { count: noticeCount, attention: noticeAttention };
+    seen.current = { attention: noticeAttention };
     seenAttentionKeys.current = new Set(combinedAttentionKeys);
     previousHasItems.current = hasItems;
-  }, [combinedAttentionKeys, hasItems, noticeAttention, noticeCount]);
+  }, [combinedAttentionKeys, hasItems, noticeAttention]);
 
   useEffect(() => {
     if (!open) return;
@@ -124,7 +124,7 @@ export default function ActivityCenter({
       <button
         ref={triggerRef}
         type="button"
-        className={`app-icon-button aiolm-header-icon-btn${activeCount > 0 ? " is-active" : ""}${isError ? " is-error" : ""}${badgeCount > 0 ? " has-items" : ""}`}
+        className={`app-icon-button app-header__icon${activeCount > 0 ? " is-active" : ""}${isError ? " is-error" : ""}${hasItems ? " has-items" : ""}`}
         aria-label={triggerLabel}
         title={triggerLabel}
         aria-expanded={open}
@@ -132,22 +132,10 @@ export default function ActivityCenter({
         data-testid="activity-center-trigger"
         onClick={() => setOpen((current) => !current)}
       >
-        <svg
-          aria-hidden="true"
-          width="16"
-          height="16"
-          viewBox="0 0 20 20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.7"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M10 3.25a4.25 4.25 0 0 0-4.25 4.25v2.45L4.3 12.25h11.4l-1.45-2.3V7.5A4.25 4.25 0 0 0 10 3.25ZM8.25 14.5a1.85 1.85 0 0 0 3.5 0" />
-        </svg>
+        <Icon name="bell" />
         {badgeCount > 0 && (
           <span
-            className={`aiolm-header-icon-badge${isError ? " is-error" : activeCount > 0 ? " is-accent" : ""}`}
+            className={`app-header__count${isError ? " is-error" : activeCount > 0 ? " is-accent" : ""}`}
             data-testid="activity-center-badge"
             aria-hidden="true"
           >
@@ -187,9 +175,7 @@ export default function ActivityCenter({
             aria-label={copy.closePopover}
             onClick={() => setOpen(false)}
           >
-            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
-              <path d="M3 3 9 9M9 3 3 9" />
-            </svg>
+            <Icon name="close" size={16} />
           </button>
         </div>
         <div className="aiolm-header-popover__body">

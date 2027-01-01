@@ -189,8 +189,8 @@ export default function ProviderEnvironments({ active, provider: selectedProvide
           <p className="app-section-hint">{installCopy.advancedHint}</p>
           <label className="provider-env__field"><span>{copy.python}</span><input className="app-input" value={python} onChange={event => setPython(event.target.value)} disabled={busy} autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} /></label>
           <div className="app-page-actions">
-            <button type="button" className="app-button app-button--secondary app-button--sm" disabled={busy || blocked || !python.trim()} title={lockReason} onClick={() => void run(installCopy.installing(name), () => api.providerInstall(provider.id, python.trim()), { cancellable: true, notifyDownload: true, inventory: true, install: true })}>{installCopy.installWith}</button>
-            <button type="button" className="app-button app-button--secondary app-button--sm" disabled={busy || blocked || !python.trim()} title={lockReason} onClick={() => void run(`${provider.engine} · ${copy.register}`, () => api.providerRegister(provider.id, python.trim()), { inventory: true })}>{copy.register}</button>
+            <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="download" disabled={busy || blocked || !python.trim()} title={lockReason} onClick={() => void run(installCopy.installing(name), () => api.providerInstall(provider.id, python.trim()), { cancellable: true, notifyDownload: true, inventory: true, install: true })}>{installCopy.installWith}</button>
+            <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="add" disabled={busy || blocked || !python.trim()} title={lockReason} onClick={() => void run(`${provider.engine} · ${copy.register}`, () => api.providerRegister(provider.id, python.trim()), { inventory: true })}>{copy.register}</button>
           </div>
         </details>
       </>}
@@ -216,8 +216,8 @@ export default function ProviderEnvironments({ active, provider: selectedProvide
               )}
             </span>
             <div className="app-page-actions">
-              {!external && <button type="button" className="app-button app-button--secondary app-button--sm" disabled={busy || blocked} title={lockReason} onClick={() => runPortableExport(provider.id, runtime.id, `${provider.engine} · ${t('ui.exportProviderRuntimeBundle')}`)}>{t('ui.exportProviderRuntimeBundle')}</button>}
-              <button type="button" className="app-button app-button--ghost app-button--danger app-button--sm" disabled={!!removalHold(runtime)} title={removalHold(runtime)} onClick={() => requestRemoval(runtime)}>{copy.remove}</button>
+              {!external && <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="download" disabled={busy || blocked} title={lockReason} onClick={() => runPortableExport(provider.id, runtime.id, `${provider.engine} · ${t('ui.exportProviderRuntimeBundle')}`)}>{t('ui.exportProviderRuntimeBundle')}</button>}
+              <button type="button" className="app-button app-button--ghost app-button--danger app-button--sm" data-icon="delete" disabled={!!removalHold(runtime)} title={removalHold(runtime)} onClick={() => requestRemoval(runtime)}>{copy.remove}</button>
             </div>
           </div>
         );
@@ -227,7 +227,7 @@ export default function ProviderEnvironments({ active, provider: selectedProvide
     </div>;
     })}
     {managed && <div className="app-page-actions provider-env__footer">
-      <button type="button" className="app-button app-button--secondary" disabled={busy || blocked} title={lockReason} onClick={() => runPortableImport(t('ui.importProviderRuntimeBundle'))}>{t('ui.importProviderRuntimeBundle')}</button>
+      <button type="button" className="app-button app-button--secondary" data-icon="upload" disabled={busy || blocked} title={lockReason} onClick={() => runPortableImport(t('ui.importProviderRuntimeBundle'))}>{t('ui.importProviderRuntimeBundle')}</button>
     </div>}
     {(cancellable || progress || result) && <div className="provider-env__status">
       {progress && <pre role="status" className="provider-env__progress">{progress}</pre>}

@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
@@ -26,7 +27,7 @@ function renderSidebar(
   projects: ChatProject[] | null = [site, gone],
   onReorderProjects = vi.fn(),
   query = "",
-  extras: { allThreads?: ChatThread[]; projectsLoaded?: boolean; onDeleteAllPlainChats?: () => void; canDeletePlainChats?: boolean } = {},
+  extras: { allThreads?: ChatThread[]; projectsLoaded?: boolean; onDeleteAllPlainChats?: () => void; canDeletePlainChats?: boolean; docked?: ComponentProps<typeof ChatSidebar>["docked"]; open?: boolean } = {},
 ) {
   const projectActions: ProjectActions = {
     onNewChat: vi.fn(), onOpenFolder: vi.fn(), onCopyPath: vi.fn(), onRename: vi.fn(), onSetDefaultMode: vi.fn(), onSetInstructions: vi.fn(), onDeleteAllChats: vi.fn(), onRemove: vi.fn(),
@@ -40,7 +41,7 @@ function renderSidebar(
   function Harness() {
     const layout = useSidebarState();
     return (
-      <ChatSidebar locale="en" label="Conversations" clearLabel="Clear" open={false} threads={threads}
+      <ChatSidebar locale="en" label="Conversations" clearLabel="Clear" open={extras.open ?? false} docked={extras.docked} threads={threads}
         allThreads={extras.allThreads} projectsLoaded={extras.projectsLoaded}
         query={query} setQuery={() => undefined}
         projects={projects} selectedId={threads[0]?.id ?? ""} fallbackTitle="New conversation"
@@ -57,6 +58,18 @@ function renderSidebar(
 beforeEach(() => window.localStorage.clear());
 
 describe("ChatSidebar", () => {
+  it("carries the page's title and the new chat button while it stands beside the chat", () => {
+    const onNewChat = vi.fn();
+    // Having been opened over the chat before the window grew changes nothing about it.
+    renderSidebar(threadsIn(2), [], undefined, "", { open: true, docked: { title: "Chat", newChat: "New chat", onNewChat } });
+    const list = screen.getByRole("complementary", { name: "Conversations" });
+    expect(within(list).getByRole("heading", { level: 1, name: "Chat" })).toBeVisible();
+    fireEvent.click(within(list).getByText("New chat"));
+    expect(onNewChat).toHaveBeenCalledOnce();
+    expect(list).not.toHaveClass("is-open");
+    expect(document.body).toHaveFocus();
+  });
+
   it("groups conversations under their project and starts a new one from its +", () => {
     const { projectActions, onAddProject, onNewPlainChat } = renderSidebar([...threadsIn(2, "p-site"), ...threadsIn(1)]);
     const sitePanel = screen.getByRole("button", { name: "site" }).closest("li")!;
@@ -309,15 +322,14 @@ describe("ChatSidebar", () => {
   });
 
   it("styles disabled danger menu items as muted and non-interactive after the danger color rule", () => {
-    const css = readFileSync(resolve(process.cwd(), "src/features/chat/components/sidebar/chat-sidebar.css"), "utf8").replace(/\r\n/g, "\n");
-    const dangerIndex = css.indexOf(".chat-row-menu-item.is-danger { color: var(--ui-danger); }");
-    const disabledRuleMatch = /\.chat-row-menu-item\[aria-disabled="true"\][\s\S]*?\.chat-row-menu-item\.is-danger\[aria-disabled="true"\][\s\S]*?\{([^}]*)\}/.exec(css);
+    const css = readFileSync(resolve(process.cwd(), "src/shared/components/controls/row-menu.css"), "utf8").replace(/\r\n/g, "\n");
+    const dangerIndex = css.indexOf(".app-menu-item.is-danger { color: var(--color-danger); }");
+    const disabledRuleMatch = /\.app-menu-item\[aria-disabled="true"\],\s*\.app-menu-item\.is-danger\[aria-disabled="true"\][\s\S]*?\{([^}]*)\}/.exec(css);
     expect(dangerIndex).toBeGreaterThan(-1);
     expect(disabledRuleMatch).not.toBeNull();
     expect(disabledRuleMatch!.index).toBeGreaterThan(dangerIndex);
     const declarations = disabledRuleMatch![1]!;
-    expect(declarations).toContain("color: var(--ui-faint)");
-    expect(declarations).toContain("opacity: 0.45");
+    expect(declarations).toContain("color: var(--color-text-disabled)");
     expect(declarations).toContain("cursor: not-allowed");
   });
 

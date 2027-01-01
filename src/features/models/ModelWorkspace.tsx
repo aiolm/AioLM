@@ -16,9 +16,13 @@ import { engineForModel } from './lib/modelEngine';
 import LoadedModels, { type SessionPoll } from './components/LoadedModels';
 
 export type ExecutionSection = 'setup' | 'tuning' | 'profiles' | 'lora' | 'gpu';
-type Props = { store: AppStore; active: boolean; section: { id: ExecutionSection; revision: number }; onNavigate: (view: ViewId) => void; onSelectModel: (path: string) => Promise<void> };
+type Props = { store: AppStore; active: boolean; section: { id: ExecutionSection; revision: number };
+  /** Show the saved sessions in place of the library. */
+  showSessions?: boolean; onNavigate: (view: ViewId) => void; onSelectModel: (path: string) => Promise<void>;
+  /** How many models the library lists, for the navigation beside its pages. */
+  onModelCount?: (count: number) => void };
 
-export default function ModelWorkspace({ store, onSelectModel, onNavigate, active }: Props) {
+export default function ModelWorkspace({ store, onSelectModel, onNavigate, onModelCount, active, showSessions = false }: Props) {
   const settings = useModelSettings();
   const [error, setError] = useState('');
   // One detailed subscription serves the loaded-model controls and the
@@ -53,8 +57,11 @@ export default function ModelWorkspace({ store, onSelectModel, onNavigate, activ
   };
   return <div className="model-workspace">
     {error && <PanelFeedback><FeedbackBanner tone="error" onDismiss={() => setError('')}>{normalizeDisplayText(error)}</FeedbackBanner></PanelFeedback>}
-    <div className="model-workspace-library"><ModelsPanel store={store} onSelectModel={select} onDiscoverModels={() => onNavigate('discover')} compact active={active} sessions={poll.sessions} sessionsReady={sessionsReady}>
+    <div className="model-workspace-library" hidden={showSessions}>
+      <ModelsPanel store={store} onSelectModel={select} onDiscoverModels={() => onNavigate('discover')} onModelCount={onModelCount} compact active={active} sessions={poll.sessions} sessionsReady={sessionsReady} />
+    </div>
+    <div className="model-workspace-library" hidden={!showSessions}>
       <LoadedModels store={store} poll={poll} refresh={refreshSessions} onNavigate={onNavigate} />
-    </ModelsPanel></div>
+    </div>
   </div>;
 }

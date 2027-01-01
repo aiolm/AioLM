@@ -26,6 +26,8 @@ export interface AppTask {
   cancel?: () => Promise<void> | void;
   /** Launch intent is independent of backend polling until readiness settles it. */
   targetId?: string;
+  /** The model a launch brings up, as its path or id. */
+  model?: string;
   /** Repository/file metadata for concurrent downloads and Discover row matching. */
   repoId?: string;
   filePath?: string;

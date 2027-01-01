@@ -1,0 +1,40 @@
+/* The monitor while no model is loaded: the few choices of a launch in one outlined form. */
+.model-load {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px 24px;
+  padding: 22px 20px 18px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+}
+
+.model-load > .app-feedback { grid-column: 1 / -1; }
+
+.model-load__field { display: grid; align-content: start; gap: 7px; min-width: 0; }
+
+.model-load__field--wide { grid-column: 1 / -1; }
+
+.model-load__field > label { font-weight: 600; }
+
+/* A long model name takes another line, so the field grows instead of cutting it. */
+.model-load__field .app-custom-select-trigger { min-height: 40px; overflow-wrap: anywhere; }
+
+.model-load__foot {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border);
+}
+
+.model-load__foot > p { flex: 1 1 14rem; min-width: 0; margin: 0; color: var(--color-text-muted); font-size: var(--text-caption); font-variant-numeric: tabular-nums; }
+
+.model-load__estimate strong { color: var(--color-text); font-weight: 600; }
+
+.model-load__foot > .model-load__gap { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; color: var(--color-warning); }
+
+@container workspace (max-width: 559px) {
+  .model-load { grid-template-columns: minmax(0, 1fr); }
+}

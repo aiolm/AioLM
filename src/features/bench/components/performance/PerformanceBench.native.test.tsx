@@ -57,6 +57,16 @@ const recovered = historyRecord();
 const store = { cfg: testConfig, status: { state: 'stopped' }, busy: false, refreshStatus: vi.fn(), stop: vi.fn() } as unknown as AppStore;
 const renderPanel = (selectedStore = store) => render(<I18nProvider initialLocale="en"><BenchPanel store={selectedStore} /></I18nProvider>);
 
+/** Moves between the page's sections the way a person does. */
+const openSection = (name: string) => fireEvent.click(within(screen.getByRole('navigation', { name: 'Benchmark' })).getByRole('button', { name }));
+const savedResults = () => within(screen.getByRole('navigation', { name: 'Result history' }));
+/** The saved results, once they have been read. */
+const loadedResults = async () => within(await screen.findByRole('navigation', { name: 'Result history' }));
+/** The saved result whose details are on screen. */
+const chosenResult = () => savedResults().getAllByRole('button').find(button => button.getAttribute('aria-current') === 'true');
+/** Opens the saved results and picks one by its model. */
+const chooseSaved = async (model: RegExp) => { openSection('Past results'); fireEvent.click((await loadedResults()).getByRole('button', { name: model })); };
+
 const externalSnapshot = `/synthetic/external/snapshots/${'a'.repeat(40)}`;
 const declaredLabel = (name: string): SnapshotDisplayName => ({ name, selected: false });
 
@@ -78,11 +88,11 @@ describe('native benchmark history UI', () => {
     saved.result.provenance!.recorded_model_label = 'Frozen snapshot model';
     vi.mocked(repository.initializeBenchmarkHistory).mockResolvedValue({ records: [saved], total: 1, next_offset: null });
     renderPanel();
-    fireEvent.click(await screen.findByRole('combobox', { name: 'Result history' }));
-    const option = await screen.findByRole('option', { name: /Frozen snapshot model/ });
+    openSection('Past results');
+    const option = (await loadedResults()).getByRole('button', { name: /Frozen snapshot model/ });
     expect(option).not.toHaveTextContent('a'.repeat(40));
     fireEvent.click(option);
-    expect(screen.getByRole('combobox', { name: 'Result history' })).toHaveTextContent('Frozen snapshot model');
+    expect(chosenResult()).toHaveTextContent('Frozen snapshot model');
     expect(await screen.findByText('Frozen snapshot model', { selector: '.performance-result-model' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Export result' }));
     await screen.findByText('File saved.');
@@ -133,19 +143,18 @@ describe('native benchmark history UI', () => {
     let finish!: () => void;
     vi.mocked(repository.deleteBenchmarkHistoryRecord).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     renderPanel();
-    fireEvent.click(await screen.findByRole('combobox', { name: 'Result history' }));
-    fireEvent.click(screen.getByRole('option', { name: /recovered.gguf/ }));
+    await chooseSaved(/recovered.gguf/);
     fireEvent.click(screen.getByRole('button', { name: 'Delete result' }));
     expect(repository.deleteBenchmarkHistoryRecord).not.toHaveBeenCalled();
     const dialog = screen.getByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete result' }));
     expect(repository.deleteBenchmarkHistoryRecord).toHaveBeenCalledExactlyOnceWith('recovered');
     expect(within(dialog).getAllByRole('button').every(button => button.hasAttribute('disabled'))).toBe(true);
-    expect(screen.getByRole('combobox', { name: 'Result history' })).toBeDisabled();
+    expect(savedResults().getAllByRole('button').every(button => button.hasAttribute('disabled'))).toBe(true);
     expect(screen.getByRole('button', { name: 'Export result' })).toBeDisabled();
     finish();
     await screen.findByText('Result deleted.');
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Result history' })).toHaveTextContent('older.gguf'));
+    await waitFor(() => expect(chosenResult()).toHaveTextContent('older.gguf'));
     expect(repository.loadBenchmarkHistoryPage).toHaveBeenCalledExactlyOnceWith();
     expect(screen.queryByRole('button', { name: 'Load older results' })).not.toBeInTheDocument();
     expect(screen.queryByText('Recovered interrupted run')).toBeInTheDocument();
@@ -154,8 +163,7 @@ describe('native benchmark history UI', () => {
   it('keeps the selected record and offers retry when native deletion fails', async () => {
     vi.mocked(repository.deleteBenchmarkHistoryRecord).mockRejectedValueOnce(new Error('history locked'));
     renderPanel();
-    fireEvent.click(await screen.findByRole('combobox', { name: 'Result history' }));
-    fireEvent.click(screen.getByRole('option', { name: /recovered.gguf/ }));
+    await chooseSaved(/recovered.gguf/);
     fireEvent.click(screen.getByRole('button', { name: 'Delete result' }));
     const dialog = screen.getByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete result' }));
@@ -163,15 +171,14 @@ describe('native benchmark history UI', () => {
     expect(within(dialog).getByRole('button', { name: 'Delete result' })).toBeEnabled();
     expect(screen.queryByText('Result deleted.')).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByRole('combobox', { name: 'Result history' })).toHaveTextContent('recovered.gguf');
+    expect(chosenResult()).toHaveTextContent('recovered.gguf');
   });
 
   it('keeps successful deletion applied when the subsequent history refresh fails', async () => {
     vi.mocked(repository.initializeBenchmarkHistory).mockResolvedValue({ records: [recovered], total: 2, next_offset: 1 });
     vi.mocked(repository.loadBenchmarkHistoryPage).mockRejectedValueOnce(new Error('read failed'));
     renderPanel();
-    fireEvent.click(await screen.findByRole('combobox', { name: 'Result history' }));
-    fireEvent.click(screen.getByRole('option', { name: /recovered.gguf/ }));
+    await chooseSaved(/recovered.gguf/);
     fireEvent.click(screen.getByRole('button', { name: 'Delete result' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete result' }));
     await screen.findByText('Result deleted.');
@@ -180,15 +187,13 @@ describe('native benchmark history UI', () => {
     vi.mocked(repository.loadBenchmarkHistoryPage).mockResolvedValueOnce({ records: [historyRecord('older')], total: 1, next_offset: null });
     fireEvent.click(screen.getByRole('button', { name: 'Load older results' }));
     await waitFor(() => expect(repository.loadBenchmarkHistoryPage).toHaveBeenLastCalledWith(0));
-    expect(await screen.findByRole('combobox', { name: 'Result history' })).toBeEnabled();
+    await waitFor(() => expect(savedResults().getByRole('button', { name: /older.gguf/ })).toBeEnabled());
   });
 
   it('loads recovered partial results asynchronously and surfaces unreadable-file warnings', async () => {
     vi.mocked(repository.initializeBenchmarkHistory).mockResolvedValue({ records: [recovered], total: 2, next_offset: null, warnings: ['Stored file could not be read'] });
     renderPanel();
-    const history = await screen.findByRole('combobox', { name: 'Result history' });
-    fireEvent.click(history);
-    fireEvent.click(screen.getByRole('option', { name: /recovered.gguf/ }));
+    await chooseSaved(/recovered.gguf/);
     expect(screen.getByText('Recovered interrupted run')).toBeInTheDocument();
     expect(screen.getByText(/Some records could not be read/)).toBeInTheDocument();
     expect(screen.getByText('Share result')).toBeInTheDocument();
@@ -199,18 +204,17 @@ describe('native benchmark history UI', () => {
     const older = historyRecord('older');
     vi.mocked(repository.loadBenchmarkHistoryPage).mockResolvedValue({ records: [older], total: 2, next_offset: null });
     renderPanel();
+    openSection('Past results');
     fireEvent.click(await screen.findByRole('button', { name: 'Load older results' }));
     await waitFor(() => expect(repository.loadBenchmarkHistoryPage).toHaveBeenCalledWith(1));
-    fireEvent.click(await screen.findByRole('combobox', { name: 'Result history' }));
-    expect(await screen.findByRole('option', { name: /older.gguf/ })).toBeInTheDocument();
+    expect(await savedResults().findByRole('button', { name: /older.gguf/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Load older results' })).not.toBeInTheDocument();
   });
 
   it('distinguishes a website-owned result from an unacknowledged local copy', async () => {
     vi.mocked(repository.initializeBenchmarkHistory).mockResolvedValue({ records: [{ ...recovered, localState: 'cached' }], total: 1, next_offset: null });
     renderPanel();
-    fireEvent.click(await screen.findByRole('combobox', { name: 'Result history' }));
-    fireEvent.click(screen.getByRole('option', { name: /recovered.gguf/ }));
+    await chooseSaved(/recovered.gguf/);
     expect(screen.getByText("Saved on website · copy on this device")).toBeInTheDocument();
     expect(screen.getByText(/along with existing and unuploaded records/)).toBeInTheDocument();
     expect(screen.queryByText('Stored on this device')).not.toBeInTheDocument();
@@ -221,7 +225,8 @@ describe('native benchmark history UI', () => {
     renderPanel();
     expect(await screen.findByRole('alert')).toHaveTextContent('History could not be loaded');
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByRole('combobox', { name: 'Result history' })).toBeInTheDocument();
+    openSection('Past results');
+    expect(await screen.findByRole('navigation', { name: 'Result history' })).toBeInTheDocument();
     expect(repository.initializeBenchmarkHistory).toHaveBeenCalledTimes(2);
   });
 
@@ -230,8 +235,7 @@ describe('native benchmark history UI', () => {
     vi.mocked(repository.initializeBenchmarkHistory).mockResolvedValue({ records: [recovered], total: 2, next_offset: 1 });
     vi.mocked(repository.loadAllBenchmarkHistory).mockResolvedValue([recovered, older]);
     renderPanel();
-    fireEvent.click(await screen.findByRole('combobox', { name: 'Result history' }));
-    fireEvent.click(screen.getByRole('option', { name: /recovered.gguf/ }));
+    await chooseSaved(/recovered.gguf/);
     fireEvent.click(screen.getByRole('button', { name: 'Export result' }));
     expect(await screen.findByText('File saved.')).toBeVisible();
     expect(exportBenchmarkResults).toHaveBeenNthCalledWith(1, [recovered], 'selected', 'xlsx', 'en');
@@ -245,8 +249,7 @@ describe('native benchmark history UI', () => {
     let finish!: (outcome: Awaited<ReturnType<typeof exportBenchmarkResults>>) => void;
     vi.mocked(exportBenchmarkResults).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     renderPanel();
-    fireEvent.click(await screen.findByRole('combobox', { name: 'Result history' }));
-    fireEvent.click(screen.getByRole('option', { name: /recovered.gguf/ }));
+    await chooseSaved(/recovered.gguf/);
     const button = screen.getByRole('button', { name: 'Export result' });
     fireEvent.click(button);
     expect(button).toBeDisabled();
@@ -261,8 +264,7 @@ describe('native benchmark history UI', () => {
   it('reports a write error without claiming the history could not be loaded', async () => {
     vi.mocked(exportBenchmarkResults).mockRejectedValueOnce('Permission denied');
     renderPanel();
-    fireEvent.click(await screen.findByRole('combobox', { name: 'Result history' }));
-    fireEvent.click(screen.getByRole('option', { name: /recovered.gguf/ }));
+    await chooseSaved(/recovered.gguf/);
     fireEvent.click(screen.getByRole('button', { name: 'Export result' }));
     expect((await screen.findByText('Could not export the file. Permission denied')).closest('[role="alert"]')).toBeVisible();
     expect(screen.queryByText(/History could not be loaded/)).not.toBeInTheDocument();

@@ -80,7 +80,7 @@ describe("dashboard formatting helpers", () => {
     expect(formatUptime(3723)).toBe("01:02:03");
 
     expect(formatClockTime(0)).toBe("—");
-    expect(formatClockTime(new Date(2026, 0, 1, 9, 5, 7, 450).getTime())).toBe("09:05:07.4");
+    expect(formatClockTime(new Date(2026, 0, 1, 9, 5, 7, 450).getTime())).toBe("09:05:07");
 
     expect(formatTokenCount(null)).toBe("—");
     expect(formatTokenCount(0)).toBe("0");

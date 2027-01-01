@@ -54,7 +54,7 @@ export default function TuningReasoningSection({
   const budgetMessageRelevance = reasoningOptionRelevance(rawCfg, cfg, 'reasoning_budget_message', runtime.options, runtime.verified, locale);
   return (
     <section className="tuning-section tuning-section--reasoning min-w-0">
-      <p className="mb-3 text-xs text-muted" hidden={hasQuery || undefined}>{t("extra.reasoningDescription")}</p>
+      <p className="mb-3 text-xs text-text-muted" hidden={hasQuery || undefined}>{t("extra.reasoningDescription")}</p>
       <div className="tuning-field-list">
         <TuningDefaultField fieldKey="reasoning" label={t("ui.reasoningMode")} searchText={serverTextSearchText(t, "reasoning", [t("ui.reasoningMode"), help.reasoning])}>{(resetAction) => (
           <div className="tuning-option-row">

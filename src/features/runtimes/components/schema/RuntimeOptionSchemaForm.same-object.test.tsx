@@ -37,8 +37,7 @@ it('offers and filters by a category added to the same schema object in place', 
   rendered.rerender(view());
   await waitFor(() => expect(screen.getByRole('textbox', { name: /^--zeta/ })).toBeInTheDocument());
 
-  fireEvent.click(screen.getByRole('combobox', { name: 'Group' }));
-  fireEvent.click(screen.getByRole('option', { name: 'Generation' }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Generation' }));
   await waitFor(() => expect(screen.queryByRole('textbox', { name: /^--alpha/ })).not.toBeInTheDocument());
   expect(screen.getByRole('textbox', { name: /^--zeta/ })).toBeInTheDocument();
 });

@@ -1,26 +1,28 @@
 /* Values, their scope, and expandable details beside the launch action. */
-.resource-estimate { container: resource-estimate / inline-size; min-width: 0; color: var(--ui-ink); font-size: var(--ui-text-support); line-height: 1.5; }
-.resource-estimate-summary { display: grid; gap: 4px; }
-.resource-estimate-title { color: var(--ui-muted); font-weight: 600; }
-.resource-estimate-summary dl { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin: 0; }
+.resource-estimate { container: resource-estimate / inline-size; min-width: 0; color: var(--color-text); font-size: var(--text-caption); line-height: 1.5; }
+.resource-estimate-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 16px; }
+.resource-estimate-title { color: var(--color-text-muted); }
+.resource-estimate-summary dl { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 18px; margin: 0; }
 .resource-estimate-summary dl > div { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; }
-.resource-estimate-summary dt { color: var(--ui-muted); font-size: var(--ui-text-support); }
+.resource-estimate-summary dt { color: var(--color-text-muted); }
 .resource-estimate-summary .resource-estimate-help { display: inline-flex; align-items: center; gap: 4px; }
-.resource-estimate-summary dd { margin: 0; color: var(--ui-ink); font-size: var(--ui-text-support); font-weight: 650; font-variant-numeric: tabular-nums; }
-.resource-estimate-scope { margin: 2px 0 0; color: var(--ui-muted); font-size: var(--ui-text-caption); }
-.resource-estimate-status { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 24px; margin-top: 4px; color: var(--ui-muted); }
-.resource-estimate-warning { margin: 0; font-size: var(--ui-text-caption); font-weight: 500; overflow-wrap: anywhere; }
+.resource-estimate-summary dd { margin: 0; color: var(--color-text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.resource-estimate-summary dd small { color: var(--color-text-muted); font-size: inherit; font-weight: 400; }
+.resource-estimate-status { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 24px; margin-top: 2px; color: var(--color-text-muted); }
+.resource-estimate-warning { margin: 0; font-size: var(--text-caption); font-weight: 500; overflow-wrap: anywhere; }
 .resource-estimate-details { width: 100%; min-width: 0; }
-.resource-estimate-details summary { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; width: fit-content; padding-block: 2px; color: var(--ui-ink); cursor: pointer; }
-.resource-estimate-accuracy { color: var(--ui-muted); font-size: var(--ui-text-caption); }
+.resource-estimate-details summary { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; width: fit-content; padding-block: 2px; color: var(--color-text); cursor: pointer; }
+.resource-estimate-accuracy { color: var(--color-text-muted); font-size: var(--text-caption); }
 .resource-estimate-details dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 16px; margin: 8px 0; }
 .resource-estimate-details dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; }
-.resource-estimate-details dd { margin: 0; color: var(--ui-ink); font-variant-numeric: tabular-nums; }
+.resource-estimate-details dd { margin: 0; color: var(--color-text); font-variant-numeric: tabular-nums; }
 /* Stored file sizes sit apart from the memory figures so they are not read as SSD Offload. */
-.resource-estimate-details .resource-estimate-files { padding-top: 8px; border-top: 1px solid var(--ui-border); }
+.resource-estimate-details .resource-estimate-files { padding-top: 8px; border-top: 1px solid var(--color-border); }
 .resource-estimate-details p { margin: 6px 0; }
 .resource-estimate-details ul { margin: 6px 0; padding-inline-start: 18px; list-style: disc; }
 @container resource-estimate (max-width: 520px) {
+  /* Nothing is offloaded, and the details still list it. */
+  .resource-estimate-summary dl > div[data-none] { display: none; }
   .resource-estimate-summary dl { column-gap: 12px; }
   .resource-estimate-details dl { grid-template-columns: minmax(0, 1fr); }
 }

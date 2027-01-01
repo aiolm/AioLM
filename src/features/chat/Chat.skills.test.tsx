@@ -11,6 +11,7 @@ import { defined } from "@/testing/assertDefined";
 import { defaultPreferences, type AppPreferences } from "@/shared/config/preferences";
 import type { AppStore } from "@/shared/state/store";
 import { resetPersonalizationWarningDismissalForTests } from "./lib/context/personalizationWarningDismissal";
+import { conversationsButton, threadList } from './components/sidebar/sidebarTestUtils';
 
 vi.mock("@/shared/state/modelSettingsContext", async (importOriginal) => ({ ...await importOriginal<typeof import("@/shared/state/modelSettingsContext")>(), useModelSettings: vi.fn(() => null) }));
 vi.mock("@/shared/api/index", () => ({
@@ -237,8 +238,8 @@ describe("chat /skills picker", () => {
     await screen.findByText("Offered", { exact: true });
     expect(defined(streamMock.mock.calls[0])[4].tools?.map((tool) => tool.function.name)).toContain("aiolm_read_skill");
 
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
+    fireEvent.click(conversationsButton());
+    fireEvent.click(threadList().getByRole("button", { name: "New chat without a folder" }));
     expect(screen.queryByRole("button", { name: "Turn off automatic skills" })).toBeNull();
     offDefault.unmount();
 
@@ -257,8 +258,8 @@ describe("chat /skills picker", () => {
     await screen.findByText("Omitted", { exact: true });
     expect(defined(streamMock.mock.calls[1])[4].tools?.map((tool) => tool.function.name) ?? []).not.toContain("aiolm_read_skill");
 
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
+    fireEvent.click(conversationsButton());
+    fireEvent.click(threadList().getByRole("button", { name: "New chat without a folder" }));
     expect(screen.getByRole("button", { name: "Turn off automatic skills" })).toBeInTheDocument();
   });
 });

@@ -24,22 +24,23 @@ function fixture(info = release, native = true) {
 }
 
 describe("application update surfaces", () => {
-  it("announces a newer version in the activity drawer once across StrictMode replay and preserves its actions", async () => {
+  it("counts a newer version in the activity drawer once without covering the page across StrictMode replay and preserves its actions", async () => {
     const { updater, check, install } = fixture();
     const open = vi.fn();
     render(<StrictMode><I18nProvider initialLocale="en"><PanelFeedbackProvider>
       <div data-testid="startup-notice"><AppUpdateNotice updater={updater} onOpenSettings={open} /></div>
-      <ActivityCenter hasActivity={false} title="Activity" attentionMessage="Check notices" globalError={false}>
+      <ActivityCenter hasActivity={false} attentionMessage="Check notices" globalError={false}>
         <PanelFeedbackOutlet />
       </ActivityCenter>
     </PanelFeedbackProvider></I18nProvider></StrictMode>);
-    const trigger = screen.getByRole("button", { name: "Activity" });
+    const trigger = screen.getByRole("button", { name: "Notifications" });
     const drawer = screen.getByTestId("activity-center-popover");
     expect(trigger).toHaveAttribute("aria-expanded", "false");
-    await waitFor(() => expect(within(drawer).getByText("A new AioLM version is available")).toBeVisible());
+    await waitFor(() => expect(trigger).toHaveAccessibleName("Notifications (1)"));
     expect(screen.getByTestId("startup-notice")).toBeEmptyDOMElement();
-    expect(trigger).toHaveAttribute("aria-expanded", "true");
-    expect(trigger).toHaveAccessibleName("Activity (1)");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(trigger);
+    expect(within(drawer).getByText("A new AioLM version is available")).toBeVisible();
     expect(within(drawer).getByText("1.0.0 → 1.1.0")).toBeVisible();
     expect(check).toHaveBeenCalledTimes(1); expect(install).not.toHaveBeenCalled();
     fireEvent.click(trigger);
@@ -53,7 +54,7 @@ describe("application update surfaces", () => {
     fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
     expect(screen.queryByText("A new AioLM version is available")).not.toBeInTheDocument();
     expect(trigger).toHaveAttribute("aria-expanded", "false");
-    expect(trigger).toHaveAccessibleName("Activity");
+    expect(trigger).toHaveAccessibleName("Notifications");
     await act(() => updater.check());
     expect(screen.queryByText("A new AioLM version is available")).not.toBeInTheDocument();
   });

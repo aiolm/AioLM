@@ -40,7 +40,7 @@ describe('owned recovery list', () => {
     expect(sharing.benchmarkSharingOwnedList).toHaveBeenCalledWith(undefined, 25);
     fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
     await waitFor(() => expect(sharing.benchmarkSharingOwnedList).toHaveBeenCalledWith('cursor-1', 25));
-    await screen.findByText(/^Shared results/);
+    await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2));
   });
 
   it('lists each result once with its host, manage and backup actions, never raw ownership', async () => {
@@ -197,16 +197,15 @@ describe('owned recovery list', () => {
     expect(document.body.textContent).not.toContain('synthetic-secret-must-not-appear');
   });
 
-  it('opens both empty and populated management lists', async () => {
+  it('shows both empty and populated management lists without opening anything', async () => {
     vi.mocked(sharing.benchmarkSharingOwnedList).mockResolvedValueOnce({ items: [], next_cursor: null });
     const { unmount } = render(<BenchmarkOwnedList busy={false} copy={benchmarkCopy('en')} />);
     await screen.findByText('No results shared from this device yet.');
-    expect(screen.getByText(/^Shared results/).closest('details')).toHaveAttribute('open');
     unmount();
     vi.mocked(sharing.benchmarkSharingOwnedList).mockResolvedValueOnce(page('00000000-0000-4000-8000-000000000001', null));
     render(<BenchmarkOwnedList busy={false} copy={benchmarkCopy('en')} />);
     await screen.findByText(/example\.test/);
-    await waitFor(() => expect(screen.getByText(/^Shared results/).closest('details')).toHaveAttribute('open'));
+    expect(screen.getByRole('listitem')).toBeVisible();
   });
 
   it('retries failures once per explicit retry instead of looping', async () => {
@@ -239,13 +238,10 @@ describe('owned recovery list', () => {
     await screen.findByText('No results shared from this device yet.');
     expect(sharing.benchmarkSharingOwnedList).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByText('Backup and restore'));
-    fireEvent.click(screen.getByText(/^Shared results/));
-    await waitFor(() => expect(screen.getByText(/^Shared results/).closest('details')).not.toHaveAttribute('open'));
     vi.mocked(sharing.benchmarkSharingOwnedList).mockResolvedValue(page('00000000-0000-4000-8000-000000000003', null));
     rerender(<BenchmarkOwnedList busy={false} copy={benchmarkCopy('en')} revision={1} />);
     await screen.findByText(/example\.test/);
     expect(sharing.benchmarkSharingOwnedList).toHaveBeenCalledTimes(2);
-    expect(screen.getByText(/^Shared results/).closest('details')).not.toHaveAttribute('open');
     expect(screen.getByText('Backup and restore').closest('details')).not.toHaveAttribute('open');
   });
 

@@ -135,7 +135,7 @@ export default function TuningSamplingSection({
           }}
         >
           <summary
-            className="text-sm font-medium text-ink"
+            className="text-sm font-medium text-text"
             onClick={(event) => {
               event.preventDefault();
               if (!hasQuery) setManualOpen((current) => !current);
@@ -172,7 +172,7 @@ export default function TuningSamplingSection({
           )}
         </details>
       )}
-      {!draftMode && <div className="mt-5 text-xs text-muted">{t("extra.savedNextMessage")}</div>}
+      {!draftMode && <div className="mt-5 text-xs text-text-muted">{t("extra.savedNextMessage")}</div>}
     </section>
   );
 }

@@ -62,7 +62,7 @@ describe('MCP saved definition ownership', () => {
     fireEvent.click(screen.getByText('beta tools').closest('button')!);
     const dialog = await screen.findByRole('dialog', { name: 'Discard unsaved server changes?' });
     await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Keep editing' })).toHaveFocus());
-    expect(screen.getByText('alpha tools').closest('button')).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByText('alpha tools').closest('button')).toHaveAttribute('aria-expanded', 'true');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
     expect(field).toHaveFocus();
     if (value === false) expect(field).toHaveAttribute('aria-checked', 'false');
@@ -78,16 +78,16 @@ describe('MCP saved definition ownership', () => {
 
   it('preserves a new unsaved definition and its focus on Escape, then starts a clean draft on Discard', async () => {
     await openPanel();
-    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
     const name = screen.getByLabelText('Name');
     fireEvent.change(name, { target: { value: 'Unsaved new server' } });
     name.focus();
-    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
     const dialog = await screen.findByRole('dialog', { name: 'Discard unsaved server changes?' });
     fireEvent(dialog, new Event('cancel', { cancelable: true }));
     expect(name).toHaveValue('Unsaved new server');
     expect(name).toHaveFocus();
-    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
     fireEvent.click(within(await screen.findByRole('dialog', { name: 'Discard unsaved server changes?' })).getByRole('button', { name: 'Discard changes' }));
     expect(name).toHaveValue('');
     expect(screen.getByLabelText('Executable / command')).toHaveValue('');
@@ -97,10 +97,12 @@ describe('MCP saved definition ownership', () => {
     expect(screen.queryByRole('dialog', { name: 'Discard unsaved server changes?' })).not.toBeInTheDocument();
   });
 
-  it('does not prompt for untouched, reverted, saved, or same-server selections', async () => {
+  it('does not prompt for untouched, reverted or saved selections, and asks before closing an edited one', async () => {
     await openPanel();
     editArgs();
+    // Pressing the open server closes it, so edits are kept until that is confirmed.
     fireEvent.click(screen.getByText('alpha tools').closest('button')!);
+    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Discard unsaved server changes?' })).getByRole('button', { name: 'Keep editing' }));
     expect(screen.getByLabelText('Arguments, one per line')).toHaveValue('new');
     expect(screen.queryByRole('dialog', { name: 'Discard unsaved server changes?' })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Arguments, one per line'), { target: { value: 'old' } });
@@ -111,7 +113,7 @@ describe('MCP saved definition ownership', () => {
     await saveSettled();
     fireEvent.click(screen.getByText('beta tools').closest('button')!);
     expect(screen.getByLabelText('Name')).toHaveValue('beta tools');
-    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
     expect(screen.getByLabelText('Name')).toHaveValue('');
     expect(screen.queryByRole('dialog', { name: 'Discard unsaved server changes?' })).not.toBeInTheDocument();
   });
@@ -121,7 +123,7 @@ describe('MCP saved definition ownership', () => {
     await openPanel(); await discover(); review();
     fireEvent.click(screen.getByRole('button', { name: 'Approve and run once' }));
     editArgs();
-    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
     const dialog = await screen.findByRole('dialog', { name: 'Discard unsaved server changes?' });
     expect(api.mcpCancelToolCall).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
@@ -201,7 +203,7 @@ describe('MCP saved definition ownership', () => {
     await act(async () => outcome === 'success' ? pending.resolve([{ ...defined(servers[0]), args: ['new'] }, defined(servers[1])]) : pending.reject(new Error('Retired save failure')));
     expect(screen.getByLabelText('Name')).toHaveValue('beta tools');
     expect(screen.getByLabelText('Arguments, one per line')).toHaveValue('old');
-    expect(screen.getByText('beta tools').closest('button')).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByText('beta tools').closest('button')).toHaveAttribute('aria-expanded', 'true');
     expect(screen.queryByText('Retired save failure')).not.toBeInTheDocument();
     expect(screen.queryByText(savedNotice)).not.toBeInTheDocument();
   });
@@ -211,7 +213,7 @@ describe('MCP saved definition ownership', () => {
     await openPanel(); save();
     expect(screen.getByRole('button', { name: 'Save server' })).toBeDisabled();
     save(); expect(api.mcpSaveServer).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
     await act(async () => pending.resolve(servers));
     expect(screen.getByLabelText('Name')).toHaveValue('');
     expect(screen.queryByRole('button', { name: 'Discover tools' })).not.toBeInTheDocument();
@@ -267,7 +269,7 @@ describe('MCP saved definition ownership', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Approve and run once' }));
     await screen.findByLabelText('Tool result');
     fireEvent.click(screen.getByText('alpha tools').closest('button')!);
-    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add server' }));
     fireEvent.click(screen.getByText('beta tools').closest('button')!);
     await discover();
     review();

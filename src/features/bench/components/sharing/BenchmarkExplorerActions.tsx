@@ -3,6 +3,7 @@ import type { AppStore } from '@/shared/state/store';
 import { useI18n } from '@/shared/i18n/i18n';
 import { isNativeRuntimeAvailable } from '@/shared/api/transport';
 import { onBenchmarkProfileImport, openAiolmWebsite, openBenchmarkExplorer, readPublicBenchmark } from '@/shared/api/benchmarkExplorer';
+import Icon from '@/shared/components/display/Icon';
 import FeedbackBanner from '@/shared/components/feedback/FeedbackBanner';
 import { profileLibrary } from '@/shared/config/profiles/profileEditor';
 import { benchmarkExplorerCopy } from '../../copy/benchmarkExplorerCopy';
@@ -195,8 +196,8 @@ export default function BenchmarkExplorerActions({ listenerReady }: { listenerRe
   };
   return <section className="performance-explorer-actions">
     <div className="performance-target-actions">
-      <button type="button" className="app-button app-button--secondary app-button--sm" disabled={opening || !listenerReady} title={copy.browseHint} onClick={() => void open(true)}>{copy.browse}</button>
-      <button type="button" className="app-button app-button--secondary app-button--sm" disabled={opening} onClick={() => void open(false)}>{copy.website}</button>
+      <button type="button" className="app-button app-button--secondary app-button--sm" disabled={opening || !listenerReady} title={copy.browseHint} onClick={() => void open(true)}>{copy.browse}<Icon name="external" size={15} /></button>
+      <button type="button" className="app-button app-button--secondary app-button--sm" disabled={opening} onClick={() => void open(false)}>{copy.website}<Icon name="external" size={15} /></button>
     </div>
     {error && <FeedbackBanner tone="error">{copy.openFailed}</FeedbackBanner>}
   </section>;

@@ -13,6 +13,7 @@ import FeedbackBanner from '@/shared/components/feedback/FeedbackBanner';
 import ModelBadges from '@/shared/components/model/ModelBadges';
 import ModelIcon from '@/shared/components/model/ModelIcon';
 import ModelName from '@/shared/components/model/ModelName';
+import Icon from '@/shared/components/display/Icon';
 import ProgressBar from '@/shared/components/display/ProgressBar';
 import RuntimeSelectionLabel from '@/shared/components/model/RuntimeSelectionLabel';
 import StableLabel from '@/shared/components/display/StableLabel';
@@ -69,22 +70,23 @@ export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
     <OverlayContainerContext.Provider value={overlay}>
       <div className="model-settings-shell">
       <div className="model-settings-main" ref={scroller} onFocus={onDialogFocus}>
-        <header className="model-settings-header"><div className="model-settings-heading"><div className="app-eyebrow model-settings-eyebrow"><span>{targetLabel}</span>{stateText && <span className="model-settings-eyebrow-state">{stateText}</span>}</div><h2 id={`${id}-title`} ref={heading} tabIndex={-1}>{copy.title}</h2>{(step === 'model' || step === 'options') && <p className="model-settings-target" title={cfg.active_model ? normalizeDisplayPath(cfg.active_model) : undefined}><ModelIcon model={cfg.active_model} /><span><ModelName model={cfg.active_model} empty={copy.model} /></span></p>}{(step === 'model' || step === 'options') && <ModelBadges mode="detail" model={cfg.active_model} localPath={selected?.artifact && selected.artifact.format !== 'gguf' ? undefined : (cfg.active_model || undefined)} metadata={selectedMetadata} artifact={selected?.artifact} />}</div>
-          <button type="button" className="app-icon-button" aria-label={copy.close} disabled={disabled && !closingStart} onClick={closeEditor}><svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true"><path d="M3 3 9 9M9 3 3 9" /></svg></button>
+        <header className="model-settings-header"><div className="model-settings-heading"><div className="app-eyebrow model-settings-eyebrow"><span>{targetLabel}</span>{stateText && <span className="model-settings-eyebrow-state">{stateText}</span>}</div><h2 id={`${id}-title`} ref={heading} tabIndex={-1}>{props.mode === 'session' && !live ? flowCopy.loadOnce : copy.title}</h2></div>
+          <button type="button" className="app-icon-button" aria-label={copy.close} disabled={disabled && !closingStart} onClick={closeEditor}><Icon name="close" /></button>
         </header>
         <div inert={!!pending || !!confirmIntent || disabled}><SettingsFlowNav step={step} runtime={runtimeSelection ? <RuntimeSelectionLabel config={cfg} /> : flowCopy.choose} profile={profileDisplayName(profiles.selected, locale)} model={cfg.active_model ? modelDisplayName(cfg.active_model) : ''} canProfile={canProfile} canModel={canModel} canOptions={canOptions} disabled={disabled || profileDirty} onSelect={navigateStep} /></div>
         <div className="model-settings-layout" inert={!!pending || !!confirmIntent || disabled}>
           <div className="model-settings-content">
-            <div className="model-settings-context" hidden={step !== 'model' && step !== 'options'}>
-              <p className="model-settings-context-model" title={normalizeDisplayPath(cfg.active_model)}><ModelIcon model={cfg.active_model} /><span><ModelName model={cfg.active_model} empty={copy.model} /></span></p>
+            <div className="model-settings-context" data-step={step} hidden={step !== 'model' && step !== 'options'}>
+              {step === 'options' && <p className="model-settings-target" title={cfg.active_model ? normalizeDisplayPath(cfg.active_model) : undefined}><ModelIcon model={cfg.active_model} /><span><ModelName model={cfg.active_model} empty={copy.model} /></span></p>}
+              {step === 'options' && <ModelBadges mode="detail" model={cfg.active_model} localPath={selected?.artifact && selected.artifact.format !== 'gguf' ? undefined : (cfg.active_model || undefined)} metadata={selectedMetadata} artifact={selected?.artifact} />}
               <div ref={setProfileBannerTarget} />
             </div>
             <div className="model-settings-body" ref={body} id={`${id}-panel`} role="region" aria-labelledby={`${id}-step-title`}>
-            <h3 id={`${id}-step-title`} ref={flowHeading} tabIndex={-1}>{flowCopy[step]}</h3>
-            <p className="app-section-hint">{flowCopy[`${step}Hint`]}</p>
+            <h3 id={`${id}-step-title`} ref={flowHeading} tabIndex={-1} className="sr-only">{flowCopy[step]}</h3>
+            <p className="sr-only">{flowCopy[`${step}Hint`]}</p>
               <div className="model-settings-runtime-selection" hidden={step !== 'runtime'}>
               <ProviderRuntimeControl cfg={cfg} disabled={disabled} autoSelect={!freshSelection} allowClear={false} onProvider={chooseProvider} onChange={change} onReady={setProviderReady} revision={resourceRevision} />
-              {onManageRuntimes && <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="settings" disabled={disabled} onClick={manageRuntimes}>{copy.manageRuntime}</button>}
+              {onManageRuntimes && <button type="button" className="app-button app-button--secondary" data-icon="settings" disabled={disabled} onClick={manageRuntimes}>{copy.manageRuntime}</button>}
               {runtimeSelected && runtimeKnown && runtimeMissing && <FeedbackBanner tone="warning">{copy.missingRuntime}</FeedbackBanner>}
               {(resourceError || llama && runtime.error) && <FeedbackBanner tone="warning" action={{ label: copy.refresh, onClick: () => { setResourceRevision(value => value + 1); if (llama) runtime.refresh(); } }}>{normalizeDisplayText(resourceError || runtime.error || '')}</FeedbackBanner>}
               </div>
@@ -157,7 +159,8 @@ export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
             </div>}
           </div>
           <div className="model-settings-actions">
-            {step !== 'runtime' && <button type="button" className="app-button app-button--secondary" disabled={disabled || profileDirty} onClick={() => navigateStep(step === 'profile' ? 'runtime' : step === 'model' ? 'profile' : 'model')}>{step === 'profile' ? flowCopy.backRuntime : step === 'model' ? flowCopy.backProfile : flowCopy.backModel}</button>}
+            {step !== 'runtime' && <button type="button" className="app-button app-button--secondary" data-icon="back" disabled={disabled || profileDirty} onClick={() => navigateStep(step === 'profile' ? 'runtime' : step === 'model' ? 'profile' : 'model')} aria-label={step === 'profile' ? flowCopy.backRuntime : step === 'model' ? flowCopy.backProfile : flowCopy.backModel}>{flowCopy.back}</button>}
+            {step === 'runtime' && !disabled && <button type="button" className="app-button app-button--secondary" onClick={closeEditor}>{copy.cancel}</button>}
             {step !== 'options' && <button type="button" className="app-button app-button--primary" disabled={disabled || profileDirty || !runtimeSelection || step === 'profile' && !!profilePreview && profilePreview !== displayId} onClick={continueStep}>{step === 'runtime' ? flowCopy.nextProfile : step === 'profile' ? flowCopy.nextModel : flowCopy.nextOptions}</button>}
             {step === 'options' && !benchmark && (live
               ? <>

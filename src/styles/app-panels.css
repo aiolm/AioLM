@@ -1,14 +1,12 @@
 /* Static presentation extracted into semantic classes; live dimensions stay in React. */
 @layer components {
 .ui-transform-translateY-100 { transform: translateY(-100%); }
-.ui-border-color-border { border-color: var(--ui-border); }
-.ui-color-muted { color: var(--ui-muted); }
-.ui-color-faint { color: var(--ui-faint); }
-.ui-color-warning { color: var(--ui-warning); }
-.ui-color-danger { color: var(--ui-danger); }
-.ui-color-warning-ink { color: var(--tone-warning-ink); }
-.ui-color-ink { color: var(--ui-ink); }
-.ui-background-surface-muted { background: var(--ui-surface-muted); }
-.ui-color-accent { color: var(--ui-accent); }
-.ui-min-width-120px { min-width: 120px; }
+.ui-border-color-border { border-color: var(--color-border); }
+.ui-color-muted { color: var(--color-text-muted); }
+.ui-color-faint { color: var(--color-text-muted); }
+.ui-color-warning { color: var(--color-warning); }
+.ui-color-danger { color: var(--color-danger); }
+.ui-color-warning-ink { color: var(--color-warning); }
+.ui-color-ink { color: var(--color-text); }
+.ui-background-surface-muted { background: var(--color-surface-muted); }
 }

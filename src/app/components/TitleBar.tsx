@@ -69,7 +69,7 @@ function useDocumentAppearance() {
 // A modal makes the rest of the document inert, regardless of z-index. Move
 // the single portal host into the latest opened dialog, not the app itself:
 // editors, dirty guards and the native modal focus owner stay mounted.
-function useChromeHost(enabled: boolean) {
+function useChromeHost(enabled: boolean, chrome: string | undefined, isolatedDev: boolean) {
   const slot = useRef<HTMLDivElement>(null);
   const [host] = useState(() => document.createElement("div"));
   useLayoutEffect(() => {
@@ -101,6 +101,14 @@ function useChromeHost(enabled: boolean) {
       delete document.documentElement.dataset.windowChrome;
     };
   }, [enabled, host]);
+  // The workspace header shares its row with these controls and leaves room for them.
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (!enabled || !chrome) return undefined;
+    root.dataset.windowFrame = chrome;
+    if (isolatedDev) root.dataset.windowDev = "";
+    return () => { delete root.dataset.windowFrame; delete root.dataset.windowDev; };
+  }, [enabled, chrome, isolatedDev]);
   return { slot, host };
 }
 
@@ -113,7 +121,7 @@ export default function TitleBar() {
   const win = frame?.window;
   const captions = frame?.chrome === "frameless";
   const customChrome = !!frame && frame.chrome !== "native";
-  const { slot, host } = useChromeHost(customChrome);
+  const { slot, host } = useChromeHost(customChrome, frame?.chrome, frame?.identity?.isolatedDev ?? false);
   useEffect(() => {
     let live = true;
     void detectFrameWindow().then((result) => { if (live) setFrame(result); });

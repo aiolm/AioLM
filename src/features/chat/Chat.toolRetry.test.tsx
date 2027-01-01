@@ -13,7 +13,7 @@ import { mcpToolDefinition } from './hooks/conversation/useChatMcpTools';
 import { chatText } from '@/shared/i18n/chatI18n';
 import { PanelFeedbackOutlet, PanelFeedbackProvider } from '@/shared/components/feedback/PanelFeedback';
 import ActivityCenter from '@/app/components/centers/ActivityCenter';
-import { chooseThreadMenuItem } from './components/sidebar/sidebarTestUtils';
+import { chooseThreadMenuItem, conversationsButton, threadList } from './components/sidebar/sidebarTestUtils';
 
 vi.mock('@/shared/state/modelSettingsContext', async (importOriginal) => ({ ...await importOriginal<typeof import('@/shared/state/modelSettingsContext')>(), useModelSettings: () => null }));
 vi.mock('@/shared/api/index', () => ({
@@ -54,7 +54,7 @@ async function renderSaved(thread: ChatThread = { ...createChatThread(1, 'saved-
   const panel = <ChatPanel store={store} />;
   render(<I18nProvider initialLocale="en">{withActivityDrawer ? <PanelFeedbackProvider>
     {panel}
-    <ActivityCenter hasActivity title='Activity' attentionMessage='Check notices' globalError={false}><PanelFeedbackOutlet /></ActivityCenter>
+    <ActivityCenter hasActivity attentionMessage='Check notices' globalError={false}><PanelFeedbackOutlet /></ActivityCenter>
   </PanelFeedbackProvider> : panel}</I18nProvider>);
   await screen.findByRole('heading', { name: heading });
   return { thread, log: within(screen.getByRole('log', { name: 'Conversation' })) };
@@ -149,8 +149,8 @@ it.each(['approve', 'reject'] as const)('keeps a pending tool turn with its conv
   const log = () => within(screen.getByRole('log', { name: 'Conversation' }));
   const composer = () => screen.getByRole('textbox', { name: 'Chat message' });
   const openConversation = (title: string) => {
-    fireEvent.click(screen.getByRole('button', { name: 'Conversations' }));
-    fireEvent.click(screen.getByRole('button', { name: title }));
+    fireEvent.click(conversationsButton());
+    fireEvent.click(threadList().getByRole('button', { name: title }));
     expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
   };
   fireEvent.click(await log().findByRole('button', { name: 'Reload MCP tools for Retry' }));
@@ -160,7 +160,7 @@ it.each(['approve', 'reject'] as const)('keeps a pending tool turn with its conv
   await screen.findByRole('button', { name: 'Approve once' });
 
   // A blocked action produces a real owner-local error without ending approval.
-  fireEvent.click(screen.getByRole('button', { name: 'Conversations' }));
+  fireEvent.click(conversationsButton());
   chooseThreadMenuItem(thread.title, 'delete');
   expect(log().getByText(chatText.en.stopCurrentResponseFirst)).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: other.title }));
@@ -339,14 +339,14 @@ it('shows clipboard copy failures in the visible alert banner and warns when del
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
     await waitFor(() => expect(streamMock).toHaveBeenCalledOnce());
 
-    fireEvent.click(screen.getByRole('button', { name: 'Conversations' }));
-    fireEvent.click(screen.getByRole('button', { name: other.title }));
+    fireEvent.click(conversationsButton());
+    fireEvent.click(threadList().getByRole('button', { name: other.title }));
     await screen.findByRole('heading', { name: other.title });
 
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/Clipboard unavailable/);
 
-    const toggle = screen.getByRole('button', { name: 'Conversations' });
+    const toggle = conversationsButton();
     if (toggle.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle);
     chooseThreadMenuItem(live.title, 'delete');
     // The busy conversation is off screen, so the one on screen explains the refusal.
@@ -362,7 +362,7 @@ it('shows clipboard copy failures in the visible alert banner and warns when del
 
 it('ignores Escape in the thread sidebar while an open dialog is active', async () => {
   await renderSaved();
-  const toggle = screen.getByRole('button', { name: 'Conversations' });
+  const toggle = conversationsButton();
   fireEvent.click(toggle);
   expect(toggle).toHaveAttribute('aria-expanded', 'true');
   const dialog = document.createElement('dialog');

@@ -5,6 +5,7 @@ import { formatModelLabel, normalizeDisplayText } from "@/shared/lib/displayPath
 import { formatBytes } from "@/shared/lib/units";
 import { resumePendingDownload } from "@/shared/state/pendingDownloadsStore";
 import { resumeRuntimeDownload } from "../../lib/runtimePendingStore";
+import ModelTile from "@/shared/components/model/ModelTile";
 import ProgressBar from "@/shared/components/display/ProgressBar";
 import { formatRuntimeEntryName, pendingPercent } from "../../lib/downloadFormatters";
 
@@ -39,7 +40,7 @@ export default function DownloadPausedGroup({
 
   return (
     <div className="aiolm-center-group">
-      <h3 className="aiolm-center-group__title">{title}</h3>
+      <h3 className="sr-only">{title}</h3>
       {paused.map((entry) => {
         const pct = pendingPercent(entry);
         const busy = discardingIds.has(entry.id) || resumingIds.has(entry.id);
@@ -52,20 +53,20 @@ export default function DownloadPausedGroup({
             data-pending-id={entry.id}
           >
             <div className="aiolm-center-item__top">
+              <ModelTile model={name} size={34} />
               <div className="aiolm-center-item__identity">
                 <span className="aiolm-center-item__name" title={name}>
                   {name}
                 </span>
                 <span className="aiolm-center-item__meta">
                   <span>{entry.repo_id}</span>{" "}
-                  <span>{formatBytes(entry.received)} / {formatBytes(entry.total)}</span>
+                  <span>{title}, {formatBytes(entry.received)} / {formatBytes(entry.total)}</span>
                 </span>
               </div>
               <div className="aiolm-center-item__actions">
                 <button
                   type="button"
-                  className="app-button app-button--secondary app-button--sm"
-                  data-icon="download"
+                  className="app-button app-button--secondary app-button--sm" data-icon="play"
                   disabled={busy}
                   aria-label={`${t("ui.pendingResume")}: ${name}`}
                   onClick={() => void resumePendingDownload(entry)}
@@ -109,14 +110,13 @@ export default function DownloadPausedGroup({
                 </span>
                 <span className="aiolm-center-item__meta">
                   <span>{normalizeDisplayText(entry.file_name)}</span>{" "}
-                  <span>{bytes}</span>
+                  <span>{title}, {bytes}</span>
                 </span>
               </div>
               <div className="aiolm-center-item__actions">
                 <button
                   type="button"
-                  className="app-button app-button--secondary app-button--sm"
-                  data-icon="download"
+                  className="app-button app-button--secondary app-button--sm" data-icon="play"
                   disabled={busy}
                   aria-label={`${t("ui.pendingResume")}: ${name}`}
                   onClick={() => void resumeRuntimeDownload(entry, { label: name, locale })}

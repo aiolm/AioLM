@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useI18n } from '@/shared/i18n/i18n';
-import { CustomSelect } from '@/shared/components/controls/CustomSelect';
+import ChoiceTabs from '@/shared/components/controls/ChoiceTabs';
 import StableLabel from '@/shared/components/display/StableLabel';
 import { apiServerCopy } from '../copy/apiServerCopy';
 
@@ -41,15 +41,14 @@ export default function ApiExamples({ baseUrl, format, onCopy, copied }: {
   const copy = apiServerCopy[locale];
   const [language, setLanguage] = useState<Language>('curl');
   const snippet = example(baseUrl, format, language);
-  return <section className="api-examples" aria-labelledby="api-examples-title">
+  return <section className="api-section api-examples" aria-labelledby="api-examples-title">
     <div className="api-section-heading">
       <div>
         <h2 id="api-examples-title">{copy.examples}</h2>
         <p className="api-hint">{copy.exampleHint}</p>
       </div>
       <div className="api-example-toolbar">
-        <label htmlFor="api-example-language">{copy.language}</label>
-        <CustomSelect<Language> id="api-example-language" value={language} onChange={setLanguage}
+        <ChoiceTabs<Language> aria-label={copy.language} value={language} onChange={setLanguage}
           options={[{ value: 'curl', label: 'cURL' }, { value: 'python', label: 'Python' }, { value: 'javascript', label: 'JavaScript' }]} />
         <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="copy" onClick={() => onCopy(snippet)}><StableLabel value={copied ? t('panel.copied') : copy.copyExample} labels={[t('panel.copied'), copy.copyExample]} /></button>
       </div>

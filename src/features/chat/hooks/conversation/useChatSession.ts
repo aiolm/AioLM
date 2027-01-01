@@ -5,7 +5,7 @@ import type { Locale, TranslationVars, UnifiedKey } from '@/shared/i18n/i18n';
 import { executionText } from '@/shared/i18n/copy/executionCopy';
 import { isServerRunning } from '@/shared/runtime/serverLifecycle';
 import { modelDisplayName, normalizeDisplayPath, normalizeDisplayText } from '@/shared/lib/displayPaths';
-import { isRedundantSessionName, sessionConfig, sessionDefinitionFromStatus, sessionPort } from '@/shared/runtime/sessionUtils';
+import { isChatCapable, isRedundantSessionName, sessionConfig, sessionDefinitionFromStatus, sessionPort } from '@/shared/runtime/sessionUtils';
 import { loadedModelPath } from '@/shared/runtime/loadedModel';
 import { useSessionPolling } from '@/shared/hooks/useSessionPolling';
 import type { ModelSettingsContext } from '@/shared/state/modelSettingsContext';
@@ -63,9 +63,6 @@ const isLiveState = (state: api.SessionStatus['state']) =>
 
 const isErrorState = (state: api.SessionStatus['state']) =>
   state === 'failed' || state === 'crashed';
-
-const isChatCapable = (status: Pick<api.SessionStatus, 'engine'>) =>
-  status.engine?.chat_supported !== false && (status.engine?.tasks?.includes('generate') ?? true);
 
 export function useChatSession({ store, sessionList, modelSettings, preferredSessionId, initialSessionId, t, locale }: ChatSessionOptions) {
   const { sessions, loaded: sessionsLoaded } = sessionList;

@@ -19,7 +19,7 @@ it('keeps media ordering opt-in and sends the explicit conversation choice', () 
 
 function renderHeader() {
   const update = vi.fn();
-  render(<ChatConversationHeader threadPanelOpen={false} setThreadPanelOpen={vi.fn()}
+  render(<ChatConversationHeader threadPanelOpen={false} onToggleThreadPanel={vi.fn()}
     activeThread={createChatThread(1, 'synthetic-thread', 'Synthetic conversation')}
     phase="idle" onUpdateThread={update}
     ct={key => chatText.en[key]} />);
@@ -56,7 +56,7 @@ function renderTargetHeader() {
   const thread = createChatThread(1, 'synthetic-target-thread', 'Synthetic target conversation');
   function TargetHeader() {
     const [selectedEmbedding, setSelectedEmbedding] = useState('automatic');
-    return <ChatConversationHeader threadPanelOpen={false} setThreadPanelOpen={vi.fn()}
+    return <ChatConversationHeader threadPanelOpen={false} onToggleThreadPanel={vi.fn()}
       activeThread={thread} phase="idle" onUpdateThread={vi.fn()}
       embedding={{ label: 'Embedding model', hint: 'Choose a synthetic embedding target.', value: selectedEmbedding,
         options: [{ value: 'automatic', label: 'Automatic embedding' }, { value: 'local', label: 'Local embedding' }],
@@ -141,7 +141,7 @@ it('disables title, system prompt, and embedding fields while targetBusy is true
   render(
     <ChatConversationHeader
       threadPanelOpen={false}
-      setThreadPanelOpen={vi.fn()}
+      onToggleThreadPanel={vi.fn()}
       activeThread={createChatThread(1, 'synthetic-thread', 'Synthetic conversation')}
       phase="idle"
       targetBusy
@@ -161,7 +161,7 @@ it('never renders answer context, runtime label, or session selector inside the 
   const { container } = render(
     <ChatConversationHeader
       threadPanelOpen={false}
-      setThreadPanelOpen={vi.fn()}
+      onToggleThreadPanel={vi.fn()}
       activeThread={createChatThread(1, 'synthetic-thread', 'New conversation')}
       phase="idle"
       onUpdateThread={vi.fn()}
@@ -178,7 +178,7 @@ it('shows the naming indicator without altering the heading accessible name', ()
   render(
     <ChatConversationHeader
       threadPanelOpen={false}
-      setThreadPanelOpen={vi.fn()}
+      onToggleThreadPanel={vi.fn()}
       activeThread={createChatThread(1, 'synthetic-thread', 'Fallback title')}
       phase="idle"
       onUpdateThread={vi.fn()}

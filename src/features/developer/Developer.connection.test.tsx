@@ -51,8 +51,10 @@ function page(store: AppStore, onNavigate?: (view: ViewId) => void): ReactElemen
   return <I18nProvider initialLocale="en"><DeveloperPanel store={store} onNavigate={onNavigate} /></I18nProvider>;
 }
 
-/** Chooses an option the way a user does: open the labelled dropdown, then click the option. */
+/** Chooses an option the way a user does: pick the word in the row, or open the dropdown and click the option. */
 function chooseOption(label: string, option: string) {
+  const row = screen.queryByRole("radiogroup", { name: label });
+  if (row) { fireEvent.click(within(row).getByRole("radio", { name: option })); return; }
   fireEvent.click(screen.getByRole("combobox", { name: label }));
   fireEvent.click(screen.getByRole("option", { name: option }));
 }
@@ -97,10 +99,10 @@ describe("connection format", () => {
     await waitFor(() => expect(copyUrl).toBeEnabled());
     await waitFor(() => expect(api.localModels).toHaveBeenCalledTimes(1));
     const modelReads = vi.mocked(api.localModels).mock.calls.length;
-    const format = screen.getByRole("combobox", { name: "Connection format" });
+    const format = screen.getByRole("radiogroup", { name: "Connection format" });
 
     // OpenAI: the /v1 base URL and bearer authentication.
-    expect(format).toHaveTextContent("OpenAI");
+    expect(within(format).getByRole("radio", { name: "OpenAI" })).toBeChecked();
     expect(format).toHaveAccessibleDescription("Choose the format your app expects. Both use this same server.");
     expect(baseUrlText()).toHaveTextContent(new RegExp(`^${API_URL}$`));
     fireEvent.click(copyUrl);

@@ -113,7 +113,7 @@ export default function TuningChatOptionField({
             )}
           </div>
           {resetAction && <div className="tuning-option-row__action">{resetAction}</div>}
-          {customInvalid && <span id={`${inputId}-error`} className="text-error" role="alert">{executionText[locale].invalidNumber}</span>}
+          {customInvalid && <span id={`${inputId}-error`} className="text-danger" role="alert">{executionText[locale].invalidNumber}</span>}
         </div>
       ) : (
         <TuningSliderField

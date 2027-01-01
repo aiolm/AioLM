@@ -8,6 +8,7 @@ import "@/styles/app.css";
 import ModelsPanel from "./Models";
 import * as api from "@/shared/api/index";
 import { defined } from "@/testing/assertDefined";
+import { rowCommand } from '@/testing/modelRow';
 
 vi.mock("@/shared/api/index", () => ({
   PROVIDERS: ['llama.cpp', 'vllm', 'mlx-vlm'],
@@ -174,8 +175,8 @@ describe("Model library configuration and file operations", () => {
     fireEvent.click(screen.getByRole("button", { name: "Select large.gguf" }));
     await waitFor(() => expect(store.updateConfig).toHaveBeenCalledWith(expect.objectContaining({ active_model: files[0] })));
     expect(screen.queryByLabelText("File actions: large.gguf")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Copy path: large.gguf" })).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Delete: large.gguf" }));
+    expect(rowCommand("large.gguf", 'Copy path')).toBeVisible();
+    fireEvent.click(rowCommand("large.gguf", 'Delete'));
     expect(await screen.findByText("All 2 files belonging to large.gguf will be permanently removed. This cannot be undone.")).toBeInTheDocument();
     expect(mocked.deleteModel).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Delete model" }));
@@ -241,11 +242,11 @@ describe("Model library configuration and file operations", () => {
     }));
     await screen.findByRole("heading", { name: "No models found" });
     expect(screen.getByRole("button", { name: "Rescan" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Browse" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Change folder" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Choose folder" }));
     await waitFor(() => expect(mocked.pickModelsDir).toHaveBeenCalledOnce());
 
-    fireEvent.click(screen.getByRole("button", { name: "Browse" }));
+    fireEvent.click(screen.getByRole("button", { name: "Change folder" }));
     await waitFor(() => expect(mocked.pickModelsDir).toHaveBeenCalledTimes(2));
     expect(screen.getByRole("button", { name: "Rescan" })).toBeEnabled();
   });

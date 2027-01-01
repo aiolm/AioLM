@@ -64,16 +64,9 @@ function renderPanel(config = cfg, status: api.ServerStatus = { state: "stopped"
   render(<I18nProvider initialLocale="en"><Panel store={store} /></I18nProvider>);
   return store;
 }
-/** Named sessions, saved or live, sit in a secondary area that starts collapsed. */
-function openSaved(label = "Saved sessions") {
-  const summary = screen.getByText(label, { selector: "summary > span" }).closest("summary")!;
-  if (!summary.closest("details")!.open) fireEvent.click(summary);
-}
-const savedRow = (name = "Work session", label = "Saved sessions") => {
-  openSaved(label);
-  return within(within(screen.getByRole("group", { name: label })).getByRole("article", { name }));
-};
-const selectSaved = (name: string) => { openSaved(); fireEvent.click(savedRow(name).getByRole("button", { name: new RegExp(name) })); };
+const savedRow = (name = "Work session", label = "Saved sessions") =>
+  within(within(screen.getByRole("group", { name: label })).getByRole("article", { name }));
+const selectSaved = (name: string) => { fireEvent.click(savedRow(name).getByRole("button", { name: new RegExp(name) })); };
 const selectWork = async () => { await act(async () => {}); selectSaved("Work session"); };
 describe("loaded model and saved session controls", () => {
   beforeEach(() => {
@@ -166,7 +159,6 @@ describe("loaded model and saved session controls", () => {
 
   it("opens a named session's settings directly without selecting or saving it", () => {
     const store = renderPanel();
-    openSaved();
     fireEvent.click(savedRow().getByRole("button", { name: "Model & settings" }));
     expect(settings.open).toHaveBeenCalledWith(match.objectContaining({ target: { kind: "session", sessionId: "work" }, config: match.objectContaining({ ctx_size: 8192 }) }));
     expect(screen.queryByLabelText("Session name")).not.toBeInTheDocument();
@@ -177,7 +169,6 @@ describe("loaded model and saved session controls", () => {
     renderPanel(cfg, { state, model: "models/live.gguf" });
     await waitFor(() => expect(mocked.sessionList).toHaveBeenCalled());
     await act(async () => {});
-    openSaved();
     expect(within(screen.getByRole("group", { name: "Saved sessions" })).getAllByRole("article").map(row => row.getAttribute("aria-label"))).toEqual(["Work session"]);
     expect(screen.queryByText("Synthetic default failure")).not.toBeInTheDocument();
     expect(savedRow().getByRole("button", { name: "Load session" })).toBeEnabled();
@@ -198,7 +189,6 @@ describe("loaded model and saved session controls", () => {
   });
   it("provides an unsaved new session to the modal without a preliminary write", () => {
     const store = renderPanel();
-    openSaved();
     fireEvent.click(screen.getByRole("button", { name: "New session" }));
     fireEvent.click(savedRow("New session").getByRole("button", { name: "Model & settings" }));
     const request = defined(vi.mocked(settings.open).mock.calls[0])[0];
@@ -675,7 +665,6 @@ describe("loaded model and saved session controls", () => {
   });
   it("offers no load-policy switch because sessions always load together", () => {
     renderPanel();
-    openSaved();
     expect(screen.queryByRole("switch")).not.toBeInTheDocument();
   });
   it("loads a saved session regardless of its legacy enabled value", async () => {
@@ -828,7 +817,6 @@ describe("loaded model and saved session controls", () => {
     };
 
     renderPanel({ ...cfg, sessions: [autoGguf, autoNonGguf, customSession] });
-    openSaved();
 
     const ggufRow = savedRow("Inkling-2-Mini-UD-Q4_K_XL.gguf");
     expect(ggufRow.getAllByText("Inkling-2-Mini-UD-Q4_K_XL.gguf")).toHaveLength(1);

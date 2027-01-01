@@ -18,7 +18,7 @@ describe("ActivityCenter", () => {
     render(
       <I18nProvider initialLocale="en">
         <PanelFeedbackProvider>
-          <ActivityCenter hasActivity={false} title="Tasks" attentionMessage="Attention needed" globalError={false}>
+          <ActivityCenter hasActivity={false} attentionMessage="Attention needed" globalError={false}>
             <PanelFeedbackOutlet />
             <TaskStrip excludeKinds={["model-launch", "model-download"]} />
           </ActivityCenter>
@@ -29,7 +29,7 @@ describe("ActivityCenter", () => {
     const trigger = screen.getByTestId("activity-center-trigger");
     const popover = screen.getByTestId("activity-center-popover");
     expect(trigger).toBeVisible();
-    expect(trigger).toHaveAccessibleName("Tasks");
+    expect(trigger).toHaveAccessibleName("Notifications");
     expect(screen.queryByTestId("activity-center-badge")).not.toBeInTheDocument();
     expect(popover).toHaveAttribute("hidden");
 
@@ -51,7 +51,7 @@ describe("ActivityCenter", () => {
       render(
         <I18nProvider initialLocale="en">
           <PanelFeedbackProvider>
-            <ActivityCenter hasActivity={false} title="Tasks" attentionMessage="Attention needed" globalError={false}>
+            <ActivityCenter hasActivity={false} attentionMessage="Attention needed" globalError={false}>
               <PanelFeedbackOutlet />
               <TaskStrip excludeKinds={["model-launch", "model-download"]} />
             </ActivityCenter>
@@ -107,7 +107,7 @@ describe("ActivityCenter", () => {
             <button type="button" onClick={() => setNotice(true)}>
               Notify
             </button>
-            <ActivityCenter hasActivity={false} title="Tasks" attentionMessage="Attention needed" globalError={false}>
+            <ActivityCenter hasActivity={false} attentionMessage="Attention needed" globalError={false}>
               <PanelFeedbackOutlet />
               <TaskStrip excludeKinds={["model-launch", "model-download"]} />
             </ActivityCenter>
@@ -170,7 +170,7 @@ describe("ActivityCenter", () => {
     const view = render(
       <I18nProvider initialLocale="en">
         <PanelFeedbackProvider>
-          <ActivityCenter hasActivity={false} title="Tasks" attentionMessage="Attention needed" globalError={false}>
+          <ActivityCenter hasActivity={false} attentionMessage="Attention needed" globalError={false}>
             <PanelFeedbackOutlet />
             <TaskStrip excludeKinds={["model-launch", "model-download"]} />
           </ActivityCenter>
@@ -207,7 +207,7 @@ describe("ActivityCenter", () => {
       return (
         <I18nProvider initialLocale="en">
           <PanelFeedbackProvider>
-            <ActivityCenter hasActivity={false} title="Tasks" attentionMessage="Attention needed" globalError={false}>
+            <ActivityCenter hasActivity={false} attentionMessage="Attention needed" globalError={false}>
               <PanelFeedback>
                 {notice && <FeedbackBanner tone="error" onDismiss={() => setNotice(false)}>Save failed</FeedbackBanner>}
               </PanelFeedback>

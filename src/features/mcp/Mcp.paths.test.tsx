@@ -76,6 +76,7 @@ describe("MCP path presentation", () => {
     vi.mocked(api.mcpSaveServer).mockImplementation(async server => [server]);
     render(<I18nProvider initialLocale="en"><McpPanel store={createTestStore()} /></I18nProvider>);
     await screen.findByText("No MCP servers configured");
+    fireEvent.click(screen.getAllByRole("button", { name: "Add server" })[0]!);
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Spaced executable" } });
     const input = screen.getByLabelText<HTMLInputElement>("Executable / command");
     const executable = String.raw`C:\Program Files\MCP Server\server.exe`;

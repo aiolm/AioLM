@@ -3,6 +3,7 @@ import { formatModelLabel, normalizeDisplayText } from "@/shared/lib/displayPath
 import { dismissCompletedDownload, type CompletedDownloadRecord } from "@/shared/state/pendingDownloadsStore";
 import { dismissTask, type AppTask } from "@/shared/state/taskRegistry";
 import DiagnosticDetails, { isLongDiagnostic, summarizeDiagnostic } from "@/shared/components/feedback/DiagnosticDetails";
+import ModelTile from "@/shared/components/model/ModelTile";
 import DismissButton from "@/shared/components/controls/DismissButton";
 import { taskName } from "../../lib/downloadFormatters";
 
@@ -33,7 +34,7 @@ export default function DownloadHistoryGroups({
     <>
       {failed.length > 0 && (
         <div className="aiolm-center-group">
-          <h3 className="aiolm-center-group__title">{failedSectionTitle}</h3>
+          <h3 className="sr-only">{failedSectionTitle}</h3>
           {failed.map((task) => {
             const name = taskName(task);
             const detail = task.detail ? normalizeDisplayText(task.detail) : "";
@@ -68,7 +69,7 @@ export default function DownloadHistoryGroups({
 
       {(visibleCompleted.length > 0 || unmatchedCompletedTasks.length > 0) && (
         <div className="aiolm-center-group">
-          <h3 className="aiolm-center-group__title">{completedSectionTitle}</h3>
+          <h3 className="sr-only">{completedSectionTitle}</h3>
           {visibleCompleted.map((record) => (
             <div
               key={record.id}
@@ -76,6 +77,7 @@ export default function DownloadHistoryGroups({
               data-testid="download-center-completed-row"
             >
               <div className="aiolm-center-item__top">
+                <ModelTile model={record.label} size={34} />
                 <div className="aiolm-center-item__identity">
                   <span className="aiolm-center-item__name">
                     {formatModelLabel(record.label)}
@@ -86,7 +88,7 @@ export default function DownloadHistoryGroups({
                   {onConfigureModel && record.path && (
                     <button
                       type="button"
-                      className="app-button app-button--secondary app-button--sm"
+                      className="app-button app-button--secondary app-button--sm" data-icon="settings"
                       onClick={() => {
                         onClosePopover();
                         onConfigureModel({ path: record.path, projector: record.projector });

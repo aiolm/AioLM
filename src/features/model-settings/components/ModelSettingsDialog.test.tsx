@@ -115,9 +115,7 @@ describe('model settings editor', { timeout: 45000 }, () => {
     }
     let nativeDefaultAvailable = false;
     await act(async () => { nativeDefaultAvailable = fireEvent.keyDown(path, { key: 'Enter', keyCode, isComposing }); });
-    const header = () => document.querySelector('.model-settings-header p[title]');
     expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).not.toBeInTheDocument();
-    expect(header()).toHaveAttribute('title', cfg.active_model);
     expect(oldModel).toHaveAttribute('aria-pressed', 'true');
     expect(nextModel).toHaveAttribute('aria-pressed', 'false');
     expect(numeric('ctx_size')).toHaveValue(dirty ? 8192 : cfg.ctx_size);
@@ -139,7 +137,7 @@ describe('model settings editor', { timeout: 45000 }, () => {
     await waitFor(() => expect(nextModel).toHaveAttribute('aria-pressed', 'true'));
     expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Choose model' })).toBeVisible();
-    await waitFor(() => expect(header()).toHaveAttribute('title', nextPath));
+    await waitFor(() => expect(path).toHaveValue(nextPath));
     expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).not.toBeInTheDocument();
     expect(oldModel).toHaveAttribute('aria-pressed', 'false');
     expect(nextModel).toHaveAttribute('aria-pressed', 'true');
@@ -439,13 +437,16 @@ describe('context size bounds', () => {
     expect(numeric('min_p')).toHaveValue(0.15);
 
     const chooseGroup = (name: string) => {
-      fireEvent.click(screen.getByRole('combobox', { name: 'Group' }));
-      fireEvent.click(screen.getByRole('option', { name }));
+      fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Group' })).getByRole('radio', { name }));
     };
     chooseGroup('Generation');
     expect(numeric('temperature')).toBeVisible();
     expect(numeric('ctx_size')).not.toBeVisible();
-    expect(screen.getByRole('textbox', { name: 'Apply a llama-server command', hidden: true })).toBeVisible();
+    // Every section is a group of its own, the raw arguments included.
+    expect(screen.getByRole('textbox', { name: 'Apply a llama-server command', hidden: true })).not.toBeVisible();
+    chooseGroup(modelSettingsCopy.en.advanced);
+    expect(screen.getByRole('textbox', { name: 'Apply a llama-server command' })).toBeVisible();
+    chooseGroup('Generation');
     fireEvent.change(search, { target: { value: '--ctx-size' } });
     expect(numeric('temperature')).not.toBeVisible();
     expect(screen.getByText(modelSettingsCopy.en.optionFilterEmpty)).toBeVisible();

@@ -32,133 +32,69 @@ function declarations(body: string): Record<string, string> {
 
 const rule = (source: string, at: string | null, selector: string) => declarations(block(at ? block(source, at) : source, selector));
 
-describe("responsive header", () => {
+describe("window header", () => {
+  const shell = css("./app-shell.css");
   const responsive = css("./app-responsive.css");
 
-  it("sizes the end column to its icon buttons once the sidebar folds, so they cannot cover the model bar", () => {
-    const columns = rule(responsive, "@media (max-width: 959px)", ".aiolm-header")["grid-template-columns"]!;
-    expect(columns.split(/\s+(?![^(]*\))/).at(-1)).toBe("max-content");
-    expect(columns).not.toMatch(/minmax\(\d+px, 1fr\)$/);
+  it("keeps the menu words whole and lets only the current place shorten", () => {
+    expect(rule(shell, null, ".app-nav-item")).toMatchObject({ flex: "none", "white-space": "nowrap" });
+    expect(rule(shell, null, ".app-header__end").flex).toBe("none");
+    expect(rule(shell, null, ".app-header__location")).toMatchObject({ "min-width": "0", overflow: "hidden", "text-overflow": "ellipsis" });
   });
 
-  it("shows the status as its dot while keeping the label as the accessible name", () => {
-    const folded = "@media (max-width: 959px)";
-    expect(rule(responsive, folded, ".aiolm-runtime-context .aiolm-status-sizer")).toMatchObject({ display: "none" });
-    const label = rule(responsive, folded, ".aiolm-runtime-context .aiolm-status-label");
-    expect(label).toMatchObject({ position: "absolute", "clip-path": "inset(50%)" });
-    expect(label.display).toBeUndefined();
-  });
-
-  it("keeps only the runtime icon where the bar still shares a line with the title", () => {
-    const mid = "@media (min-width: 640px) and (max-width: 767px)";
-    expect(rule(responsive, mid, ".aiolm-context-runtime .aiolm-context-label")).toMatchObject({ display: "none" });
-    expect(rule(responsive, mid, ".aiolm-runtime-context")["grid-template-columns"]).toBe("auto minmax(0, 1fr) auto auto");
+  it("keeps downloads and notices in a narrow window, and in the narrowest one while they hold something", () => {
+    const narrow = block(responsive, "@media (max-width: 719px)");
+    expect(narrow).toContain(".app-header__end > .app-header__search");
+    expect(narrow).not.toContain(".aiolm-header-center");
+    expect(rule(responsive, "@media (max-width: 479px)", '.aiolm-header-center:not(:has(> .has-items, > [aria-expanded="true"]))')).toMatchObject({ display: "none" });
   });
 });
 
-describe("dashboard stacking", () => {
-  const dashboard = css("../features/dashboard/dashboard.css");
-
-  it("gives the loaded model list its rows' height when zones stack instead of a zero flex basis", () => {
-    const stacked = rule(dashboard, "@container dashboard (max-width: 1020px)", ".dashboard-sessions-list");
-    expect(stacked).toMatchObject({ flex: "0 1 auto", "min-height": "auto", "max-height": "260px" });
-  });
-
-  it("lets the page scroll alone carry the list at phone width", () => {
-    expect(rule(dashboard, "@container dashboard (max-width: 520px)", ".dashboard-sessions-list"))
-      .toMatchObject({ "max-height": "none", "overflow-y": "visible" });
-  });
-});
-
-describe("dashboard session row alignment", () => {
-  const dashboard = css("../features/dashboard/dashboard.css");
-
-  it("aligns in-progress counts and status badges on non-wrapping subgrid columns", () => {
-    // A reserved gutter would stop the selected row's background short of the card edge.
-    expect(rule(dashboard, null, ".dashboard-sessions-list")["scrollbar-gutter"]).toBeUndefined();
-    expect(rule(dashboard, null, ".dashboard-session-items")).toMatchObject({
-      display: "grid",
-      "grid-template-columns": "minmax(0, 1fr) max-content max-content",
-    });
-    expect(rule(dashboard, null, ".dashboard-session-items > li")).toMatchObject({
-      "grid-column": "1 / -1",
-      "grid-template-columns": "subgrid",
-    });
-    expect(rule(dashboard, null, ".dashboard-session-row")).toMatchObject({
-      "grid-column": "1 / -1",
-      "grid-template-columns": "subgrid",
-    });
-    expect(rule(dashboard, null, ".dashboard-session-counts")).toMatchObject({
-      "grid-column": "2",
-      "flex-wrap": "nowrap",
-      "white-space": "nowrap",
-    });
-    expect(rule(dashboard, null, ".dashboard-session-active-count")).toMatchObject({
-      "white-space": "nowrap",
-    });
-    expect(rule(dashboard, null, ".dashboard-session-queued-count")).toMatchObject({
-      "white-space": "nowrap",
-    });
-    expect(rule(dashboard, null, ".dashboard-session-status")).toMatchObject({
-      "grid-column": "3",
-      "white-space": "nowrap",
-      "overflow-wrap": "normal",
-    });
-  });
-});
-
-describe("long translations", () => {
-  it("wraps the session switcher's footer actions as whole buttons", () => {
-    const shell = css("./app-shell.css");
-    expect(rule(shell, null, ".aiolm-session-popover__foot")).toMatchObject({ "flex-wrap": "wrap" });
-    expect(rule(shell, null, ".aiolm-session-popover__foot > .app-button")).toMatchObject({ "white-space": "nowrap" });
-  });
-
-  it("gives the API status sentence two lines instead of cutting it to one", () => {
-    const status = rule(css("../features/developer/developer.css"), null, ".api-server-control .developer-api-status p");
-    expect(status["-webkit-line-clamp"]).toBe("2");
-    expect(status["white-space"]).toBeUndefined();
-  });
-});
-
-describe("header model status", () => {
+describe("status panel", () => {
   const shell = css("./app-shell.css");
-  const trigger = (tone: string) => rule(shell, null, `.aiolm-runtime-context .aiolm-status-trigger.app-badge--${tone}`);
 
-  it("tells no model, loading and ready apart by their whole badge, not only the dot", () => {
-    const neutral = rule(shell, null, ".aiolm-runtime-context .aiolm-status-trigger");
-    const loading = trigger("warning");
-    const ready = trigger("success");
-    expect(loading).toMatchObject({ background: "var(--tone-warning-bg)", color: "var(--tone-warning-ink)" });
-    expect(ready).toMatchObject({ background: "var(--tone-success-bg)", color: "var(--tone-success-ink)" });
-    expect(new Set([neutral.background, loading.background, ready.background, trigger("danger").background]).size).toBe(4);
-    expect(new Set([neutral.color, loading.color, ready.color]).size).toBe(3);
+  it("scrolls by itself so the page beside it never moves", () => {
+    expect(rule(shell, null, ".app-status").flex).toBe("none");
+    expect(rule(shell, null, ".status-panel")).toMatchObject({ "max-height": "100%", "overflow-y": "auto", "overscroll-behavior": "contain" });
   });
 
-  it("keeps each tone while hovered", () => {
-    for (const [tone, ink] of [["warning", "warning"], ["success", "success"], ["danger", "error"]] as const) {
-      const hovered = rule(shell, null, `.aiolm-runtime-context .aiolm-status-trigger.app-badge--${tone}:hover:not(:disabled)`);
-      expect(hovered.color).toBe(`var(--tone-${ink}-ink)`);
-      expect(hovered.background).toContain(`var(--tone-${ink}-bg)`);
-    }
+  it("wraps a long model name over as many lines as it needs and keeps the action beside its state", () => {
+    const name = rule(shell, null, ".status-session__name");
+    expect(name["overflow-wrap"]).toBe("anywhere");
+    expect(name).not.toHaveProperty("text-overflow");
+    expect(name).not.toHaveProperty("white-space");
+    expect(rule(shell, null, ".status-session__action")).toMatchObject({ position: "absolute", "inset-inline-end": "0" });
   });
 
-  it("marks no model with a hollow dot and loading with a blinking one", () => {
-    expect(rule(shell, null, ".aiolm-status.app-badge--neutral .app-status-badge__dot")).toMatchObject({ background: "transparent" });
-    const motion = "@media (prefers-reduced-motion: no-preference)";
-    const blinking = [...shell.matchAll(new RegExp(`${motion.replace(/[()]/g, "\\$&")}\\s*\\{`, "g"))]
-      .map(match => block(shell.slice(match.index), motion))
-      .find(body => body.includes(".aiolm-status.app-badge--warning .app-status-badge__dot"));
-    expect(blinking).toBeDefined();
-    expect(rule(blinking!, null, ":root:not(.app-reduce-motion) .aiolm-status.app-badge--warning .app-status-badge__dot").animation)
-      .toContain("aiolm-status-loading");
+  it("scrolls only the list of models, so the button that loads another stays in view", () => {
+    expect(rule(shell, null, ".status-sessions__list")).toMatchObject({ overflow: "hidden auto", "scrollbar-gutter": "stable" });
+    expect(rule(shell, null, ".status-sessions > :not(.status-sessions__list)").flex).toBe("none");
+  });
+
+  it("lets menus opened in the narrow window's sheet reach past its edge", () => {
+    expect(rule(shell, null, ".app-status-sheet").overflow).toBe("visible");
   });
 });
 
-describe("contrast", () => {
-  it("darkens the running badge on the loaded model row's accent wash", () => {
-    const badge = rule(css("./app-execution.css"), null, ".models-model-row.is-loaded .models-model-actions .app-badge--success");
-    expect(badge.color).toBe("color-mix(in oklab, var(--tone-success-ink) 80%, var(--ui-ink))");
+describe("monitor", () => {
+  const dashboard = css("../features/dashboard/dashboard.css");
+
+  it("gives the three speeds equal tracks that can shrink, with each figure on one line", () => {
+    expect(rule(dashboard, null, ".speed-row__readings")["grid-template-columns"]).toBe("repeat(3, minmax(0, 1fr))");
+    expect(rule(dashboard, null, ".speed-row__value")["white-space"]).toBe("nowrap");
+    expect(rule(dashboard, "@container workspace (max-width: 760px)", ".speed-row")["grid-template-columns"]).toBe("minmax(0, 1fr)");
+  });
+
+  it("scrolls the log inside its own surface and never lets it collapse", () => {
+    expect(rule(dashboard, null, ".log-panel")).toMatchObject({ "min-height": "220px", overflow: "hidden" });
+    expect(rule(dashboard, null, ".log-panel__list")).toMatchObject({ "min-height": "0", overflow: "auto" });
+  });
+});
+
+describe("benchmark results", () => {
+  it("lets the result columns shrink below their widest table", () => {
+    const columns = ".performance-setup-column, .performance-results-column, .performance-results-area, .performance-sharing";
+    expect(rule(css("../features/bench/bench.css"), null, columns)).toMatchObject({ "grid-template-columns": "minmax(0, 1fr)", "min-width": "0" });
   });
 });
 
@@ -166,8 +102,7 @@ describe("download transfer layout stability", () => {
   const shell = css("./app-shell.css");
   const discover = css("../features/discover/discover.css");
 
-  it("reserves scrollbar space and fixed metric tracks in DownloadsCenter active rows", () => {
-    expect(rule(shell, null, ".aiolm-header-popover__body")["scrollbar-gutter"]).toBe("stable");
+  it("keeps fixed metric tracks in DownloadsCenter active rows", () => {
     expect(rule(shell, null, ".aiolm-center-item__foot")).toMatchObject({
       display: "grid",
       container: "download-foot / inline-size",
@@ -202,15 +137,10 @@ describe("chat header title", () => {
   const chat = css("../features/chat/chat.css");
 
   it("keeps a short title whole and shows an ellipsis only past one line", () => {
-    const title = rule(chat, null, ".chat-page-title");
-    expect(title).toMatchObject({ overflow: "hidden", "white-space": "nowrap", "text-overflow": "ellipsis" });
-
-    // The button covers the title edge with a 6px negative start margin, so its
-    // width cap has to include that margin; otherwise every title loses 6px and
-    // is ellipsized even when the text fits on one line.
-    const button = rule(chat, null, ".chat-page-title-button");
-    expect(button["margin-inline-start"]).toBe("-6px");
-    expect(button["max-width"]).toBe("calc(100% + 6px)");
+    const title = rule(chat, null, ".chat-page-title-button > span");
+    expect(title).toMatchObject({ "min-width": "0", overflow: "hidden", "white-space": "nowrap", "text-overflow": "ellipsis" });
+    expect(rule(chat, null, ".chat-page-title-button")["max-width"]).toBe("100%");
+    expect(rule(chat, null, ".chat-page-title")["min-width"]).toBe("0");
   });
 });
 
@@ -219,7 +149,7 @@ describe("model settings single-column option layout", () => {
   const components = css("./app-components.css");
 
   it("uses a 4-step flow without a left sidebar tablist and renders all option lists in one column", () => {
-    expect(rule(modelSettings, null, ".model-settings-flow ol")["grid-template-columns"]).toBe("repeat(4, minmax(0, 1fr))");
+    expect(rule(modelSettings, null, ".model-settings-flow ol")).toMatchObject({ display: "flex", "flex-wrap": "wrap" });
     expect(rule(modelSettings, null, ".model-settings-layout")["grid-template-columns"]).toBe("minmax(0, 1fr)");
     expect(modelSettings).not.toContain(".model-settings-nav");
     expect(rule(modelSettings, null, ".model-settings-body .schema-option-grid,\n.model-settings-body .tuning-field-list,\n.model-settings-option-list")).toMatchObject({

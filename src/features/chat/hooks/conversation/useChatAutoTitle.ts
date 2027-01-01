@@ -4,7 +4,7 @@ import { isIpcErrorKind } from "@/shared/api/ipcError";
 import type { ChatHistoryMessage, ChatThread, ChatWorkspaceClearDetail } from "@/shared/api/types/conversations";
 import { loadedModelPath } from "@/shared/runtime/loadedModel";
 import { isServerRunning } from "@/shared/runtime/serverLifecycle";
-import { sessionConfig, sessionDefinitionFromStatus } from "@/shared/runtime/sessionUtils";
+import { isChatCapable, sessionConfig, sessionDefinitionFromStatus } from "@/shared/runtime/sessionUtils";
 import type { ModelSettingsContext } from "@/shared/state/modelSettingsContext";
 import { registerSessionActivityCancel } from "@/shared/state/sessionActivity";
 import type { AppStore } from "@/shared/state/store";
@@ -13,9 +13,6 @@ import { isGeneratedChatTitle } from "../../lib/history/chatThreadTitle";
 import { ChatTitleTimeoutError, TITLE_MAX_TOKENS, generateChatTitle, type ChatTitleTarget } from "../../lib/history/chatTitleGeneration";
 import type { ChatSessionList } from "./useChatSession";
 import type { ChatThreadPatch } from "./useChatThreads";
-
-const isChatCapable = (status: Pick<api.SessionStatus, "engine">) =>
-  status.engine?.chat_supported !== false && (status.engine?.tasks?.includes("generate") ?? true);
 
 function resolveTitleTargetForId(
   sessionId: string,

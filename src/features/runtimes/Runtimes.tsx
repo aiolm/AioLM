@@ -8,11 +8,10 @@ import ConfirmDialog from "@/shared/components/feedback/ConfirmDialog";
 import Switch from "@/shared/components/controls/Switch";
 import FeedbackBanner from "@/shared/components/feedback/FeedbackBanner";
 import { useI18n } from "@/shared/i18n/i18n";
-import { normalizeDisplayPath, normalizeDisplayText } from "@/shared/lib/displayPaths";
-import { executionText } from "@/shared/i18n/copy/executionCopy";
+import { normalizeDisplayText } from "@/shared/lib/displayPaths";
 import { adapterCatalogCopy, fillAdapterCopy } from './copy/adapterCatalogCopy';
-import { runtimeInstanceParts } from '@/shared/i18n/copy/runtimeInstanceCopy';
-import Badge from '@/shared/components/display/Badge';
+import Icon from '@/shared/components/display/Icon';
+import PageFrame, { usePageFrame } from '@/shared/components/navigation/PageFrame';
 import { useRuntimesController } from "./hooks/useRuntimesController";
 import { computeVisibleRows, deviceSummaryOf } from "./lib/runtimeRowPresentation";
 import RuntimeDeviceCard from "./components/RuntimeDeviceCard";
@@ -44,7 +43,10 @@ function BackIcon() {
   return <svg aria-hidden="true" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 4 6 10l6 6" /></svg>;
 }
 
-/** Opens on the full engine inventory. An explicit request without a provider
+/** The engine shown while none is chosen, where the list and an engine share the page. */
+const FIRST_ENGINE: ProviderId = 'llama.cpp';
+
+/** Opens on the full engine inventory, or beside it on the first engine when the page has room for both. An explicit request without a provider
  * restores that inventory even if the page is already showing an engine.
  * Provider-specific requests remain independent of execution selection. */
 export default function RuntimesPanel({ store, active = true, onOpenProfiles, engineRequest, onBusyChange }: { store: AppStore; active?: boolean; onOpenProfiles?: () => void; engineRequest?: { provider?: ProviderId; revision: number }; onBusyChange?: (busy: boolean) => void }) {
@@ -53,7 +55,8 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, en
   const autoCopy = runtimeAutoCopy[locale];
   const modelSettings = useModelSettings();
   const addHeadingId = useId();
-  const overviewHeadingId = useId();
+  const frame = usePageFrame();
+  const { wide } = frame;
   const [view, setView] = useState<View>(() => engineRequest?.provider ? { kind: 'adapter', id: engineRequest.provider } : { kind: 'inventory' });
   const handledRequest = useRef(engineRequest?.revision);
   const wasActive = useRef(active);
@@ -74,7 +77,7 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, en
   const [wizardKey, setWizardKey] = useState(0);
   const [registered, setRegistered] = useState<{ engine: ProviderId; name: string; runtime: string } | null>(null);
   const wizardFinished = useRef(false);
-  const selected = view.kind === 'adapter' ? view.id : null;
+  const selected = view.kind === 'adapter' ? view.id : wide && view.kind === 'inventory' ? FIRST_ENGINE : null;
   const llama = selected === 'llama.cpp';
   const rt = useRuntimesController(store, active, llama);
   const { visibleRows, hiddenCount } = computeVisibleRows(rt.rows, rt.device, rt.showAll);
@@ -108,9 +111,10 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, en
       setView(engineRequest.provider ? { kind: 'adapter', id: engineRequest.provider } : { kind: 'inventory' });
     } else if (pendingInventoryReturn.current) {
       pendingInventoryReturn.current = false;
-      setView(current => (current.kind === 'adapter' ? { kind: 'inventory' } : current));
+      // Beside the list the page keeps the engine it showed.
+      if (!wide) setView(current => (current.kind === 'adapter' ? { kind: 'inventory' } : current));
     }
-  }, [active, busy, engineRequest]);
+  }, [active, busy, engineRequest, wide]);
 
   useEffect(() => {
     const target = focusTarget.current;
@@ -126,7 +130,7 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, en
     else [...(inventoryRef.current?.querySelectorAll<HTMLButtonElement>('[data-adapter]') ?? [])].find(button => button.dataset.adapter === target.adapter)?.focus();
   }, [view, registered, active]);
 
-  const openAdapter = (id: ProviderId) => { if (busy) return; focusTarget.current = 'context'; setView({ kind: 'adapter', id }); };
+  const openAdapter = (id: ProviderId) => { if (busy) return; if (!wide) focusTarget.current = 'context'; setView({ kind: 'adapter', id }); };
   const openAdd = () => {
     if (wizardFinished.current) { wizardFinished.current = false; setRegistered(null); setWizardKey(value => value + 1); }
     setWizardOpened(true); focusTarget.current = 'wizard'; setView({ kind: 'add' });
@@ -144,27 +148,30 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, en
   const registeredTitle = registered ? fillAdapterCopy(copy.registeredTitle, { engine: `${registered.name} · ${registered.runtime}` }) : '';
   const description = selected ? inventory.catalog.find(item => item.id === selected) : undefined;
   const empty = inventory.loaded && !inventory.error && inventory.runtimes.length === 0;
-  const backButton = (disabled: boolean) => <button type="button" className="app-button app-button--ghost app-button--sm adapter-back" disabled={disabled} onClick={backToInventory}><BackIcon />{copy.back}</button>;
-  // Keep the Add action mounted in the toolbar as loading and empty guidance change.
-  const addAction = <button ref={addButton} type="button" className="app-button app-button--primary" disabled={busy} onClick={openAdd}>{copy.add}</button>;
+  const backButton = (disabled: boolean) => !wide && <button type="button" className="app-button app-button--ghost app-button--sm adapter-back" disabled={disabled} onClick={backToInventory}><BackIcon />{copy.back}</button>;
+  // Keep the Add action mounted in its place as loading and empty guidance change.
+  const addAction = <button ref={addButton} type="button" className={`app-button app-button--secondary${wide ? ' runtimes-add' : ''}`} disabled={busy} onClick={openAdd}><Icon name="plus" size={16} />{copy.add}</button>;
+  const refreshLabel = llama ? (rt.loadError ? t("panel.retry") : t("ui.refreshRemote")) : copy.refresh;
+
+  const inventoryList = <div ref={inventoryRef} className="runtimes-main runtimes-inventory">
+    {inventory.error && <FeedbackBanner tone="error" action={{ label: t("panel.retry"), onClick: () => setProviderRevision(value => value + 1) }}>{`${copy.loadError} ${normalizeDisplayText(inventory.error)}`}</FeedbackBanner>}
+    <AdapterCatalogList catalog={inventory.catalog} runtimes={inventory.runtimes} selectedId={selected} loading={!inventory.loaded} disabled={busy} beside={wide} onOpen={openAdapter} />
+    {wide && addAction}
+  </div>;
 
   return (
-    <div className="app-page-scroll runtimes-page relative flex h-full min-h-0 flex-col">
-      <header className="app-page-header">
-        <div>
-          <h1 className="app-page-title">{executionText[locale].manageRuntime}</h1>
-          <p className="app-page-description">{t("ui.runtimesIntro")}</p>
-        </div>
-        <div className="app-page-actions">
-          {modelSettings?.suspended && <button type="button" className="app-button app-button--secondary" disabled={operationBusy} onClick={modelSettings.resume}>{settingsFlowCopy[locale].backSettings}</button>}
+    <PageFrame frame={frame} className="runtimes-page relative flex h-full min-h-0 flex-col" title={copy.pageTitle}
+      note={inventory.loaded && inventory.runtimes.length > 0 && fillAdapterCopy(copy.installed, { count: inventory.runtimes.length })}
+      side={wide && inventoryList}
+      actions={<>
+          {modelSettings?.suspended && <button type="button" className="app-button app-button--secondary" data-icon="back" disabled={operationBusy} onClick={modelSettings.resume}>{settingsFlowCopy[locale].backSettings}</button>}
           {llama && rt.bundleBusy
             ? <LocalTaskCancelButton taskId="runtime-operation" pending={rt.cancelBusy} onClick={() => void rt.cancelInstall()} disabled={rt.cancelBusy} className="app-button app-button--danger shrink-0"><StableLabel value={rt.cancelBusy ? t("ui.cancelling") : t("ui.cancelRuntimeBundle")} labels={[t("ui.cancelling"), t("ui.cancelRuntimeBundle")]} /></LocalTaskCancelButton>
-            : <button type="button" onClick={() => { if (llama) void rt.refresh(true); else setProviderRevision(value => value + 1); }} disabled={rt.runtimeBusy || providerBusy || adapterBusy} className="app-button app-button--secondary shrink-0 runtime-refresh">
-                <svg aria-hidden="true" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M16 10a6 6 0 1 1-1.76-4.24M16 4v3.5h-3.5" /></svg>
-                {llama ? (rt.loadError ? t("panel.retry") : t("ui.refreshRemote")) : copy.refresh}
+            : <button type="button" onClick={() => { if (llama) void rt.refresh(true); else setProviderRevision(value => value + 1); }} disabled={rt.runtimeBusy || providerBusy || adapterBusy} aria-label={refreshLabel} title={refreshLabel} className="app-icon-button">
+                <Icon name="refresh" />
               </button>}
-        </div>
-      </header>
+          {!wide && addAction}
+      </>}>
 
       {registered && view.kind !== 'adapter' && (
         <div ref={registeredRef} tabIndex={-1} role="group" aria-label={registeredTitle}>
@@ -172,57 +179,25 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, en
             <p>{copy.registeredNext}</p>
             <span className="app-page-actions adapter-next">
               <button type="button" className="app-button app-button--primary app-button--sm" onClick={() => { setRegistered(null); openAdapter(registered.engine); }}>{fillAdapterCopy(copy.openEngine, { engine: registered.name })}</button>
-              {onOpenProfiles && <button type="button" className="app-button app-button--secondary app-button--sm" onClick={onOpenProfiles}>{copy.openProfiles}</button>}
-              <button type="button" className="app-button app-button--secondary app-button--sm" onClick={openAdd}>{copy.addAnother}</button>
+              {onOpenProfiles && <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="open" onClick={onOpenProfiles}>{copy.openProfiles}</button>}
+              <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="add" onClick={openAdd}>{copy.addAnother}</button>
             </span>
           </FeedbackBanner>
         </div>
       )}
 
       <div className={`runtimes-workspace${view.kind !== 'inventory' ? ' is-detail-open' : ''}`}>
-        {/* The inventory stays visible beside detail on wide workspaces so switching engines takes one click. */}
-        <div ref={inventoryRef} className="runtimes-main runtimes-inventory runtimes-rail">
-          {inventory.error && <FeedbackBanner tone="error" action={{ label: t("panel.retry"), onClick: () => setProviderRevision(value => value + 1) }}>{`${copy.loadError} ${normalizeDisplayText(inventory.error)}`}</FeedbackBanner>}
-          <AdapterCatalogList catalog={inventory.catalog} runtimes={inventory.runtimes} selectedId={selected} loading={!inventory.loaded} disabled={busy} onOpen={openAdapter} action={addAction} />
-        </div>
+        {!wide && inventoryList}
 
         <div className="runtimes-stage">
-          {view.kind === 'inventory' && (
-            empty ? (
-              <section className="app-card adapter-add" aria-labelledby={addHeadingId}>
-                <h2 id={addHeadingId} className="app-section-title">{copy.addTitle}</h2>
-                <p className="app-section-hint">{copy.addEmptyHint}</p>
-                <ol className="adapter-journey" aria-label={copy.journey}>
-                  {copy.journeySteps.map((step, index) => <li key={step}><span className="adapter-journey__index" aria-hidden="true">{index + 1}</span>{step}</li>)}
-                </ol>
-              </section>
-            ) : inventory.loaded && !inventory.error ? (
-              <section className="app-card runtimes-overview" aria-labelledby={overviewHeadingId}>
-                <h2 id={overviewHeadingId} className="app-section-title">{t("ui.runtimeInstalledHeading")}</h2>
-                {inventory.runtimes.length > 0 && (
-                  <ul className="runtimes-overview__list">
-                    {inventory.runtimes.map((runtime) => {
-                      const parts = runtimeInstanceParts(runtime, locale);
-                      return (
-                        <li key={`${runtime.provider}:${runtime.id}`} className="runtimes-overview__item">
-                          <div className="runtimes-overview__item-head">
-                            <strong>{runtime.engine}</strong>
-                            <Badge tone={runtime.available ? 'info' : 'warning'}>{parts.lines[0]}</Badge>
-                          </div>
-                          <div className="runtimes-overview__item-meta">
-                            {parts.lines.slice(1).map((line, index) => (
-                              <span key={index}>{line}</span>
-                            ))}
-                            <span>{copy.server}: {runtime.server}</span>
-                            {runtime.location && <code title={normalizeDisplayPath(runtime.location)}>{normalizeDisplayPath(runtime.location)}</code>}
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </section>
-            ) : null
+          {view.kind === 'inventory' && empty && (
+            <section className="adapter-add" aria-labelledby={addHeadingId}>
+              <h2 id={addHeadingId} className="app-section-title">{copy.addTitle}</h2>
+              <p className="app-section-hint">{copy.addEmptyHint}</p>
+              <ol className="adapter-journey" aria-label={copy.journey}>
+                {copy.journeySteps.map((step, index) => <li key={step}><span className="adapter-journey__index" aria-hidden="true">{index + 1}</span>{step}</li>)}
+              </ol>
+            </section>
           )}
 
       {wizardOpened && (
@@ -364,6 +339,6 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, en
         onConfirm={() => void rt.confirmUninstall()}
         onCancel={() => { if (!rt.uninstallBusy) rt.setPendingUninstall(null); }}
       />
-    </div>
+    </PageFrame>
   );
 }

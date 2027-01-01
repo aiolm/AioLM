@@ -7,6 +7,7 @@ import * as api from '@/shared/api/index';
 import * as modelApi from '@/shared/api/models';
 import { IpcError } from '@/shared/api/ipcError';
 import ModelsPanel from './Models';
+import { findRowCommand, rowCommand } from '@/testing/modelRow';
 
 vi.mock('@/shared/state/modelSettingsContext', async (importOriginal) => ({ ...await importOriginal<typeof import('@/shared/state/modelSettingsContext')>(), useModelSettings: () => null }));
 vi.mock('@/shared/api/index', async importOriginal => ({
@@ -83,8 +84,8 @@ describe('model library replacement launches', () => {
     const store = createTestStore({ active_model: '', models_dir: 'models' });
     store.status = { state: 'stopped' };
     render(<I18nProvider initialLocale="en"><ModelsPanel store={store} /></I18nProvider>);
-    const deleteBtn = await screen.findByRole('button', { name: 'Delete: next.gguf' });
-    await waitFor(() => expect(deleteBtn).toBeDisabled());
+    const deleteBtn = await findRowCommand('next.gguf', 'Delete');
+    await waitFor(() => expect(deleteBtn).toHaveAttribute('aria-disabled', 'true'));
     expect(deleteBtn).toHaveAttribute('title', 'Unload the model before deleting a model.');
   });
 
@@ -121,12 +122,14 @@ describe('model library replacement launches', () => {
 
     const alphaSelect = await screen.findByRole('button', { name: 'Select alpha.gguf' });
     const alphaRow = within(alphaSelect.closest<HTMLElement>('[role="listitem"]')!);
-    await waitFor(() => expect(alphaRow.getByRole('button', { name: 'Update: alpha.gguf' })).toBeEnabled());
+    await waitFor(() => expect(rowCommand('alpha.gguf', 'Update')).not.toHaveAttribute('aria-disabled'));
+    expect(alphaRow.getByText('New version')).toBeVisible();
+    fireEvent.click(rowCommand('alpha.gguf', 'Show details'));
     expect(alphaRow.getByText(/Update available/)).toBeVisible();
     expect(alphaSelect).toBeEnabled();
     expect(alphaRow.getByRole('button', { name: 'Start: alpha.gguf' })).toBeEnabled();
-    expect(alphaRow.getByRole('button', { name: 'Delete: alpha.gguf' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Browse' })).toBeEnabled();
+    expect(rowCommand('alpha.gguf', 'Delete')).not.toHaveAttribute('aria-disabled');
+    expect(screen.getByRole('button', { name: 'Change folder' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Rescan' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Check for updates' })).toBeEnabled();
 
@@ -170,17 +173,17 @@ describe('model library replacement launches', () => {
     const alphaRow = within(alphaSelect.closest<HTMLElement>('[role="listitem"]')!);
     const betaRow = within(betaSelect.closest<HTMLElement>('[role="listitem"]')!);
 
-    await waitFor(() => expect(betaRow.getByRole('button', { name: 'Update: beta.gguf' })).toBeEnabled());
+    await waitFor(() => expect(rowCommand('beta.gguf', 'Update')).not.toHaveAttribute('aria-disabled'));
     expect(alphaSelect).toBeDisabled();
-    expect(alphaRow.getByRole('button', { name: 'Start: alpha.gguf' })).toBeDisabled();
-    expect(alphaRow.getByRole('button', { name: 'Update: alpha.gguf' })).toBeDisabled();
-    expect(alphaRow.getByRole('button', { name: 'Delete: alpha.gguf' })).toBeDisabled();
+    expect(alphaRow.queryByRole('button', { name: 'Start: alpha.gguf' })).not.toBeInTheDocument();
+    expect(rowCommand('alpha.gguf', 'Update')).toHaveAttribute('aria-disabled', 'true');
+    expect(rowCommand('alpha.gguf', 'Delete')).toHaveAttribute('aria-disabled', 'true');
     expect(alphaRow.getByText('Updating…')).toBeVisible();
 
     expect(betaSelect).toBeEnabled();
     expect(betaRow.getByRole('button', { name: 'Start: beta.gguf' })).toBeEnabled();
-    expect(betaRow.getByRole('button', { name: 'Delete: beta.gguf' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Browse' })).toBeEnabled();
+    expect(rowCommand('beta.gguf', 'Delete')).not.toHaveAttribute('aria-disabled');
+    expect(screen.getByRole('button', { name: 'Change folder' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Rescan' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Check for updates' })).toBeEnabled();
   });

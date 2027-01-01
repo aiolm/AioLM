@@ -54,6 +54,13 @@ export function formatDurationMs(ms: number | null | undefined): string {
   return `${seconds.toFixed(seconds >= 10 ? 1 : 2)}s`;
 }
 
+/** Seconds for a reading that is compared across models, so the unit never changes. */
+export function formatSeconds(ms: number | null | undefined): string | null {
+  if (ms === null || ms === undefined || !Number.isFinite(ms) || ms <= 0) return null;
+  const seconds = ms / 1000;
+  return seconds.toFixed(seconds >= 10 ? 1 : 2);
+}
+
 export function normalizeModelKey(raw: string | null | undefined): string | null {
   const trimmed = raw?.trim();
   if (!trimmed) return null;
@@ -144,8 +151,7 @@ export function formatClockTime(timestampMs: number): string {
   const hh = String(date.getHours()).padStart(2, "0");
   const mm = String(date.getMinutes()).padStart(2, "0");
   const ss = String(date.getSeconds()).padStart(2, "0");
-  const tenths = String(Math.floor(date.getMilliseconds() / 100));
-  return `${hh}:${mm}:${ss}.${tenths}`;
+  return `${hh}:${mm}:${ss}`;
 }
 
 export function formatGibNumber(bytes: number | null | undefined): string {

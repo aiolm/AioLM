@@ -15,7 +15,7 @@ const readyFile: ChatFileChange = {
 
 function renderCard() {
   const onUndo = vi.fn();
-  const view = render(<ChatFileChangesCard threadId="thread-1" turnId="turn-1" locale="en" onUndo={onUndo} />);
+  const view = render(<ChatFileChangesCard threadId="thread-1" turnId="turn-1" locale="en" isLast={false} onUndo={onUndo} />);
   return { ...view, onUndo };
 }
 
@@ -148,12 +148,14 @@ describe("ChatFileChangesCard", () => {
     />);
     await waitFor(() => expect(chatFileChanges).toHaveBeenCalledWith("thread-1", "turn-1"));
     expect(screen.getAllByRole("button", { name: "Undo file changes" })).toHaveLength(1);
+    // The newest reply shows its changes without being opened.
+    expect(await screen.findByText(/a\.txt/)).toBeVisible();
   });
 
   it("shows a single created label, keeps loaded data visible on reopen, and surfaces errors in summary", async () => {
     const created: ChatFileChange = { path: "C:\\work\\new.txt", created: true, state: "ready", comparison: { before: null, current: "hello\n" } };
     vi.mocked(chatFileChanges).mockResolvedValueOnce([created]).mockResolvedValueOnce([created]);
-    const { container } = render(<ChatFileChangesCard threadId="thread-1" turnId="turn-1" locale="en" autoLoad onUndo={vi.fn()} />);
+    const { container } = render(<ChatFileChangesCard threadId="thread-1" turnId="turn-1" locale="en" autoLoad isLast={false} onUndo={vi.fn()} />);
     await screen.findByText("1 file(s) · +1 −0");
     openOuterCard(container);
     await waitFor(() => expect(chatFileChanges).toHaveBeenCalledTimes(2));

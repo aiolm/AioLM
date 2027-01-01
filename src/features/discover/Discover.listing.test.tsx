@@ -84,7 +84,7 @@ describe("Discover listing and installed files", () => {
     render(<I18nProvider initialLocale="ko"><DiscoverPanel store={createTestStore()} /></I18nProvider>);
     expect(await screen.findByRole("button", { name: /owner\/rising/ })).toBeVisible();
     expect(screen.queryByRole("button", { name: /owner\/most-downloaded/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "정렬" })).toHaveTextContent("인기 급상승순 (Trending)");
+    expect(screen.getByRole("combobox", { name: "정렬" })).toHaveTextContent("인기 급상승순");
     expect(screen.getByRole("textbox")).toHaveValue("");
     expect(api.hfSearchModels).toHaveBeenCalledWith("", 30, "trendingScore", "all");
     fireEvent.click(screen.getByRole("combobox", { name: "정렬" }));
@@ -108,15 +108,13 @@ describe("Discover listing and installed files", () => {
     expect(screen.getByRole("button", { name: /owner\/current/ })).toBeVisible();
   });
 
-  it("summarizes Hub tags in the listing and preserves all values in repository details", async () => {
+  it("keeps Hub tags out of the listing and preserves all values in repository details", async () => {
     vi.mocked(api.hfSearchModels).mockResolvedValue([{ ...repository,
       tags: ['gguf', 'en', 'text-generation', 'license:apache-2.0', 'qwen4exp', 'custom-tag', 'base_model:original/long-model-name'] }]);
     render(<I18nProvider initialLocale="en"><DiscoverPanel store={createTestStore()} /></I18nProvider>);
-    expect(await screen.findByText('qwen4exp')).toBeVisible();
-    expect(screen.getByText('custom-tag')).toBeVisible();
-    const result = screen.getByRole('button', { name: /owner\/model/ });
+    const result = await screen.findByRole('button', { name: /owner\/model/ });
+    expect(within(result).queryByText('qwen4exp')).not.toBeInTheDocument();
     expect(within(result).queryByText('license:apache-2.0')).not.toBeInTheDocument();
-    expect(within(result).getByText('+2 more')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /owner\/model/ }));
     const disclosure = screen.getByText(/All model information/).closest('details')!;
     expect(within(disclosure).getByText('apache-2.0')).not.toBeVisible();

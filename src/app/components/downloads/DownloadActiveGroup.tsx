@@ -2,6 +2,7 @@ import type { TranslateFn } from "@/shared/i18n/i18n";
 import { normalizeDisplayText } from "@/shared/lib/displayPaths";
 import { pauseDownloadTask } from "@/shared/state/pendingDownloadsStore";
 import type { AppTask } from "@/shared/state/taskRegistry";
+import ModelTile from "@/shared/components/model/ModelTile";
 import ProgressBar from "@/shared/components/display/ProgressBar";
 import StableLabel from "@/shared/components/display/StableLabel";
 import { formatTaskPhase, transferParts } from "@/shared/components/tasks/TaskStrip";
@@ -18,7 +19,7 @@ export default function DownloadActiveGroup({ active, title, t }: DownloadActive
 
   return (
     <div className="aiolm-center-group">
-      <h3 className="aiolm-center-group__title">{title}</h3>
+      <h3 className="sr-only">{title}</h3>
       {active.map((task) => {
         const pct = downloadTaskPercent(task);
         const parts = transferParts(task, (time) => t("ui.timeRemaining", { time }));
@@ -37,6 +38,7 @@ export default function DownloadActiveGroup({ active, title, t }: DownloadActive
             data-task-id={task.id}
           >
             <div className="aiolm-center-item__top">
+              {task.kind === "model-download" && <ModelTile model={displayLabel} size={34} />}
               <div className="aiolm-center-item__identity">
                 <span className="aiolm-center-item__name" title={displayLabel}>
                   {displayLabel}
@@ -46,7 +48,7 @@ export default function DownloadActiveGroup({ active, title, t }: DownloadActive
               {task.cancel && (
                 <button
                   type="button"
-                  className="app-button app-button--secondary app-button--sm shrink-0"
+                  className="app-button app-button--secondary app-button--sm shrink-0" data-icon="pause"
                   disabled={task.state === "cancelling"}
                   onClick={() => void pauseDownloadTask(task)}
                 >

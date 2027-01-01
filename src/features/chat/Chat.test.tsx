@@ -20,7 +20,7 @@ import type { ChatRetrySnapshot } from "@/shared/api/types/conversations";
 import { chatQueueCopy } from "./copy/chatQueueCopy";
 import { defaultPreferences } from "@/shared/config/preferences";
 import { getTaskSnapshot, removeTask } from '@/shared/state/taskRegistry';
-import { chooseThreadMenuItem } from './components/sidebar/sidebarTestUtils';
+import { chooseThreadMenuItem, conversationsButton, threadList } from './components/sidebar/sidebarTestUtils';
 
 vi.mock("@/shared/state/modelSettingsContext", async (importOriginal) => ({ ...await importOriginal<typeof import("@/shared/state/modelSettingsContext")>(), useModelSettings: vi.fn(() => null) }));
 
@@ -243,17 +243,17 @@ describe("ChatPanel unified attachments", () => {
     const copy = chatText[locale];
     render(createElement(I18nProvider, { initialLocale: locale, children: createElement(ChatPanel, { store }) }));
     const heading = await screen.findByRole('heading', { name: title });
-    expect(heading).toHaveAttribute('title', title);
+    expect(within(heading).getByRole('button')).toHaveAttribute('title', `${title}\n${copy.conversations}`);
     expect(defined(loadChatWorkspace().threads[0]).title).toBe('New conversation');
 
-    fireEvent.click(screen.getByText(copy.conversationSettings));
+    fireEvent.click(screen.getByLabelText(copy.conversationSettings, { selector: 'summary' }));
     const titleInput = screen.getByLabelText(copy.title);
     expect(titleInput).toHaveValue('');
     expect(titleInput).toHaveAttribute('placeholder', title);
-    fireEvent.click(screen.getByRole('button', { name: copy.conversations }));
+    fireEvent.click(conversationsButton());
     const search = screen.getByLabelText(copy.search);
     fireEvent.change(search, { target: { value: ` ${title} ` } });
-    expect(screen.getByRole('button', { name: title })).toBeInTheDocument();
+    expect(threadList().getByRole('button', { name: title })).toBeInTheDocument();
     chooseThreadMenuItem(title, 'delete', locale);
     const dialog = await screen.findByRole('dialog', { name: copy.deleteTitle });
     expect(dialog).toHaveTextContent(title);
@@ -283,15 +283,15 @@ describe("ChatPanel unified attachments", () => {
     await attachDocument("draft-notes.txt", "Synthetic draft document.");
     fireEvent.change(screen.getByLabelText("Chat message"), { target: { value: "Unsent follow-up" } });
 
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: first.title }));
+    fireEvent.click(conversationsButton());
+    fireEvent.click(threadList().getByRole("button", { name: first.title }));
     expect(screen.getByLabelText("Chat message")).toHaveValue("Unsent follow-up");
     expect(screen.getByRole("button", { name: "Remove attachment: draft-notes.txt" })).toBeInTheDocument();
     expect(mocked.chatStream).not.toHaveBeenCalled();
 
     // A different conversation still starts with its own clean composer.
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: second.title }));
+    fireEvent.click(conversationsButton());
+    fireEvent.click(threadList().getByRole("button", { name: second.title }));
     expect(screen.getByRole("heading", { name: second.title })).toBeInTheDocument();
     expect(screen.getByLabelText("Chat message")).toHaveValue("");
     expect(screen.queryByRole("button", { name: "Remove attachment: draft-notes.txt" })).not.toBeInTheDocument();
@@ -723,14 +723,14 @@ describe("ChatPanel document context warning", () => {
     saveChatWorkspace({ activeThreadId: configured.id, threads: [configured] });
     renderPanel();
     await waitFor(() => expect(loadChatWorkspace().threads).toHaveLength(1));
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
+    fireEvent.click(conversationsButton());
+    fireEvent.click(threadList().getByRole("button", { name: "New chat without a folder" }));
     await waitFor(() => expect(loadChatWorkspace().threads).toHaveLength(2));
     const saved = loadChatWorkspace();
     expect(saved.activeThreadId).not.toBe(configured.id);
     expect(saved.threads.find(thread => thread.id === configured.id)).toEqual(configured);
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
+    fireEvent.click(conversationsButton());
+    fireEvent.click(threadList().getByRole("button", { name: "New chat without a folder" }));
     expect(loadChatWorkspace().threads.find(thread => thread.id === configured.id)).toEqual(configured);
   });
 
@@ -740,25 +740,25 @@ describe("ChatPanel document context warning", () => {
     renderPanel();
     await waitFor(() => expect(localStorage.getItem("aiolm.chat-workspace.v2")).not.toBeNull());
     const list = () => within(screen.getByRole("list"));
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
+    fireEvent.click(conversationsButton());
     for (let press = 0; press < 3; press += 1) {
       fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
-      fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
+      fireEvent.click(conversationsButton());
     }
     expect(list().getAllByRole("listitem")).toHaveLength(1);
 
     // A conversation that holds something is a record worth keeping, and asking
     // for a new one beside it is not the same as asking twice for an empty one.
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
+    fireEvent.click(conversationsButton());
     respondWithText("Kept");
     await sendMessage("Remember this");
     await screen.findByText("Kept", { exact: true });
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
+    fireEvent.click(conversationsButton());
+    fireEvent.click(threadList().getByRole("button", { name: "New chat without a folder" }));
+    fireEvent.click(conversationsButton());
     expect(list().getAllByRole("listitem")).toHaveLength(2);
     fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
+    fireEvent.click(conversationsButton());
     expect(list().getAllByRole("listitem")).toHaveLength(2);
   });
 
@@ -781,8 +781,8 @@ describe("ChatPanel document context warning", () => {
     await waitFor(() => expect(log().getByText(answer)).toBeInTheDocument());
     await expectWholeDocumentSearched();
 
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
+    fireEvent.click(conversationsButton());
+    fireEvent.click(threadList().getByRole("button", { name: "New chat without a folder" }));
     expect(log().queryByText("Question")).not.toBeInTheDocument();
     expect(log().queryByText(answer)).not.toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -799,22 +799,22 @@ describe("ChatPanel document context warning", () => {
     expect(mocked.chatStream).toHaveBeenCalledTimes(2);
 
     // Back in the first conversation its reply is still arriving and can be stopped.
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: "Question" }));
+    fireEvent.click(conversationsButton());
+    fireEvent.click(threadList().getByRole("button", { name: "Question" }));
     expect(log().getByText(answer)).toBeInTheDocument();
     expect(log().queryByText(secondAnswer)).not.toBeInTheDocument();
     await expectWholeDocumentSearched();
     expect(screen.getByRole("button", { name: "Stop generation" })).toBeEnabled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: "Second question" }));
+    fireEvent.click(conversationsButton());
+    fireEvent.click(threadList().getByRole("button", { name: "Second question" }));
     await act(async () => { finish(); });
     // The conversation being read keeps its own reply; the answer belongs to the older one.
     expect(log().getByText(secondAnswer)).toBeInTheDocument();
     expect(log().queryByText(answer)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Question" }));
+    fireEvent.click(conversationsButton());
+    fireEvent.click(await threadList().findByRole("button", { name: "Question" }));
     await waitFor(() => expect(log().getByText(answer)).toBeInTheDocument());
     await waitFor(() => {
       const stored = loadChatWorkspace().threads;
@@ -863,18 +863,19 @@ describe("ChatPanel document context warning", () => {
       messages: [{ role: 'user' as const, content: 'Synthetic stored message.' }] };
     saveChatWorkspace({ activeThreadId: thread.id, threads: [thread] });
     const first = renderPanel();
-    let heading = await screen.findByRole('heading', { name: title });
-    expect(heading).toHaveAttribute('title', title);
+    const openTitle = async () => (await waitFor(() => { expect(conversationsButton()).toHaveAccessibleName(title); return conversationsButton(); })).closest('h1, h2')!;
+    let heading = await openTitle();
+    expect(conversationsButton().title).toBe(`${title}\n${chatText.en.conversations}`);
     expect(heading.textContent).toMatch(/^Synthetic long conversation prefix\./);
     expect(heading.textContent.length).toBeLessThanOrEqual(1025);
     expect(heading.textContent).toMatch(/…$/);
     expect(defined(loadChatWorkspace().threads[0]).title).toBe(title);
 
-    fireEvent.click(screen.getByText(chatText.en.conversationSettings));
+    fireEvent.click(screen.getByLabelText(chatText.en.conversationSettings, { selector: 'summary' }));
     expect(screen.getByLabelText(chatText.en.title)).toHaveValue(title);
-    fireEvent.click(screen.getByRole('button', { name: chatText.en.conversations }));
+    fireEvent.click(conversationsButton());
     fireEvent.change(screen.getByLabelText(chatText.en.search), { target: { value: 'ONLYINTITLETAIL' } });
-    const entry = screen.getByRole('button', { name: title });
+    const entry = threadList().getByRole('button', { name: title });
     const preview = entry.querySelector('.chat-side-title')!;
     expect(entry).toHaveAttribute('title', title);
     expect(preview.textContent).toMatch(/^Synthetic long conversation prefix\./);
@@ -884,9 +885,9 @@ describe("ChatPanel document context warning", () => {
     first.unmount();
 
     renderPanel();
-    heading = await screen.findByRole('heading', { name: title });
+    heading = await openTitle();
     expect(heading.textContent.length).toBeLessThanOrEqual(1025);
-    expect(heading).toHaveAttribute('title', title);
+    expect(conversationsButton().title).toBe(`${title}\n${chatText.en.conversations}`);
     expect(defined(loadChatWorkspace().threads[0]).title).toBe(title);
     expect(defined(loadChatWorkspace().threads[0]).messages).toEqual(thread.messages);
   });
@@ -1177,16 +1178,16 @@ describe('ChatPanel retry recovery', () => {
     await screen.findByRole('heading', { name: complete.title });
     expect(screen.queryByRole('button', { name: 'Retry last message' })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Conversations' }));
-    fireEvent.click(screen.getByRole('button', { name: interrupted.title }));
+    fireEvent.click(conversationsButton());
+    fireEvent.click(threadList().getByRole('button', { name: interrupted.title }));
     await screen.findByRole('heading', { name: interrupted.title });
     respondWithText('Answer for the interrupted conversation');
     fireEvent.click(await screen.findByRole('button', { name: 'Retry last message' }));
     await screen.findByText('Answer for the interrupted conversation');
     expect(defined(mocked.chatStream.mock.calls[0])[3]).toEqual(savedRequest);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Conversations' }));
-    fireEvent.click(screen.getByRole('button', { name: complete.title }));
+    fireEvent.click(conversationsButton());
+    fireEvent.click(threadList().getByRole('button', { name: complete.title }));
     await screen.findByRole('heading', { name: complete.title });
     await waitFor(() => expect(loadChatWorkspace().threads.find(thread => thread.id === complete.id)?.messages).toEqual(complete.messages));
     expect(screen.queryByRole('button', { name: 'Retry last message' })).not.toBeInTheDocument();
@@ -1386,7 +1387,7 @@ describe('saved names for running chat targets', () => {
     mocked.sessionList.mockResolvedValue([{ id: 'work', name: 'runtime-generated-name', state: 'running', port: 8091,
       model: saved.models.primary_model, url: 'http://127.0.0.1:8091', api_key: 'synthetic-answer-key' }]);
     renderPanel(createTestStore({ ...cfg, sessions: [saved] }));
-    fireEvent.click(screen.getByText('Conversation settings'));
+    fireEvent.click(screen.getByLabelText('Conversation settings', { selector: 'summary' }));
     const picker = await screen.findByLabelText('Loaded sessions');
     fireEvent.click(picker);
     const workOption = await screen.findByRole('option', { name: 'work.gguf' });
@@ -1406,7 +1407,7 @@ describe('saved names for running chat targets', () => {
         modalities: { text: true, image: false, audio: false, video: false }, tasks: ['embed'], request_fields: {},
         embedding_model: 'native-embedding-model', embedding_namespace: 'synthetic/d80' } }]);
     renderPanel({ ...createTestStore({ ...cfg, sessions: [saved] }), status: { ...store.status } });
-    fireEvent.click(screen.getByText('Conversation settings'));
+    fireEvent.click(screen.getByLabelText('Conversation settings', { selector: 'summary' }));
     const picker = await screen.findByLabelText('Document search embedding model');
     fireEvent.click(picker);
     const docOption = await screen.findByRole('option', { name: 'My document index' });
@@ -1427,7 +1428,7 @@ describe('saved names for running chat targets', () => {
         modalities: { text: true, image: false, audio: false, video: false }, tasks: ['embed'], request_fields: {}, embedding_model: 'encoder' } }));
     mocked.sessionList.mockResolvedValue(candidates);
     renderPanel({ ...createTestStore({ ...cfg, sessions: saved }), status: { ...store.status } });
-    fireEvent.click(screen.getByText('Conversation settings'));
+    fireEvent.click(screen.getByLabelText('Conversation settings', { selector: 'summary' }));
     const picker = await screen.findByLabelText('Document search embedding model');
     fireEvent.click(picker);
     const alphaOption = await screen.findByRole('option', { name: 'My document index' });
@@ -1552,7 +1553,7 @@ describe('saved names for running chat targets', () => {
     mocked.sessionList.mockResolvedValue([{ id: 'work', name: 'Runtime fallback', state: 'running', port: 8091,
       model: 'models/work.gguf', url: 'http://127.0.0.1:8091', api_key: 'synthetic-answer-key' }]);
     renderPanel(createTestStore({ ...cfg, sessions: kind === 'missing' ? [] : [definition('work', '   ')] }));
-    fireEvent.click(screen.getByText('Conversation settings'));
+    fireEvent.click(screen.getByLabelText('Conversation settings', { selector: 'summary' }));
     fireEvent.click(await screen.findByLabelText('Loaded sessions'));
     const option = await screen.findByRole('option', { name: 'work.gguf' });
     expect(option).toHaveAccessibleDescription('Runtime fallback · 8091 · Running');
@@ -1660,7 +1661,7 @@ describe("ChatPanel conversation log sizing", () => {
       Object.defineProperty(log, "clientHeight", { configurable: true, value: 98 });
       log.scrollTo = ((options: ScrollToOptions) => { log.scrollTop = options.top ?? log.scrollTop; }) as typeof log.scrollTo;
       const resize = () => act(() => { for (const entry of resized.filter(item => item.target === log)) entry.callback([], {} as ResizeObserver); });
-      expect(screen.getByText("Start a new conversation")).toBeVisible();
+      expect(screen.getByText("What can I help with?")).toBeVisible();
       resize();
       expect(log.scrollTop).toBe(0);
 
@@ -1839,8 +1840,8 @@ describe("ChatPanel per-conversation session memory", () => {
     await screen.findByText("Work answer", { exact: true });
     expect(mocked.chatStream.mock.calls.at(-1)?.slice(0, 3)).toEqual(["http://127.0.0.1:8091", "work-key", "models/work.gguf"]);
 
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
+    fireEvent.click(conversationsButton());
+    fireEvent.click(threadList().getByRole("button", { name: "New chat without a folder" }));
     fireEvent.click(picker());
     fireEvent.click(screen.getByRole("option", { name: "vision.gguf" }));
     expect(picker()).toHaveTextContent("vision.gguf");
@@ -1851,12 +1852,12 @@ describe("ChatPanel per-conversation session memory", () => {
     expect(mocked.chatStream.mock.calls.at(-1)?.slice(0, 3)).toEqual(["http://127.0.0.1:8092", "vision-key", "models/vision.gguf"]);
 
     // Switching back to the first thread restores `work.gguf` and leaves the second thread with `vision.gguf`.
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: "First thread question" }));
+    fireEvent.click(conversationsButton());
+    fireEvent.click(threadList().getByRole("button", { name: "First thread question" }));
     await waitFor(() => expect(picker()).toHaveTextContent("work.gguf"));
 
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: "Second thread question" }));
+    fireEvent.click(conversationsButton());
+    fireEvent.click(threadList().getByRole("button", { name: "Second thread question" }));
     await waitFor(() => expect(picker()).toHaveTextContent("vision.gguf"));
 
     await waitFor(() => {
@@ -1903,8 +1904,8 @@ describe("ChatPanel per-conversation session memory", () => {
     expect(sessionHasActivity("work")).toBe(true);
 
     // The other conversation opens on its own session while the first one streams.
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: "Vision thread" }));
+    fireEvent.click(conversationsButton());
+    fireEvent.click(threadList().getByRole("button", { name: "Vision thread" }));
     await waitFor(() => expect(screen.getByLabelText("Loaded sessions")).toHaveTextContent("vision.gguf"));
     respondWithText("Done on vision");
     await sendMessage("Vision request");
@@ -1935,14 +1936,14 @@ describe("ChatPanel per-conversation session memory", () => {
     await sendMessage("Unsent background prompt");
     await waitFor(() => expect(mocked.serverActivity).toHaveBeenCalledWith("start", "default"));
 
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
+    fireEvent.click(conversationsButton());
+    fireEvent.click(threadList().getByRole("button", { name: "New chat without a folder" }));
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     await act(async () => { rejectWakeup(new Error("Wakeup failed")); });
 
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: "Unsent background prompt" }));
+    fireEvent.click(conversationsButton());
+    fireEvent.click(threadList().getByRole("button", { name: "Unsent background prompt" }));
     expect(await screen.findByText(/Wakeup failed/)).toBeVisible();
     expect(screen.getByText(chatQueueCopy.en.paused)).toBeVisible();
     expect(screen.getByRole("region", { name: /Queued messages/ })).toHaveTextContent("Unsent background prompt");
@@ -1958,20 +1959,20 @@ describe("ChatPanel per-conversation session memory", () => {
     await sendMessage("Streaming background failure");
     await waitFor(() => expect(mocked.chatStream).toHaveBeenCalledOnce());
 
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
+    fireEvent.click(conversationsButton());
+    fireEvent.click(threadList().getByRole("button", { name: "New chat without a folder" }));
 
     await act(async () => { rejectStream(new Error("Background stream error")); });
 
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: "Streaming background failure" }));
+    fireEvent.click(conversationsButton());
+    fireEvent.click(threadList().getByRole("button", { name: "Streaming background failure" }));
     expect(await screen.findByText(/Background stream error/)).toBeVisible();
 
     // Once the user has seen the error and switched away again, the idle pane unmounts.
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: "New chat without a folder" }));
-    fireEvent.click(screen.getByRole("button", { name: "Conversations" }));
-    fireEvent.click(screen.getByRole("button", { name: "Streaming background failure" }));
+    fireEvent.click(conversationsButton());
+    fireEvent.click(threadList().getByRole("button", { name: "New chat without a folder" }));
+    fireEvent.click(conversationsButton());
+    fireEvent.click(threadList().getByRole("button", { name: "Streaming background failure" }));
     expect(screen.queryByText(/Background stream error/)).not.toBeInTheDocument();
   });
 });

@@ -1,1335 +1,228 @@
-:root,
-:root[data-theme="light"] {
-  --dash-vram: var(--ui-cyan);
-  --dash-gpu-load: #d97706;
-  --dash-ram: var(--ui-orchid);
-  --dash-cpu: #16a34a;
-  --dash-pp: var(--ui-cyan);
-  --dash-tg: var(--ui-accent);
-}
+/* Hardware graphs: the color names the resource, never a state. */
+.resource-graphs { display: grid; gap: 13px; }
 
-:root[data-theme="dark"] {
-  --dash-vram: var(--ui-cyan);
-  --dash-gpu-load: #f59e0b;
-  --dash-ram: var(--ui-orchid);
-  --dash-cpu: #34d399;
-  --dash-pp: var(--ui-cyan);
-  --dash-tg: var(--ui-accent);
-}
+.resource-graph[data-resource="gpu"] { --resource: var(--color-gpu); --resource-soft: var(--color-gpu-soft); }
+.resource-graph[data-resource="vram"] { --resource: var(--color-vram); --resource-soft: var(--color-vram-soft); }
+.resource-graph[data-resource="cpu"] { --resource: var(--color-cpu); --resource-soft: var(--color-cpu-soft); }
+.resource-graph[data-resource="ram"] { --resource: var(--color-ram); --resource-soft: var(--color-ram-soft); }
 
-.app-page-scroll.dashboard-scroll {
-  height: 100%;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 10px var(--ui-canvas-padding) 12px;
-  container: workspace dashboard / inline-size;
-}
+.resource-graph { display: grid; gap: 6px; min-width: 0; }
 
-.dashboard-workspace {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 100%;
-  height: 100%;
+.resource-graph__line { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+
+.resource-graph__icon { flex: none; align-self: center; margin-inline-end: -2px; color: var(--resource); }
+
+.status-rail .resource-graph__plot { height: 22px; border-radius: 4px; }
+
+.resource-graph__title { flex: none; font-size: var(--text-body); font-weight: 600; line-height: 1.25rem; }
+
+.resource-graph__select { flex: 0 1 auto; min-width: 0; }
+
+.resource-graph__line .app-tooltip { align-self: center; margin-block: -6px; }
+
+.resource-graph__note {
+  flex: 1;
   min-width: 0;
-  min-height: 0;
   overflow: hidden;
-}
-
-/* Integrated surface zones bound dense telemetry cleanly without nested card borders. */
-.dashboard-zone {
-  background: var(--ui-surface);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-panel);
-  box-shadow: var(--ui-elev-1);
-  overflow: hidden;
-  min-width: 0;
-}
-
-/* --- 1. Hardware telemetry grid --- */
-/* Each card spans four shared rows (head, detail, meter, chart) through
-   subgrid, so a taller row in one card moves the same row in its neighbors.
-   The zone takes a share of the page height and the chart row absorbs it. */
-.dashboard-hardware-grid {
-  flex: 0.9 1 0;
-  min-height: 220px;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-auto-rows: auto auto auto minmax(120px, 1fr);
-  row-gap: 0;
-}
-
-.dashboard-hardware-grid--with-vram {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.dashboard-hardware-grid:has(.dashboard-hw-shared-ram) {
-  min-height: min-content;
-}
-
-.dashboard-hw-card {
-  display: grid;
-  grid-row: span 4;
-  grid-template-rows: subgrid;
-  row-gap: 5px;
-  align-content: start;
-  min-width: 0;
-  padding: 10px 12px 8px;
-  border-right: 1px solid var(--ui-border);
-}
-
-.dashboard-hw-card:last-child {
-  border-right: none;
-}
-
-.dashboard-hw-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
-
-.dashboard-hw-title-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.dashboard-hw-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.dashboard-hw-dot--vram {
-  background: var(--dash-vram);
-}
-
-.dashboard-hw-dot--gpu-load {
-  background: var(--dash-gpu-load);
-}
-
-.dashboard-hw-dot--ram {
-  background: var(--dash-ram);
-}
-
-.dashboard-hw-dot--cpu {
-  background: var(--dash-cpu);
-}
-
-.dashboard-hw-dot--pp {
-  background: var(--dash-pp);
-}
-
-.dashboard-hw-dot--tg {
-  background: var(--dash-tg);
-}
-
-.dashboard-hw-title {
-  font-size: var(--ui-text-support);
-  font-weight: 600;
-  color: var(--ui-ink);
-  white-space: nowrap;
-}
-
-.dashboard-hw-pct {
-  font-size: 1.25rem;
-  font-weight: 700;
-  line-height: 1.1;
-  letter-spacing: -0.02em;
-  color: var(--ui-ink);
-  white-space: nowrap;
-}
-
-/* Amount and device lines are always two single lines, empty or not, so the
-   meter and chart below start at the same height in every card. */
-.dashboard-hw-detail {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
-  min-width: 0;
-  font-size: var(--ui-text-caption);
-  line-height: 1.35;
-}
-
-.dashboard-hw-amount,
-.dashboard-hw-sub {
-  min-width: 0;
-  min-height: 1.35em;
-  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.dashboard-hw-amount {
-  color: var(--ui-ink);
-  font-weight: 550;
+.resource-graph__value {
+  flex: none;
+  font-family: var(--font-number);
+  font-size: var(--text-number-sm);
+  font-weight: 600;
+  line-height: 1.25rem;
+  font-variant-numeric: tabular-nums;
 }
 
-.dashboard-hw-amount:has(.dashboard-hw-amount-stack) {
-  overflow: visible;
-  white-space: normal;
+.resource-graph__value span {
+  margin-inline-start: 3px;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  font-weight: 400;
 }
 
-.dashboard-hw-amount-stack {
-  display: grid;
-  gap: 1px;
-  min-width: 0;
-}
-
-.dashboard-hw-amount-sub {
-  color: var(--ui-muted);
-}
-
-.dashboard-hw-sub {
-  color: var(--ui-muted);
-}
-
-.dashboard-hw-card--vram .dashboard-hw-amount {
-  overflow: visible;
-  white-space: normal;
-  text-overflow: clip;
-}
-
-.dashboard-hw-detail-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-
-.dashboard-hw-card--vram .dashboard-hw-title {
-  white-space: normal;
-}
-
-.dashboard-gpu-select {
-  min-width: 0;
-  max-width: 100%;
-}
-
-.dashboard-meter {
+.resource-graph__plot {
   position: relative;
-  height: 4px;
-  border-radius: var(--ui-radius-pill);
-  background: var(--ui-surface-muted);
+  height: 42px;
   overflow: hidden;
-  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  background: var(--resource-soft);
 }
 
-.dashboard-meter-fill {
-  height: 100%;
-  border-radius: inherit;
-  transition: width var(--ui-duration-normal) var(--ui-ease);
-}
-
-.dashboard-meter-fill--vram {
-  background: var(--dash-vram);
-}
-
-.dashboard-meter-fill--gpu-load {
-  background: var(--dash-gpu-load);
-}
-
-.dashboard-meter-fill--ram {
-  background: var(--dash-ram);
-}
-
-.dashboard-meter-fill--cpu {
-  background: var(--dash-cpu);
-}
-
-/* --- Zone Headers --- */
-.dashboard-zone-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 10px;
-  min-height: 38px;
-  padding: 6px 14px;
-  border-bottom: 1px solid var(--ui-border);
-  flex-shrink: 0;
-}
-
-.dashboard-zone-header-left,
-.dashboard-zone-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.dashboard-zone-title {
-  font-size: var(--ui-text);
-  font-weight: 650;
-  color: var(--ui-ink);
-  white-space: nowrap;
-}
-
-.dashboard-count-pill {
-  padding: 1px 7px;
-  border-radius: var(--ui-radius-pill);
-  border: 1px solid var(--ui-border);
-  background: var(--ui-surface-muted);
-  font-size: var(--ui-text-caption);
-  color: var(--ui-muted);
-}
-
-/* --- 2. Middle Grid (Loaded Models + Simultaneous Prefill/Decode Throughput) --- */
-.dashboard-middle {
-  flex: 1.15 1 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1.02fr) minmax(0, 1fr);
-  gap: 10px;
-  min-width: 0;
-  min-height: 220px;
-}
-
-.dashboard-sessions-zone,
-.dashboard-throughput-zone {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.dashboard-throughput-zone {
-  container: throughput / inline-size;
-}
-
-.dashboard-sessions-list {
-  flex: 1 1 0;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  --scrollbar-thumb: var(--ui-border-strong);
-  --scrollbar-track: transparent;
-  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
-  scrollbar-width: thin;
-}
-
-.dashboard-session-items {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content max-content;
-  column-gap: 10px;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-}
-
-.dashboard-session-items > li {
-  grid-column: 1 / -1;
-  display: grid;
-  /* Same-cascade fallback before subgrid inheritance for older engines. */
-  grid-template-columns: minmax(0, 1fr) max-content max-content;
-  grid-template-columns: subgrid;
-  column-gap: 10px;
-  min-width: 0;
-}
-
-.dashboard-session-items > li + li {
-  border-top: 1px solid var(--ui-border);
-}
-
-.dashboard-session-row {
-  position: relative;
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content max-content;
-  grid-template-columns: subgrid;
-  align-items: center;
-  column-gap: 10px;
-  width: 100%;
-  min-width: 0;
-  padding: 9px 14px 9px 16px;
-  border: none;
-  background: transparent;
-  text-align: left;
-}
-
-.dashboard-session-row:hover {
-  background: var(--ui-row-hover);
-}
-
-.dashboard-session-row.is-selected {
-  background: var(--ui-accent-soft);
-}
-
-.dashboard-session-row.is-selected::before {
-  content: "";
-  position: absolute;
-  inset-block: 7px;
-  inset-inline-start: 0;
-  width: 3px;
-  border-radius: 2px;
-  background: var(--ui-accent);
-}
-
-.dashboard-session-identity {
-  grid-column: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  min-width: 0;
-}
-
-.dashboard-session-model {
-  font-size: var(--ui-text);
-  font-weight: 600;
-  color: var(--ui-ink);
-  overflow-wrap: anywhere;
-}
-
-.dashboard-session-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 10px;
-  font-size: var(--ui-text-caption);
-  color: var(--ui-muted);
-}
-
-.dashboard-session-meta-item {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.dashboard-session-counts {
-  grid-column: 2;
-  justify-self: end;
-  display: inline-flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  white-space: nowrap;
-}
-
-.dashboard-session-active-count {
-  font-size: var(--ui-text-support);
-  color: var(--ui-muted);
-  text-align: right;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-.dashboard-session-active-count.is-active {
-  color: var(--ui-accent);
-  font-weight: 600;
-}
-
-.dashboard-session-queued-count {
-  padding: 1px 6px;
-  border-radius: var(--ui-radius-pill);
-  font-size: var(--ui-text-caption);
-  font-weight: 600;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-.dashboard-session-queued-count.is-queued {
-  background: color-mix(in srgb, var(--ui-warning) 16%, transparent);
-  color: var(--ui-warning);
-}
-
-.dashboard-session-queued-count.is-zero {
-  border: 1px solid var(--ui-border);
-  color: var(--ui-muted);
-  font-weight: 500;
-}
-
-.dashboard-session-status {
-  grid-column: 3;
-  justify-self: stretch;
-  justify-content: flex-start;
-  white-space: nowrap;
-  overflow-wrap: normal;
-  flex-shrink: 0;
-}
-
-.dashboard-session-activity {
-  grid-column: 1 / -1;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  margin-top: 6px;
-  min-width: 0;
-}
-
-.dashboard-session-activity-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.dashboard-session-activity-index {
-  flex-shrink: 0;
-  font-size: var(--ui-text-caption);
-  color: var(--ui-faint);
-  font-variant-numeric: tabular-nums;
-}
-
-.dashboard-session-activity-bar {
-  flex: 0 1 110px;
-  min-width: 56px;
-  height: 4px;
-}
-
-.dashboard-session-activity-bar.is-prompt::-webkit-progress-value {
-  background: var(--dash-pp, var(--ui-accent));
-}
-
-.dashboard-session-activity-bar.is-prompt::-moz-progress-bar {
-  background: var(--dash-pp, var(--ui-accent));
-}
-
-.dashboard-session-activity-bar.is-generating::-webkit-progress-value {
-  background: var(--dash-tg, var(--ui-accent));
-}
-
-.dashboard-session-activity-bar.is-generating::-moz-progress-bar {
-  background: var(--dash-tg, var(--ui-accent));
-}
-
-.dashboard-session-activity-text,
-.dashboard-session-activity-more {
-  font-size: var(--ui-text-caption);
-  color: var(--ui-muted);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.dashboard-session-activity-more {
-  color: var(--ui-faint);
-}
-
-.dashboard-sessions-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 6px;
-  height: 100%;
-  min-height: 130px;
-  padding: 14px 16px;
-}
-
-.dashboard-sessions-empty-title {
-  font-weight: 600;
-  color: var(--ui-ink);
-}
-
-.dashboard-sessions-empty-desc {
-  max-width: 52ch;
-  font-size: var(--ui-text-support);
-  color: var(--ui-muted);
-}
-
-.dashboard-ops-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 10px;
-  padding: 7px 12px;
-  border-top: 1px solid var(--ui-border);
-  background: var(--ui-surface-muted);
-  flex-shrink: 0;
-}
-
-/* The API listener and the selected session's details share one line; each
-   group moves to its own line as a whole when the bar runs out of room. */
-.dashboard-ops-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 16px;
-  min-width: 0;
-  flex: 1 1 12rem;
-  font-size: var(--ui-text-caption);
-  color: var(--ui-muted);
-}
-
-.dashboard-ops-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
-  min-width: 0;
-}
-
-.dashboard-api-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
-  border-radius: var(--ui-radius-pill);
-  border: 1px solid var(--ui-border);
-  background: var(--ui-surface);
-  color: var(--ui-ink);
-  font-size: var(--ui-text-caption);
-  white-space: nowrap;
-}
-
-.dashboard-api-link:hover {
-  border-color: var(--ui-border-strong);
-  background: var(--ui-row-hover);
-}
-
-.dashboard-api-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ui-faint);
-}
-
-.dashboard-api-dot.is-running {
-  background: var(--ui-success);
-}
-
-.dashboard-ops-url {
-  color: var(--ui-ink);
-  font-weight: 550;
-  overflow-wrap: anywhere;
-}
-
-.dashboard-ops-kv {
-  white-space: nowrap;
-}
-
-.dashboard-ops-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-/* --- Prefill & Decode Throughput (Overall Cards + Per-Model Comparison Table) --- */
-.dashboard-tp-totals {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 14px;
-  font-size: var(--ui-text-caption);
-  color: var(--ui-muted);
-}
-
-.dashboard-tp-totals-group {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 10px;
-}
-
-.dashboard-tp-totals .is-active {
-  color: var(--ui-accent);
-  font-weight: 600;
-}
-
-.dashboard-tp-overall-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-surface-muted);
-  flex-shrink: 0;
-}
-
-.dashboard-tp-overall-card {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-  padding: 9px 14px;
-}
-
-.dashboard-tp-overall-card:first-child {
-  border-right: 1px solid var(--ui-border);
-}
-
-.dashboard-tp-overall-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  min-width: 0;
-}
-
-.dashboard-tp-left {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.dashboard-tp-title {
-  font-size: var(--ui-text-support);
-  font-weight: 600;
-  color: var(--ui-ink);
-}
-
-.dashboard-tp-scope-tag {
-  padding: 1px 6px;
-  border-radius: var(--ui-radius-pill);
-  border: 1px solid var(--ui-border);
-  background: var(--ui-surface);
-  font-size: var(--ui-text-caption);
-  color: var(--ui-muted);
-  white-space: nowrap;
-}
+.resource-graph__plot svg { display: block; width: 100%; height: 100%; }
 
-.dashboard-tp-overall-value {
-  display: flex;
-  align-items: baseline;
-  gap: 5px;
-  min-width: 0;
-}
-
-.dashboard-tp-value {
-  font-size: 1.2rem;
-  font-weight: 700;
-  line-height: 1.15;
-  color: var(--ui-ink);
-}
-
-.dashboard-tp-unit {
-  font-size: var(--ui-text-caption);
-  color: var(--ui-muted);
-}
-
-.dashboard-tp-overall-sub {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-  font-size: var(--ui-text-caption);
-  color: var(--ui-muted);
-}
-
-.dashboard-tp-live-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  border-radius: var(--ui-radius-pill);
-  background: var(--ui-accent-soft);
-  color: var(--ui-accent);
-  font-size: var(--ui-text-caption);
-  font-weight: 600;
-}
-
-@container throughput (max-width: 380px) {
-  .dashboard-tp-overall-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .dashboard-tp-overall-card:first-child {
-    border-right: none;
-    border-bottom: 1px solid var(--ui-border);
-  }
-}
-
-.dashboard-tp-empty {
-  flex: 1 1 0;
-  min-height: 110px;
-  display: grid;
-  place-items: center;
-  padding: 14px 16px;
-  text-align: center;
-  font-size: var(--ui-text-support);
-  color: var(--ui-faint);
-}
-
-.dashboard-model-table-wrap {
-  flex: 1 1 0;
-  min-height: 0;
-  overflow: auto;
-  container-type: inline-size;
-  overscroll-behavior: contain;
-  --scrollbar-thumb: var(--ui-border-strong);
-  --scrollbar-track: transparent;
-  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
-  scrollbar-width: thin;
-}
-
-.dashboard-model-table-wrap:focus-visible {
-  outline: 2px solid var(--ui-focus);
-  outline-offset: -2px;
-}
-
-.dashboard-model-table {
-  width: 100%;
-  border-collapse: separate;
-  border-spacing: 0;
-  table-layout: fixed;
-  font-size: var(--ui-text-support);
-}
-
-.dashboard-model-table thead {
-  position: sticky;
-  inset-block-start: 0;
-  z-index: 1;
-  background: var(--ui-surface);
-}
-
-.dashboard-model-table thead th {
-  padding: 6px 10px;
-  text-align: left;
-  font-size: var(--ui-text-caption);
-  font-weight: 600;
-  color: var(--ui-muted);
-  border-bottom: 1px solid var(--ui-border);
-  white-space: nowrap;
-}
-
-.dashboard-model-table thead th:first-child {
-  padding-inline-start: 14px;
-  width: 46%;
-}
-
-.dashboard-model-table thead th:nth-child(2) {
-  width: 12%;
-}
-
-.dashboard-model-table thead th:nth-child(3),
-.dashboard-model-table thead th:nth-child(4) {
-  width: 21%;
-}
-
-.dashboard-model-table thead th:last-child {
-  padding-inline-end: 14px;
-}
-
-.dashboard-model-table thead th.is-num {
-  text-align: right;
-}
-
-.dashboard-model-table tbody tr + tr th,
-.dashboard-model-table tbody tr + tr td {
-  border-top: 1px solid var(--ui-border);
-}
-
-.dashboard-model-table tbody tr:hover {
-  background: var(--ui-row-hover);
-}
-
-.dashboard-model-table tbody th {
-  padding: 0;
-  font-weight: 500;
-  text-align: left;
-  min-width: 0;
-}
-
-.dashboard-model-table tbody td {
-  padding: 7px 10px;
-  vertical-align: middle;
-}
-
-.dashboard-model-table tbody td:last-child {
-  padding-inline-end: 14px;
-}
-
-.dashboard-model-cell {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: 100%;
-  min-inline-size: 0;
-  padding: 8px 10px 8px 14px;
-  color: var(--ui-ink);
-  font-weight: 600;
-  text-align: left;
-}
-
-.dashboard-model-status-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--ui-faint);
-  flex-shrink: 0;
-}
-
-.dashboard-model-status-dot.is-loaded {
-  background: var(--ui-success);
-}
-
-.dashboard-model-status-dot.is-inferring {
-  background: var(--ui-accent);
-}
-
-.dashboard-model-row-name {
-  min-width: 0;
-  flex: 1 1 auto;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.dashboard-model-num {
-  text-align: right;
-  color: var(--ui-muted);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.dashboard-model-rate {
-  text-align: right;
-  color: var(--ui-ink);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.dashboard-model-rate-value {
-  display: block;
-  font-size: var(--ui-text-caption);
-}
-
-.dashboard-model-bar-track {
-  display: block;
-  width: 100%;
-  height: 3px;
-  margin-top: 3px;
-  border-radius: var(--ui-radius-pill);
-  background: var(--ui-surface-muted);
-  overflow: hidden;
-}
-
-.dashboard-model-bar-fill {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  transition: width var(--ui-duration-normal) var(--ui-ease);
-}
-
-.dashboard-model-bar-fill--pp {
-  background: var(--dash-pp);
-}
-
-.dashboard-model-bar-fill--tg {
-  background: var(--dash-tg);
-}
-
-@container (width < 380px) {
-  .dashboard-model-table,
-  .dashboard-model-table thead,
-  .dashboard-model-table tbody,
-  .dashboard-model-table tr,
-  .dashboard-model-table th,
-  .dashboard-model-table td {
-    display: block;
-  }
-
-  .dashboard-model-table thead {
-    display: none;
-  }
-
-  .dashboard-model-table tbody tr {
-    padding: 4px 10px 8px;
-  }
-
-  .dashboard-model-table tbody tr + tr th {
-    border-top: none;
-  }
-
-  .dashboard-model-table tbody tr + tr {
-    border-top: 1px solid var(--ui-border);
-  }
-
-  .dashboard-model-cell {
-    padding: 6px 4px;
-  }
-
-  .dashboard-model-table tbody td {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 3px 4px;
-    border-top: none;
-    text-align: right;
-  }
-
-  .dashboard-model-table tbody td:nth-child(2)::before {
-    content: var(--col-reqs) ": ";
-    color: var(--ui-muted);
-    font-size: var(--ui-text-caption);
-  }
-
-  .dashboard-model-table tbody td:nth-child(3)::before {
-    content: var(--col-pp) ": ";
-    color: var(--ui-muted);
-    font-size: var(--ui-text-caption);
-  }
-
-  .dashboard-model-table tbody td:nth-child(4)::before {
-    content: var(--col-tg) ": ";
-    color: var(--ui-muted);
-    font-size: var(--ui-text-caption);
-  }
-
-  .dashboard-model-bar-track {
-    display: none;
-  }
-}
-
-/* --- Line Charts (Standard + Embedded Compact Hardware Charts) --- */
-.dashboard-chart-block {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.dashboard-chart-block--compact {
-  gap: 2px;
-  margin-top: 2px;
-}
-
-.dashboard-chart-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 10px;
-}
-
-.dashboard-chart-title-group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-  min-width: 0;
-}
-
-.dashboard-chart-title {
-  font-size: var(--ui-text-support);
-  font-weight: 600;
-  color: var(--ui-ink);
-}
-
-.dashboard-chart-legends {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  font-size: var(--ui-text-caption);
-  color: var(--ui-muted);
-}
-
-.dashboard-chart-legend {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.dashboard-legend-swatch {
-  display: inline-block;
-  width: 12px;
-  height: 0;
-  border-top: 2px solid currentColor;
-}
-
-.dashboard-legend-swatch--dashed {
-  border-top-style: dashed;
-}
-
-.dashboard-chart-meta {
-  font-size: var(--ui-text-caption);
-  color: var(--ui-muted);
-  white-space: nowrap;
-}
-
-/* Plot and x-axis share the second column; the y-axis column has one minimum
-   width for every chart so stacked and side-by-side plots start on one line. */
-.dashboard-chart-canvas-wrap {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  grid-template-rows: minmax(54px, 1fr) auto;
-  column-gap: 6px;
-  row-gap: 3px;
-  flex: 1 1 0;
-  min-height: 0;
-}
-
-.dashboard-chart-canvas-wrap--compact {
-  grid-template-rows: minmax(96px, 1fr) auto;
-  row-gap: 2px;
-}
-
-.dashboard-chart-y-axis {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  min-width: 4ch;
-  font-family: var(--font-mono);
-  font-size: var(--ui-text-caption);
-  line-height: 1.2;
-  color: var(--ui-faint);
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.dashboard-chart-y-sizer {
-  height: 0;
-  overflow: hidden;
-  visibility: hidden;
-}
-
-.dashboard-chart-y-label {
-  position: absolute;
-  right: 0;
-  transform: translateY(-50%);
-}
-
-.dashboard-chart-svg-box {
-  position: relative;
-  min-width: 0;
-  height: 100%;
-  min-height: 54px;
-}
-
-.dashboard-chart-svg-box--compact {
-  min-height: 96px;
-}
-
-.dashboard-chart-svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-
-.dashboard-chart-gridline {
-  stroke: var(--ui-border);
-  stroke-width: 1;
-  vector-effect: non-scaling-stroke;
-}
-
-/* Ticks at 0%, 50% and 100% of the plot width mark where the -120s, -60s and
-   now labels sit on the time axis. */
-.dashboard-chart-x-ticks {
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 0;
-  pointer-events: none;
-}
-
-.dashboard-chart-x-tick {
-  position: absolute;
-  top: 0;
-  width: 1px;
-  height: 4px;
-  background: var(--ui-faint);
-}
-
-.dashboard-chart-x-tick--start {
-  left: 0;
-}
-
-.dashboard-chart-x-tick--mid {
-  left: 50%;
-  transform: translateX(-50%);
-}
+.resource-graph__area { fill: var(--resource); opacity: 0.14; }
 
-.dashboard-chart-x-tick--now {
-  right: 0;
-}
+.resource-graph__stroke { fill: none; stroke: var(--resource); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
 
-.dashboard-chart-empty {
+.resource-graph__empty {
   position: absolute;
   inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 4px 6px;
-  text-align: center;
-  font-size: var(--ui-text-caption);
-  line-height: 1.3;
-  color: var(--ui-faint);
-  pointer-events: none;
+  display: flex;
+  align-items: center;
+  padding-inline: 10px;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
 }
 
-/* Equal side tracks keep the middle label centered on the plot's midpoint. */
-.dashboard-chart-x-axis {
-  grid-column: 2;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+.resource-graphs__axis {
+  display: flex;
   align-items: center;
-  column-gap: 6px;
-  font-size: var(--ui-text-caption);
-  line-height: 1.2;
-  color: var(--ui-faint);
+  justify-content: space-between;
+  margin-top: -10px;
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+}
+
+/* Monitor: speeds over one sunken log. */
+.monitor { display: flex; flex-direction: column; gap: 30px; }
+
+.speed-list { display: grid; gap: 8px; }
+
+.speed-section__totals {
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.speed-section__waiting { padding-top: 4px; color: var(--color-text-muted); font-size: var(--text-caption); }
+
+.speed-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 2.9fr);
+  align-items: center;
+  gap: 20px;
+  padding: 16px 20px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+}
+
+.speed-row__model { display: flex; align-items: center; gap: 12px; min-width: 0; }
+
+.speed-row__identity { display: grid; min-width: 0; }
+
+.speed-row__requests { color: var(--color-text-muted); font-size: var(--text-caption); font-variant-numeric: tabular-nums; }
+
+.speed-row__model strong {
+  min-width: 0;
+  font-size: var(--text-body);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.speed-row__readings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; min-width: 0; }
+
+.speed-row__readings dt { color: var(--color-text-muted); font-size: var(--text-caption); }
+
+.speed-row__readings dd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+
+.speed-row__value {
+  font-family: var(--font-number);
+  font-size: 1.625rem;
+  font-weight: 600;
+  line-height: 2rem;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.dashboard-chart-x-start {
-  justify-self: start;
+.speed-row__average { color: var(--color-text-muted); font-size: var(--text-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.log-panel {
+  display: flex;
+  flex: 1 1 260px;
+  flex-direction: column;
+  min-height: 220px;
+  overflow: hidden;
+  border-radius: var(--radius-2xl);
+  background: var(--color-surface-muted);
 }
 
-.dashboard-chart-x-now {
-  justify-self: end;
-  color: var(--ui-muted);
+.log-panel__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+  flex: none;
+  padding: 12px 14px 6px 20px;
 }
 
-/* --- 4. Recent-log preview: a small share; the full console is the Logs view --- */
-.dashboard-workspace > .logs-preview {
-  flex: 0.55 1 0;
-  min-height: 176px;
+.log-panel__tools { display: flex; align-items: center; gap: 4px; min-width: 0; }
+
+.log-panel__tools .app-tab-list { margin-inline-end: 8px; }
+
+.log-panel__session { width: min(260px, 40vw); min-width: 0; margin-inline-end: 6px; }
+
+.log-panel__pid { margin-inline-end: 8px; color: var(--color-text-muted); font-family: var(--font-number); font-size: var(--text-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.log-panel__list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 2px 12px 14px;
+  font-size: var(--text-log);
+  line-height: var(--text-log--line-height);
 }
 
-/* WebKit fallback for scrollbar-width/color per modern-web-guidance */
-@supports not (scrollbar-color: auto) {
-  .dashboard-sessions-list,
-  .dashboard-model-table-wrap {
-    scrollbar-width: auto;
-  }
+.log-panel__list:focus-visible { outline-offset: -3px; border-radius: var(--radius-2xl); }
 
-  .dashboard-sessions-list::-webkit-scrollbar,
-  .dashboard-model-table-wrap::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-  }
+.log-panel__empty { padding: 6px 8px; color: var(--color-text-muted); }
 
-  .dashboard-sessions-list::-webkit-scrollbar-thumb,
-  .dashboard-model-table-wrap::-webkit-scrollbar-thumb {
-    background: var(--scrollbar-thumb);
-    border-radius: 4px;
-  }
+.log-row { display: flex; gap: 10px; padding: 4px 8px; border-radius: var(--radius-sm); }
 
-  .dashboard-sessions-list::-webkit-scrollbar-track,
-  .dashboard-model-table-wrap::-webkit-scrollbar-track {
-    background: var(--scrollbar-track);
-  }
+.log-row__time { flex: 0 0 60px; color: var(--color-text-muted); font-family: var(--font-number); font-variant-numeric: tabular-nums; }
+
+.log-row__level { flex: none; font-weight: 600; }
+
+.log-row__level[data-level="warn"] { color: var(--color-warning); }
+
+.log-row__level[data-level="error"] { color: var(--color-danger); }
+
+.log-row__message { min-width: 0; overflow-wrap: anywhere; }
+
+.log-panel__list--terminal { font-family: var(--font-mono); font-size: var(--text-mono); line-height: var(--text-mono--line-height); }
+
+.terminal-row { padding-inline: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.terminal-row[data-stream="stderr"] { color: var(--color-text-muted); }
+
+/* The speeds above and the log both have to fit, so the log keeps one head row. */
+@container workspace (max-width: 479px) {
+  .speed-row__model .model-tile { width: 28px !important; height: 28px !important; border-radius: 8px !important; }
+  .speed-row__model .model-tile img { width: 17px; height: 17px; }
+  .log-panel__filter { display: none; }
 }
 
-/* --- Container-query & short-viewport responsiveness --- */
-@media (max-height: 700px) {
-  .dashboard-workspace {
-    height: auto;
-    min-height: 100%;
-    overflow: visible;
-  }
-
-  .dashboard-hardware-grid {
-    flex: 0 0 auto;
-  }
-
-
-  .dashboard-workspace > .logs-preview {
-    flex: 0 0 auto;
-    height: 220px;
-  }
-
-
-  .dashboard-sessions-list {
-    min-height: 140px;
-  }
-
-  .dashboard-model-table-wrap {
-    min-height: 120px;
-  }
+@container workspace (max-width: 760px) {
+  .speed-section__totals { display: none; }
+  .speed-row { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px 14px; }
 }
 
-@container dashboard (max-width: 1020px) {
-  .dashboard-workspace {
-    height: auto;
-    min-height: 100%;
-    overflow: visible;
-  }
-
-  .dashboard-hardware-grid {
-    flex: 0 0 auto;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-
-  .dashboard-workspace > .logs-preview {
-    flex: 0 0 auto;
-    height: 220px;
-  }
-
-
-  .dashboard-hw-card:nth-child(2) {
-    border-right: none;
-  }
-
-  .dashboard-hw-card:nth-child(-n+2) {
-    border-bottom: 1px solid var(--ui-border);
-  }
-
-  .dashboard-hardware-grid:not(.dashboard-hardware-grid--with-vram) .dashboard-hw-card:last-child {
-    grid-column: 1 / -1;
-  }
-
-  .dashboard-middle {
-    grid-template-columns: minmax(0, 1fr);
-    min-height: 0;
-    flex: 0 0 auto;
-  }
-
-  /* Stacked zones have no height to share, so the list takes its rows' height
-     (scrolling only past the cap) instead of a zero flex basis. */
-  .dashboard-sessions-list {
-    flex: 0 1 auto;
-    min-height: auto;
-    max-height: 260px;
-  }
-
-  .dashboard-model-table-wrap {
-    flex: 0 1 auto;
-    max-height: 260px;
-  }
+@media (max-height: 840px) {
+  .monitor { gap: 18px; }
+  .speed-row { padding-block: 9px; }
+  .resource-graph__plot { height: 33px; }
+  .resource-graphs { gap: 11px; }
+  .resource-graphs__axis { margin-top: -8px; }
 }
 
-@container dashboard (max-width: 520px) {
-  .dashboard-hardware-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
+@media (max-width: 719px) {
+  .log-panel { border-radius: var(--radius-xl); }
+  .speed-row__readings { gap: 10px; }
+  .speed-row__value { font-size: var(--text-number-md); line-height: var(--text-number-md--line-height); }
+  .speed-row__average { display: none; }
+}
 
-  /* Stacked panes each need the height a side-by-side pane had. */
-  .dashboard-workspace > .logs-preview {
-    height: 400px;
-  }
-
-  .dashboard-workspace .logs-preview-panes {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: repeat(2, minmax(0, 1fr));
-  }
-
-  .dashboard-workspace .logs-preview-pane + .logs-preview-pane {
-    border-left: none;
-    border-top: 1px solid var(--ui-border);
-  }
-
-  /* Rows are tall at phone width; the page scroll alone shows them. */
-  .dashboard-sessions-list {
-    max-height: none;
-    overflow-y: visible;
-  }
-
-  .dashboard-model-table-wrap {
-    max-height: none;
-    overflow-y: visible;
-  }
-
-  .dashboard-hw-card {
-    border-right: none;
-    border-bottom: 1px solid var(--ui-border);
-  }
-
-  .dashboard-hw-card:last-child {
-    border-bottom: none;
-  }
+@media (forced-colors: active) {
+  .log-panel { border: 1px solid CanvasText; }
+  .resource-graph__plot { border: 1px solid CanvasText; }
+  .resource-graph__stroke { stroke: CanvasText; }
 }

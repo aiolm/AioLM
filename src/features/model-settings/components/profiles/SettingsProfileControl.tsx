@@ -277,7 +277,7 @@ export default function SettingsProfileControl({ items, state, activeId, basedOn
     {/* The compact banner sits apart from this text, where it reads as a note on the options below. */}
     {(full || lockSelection) && <p id={`${labelId}-reset-hint`} className={full ? 'app-section-hint' : 'sr-only'}>{resetHint}</p>}
 
-    {action && action.kind !== 'delete' && <div className="settings-profile-action app-card app-card--tight" role="group" aria-label={action.kind === 'create' ? copy.saveAs : copy.rename}>
+    {action && action.kind !== 'delete' && <div className="settings-profile-action" role="group" aria-label={action.kind === 'create' ? copy.saveAs : copy.rename}>
       <>
         <label htmlFor={`${formId}-name`}>{copy.name}</label>
         <input ref={inputRef} id={`${formId}-name`} className="app-input" value={action.name} maxLength={120} disabled={locked} onChange={event => setAction({ ...action, name: event.target.value })} {...nameImeHandlers} />
@@ -305,14 +305,14 @@ export default function SettingsProfileControl({ items, state, activeId, basedOn
               const isActive = active?.id === item.id;
               const isEditing = isActive && state === 'working';
               const isPreview = preview?.id === item.id;
-              return <button key={item.id} type="button" className={`app-button app-button--secondary app-button--sm settings-profile-chip${isActive ? ' settings-profile-chip--active' : ''}`} disabled={mutationLocked} aria-pressed={isPreview || selectionOnly && !preview && isActive} aria-label={`${item.name}${isActive ? ` · ${copy.active}` : ''}${isEditing ? ` · ${copy.editing}` : ''}${isDefault(item) ? ` · ${copy.defaultProfile}` : ''}`} aria-controls={detailId} onClick={event => { originRef.current = event.currentTarget; setPreviewId(isPreview || selectionOnly && isActive ? null : item.id); setError(''); }}>
-                {isActive && <span aria-hidden="true">✓</span>}<span>{item.name}</span>{isEditing && <Badge tone="warning" aria-hidden="true">{copy.editing}</Badge>}{isDefault(item) && <Badge tone="info" className="settings-profile-default-badge" aria-hidden="true">{copy.defaultProfile}</Badge>}
+              return <button key={item.id} type="button" className={`settings-profile-chip${isActive ? ' is-selected' : ''}`} disabled={mutationLocked} aria-pressed={isPreview || selectionOnly && !preview && isActive} aria-label={`${item.name}${isActive ? ` · ${copy.active}` : ''}${isEditing ? ` · ${copy.editing}` : ''}${isDefault(item) ? ` · ${copy.defaultProfile}` : ''}`} aria-controls={detailId} onClick={event => { originRef.current = event.currentTarget; setPreviewId(isPreview || selectionOnly && isActive ? null : item.id); setError(''); }}>
+                <span className="app-radio-mark" aria-hidden="true" /><span className="settings-profile-chip-name">{item.name}</span>{isEditing && <Badge tone="warning" aria-hidden="true">{copy.editing}</Badge>}{isDefault(item) && <Badge tone="info" className="settings-profile-default-badge" aria-hidden="true">{copy.defaultProfile}</Badge>}
               </button>;
             }) : <span className="settings-profile-hint">{copy[group.empty]}</span>}</div>
           </section>;
         })}
       </div>
-      <section id={detailId} className={`settings-profile-detail app-card${preview ? ' app-card--accent' : ''}`} aria-label={preview ? copy.preview : copy.current}>
+      <section id={detailId} className="settings-profile-detail" aria-label={preview ? copy.preview : copy.current}>
         <div className="settings-profile-detail-heading">
           <div>{preview && <p className="settings-profile-eyebrow">{copy.preview}</p>}<h3>{preview?.name ?? (selectionOnly ? title : copy.current)}</h3>
             {selectionOnly && !preview && <p role="status" aria-atomic="true" className={resetFeedback ? 'settings-profile-feedback' : undefined}><span key={resetFeedback?.sequence ?? 0}>{resetFeedback ? resetFeedback.changed ? copy.resetDone : copy.resetUnchanged : subtitle}</span></p>}
@@ -326,10 +326,10 @@ export default function SettingsProfileControl({ items, state, activeId, basedOn
           <div className="settings-profile-buttons">
             {selectionOnly && !preview && draftActions}
             {selectionOnly && state === 'working' && <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="back" disabled={mutationLocked} onClick={() => void run(onRevert, () => setPreviewId(null))}>{copy.revert}</button>}
-            {preview && <button type="button" className="app-button app-button--ghost app-button--sm" disabled={mutationLocked} onClick={closePreview}>{copy.closePreview}</button>}
+            {preview && <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="close" disabled={mutationLocked} onClick={closePreview}>{copy.closePreview}</button>}
             {preview && preview.id !== active?.id && <button type="button" className="app-button app-button--primary app-button--sm" disabled={mutationLocked || blocked} onClick={() => void run(() => onApply(preview.id), closePreview)}>{copy.apply}</button>}
             {detailItem && detailItem.scope !== 'preset' && <>
-              {!isDefault(detailItem) && <button type="button" className="app-button app-button--ghost app-button--sm" disabled={mutationLocked} onClick={() => void run(() => onSetDefault(detailItem.id))}>{copy.setDefault}</button>}
+              {!isDefault(detailItem) && <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="check" disabled={mutationLocked} onClick={() => void run(() => onSetDefault(detailItem.id))}>{copy.setDefault}</button>}
               <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="edit" disabled={mutationLocked} onClick={event => openAction({ kind: 'rename', id: detailItem.id, name: detailItem.name, model: modelPath }, event.currentTarget)}>{copy.rename}</button>
               <button type="button" className="app-button app-button--ghost app-button--danger app-button--sm" data-icon="delete" disabled={mutationLocked || isDefault(detailItem)} aria-describedby={isDefault(detailItem) ? `${detailId}-delete-hint` : undefined} onClick={event => openAction({ kind: 'delete', id: detailItem.id, name: detailItem.name, model: modelPath }, event.currentTarget)}>{copy.remove}</button>
             </>}
@@ -340,7 +340,7 @@ export default function SettingsProfileControl({ items, state, activeId, basedOn
         {preview?.description && <p className="settings-profile-hint">{preview.description}</p>}
         <SettingsValues settings={preview?.settings ?? currentSettings} provider={preview?.provider ?? preview?.settings.active_provider ?? provider} schema={schema} prompt={preview ? preview.system_prompt : currentPrompt} runtime={runtime} runtimeConfig={runtimeConfig} disabled={mutationLocked} gpuDevices={gpuDevices} mode={preview ? 'preview' : 'current'} benchmark={benchmark} />
       </section>
-      <details className="settings-profile-defaults app-card app-card--tight"><summary>{copy.defaults}<Badge>{copy.readonly}</Badge></summary>
+      <details className="settings-profile-defaults"><summary>{copy.defaults}<Badge>{copy.readonly}</Badge></summary>
         <p className="settings-profile-hint">{copy.defaultsSummary}</p><SettingsValues settings={defaults} provider={provider} schema={schema} runtime={runtime} runtimeConfig={runtimeConfig} disabled={mutationLocked} gpuDevices={gpuDevices} mode="reference" benchmark={benchmark} />
       </details>
     </>}

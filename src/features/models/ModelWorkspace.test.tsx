@@ -7,6 +7,7 @@ import { useModelSettings, type ModelSettingsContext } from '@/shared/state/mode
 import { rememberExecution, MODEL_EXECUTION_KEY } from '@/shared/state/modelExecutionState';
 import ModelWorkspace from './ModelWorkspace';
 import { notifySessionStatusChanged } from '@/shared/runtime/sessionUtils';
+import { findModelRow, rowCommand } from '@/testing/modelRow';
 
 const match: { objectContaining: (value: Record<string, unknown>) => unknown } = expect;
 
@@ -25,11 +26,11 @@ const models: api.GgufModel[] = [
   { name: 'missing.gguf', path: 'missing.gguf', size_mb: 1500, is_vision: false, shards: { missing: [2], files: ['missing.gguf'], total: 2 } },
 ];
 const settings: ModelSettingsContext = { open: vi.fn(), suspended: false, resume: vi.fn(), getRequestConfig: (_id, cfg) => cfg, getRequestProfile: () => null };
-function mount(base = createTestStore({ active_model: 'a.gguf' })) {
-  render(<I18nProvider initialLocale="en"><ModelWorkspace store={base} onSelectModel={vi.fn()} active section={{ id: 'setup', revision: 0 }} onNavigate={vi.fn()} /></I18nProvider>);
+function mount(base = createTestStore({ active_model: 'a.gguf' }), showSessions = false) {
+  render(<I18nProvider initialLocale="en"><ModelWorkspace store={base} onSelectModel={vi.fn()} active showSessions={showSessions} section={{ id: 'setup', revision: 0 }} onNavigate={vi.fn()} /></I18nProvider>);
   return base;
 }
-const findModelButton = (name: string) => within(document.querySelector<HTMLElement>('.model-workspace-library')!).findByRole('button', { name: 'Model settings: ' + name });
+const findModelButton = (name: string) => within(document.querySelector<HTMLElement>('.model-workspace-library')!).findByRole('button', { name: 'Load: ' + name });
 
 describe('model management and settings', () => {
   beforeEach(() => {
@@ -46,7 +47,7 @@ describe('model management and settings', () => {
     const second = await findModelButton('b.gguf');
     expect(first).not.toHaveAttribute('aria-current');
     expect(first.closest('[role="listitem"]')).toHaveAttribute('class', second.closest('[role="listitem"]')!.className);
-    expect(screen.queryByText('Running')).not.toBeInTheDocument();
+    expect(screen.queryByText('Loaded')).not.toBeInTheDocument();
     expect(screen.queryByText('Active')).not.toBeInTheDocument();
   });
   it('marks models loaded by named sessions and clears the mark after unloading', async () => {
@@ -54,33 +55,33 @@ describe('model management and settings', () => {
     const live: api.SessionStatus = { id: 'work', name: 'Work', state: 'running', model: 'b.gguf' };
     vi.mocked(api.sessionList).mockResolvedValue([live]);
     mount();
-    const first = (await findModelButton('a.gguf')).closest('[role="listitem"]') as HTMLElement;
-    const second = (await findModelButton('b.gguf')).closest('[role="listitem"]') as HTMLElement;
-    expect(within(first).queryByText('Running')).not.toBeInTheDocument();
-    expect(await within(second).findByText('Running')).toBeVisible();
-    expect(within(second).getByRole('button', { name: 'Delete: b.gguf' })).toBeDisabled();
+    const first = await findModelRow('a.gguf');
+    const second = await findModelRow('b.gguf');
+    expect(within(first).queryByText('Loaded')).not.toBeInTheDocument();
+    expect(await within(second).findByText('Loaded')).toBeVisible();
+    expect(rowCommand('b.gguf', 'Delete')).toHaveAttribute('aria-disabled', 'true');
     vi.mocked(api.sessionList).mockResolvedValue([{ ...live, state: 'stopped' }]);
     act(() => notifySessionStatusChanged());
-    await waitFor(() => expect(within(second).queryByText('Running')).not.toBeInTheDocument());
-    expect(within(second).getByRole('button', { name: 'Delete: b.gguf' })).toBeEnabled();
+    await waitFor(() => expect(within(second).queryByText('Loaded')).not.toBeInTheDocument());
+    expect(rowCommand('b.gguf', 'Delete')).not.toHaveAttribute('aria-disabled');
     expect(second).toHaveAttribute('class', first.className);
   });
   it('marks the actual loaded artifact when a named session serves an alias and its saved model changed', async () => {
     vi.mocked(api.isNativeRuntimeAvailable).mockReturnValue(true);
     vi.mocked(api.sessionList).mockResolvedValue([{ id: 'work', name: 'Work', state: 'running', model: 'served-alias', execution: { active_model: 'b.gguf' } }]);
     mount();
-    const second = (await findModelButton('b.gguf')).closest('[role="listitem"]') as HTMLElement;
-    expect(await within(second).findByText('Running')).toBeVisible();
-    expect(within(second).getByRole('button', { name: 'Delete: b.gguf' })).toBeDisabled();
+    const second = await findModelRow('b.gguf');
+    expect(await within(second).findByText('Loaded')).toBeVisible();
+    expect(rowCommand('b.gguf', 'Delete')).toHaveAttribute('aria-disabled', 'true');
   });
   it.each(['starting', 'stopping', 'stopped'] as const)('distinguishes a %s default model from a running model without exposing a busy file to deletion', async state => {
     const base = createTestStore({ active_model: 'b.gguf' }); base.status = { state, model: 'a.gguf' };
     mount(base);
-    await findModelButton('a.gguf');
-    expect(screen.queryByText('Running')).not.toBeInTheDocument();
-    const remove = screen.getByRole('button', { name: 'Delete: a.gguf' });
-    if (state === 'stopped') expect(remove).toBeEnabled();
-    else expect(remove).toBeDisabled();
+    await findModelRow('a.gguf');
+    expect(screen.queryByText('Loaded')).not.toBeInTheDocument();
+    const remove = rowCommand('a.gguf', 'Delete');
+    if (state === 'stopped') expect(remove).not.toHaveAttribute('aria-disabled');
+    else expect(remove).toHaveAttribute('aria-disabled', 'true');
   });
   it('opens a model chosen beside a running model as a new session draft', async () => {
     const base = createTestStore({ active_model: 'a.gguf' }); base.status = { state: 'running', model: 'a.gguf' };
@@ -140,13 +141,12 @@ describe('model management and settings', () => {
   it('lists a running named session outside the scanned folder with its own controls in saved sessions', async () => {
     vi.mocked(api.isNativeRuntimeAvailable).mockReturnValue(true);
     vi.mocked(api.sessionList).mockResolvedValue([{ id: 'work', name: 'Work', state: 'running', model: '/synthetic/elsewhere/outside.gguf' }]);
-    mount(createTestStore({ active_model: '' }));
-    fireEvent.click(screen.getByText('Saved sessions', { selector: 'summary > span' }));
+    mount(createTestStore({ active_model: '' }), true);
     const row = within(within(await screen.findByRole('group', { name: 'Saved sessions' })).getByRole('article', { name: 'Work' }));
     expect(row.getByText('outside.gguf')).toBeInTheDocument();
     expect(row.getByRole('button', { name: 'Stop session' })).toBeEnabled();
     // The library itself still lists only the scanned folder.
-    await findModelButton('a.gguf');
+    await within(document.querySelector<HTMLElement>('[data-testid="models-list"]')!).findByText('a.gguf');
     expect(within(document.querySelector<HTMLElement>('[data-testid="models-list"]')!).queryByText('outside.gguf')).not.toBeInTheDocument();
   });
   it('reads session status for loaded controls and library marks only while the page is shown', async () => {
@@ -158,7 +158,7 @@ describe('model management and settings', () => {
     vi.mocked(api.sessionList).mockResolvedValue([{ id: 'work', name: 'Work', state: 'running', model: 'b.gguf' }]);
     act(() => notifySessionStatusChanged());
     await waitFor(() => expect(api.sessionList).toHaveBeenCalledTimes(2));
-    expect(await screen.findByRole('article', { name: 'Work' })).toBeInTheDocument();
+    expect(await within(await findModelRow('b.gguf')).findByText('Loaded')).toBeVisible();
     view.rerender(page(false));
     act(() => notifySessionStatusChanged());
     await act(async () => {});
@@ -169,10 +169,10 @@ describe('model management and settings', () => {
     vi.mocked(api.listModels).mockResolvedValue({ models: [...models, projector], truncated: false });
     const base = createTestStore({ active_model: 'a.gguf' }); base.status = { state: 'running', model: 'a.gguf' };
     mount(base);
-    await findModelButton('a.gguf');
+    await findModelRow('a.gguf');
     fireEvent.click(screen.getByRole('checkbox', { name: 'Show supporting model files' }));
     const row = within((await screen.findByText('mmproj-vision.gguf')).closest<HTMLElement>('[role="listitem"]')!);
-    expect(row.queryByRole('button', { name: 'Model settings: mmproj-vision.gguf' })).not.toBeInTheDocument();
+    expect(row.queryByRole('button', { name: 'Load: mmproj-vision.gguf' })).not.toBeInTheDocument();
     const use = row.getByRole('button', { name: 'Use as projector: mmproj-vision.gguf' });
     expect(use).toBeEnabled();
     fireEvent.click(use);

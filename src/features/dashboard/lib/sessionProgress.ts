@@ -1,6 +1,6 @@
 import type { ActiveRequestProgress, SessionTelemetry, SlotProgress } from "@/shared/api/telemetry";
 import type { DashboardCopy } from "../copy/dashboardCopy";
-import { formatDurationMs, formatTps } from "./dashboardFormat";
+import { formatTps } from "./dashboardFormat";
 
 const MAX_VISIBLE_ACTIVITY_ITEMS = 4;
 const TOKEN_FORMAT = new Intl.NumberFormat("en-US");
@@ -9,8 +9,11 @@ export interface SessionActivityItem {
   key: string;
   indexLabel: string | null;
   percent: number | null;
-  text: string;
-  tone: "prompt" | "generating" | "processing";
+  /** What the request is doing now. */
+  label: string;
+  /** Progress figures, in reading order. */
+  note: string;
+  tone: "prompt" | "generating" | "processing" | "tool";
 }
 
 export interface SessionActivitySummary {
@@ -27,6 +30,13 @@ interface MergedItem {
   maxTokens: number | null;
   liveTps: number | null;
   elapsedMs: number | null;
+}
+
+/** Seconds while a request is young, then minutes and seconds. */
+function formatElapsed(ms: number, copy: DashboardCopy["activity"]): string {
+  const seconds = ms / 1000;
+  if (seconds < 60) return copy.seconds.replace("{value}", seconds.toFixed(1));
+  return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 }
 
 function clampPercent(numerator: number, denominator: number): number {
@@ -108,14 +118,14 @@ function mergeSessionItems(
 }
 
 /**
- * Build factual per-request status lines for one Loaded models row.
+ * Build factual per-request status lines for one session in the status panel.
  * Only prompt processing uses a determinate progress bar; decoding uses factual
  * token/rate text because `max_tokens` is a safety ceiling, not a target length.
  */
 export function buildSessionActivity(
   session: SessionTelemetry,
   activeRequests: readonly ActiveRequestProgress[],
-  copy: DashboardCopy["sessions"],
+  copy: DashboardCopy["activity"],
 ): SessionActivitySummary | null {
   if (session.state !== "running") {
     return null;
@@ -139,7 +149,8 @@ export function buildSessionActivity(
       rawItems.push({
         key: item.key,
         percent,
-        text: copy.promptProgress
+        label: copy.promptLabel,
+        note: copy.promptNote
           .replace("{percent}", String(percent))
           .replace("{processed}", TOKEN_FORMAT.format(processed))
           .replace("{total}", TOKEN_FORMAT.format(item.promptTotal)),
@@ -150,15 +161,16 @@ export function buildSessionActivity(
 
     if (item.phase === "decoding" && item.decodedTokens !== null && item.decodedTokens > 0) {
       const base = item.maxTokens !== null
-        ? copy.generatingOfMax
+        ? copy.tokensOfMax
             .replace("{decoded}", TOKEN_FORMAT.format(item.decodedTokens))
             .replace("{max}", TOKEN_FORMAT.format(item.maxTokens))
-        : copy.generatingCount.replace("{decoded}", TOKEN_FORMAT.format(item.decodedTokens));
-      const text = item.liveTps !== null ? `${base} · ${formatTps(item.liveTps)} tok/s` : base;
+        : copy.tokensCount.replace("{decoded}", TOKEN_FORMAT.format(item.decodedTokens));
+      const note = item.liveTps !== null ? `${base}, ${formatTps(item.liveTps)} tok/s` : base;
       rawItems.push({
         key: item.key,
         percent: null,
-        text,
+        label: copy.generatingLabel,
+        note,
         tone: "generating",
       });
       continue;
@@ -166,17 +178,18 @@ export function buildSessionActivity(
 
     if (item.elapsedMs !== null) {
       const label = item.phase === "preparing"
-        ? copy.phasePreparing
+        ? copy.preparingLabel
         : item.phase === "tool"
-          ? copy.phaseTool
+          ? copy.toolLabel
           : item.phase === "decoding"
-            ? copy.phaseGenerating
-            : copy.phaseProcessing;
+            ? copy.generatingLabel
+            : copy.processingLabel;
       rawItems.push({
         key: item.key,
         percent: null,
-        text: item.elapsedMs > 0 ? `${label} · ${formatDurationMs(item.elapsedMs)}` : label,
-        tone: item.phase === "decoding" ? "generating" : "processing",
+        label,
+        note: item.elapsedMs > 0 ? formatElapsed(item.elapsedMs, copy) : "",
+        tone: item.phase === "decoding" ? "generating" : item.phase === "tool" ? "tool" : "processing",
       });
     }
   }

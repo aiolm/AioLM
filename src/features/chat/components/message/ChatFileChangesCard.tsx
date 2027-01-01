@@ -105,8 +105,9 @@ function FileChangeDetails({ file, diff, mode, copy }: {
     <details className="chat-file-change">
       <summary>
         <code className="chat-file-change-path">{normalizeDisplayPath(file.path)}</code>
-        <span className="chat-file-change-state">{statusLabel}</span>
-        {diff && <span className="chat-file-change-stats">{diff.wholeReplacement ? "+? −?" : `+${diff.additions} −${diff.deletions}`}</span>}
+        {/* Every file of this card was changed by this response, so only the exceptions are named. */}
+        <span className={file.state === "ready" && !file.created ? "sr-only" : "chat-file-change-state"}>{statusLabel}</span>
+        {diff && <span className="chat-file-change-stats">{diff.wholeReplacement ? "+? −?" : <>{diff.additions > 0 && <span className="is-added">{`+${diff.additions}`}</span>}{" "}{diff.deletions > 0 && <span className="is-removed">{`−${diff.deletions}`}</span>}</>}</span>}
       </summary>
       <div className="chat-file-change-body">
         {diff ? <>
@@ -209,7 +210,7 @@ export default function ChatFileChangesCard({ threadId, turnId, locale, autoLoad
 
   return (
     <section className="chat-file-changes" aria-label={copy.title}>
-      <details className="chat-file-changes-details" onToggle={(event) => {
+      <details className="chat-file-changes-details" open={isLast} onToggle={(event) => {
         openRef.current = event.currentTarget.open;
         if (event.currentTarget.open) {
           load(hasLoadedRef.current);
@@ -226,12 +227,12 @@ export default function ChatFileChangesCard({ threadId, turnId, locale, autoLoad
         <div className="chat-file-changes-body">
           {error ? <div className="chat-file-changes-error">
             <p role="alert">{fillUndoCopy(copy.error, { error })}</p>
-            <button type="button" className="app-button app-button--secondary app-button--sm" onClick={() => load(false)}>{copy.retry}</button>
+            <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="refresh" onClick={() => load(false)}>{copy.retry}</button>
           </div> : files === null ? <p role="status">{copy.loading}</p> : files.length === 0 ? <p>{copy.noChanges}</p> : <>
             <p className="chat-file-changes-baseline">{copy.baseline}</p>
-            {compared.diffs.size > 0 && <div className="chat-file-changes-toolbar" role="group" aria-label={copy.viewMode}>
-              <button type="button" className="app-button app-button--ghost app-button--sm" aria-pressed={mode === "unified"} onClick={() => setMode("unified")}>{copy.unified}</button>
-              <button type="button" className="app-button app-button--ghost app-button--sm" aria-pressed={mode === "split"} onClick={() => setMode("split")}>{copy.split}</button>
+            {compared.diffs.size > 0 && <div className="app-tab-list" role="group" aria-label={copy.viewMode}>
+              <button type="button" className="app-tab" aria-pressed={mode === "unified"} onClick={() => setMode("unified")}>{copy.unified}</button>
+              <button type="button" className="app-tab" aria-pressed={mode === "split"} onClick={() => setMode("split")}>{copy.split}</button>
             </div>}
             <ul className="chat-file-change-list">
               {files.map((file) => <li key={file.path}><FileChangeDetails file={file} diff={compared.diffs.get(file.path) ?? null} mode={mode} copy={copy} /></li>)}
@@ -240,7 +241,7 @@ export default function ChatFileChangesCard({ threadId, turnId, locale, autoLoad
         </div>
       </details>
       <div className="chat-file-changes-actions">
-        <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="reset" title={!isLast ? copy.undoScopeHint : undefined} disabled={undoDisabled} onClick={onUndo}>{chatUndoCopy[locale].action}</button>
+        <button type="button" className="app-button app-button--secondary app-button--sm" data-icon="reset" title={!isLast ? copy.undoScopeHint : undefined} disabled={undoDisabled} onClick={onUndo}>{chatUndoCopy[locale].action}</button>
       </div>
     </section>
   );

@@ -6,8 +6,8 @@ import type { AppFontFamily, AppPreferences, ChatLineSpacing } from "./preferenc
  * panel remounts and chat drafts stay where they are.
  *
  * "default" removes the override and leaves the stylesheet value untouched
- * (bundled SUIT Variable for interface text; code always uses the bundled
- * JetBrains Mono). The other choices
+ * (bundled DM Sans and Noto Sans KR for interface text; code always uses the
+ * bundled JetBrains Mono). The other choices
  * are fixed, portable stacks that resolve to fonts the operating system
  * already ships; installed fonts are never enumerated or downloaded. CJK text
  * falls through to the generic family, which follows the document language.
@@ -38,7 +38,9 @@ export function applyTypography(root: HTMLElement, preferences: TypographyPrefer
   };
   const { fontFamily } = preferences.appearance;
   const { lineSpacing } = preferences.chat;
-  set("--font-sans", fontFamily === "default" ? undefined : appFontStacks[fontFamily]);
+  const stack = fontFamily === "default" ? undefined : appFontStacks[fontFamily];
+  set("--font-sans", stack);
+  set("--font-number", stack);
   const leading = lineSpacing === "normal" ? undefined : chatLineHeights[lineSpacing];
   set("--chat-prose-leading", leading && String(leading.prose));
   set("--chat-reasoning-leading", leading && String(leading.reasoning));

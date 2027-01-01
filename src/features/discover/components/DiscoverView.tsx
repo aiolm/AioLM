@@ -1,5 +1,8 @@
 import { formatModelLabel } from '@/shared/lib/displayPaths';
 import ConfirmDialog from '@/shared/components/feedback/ConfirmDialog';
+import FolderPath from '@/shared/components/display/FolderPath';
+import PageFrame, { usePageFrame } from '@/shared/components/navigation/PageFrame';
+import { providerCopy } from '@/shared/i18n/copy/providerCopy';
 import HfTokenDialog from './HfTokenDialog';
 import { DiscoverToolbar } from './DiscoverToolbar';
 import { DiscoverRepoList } from './DiscoverRepoList';
@@ -8,7 +11,9 @@ import type { useDiscoverController } from '../hooks/useDiscoverController';
 
 export default function DiscoverView({ controller }: { controller: ReturnType<typeof useDiscoverController> }) {
   const {
+    store,
     t,
+    locale,
     discarding,
     discardBusy,
     discardPending,
@@ -18,8 +23,11 @@ export default function DiscoverView({ controller }: { controller: ReturnType<ty
     handleHfTokenSaved,
   } = controller;
 
+  const frame = usePageFrame();
+
   return (
-    <div className="app-page-scroll discover-panel relative flex h-full min-h-0 flex-col">
+    <PageFrame frame={frame} className="discover-panel relative flex h-full min-h-0 flex-col" title={providerCopy[locale].discoverTitle}
+      actions={<FolderPath label={t("panel.destination")} path={store.cfg?.models_dir} empty={t("panel.loading")} />}>
       <DiscoverToolbar controller={controller} />
 
       <div className="discover-columns grid min-h-0 flex-1 gap-4">
@@ -46,6 +54,6 @@ export default function DiscoverView({ controller }: { controller: ReturnType<ty
         onClose={closeHfTokenDialog}
         onSaved={handleHfTokenSaved}
       />
-    </div>
+    </PageFrame>
   );
 }

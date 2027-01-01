@@ -51,7 +51,7 @@ describe('public benchmark review', () => {
     await waitForShare();
     const summary = screen.getByLabelText('Shared details');
     expect(summary).toHaveTextContent('openai-chat-serving@6');
-    expect(summary).toHaveTextContent('Maximum output token request');
+    expect(summary).toHaveTextContent('Maximum output tokens');
     const table = within(summary).getByRole('table', { name: 'Results' });
     expect(within(table).getByRole('columnheader', { name: /Throughput/ })).toBeVisible();
     expect(within(table).getAllByText('N/A').length).toBeGreaterThan(0);
@@ -125,9 +125,9 @@ describe('public benchmark review', () => {
     render(<PublicBenchmarkSummary snapshot={snapshot} copy={benchmarkCopy('ko')} />);
     const cells = within(defined(within(screen.getByRole('table')).getAllByRole('row')[1])).getAllByRole('cell');
     expect(cells[1]).toHaveTextContent('20.0');
-    expect(cells[2]).toHaveTextContent('2750.0');
+    expect(cells[2]).toHaveTextContent('2,750.0');
     // Prompt tokens over the single request's first output at 20 ms.
-    expect(cells[3]).toHaveTextContent('2750.0');
+    expect(cells[3]).toHaveTextContent('2,750.0');
     expect(cells[4]).toHaveTextContent('127.8');
     // One request's share is the whole batch rate, and it is its own single-request baseline.
     expect(cells[5]).toHaveTextContent('127.8');
@@ -161,7 +161,7 @@ describe('public benchmark review', () => {
     const cells = within(defined(within(screen.getByRole('table')).getAllByRole('row')[1])).getAllByRole('cell');
     expect(cells[0]).toHaveTextContent(/^2×$/);
     expect(cells[4]).toHaveTextContent(/^127\.8$/);
-    expect(cells[3]).toHaveTextContent(/^5500\.0$/);
+    expect(cells[3]).toHaveTextContent(/^5,500\.0$/);
     expect(cells[5]).toHaveTextContent(/^255\.6$/);
     expect(cells[6]).toHaveTextContent(/^N\/A$/);
   });

@@ -228,12 +228,12 @@ describe('settings profile workspace', () => {
     expect(screen.getByRole('region', { name: 'Global profiles' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Model profiles' })).not.toBeInTheDocument();
     const activeChip = screen.getByRole('button', { name: 'Precise · Selected' });
-    expect(activeChip).toHaveClass('settings-profile-chip--active');
+    expect(activeChip).toHaveClass('is-selected');
     preview('Creative');
     const card = screen.getByRole('region', { name: 'Preview' });
     expect(within(card).getByText('0.9')).toBeInTheDocument();
     expect(within(card).getByText('Write freely.')).toBeInTheDocument();
-    expect(activeChip).toHaveClass('settings-profile-chip--active');
+    expect(activeChip).toHaveClass('is-selected');
     expect(screen.getByRole('button', { name: 'Creative' })).toHaveAttribute('aria-pressed', 'true');
     expect(props.onApply).not.toHaveBeenCalled();
     preview('Creative');
@@ -269,7 +269,7 @@ describe('settings profile workspace', () => {
   it('keeps the selected profile identity while previewing saved values during editing', () => {
     const props = mount({ state: 'working', basedOnId: 'precise', currentSettings: { temperature: 0.4 } });
     expect(screen.getByText('Global profile · unsaved changes')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Precise · Selected · Editing' })).toHaveClass('settings-profile-chip--active');
+    expect(screen.getByRole('button', { name: 'Precise · Selected · Editing' })).toHaveClass('is-selected');
     expect(within(screen.getByRole('region', { name: 'Current values' })).getByText('0.4')).toBeInTheDocument();
     preview('Precise · Selected · Editing');
     expect(within(screen.getByRole('region', { name: 'Preview' })).getByText('0.2')).toBeInTheDocument();
@@ -566,7 +566,7 @@ describe('settings profile workspace', () => {
     expect(screen.getByText(badge)).toBeVisible();
     props.rerenderControl({ full: true });
     expect(screen.queryByRole('button', { name: action })).not.toBeInTheDocument();
-    expect(document.querySelector('.settings-profile-chip--active .settings-profile-default-badge')).toHaveTextContent(badge);
+    expect(document.querySelector('.settings-profile-chip.is-selected .settings-profile-default-badge')).toHaveTextContent(badge);
   });
 
   it.each(['current', 'preview'] as const)('designates a %s profile without applying or saving unsaved option values', async target => {
