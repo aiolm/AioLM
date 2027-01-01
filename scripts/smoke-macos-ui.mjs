@@ -69,6 +69,13 @@ async function click(selector) {
   const found = await request("POST", `/session/${session}/element`, { using: "css selector", value: selector });
   await request("POST", `/session/${session}/element/${found["element-6066-11e4-a52e-4f735466cecf"]}/click`, {});
 }
+
+/** Open Settings from the header's menu row, or from the menu a narrow window folds it into. */
+async function openSettings() {
+  const target = 'button[data-view-target="settings"]';
+  if (!await script("return !!document.querySelector('.app-header__nav');")) await click(".app-header > button:first-child");
+  await click(`.app-header__nav ${target}, .app-menu-sheet__nav ${target}`);
+}
 function visible() {
   const result = spawnSync(probe, [String(/** @type {NonNullable<typeof app>} */ (app).pid)], { encoding: "utf8", timeout: 5000 });
   assert.equal(result.status, 0, result.stderr);
@@ -109,10 +116,9 @@ try {
   await click("label:has(input[name=setup-theme][value=dark])");
   await click(".setup-form button[type=submit]");
   await click(".setup-form button[type=submit]");
-  await waitFor(() => script("return !!document.querySelector('.aiolm-sidebar nav');"), "workspace after native onboarding save");
+  await waitFor(() => script("return !!document.querySelector('.app-header');"), "workspace after native onboarding save");
   assert.equal(JSON.parse(readFileSync(join(/** @type {string} */ (env.AIOLM_HOME), "config.json"), "utf8")).onboarding_completed, true);
-  const settings = '.aiolm-sidebar button[data-view-target="settings"]';
-  await click(settings);
+  await openSettings();
   await click("#settings-tab-startup");
   const trayState = () => script("return document.querySelector('#settings-close-to-tray')?.getAttribute('aria-checked');");
   await waitFor(async () => ["true", "false"].includes(await trayState()), "tray preference control");
@@ -139,7 +145,7 @@ try {
   await waitFor(() => exited(runningApp), "ordinary window close exits");
   assert.equal(runningApp.exitCode, 0, `${runningApp.signalCode}\n${log}`);
   runningApp = await launch();
-  await waitFor(() => script("return !!document.querySelector('.aiolm-sidebar nav');"), "saved onboarding on relaunch");
+  await waitFor(() => script("return !!document.querySelector('.app-header');"), "saved onboarding on relaunch");
   assert.equal(await script("return !!document.querySelector('.setup-form');"), false);
   assert.equal(await script("return JSON.parse(localStorage.getItem('aiolm-preferences')).values.theme;"), "dark");
   await closeWindow();

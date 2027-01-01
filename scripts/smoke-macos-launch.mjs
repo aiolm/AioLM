@@ -82,6 +82,13 @@ async function click(selector) {
   const found = await request("POST", `/session/${session}/element`, { using: "css selector", value: selector });
   await request("POST", `/session/${session}/element/${found["element-6066-11e4-a52e-4f735466cecf"]}/click`, {});
 }
+
+/** Open Settings from the header's menu row, or from the menu a narrow window folds it into. */
+async function openSettings() {
+  const target = 'button[data-view-target="settings"]';
+  if (!await script("return !!document.querySelector('.app-header__nav');")) await click(".app-header > button:first-child");
+  await click(`.app-header__nav ${target}, .app-menu-sheet__nav ${target}`);
+}
 const visible = () => run(probe, [String(pid)], { timeout: 5000 }).trim() === "visible";
 const executablePattern = "^" + executable.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&");
 function appPids() {
@@ -239,8 +246,8 @@ createInterface({ input: process.stdin }).on("line", line => {
   await click(".setup-form button[type=submit]");
   await click(".setup-form button[type=submit]");
   await click(".setup-form button[type=submit]");
-  await waitFor(() => script("return !!document.querySelector('.aiolm-sidebar nav');"), "workspace after onboarding");
-  await click(".aiolm-sidebar .aiolm-nav-group:last-child button:last-child");
+  await waitFor(() => script("return !!document.querySelector('.app-header');"), "workspace after onboarding");
+  await openSettings();
   await click("#settings-tab-startup");
   const trayState = () => script("return document.querySelector('#settings-close-to-tray')?.getAttribute('aria-checked');");
   await waitFor(async () => ["true", "false"].includes(await trayState()), "tray preference control");
