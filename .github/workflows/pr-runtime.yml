@@ -101,7 +101,7 @@ jobs:
           Add-Content -Path $env:GITHUB_OUTPUT -Value ('commit=' + $commit)
 
       - name: Checkout llama.cpp pull request
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ggml-org/llama.cpp
           ref: refs/pull/${{ inputs.pull_request }}/head
@@ -161,7 +161,7 @@ jobs:
           }
 
       - name: Upload raw runtime artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pr-runtime-raw-${{ inputs.pull_request }}-${{ inputs.backend }}
           path: runtime-output
@@ -184,7 +184,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout trusted packaging tooling
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository }}
           ref: ${{ github.sha }}
@@ -193,7 +193,7 @@ jobs:
           persist-credentials: false
 
       - name: Download raw runtime artifact
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: pr-runtime-raw-${{ inputs.pull_request }}-${{ inputs.backend }}
           path: runtime-output
@@ -213,7 +213,7 @@ jobs:
           ./aiolm/scripts/package-pr-runtime.ps1 -PullRequest ([UInt64]$env:PR_NUMBER) -Commit $env:PR_COMMIT -Backend $env:PR_BACKEND -Repository $env:PR_REPOSITORY -HeadRef $env:PR_HEAD_REF -Author $env:PR_AUTHOR -State $env:PR_STATE -Fork ($env:PR_FORK -eq 'true') -SourceRoot 'aiolm' -RuntimeRoot 'runtime-output' -OutputDirectory 'release-assets'
 
       - name: Upload portable runtime bundle
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pr-runtime-${{ inputs.pull_request }}-${{ inputs.backend }}
           path: release-assets
@@ -239,7 +239,7 @@ jobs:
     permissions: {}
     steps:
       - name: Download portable runtime bundle
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: pr-runtime-${{ inputs.pull_request }}-${{ inputs.backend }}
           path: release-assets
@@ -301,7 +301,7 @@ jobs:
       actions: read
     steps:
       - name: Download portable runtime bundle
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: pr-runtime-${{ inputs.pull_request }}-${{ inputs.backend }}
           path: release-assets
