@@ -179,7 +179,8 @@ describe("Model library configuration and file operations", () => {
     fireEvent.click(rowCommand("large.gguf", 'Delete'));
     expect(await screen.findByText("All 2 files belonging to large.gguf will be permanently removed. This cannot be undone.")).toBeInTheDocument();
     expect(mocked.deleteModel).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Delete model" }));
+    // The dialog opens just after its text is drawn, and its buttons count only then.
+    fireEvent.click(await screen.findByRole("button", { name: "Delete model" }));
     await waitFor(() => expect(mocked.deleteModel).toHaveBeenCalledWith(files[0], files, 'journal-1'));
     await waitFor(() => expect(store.updateConfig).toHaveBeenCalledTimes(2));
     // The list drops the model, so a successful deletion raises no notice.
