@@ -3,9 +3,9 @@
  * Stands in for the native side of the app in a plain browser page. The function
  * is sent to the page as source text, so it may use nothing from this module.
  * Every value is synthetic.
- * @param {{ chrome: "frameless" | "overlay" | "native"; loaded: boolean }} options
+ * @param {{ chrome: "frameless" | "overlay" | "native"; loaded: boolean; locale: string }} options
  */
-export function installSyntheticRuntime({ chrome, loaded }) {
+export function installSyntheticRuntime({ chrome, loaded, locale }) {
   const GIB = 1024 ** 3;
   const now = Date.now();
   const library = ["alpha", "beta", "gamma"].map(name => ({ name: `Synthetic-${name}-Q4_K_M.gguf`, path: `C:/synthetic/models/Synthetic-${name}-Q4_K_M.gguf` }));
@@ -74,7 +74,7 @@ export function installSyntheticRuntime({ chrome, loaded }) {
   for (const name of ["missing_model_paths", "model_deletion_journal_pending", "hf_check_model_updates", "hf_pending_downloads", "hf_installed_files", "hf_installed_snapshots", "rt_pending_downloads", "provider_runtime_options", "provider_option_schema", "provider_option_issues", "provider_environments", "runtime_auto_list", "runtime_adapter_catalog", "chat_projects", "chat_file_changes", "mcp_list_servers", "mcp_list_tools", "benchmark_sharing_owned_list", "migration_paths"]) replies[name] = () => [];
 
   localStorage.clear();
-  localStorage.setItem("aiolm-preferences", JSON.stringify({ version: 1, values: { locale: "en", theme: "light" } }));
+  localStorage.setItem("aiolm-preferences", JSON.stringify({ version: 1, values: { locale, theme: "light" } }));
   /** @type {string[]} */
   const windowCommands = [];
   let callbacks = 0;

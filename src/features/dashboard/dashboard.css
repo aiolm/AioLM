@@ -12,8 +12,6 @@
 
 .resource-graph__icon { flex: none; align-self: center; margin-inline-end: -2px; color: var(--resource); }
 
-.status-rail .resource-graph__plot { height: 22px; border-radius: 4px; }
-
 .resource-graph__title { flex: none; font-size: var(--text-body); font-weight: 600; line-height: 1.25rem; }
 
 .resource-graph__select { flex: 0 1 auto; min-width: 0; }

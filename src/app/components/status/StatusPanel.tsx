@@ -31,7 +31,7 @@ interface StatusPanelProps {
   onOpenSavedSessions: () => void;
   /** Runs the default slot's failed load of `model` again. */
   onRetryDefault: (model: string) => void;
-  /** In a narrow window the panel is a sheet to close; beside the page it folds into a strip. */
+  /** In a narrow window the panel is a sheet to close; beside the page it folds away. */
   sheet: boolean;
   onClose: () => void;
 }

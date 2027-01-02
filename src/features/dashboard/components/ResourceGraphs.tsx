@@ -37,11 +37,9 @@ function localMemoryNote(gpu: GpuTelemetry | undefined, copy: DashboardCopy["har
 }
 
 /** GPU, VRAM, CPU and RAM use, each with its last two minutes. */
-export default function ResourceGraphs({ snapshot, copy, condensed = false }: {
+export default function ResourceGraphs({ snapshot, copy }: {
   snapshot: DashboardSnapshot | null;
   copy: DashboardCopy["hardware"];
-  /** Only the figures and their lines, for the folded status panel. */
-  condensed?: boolean;
 }) {
   const gpuSelectId = useId();
   const detailsId = useId();
@@ -56,7 +54,7 @@ export default function ResourceGraphs({ snapshot, copy, condensed = false }: {
   const gpuSeries = gpuHistorySeries(windowed.points, gpuKey);
   // Rate counters need several polls to settle before a missing one means no sensor.
   const emptyText = history.length >= 4 ? copy.sensorUnavailable : copy.collectingSamples;
-  const shared = { xFractions: windowed.xFractions, maxGapFraction: MAX_GAP_FRACTION, emptyText, condensed };
+  const shared = { xFractions: windowed.xFractions, maxGapFraction: MAX_GAP_FRACTION, emptyText };
 
   const sensors = [
     gpu?.temperatureC === null || gpu?.temperatureC === undefined ? null : `${Math.round(gpu.temperatureC)}°C`,
@@ -104,7 +102,7 @@ export default function ResourceGraphs({ snapshot, copy, condensed = false }: {
         {...shared}
         tone="gpu"
         title="GPU"
-        titleControl={!condensed && gpus.length > 1 && gpuKey !== null ? (
+        titleControl={gpus.length > 1 && gpuKey !== null ? (
           <CustomSelect
             id={gpuSelectId}
             size="sm"
@@ -157,10 +155,10 @@ export default function ResourceGraphs({ snapshot, copy, condensed = false }: {
         values={ramSeries}
         max={100}
       />
-      {!condensed && <div className="resource-graphs__axis">
+      <div className="resource-graphs__axis">
         <span>{copy.windowStart}</span>
         <span>{copy.windowEnd}</span>
-      </div>}
+      </div>
     </section>
   );
 }

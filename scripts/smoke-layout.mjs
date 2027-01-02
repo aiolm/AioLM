@@ -84,9 +84,9 @@ const pageHelpers = `
 
 /**
  * One page with its own storage.
- * @param {{ width: number; height: number; chrome?: Chrome; loaded?: boolean }} options
+ * @param {{ width: number; height: number; chrome?: Chrome; loaded?: boolean; locale?: string }} options
  */
-async function openPage({ width, height, chrome = "frameless", loaded = true }) {
+async function openPage({ width, height, chrome = "frameless", loaded = true, locale = "en" }) {
   const { browserContextId } = await send("Target.createBrowserContext");
   const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId, width, height });
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
@@ -131,7 +131,7 @@ async function openPage({ width, height, chrome = "frameless", loaded = true }) 
   const resize = (width, height) => call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
   await resize(width, height);
   await call("Page.enable");
-  await call("Page.addScriptToEvaluateOnNewDocument", { source: `(${installSyntheticRuntime.toString()})(${JSON.stringify({ chrome, loaded })});${pageHelpers}` });
+  await call("Page.addScriptToEvaluateOnNewDocument", { source: `(${installSyntheticRuntime.toString()})(${JSON.stringify({ chrome, loaded, locale })});${pageHelpers}` });
   await call("Page.navigate", { url: origin });
   await until(`document.querySelector(".app-header") && document.querySelector(".app-page-title")`, "The app did not open");
   await read("document.fonts.ready.then(() => true)");
@@ -205,6 +205,39 @@ checks.push({ name: "status sheet shortcut and session menu", run: async () => {
   await page.until(`!${statusOpen}`, "Ctrl+B did not close the status sheet");
   await page.close();
 } });
+
+for (const chrome of /** @type {Chrome[]} */ (["frameless", "overlay"])) {
+  checks.push({ name: `the status panel folds away whole, ${chrome}`, run: async () => {
+    const page = await openPage({ width: 1180, height: 600, chrome });
+    const fold = `document.querySelector(".app-status [data-status-toggle]")`;
+    const unfold = `named(".app-header__status")`;
+    await page.press(fold);
+    await page.until(`!document.querySelector(".status-panel") && ${unfold}`, "The status panel did not fold");
+    assert.ok(await page.read(`document.querySelector("#main-content").getBoundingClientRect().right >= innerWidth - 1`), "The page did not take the panel's room");
+    assert.ok(await page.read(`document.activeElement === ${unfold}`), "Folding lost the focus");
+    await page.allReached(".app-header button, .app-titlebar-host button", "Header controls are covered");
+    await page.press(unfold);
+    await page.until(`${fold} && !${unfold}`, "The status panel did not return");
+    assert.ok(await page.read(`document.activeElement === ${fold}`), "Unfolding lost the focus");
+    await page.close();
+  } });
+}
+
+for (const locale of ["ko", "en", "ja", "zh"]) {
+  checks.push({ name: `the menu row clears the header buttons with the status panel folded, ${locale}`, run: async () => {
+    const page = await openPage({ width: 1180, height: 600, locale });
+    await page.shortcut("b");
+    await page.until(`named(".app-header__status")`, "The status panel did not fold");
+    // Both sides of each width where the row changes its spacing or its pictures.
+    for (const width of [1180, 1240, 1241, 1300, 1301, 1360, 1361, 1460, 1461]) {
+      await page.resize(width, 600);
+      await page.until(`innerWidth === ${width}`, "The window did not resize");
+      const room = await page.read(`document.querySelector(".app-header__end > :first-child").getBoundingClientRect().left - document.querySelector(".app-header__nav button:last-child").getBoundingClientRect().right`);
+      assert.ok(room >= 8, `The menu row runs into the header buttons at ${width}: ${room}px`);
+    }
+    await page.close();
+  } });
+}
 
 checks.push({ name: "the front layer closes first", run: async () => {
   const page = await openPage({ width: 800, height: 600 });

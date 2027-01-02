@@ -1,9 +1,9 @@
 import Icon from "@/shared/components/display/Icon";
 
-/** The panel's name and its one button: fold it, open it again, or close the narrow-window sheet. */
+/** The panel's name and its one button: fold it away or close the narrow-window sheet. */
 export default function StatusPanelHead({ title, action, label, onAction }: {
   title: string;
-  action: "collapse" | "expand" | "close";
+  action: "collapse" | "close";
   label: string;
   onAction: () => void;
 }) {
@@ -15,7 +15,7 @@ export default function StatusPanelHead({ title, action, label, onAction }: {
         className="app-icon-button app-icon-button--sm"
         aria-label={label}
         title={action === "close" ? undefined : `${label} (Ctrl/⌘ B)`}
-        {...(action === "close" ? {} : { "aria-expanded": action === "collapse", "data-status-toggle": "" })}
+        {...(action === "close" ? {} : { "aria-expanded": true, "data-status-toggle": "" })}
         onClick={onAction}
       >
         <Icon name={action === "close" ? "close" : "panel"} size={16} />

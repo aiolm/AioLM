@@ -24,7 +24,6 @@ import AppHeader from "./components/header/AppHeader";
 import AppMenu from "./components/header/AppMenu";
 import SideDialog from "./components/SideDialog";
 import StatusPanel from "./components/status/StatusPanel";
-import StatusRail from "./components/status/StatusRail";
 import { headerTrayState, isErrorSessionState, isLiveSessionState, useHeaderSessions, type HeaderSession } from "./hooks/useHeaderSessions";
 import { useFailedLaunches } from "./hooks/useFailedLaunches";
 import { useMediaQuery } from "./hooks/useMediaQuery";
@@ -186,15 +185,24 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
     try { window.localStorage.setItem(STATUS_HIDDEN_KEY, String(statusHidden)); } catch { /* ignore storage limits */ }
   }, [statusHidden]);
   const toggleStatusRef = useRef<() => void>(() => undefined);
-  toggleStatusRef.current = () => compact ? setStatusOpen(current => !current) : setStatusHidden(current => !current);
-  // Folding swaps the button that was pressed for its counterpart, which takes the focus.
+  // The panel folds away whole: its own button hides it and the header's brings it
+  // back. The one that was pressed hands the focus to the other; the shortcut moves
+  // it only when it would be lost. WebKit does not focus a button that is pressed.
   const statusAside = useRef<HTMLElement>(null);
+  const statusButton = useRef<HTMLButtonElement>(null);
   const focusStatusToggle = useRef(false);
   const foldStatus = (hidden: boolean) => { focusStatusToggle.current = true; setStatusHidden(hidden); };
+  toggleStatusRef.current = () => {
+    if (compact) { setStatusOpen(current => !current); return; }
+    const focused = document.activeElement;
+    focusStatusToggle.current = focused !== null && (focused === statusButton.current || Boolean(statusAside.current?.contains(focused)));
+    setStatusHidden(current => !current);
+  };
+  const focusStatusControl = () => (statusAside.current?.querySelector<HTMLElement>("[data-status-toggle]") ?? statusButton.current)?.focus();
   useEffect(() => {
     if (!focusStatusToggle.current) return;
     focusStatusToggle.current = false;
-    statusAside.current?.querySelector<HTMLElement>("[data-status-toggle]")?.focus();
+    focusStatusControl();
   }, [statusHidden]);
   const [settingsUpdateRequest, setSettingsUpdateRequest] = useState(0);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -207,7 +215,6 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   const [pendingNavigation, setPendingNavigation] = useState<{ next: ViewId; task: string; afterConfirm?: () => void } | null>(null);
   const confirmedRuntimeEvents = useRef(new WeakSet<Event>());
   const menuButton = useRef<HTMLButtonElement>(null);
-  const statusButton = useRef<HTMLButtonElement>(null);
   // Held here, not in Discover, so a download keeps reporting after the user
   // navigates away from the page that started it.
   useModelDownloadTask();
@@ -223,7 +230,7 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
     // The buttons that opened the sheets are gone; what replaced each sheet takes the focus.
     const sheets = compactSheets.current;
     if (sheets.menuOpen) document.querySelector<HTMLElement>('.app-header__nav [aria-current="page"]')?.focus();
-    else if (sheets.statusOpen) statusAside.current?.querySelector<HTMLElement>("[data-status-toggle]")?.focus();
+    else if (sheets.statusOpen) focusStatusControl();
     setMenuOpen(false);
     setStatusOpen(false);
   }, [compact]);
@@ -609,10 +616,10 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
         menuOpen={menuOpen}
         onOpenMenu={() => setMenuOpen(true)}
         statusButtonRef={statusButton}
-        statusShown={!compact}
+        statusShown={!compact && !statusHidden}
         statusOpen={statusOpen}
         statusNeedsAttention={statusNeedsAttention}
-        onOpenStatus={() => setStatusOpen(true)}
+        onOpenStatus={() => { if (compact) setStatusOpen(true); else foldStatus(false); }}
         theme={theme}
         onToggleTheme={toggleTheme}
         paletteOpen={paletteOpen}
@@ -658,7 +665,7 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
           {panel("settings", <SettingsPanel preferences={preferences} update={updatePreferences} reset={resetAllPreferences} store={store} updateRequest={settingsUpdateRequest} navigationRequest={settingsNavigationRequest} />)}
         </main>
       </div>
-      {!compact && <aside ref={statusAside} className="app-status" aria-label={statusLabel}>{statusHidden ? <StatusRail attention={statusNeedsAttention} onExpand={() => foldStatus(false)} /> : statusPanel}</aside>}
+      {!compact && !statusHidden && <aside ref={statusAside} className="app-status" aria-label={statusLabel}>{statusPanel}</aside>}
       </div>
     <SideDialog open={compact && menuOpen} label={t("app.primary")} className="app-menu-sheet" returnFocusRef={menuButton} onClose={() => setMenuOpen(false)}>
       <AppMenu view={view} navigate={next => { navigate(next); }} onClose={() => setMenuOpen(false)} theme={theme} onToggleTheme={toggleTheme} />

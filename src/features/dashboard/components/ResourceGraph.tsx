@@ -21,13 +21,11 @@ export interface ResourceGraphProps {
   maxGapFraction: number;
   max: number;
   emptyText: string;
-  /** Leaves out the details beside the title. */
-  condensed?: boolean;
 }
 
 /** One reading over the last two minutes: the figure, then a small line of how it moved. */
 export default function ResourceGraph({
-  tone, title, titleControl, note, help, value, unit, values, xFractions, maxGapFraction, max, emptyText, condensed = false,
+  tone, title, titleControl, note, help, value, unit, values, xFractions, maxGapFraction, max, emptyText,
 }: ResourceGraphProps) {
   const { strokePath, areaPath } = buildLinePath([...values], xFractions, maxGapFraction, max, VIEW_WIDTH, 1, VIEW_HEIGHT - 2);
   return (
@@ -35,8 +33,8 @@ export default function ResourceGraph({
       <div className="resource-graph__line">
         <Icon name={tone} size={16} className="resource-graph__icon" />
         {titleControl ? <><h3 className="sr-only">{title}</h3>{titleControl}</> : <h3 className="resource-graph__title">{title}</h3>}
-        <span className="resource-graph__note" title={note || undefined}>{condensed ? "" : note}</span>
-        {!condensed && help}
+        <span className="resource-graph__note" title={note || undefined}>{note}</span>
+        {help}
         <strong className="resource-graph__value">{value}{unit && <span>{unit}</span>}</strong>
       </div>
       <div className="resource-graph__plot">
@@ -44,7 +42,7 @@ export default function ResourceGraph({
           {areaPath && <path className="resource-graph__area" d={areaPath} />}
           {strokePath && <path className="resource-graph__stroke" d={strokePath} vectorEffect="non-scaling-stroke" />}
         </svg>
-        {!strokePath && !condensed && <span className="resource-graph__empty">{emptyText}</span>}
+        {!strokePath && <span className="resource-graph__empty">{emptyText}</span>}
       </div>
     </article>
   );

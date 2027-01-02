@@ -569,12 +569,14 @@ describe("Workspace navigation", () => {
     await screen.findByText("Dashboard overview");
     const fold = within(screen.getByTestId("status-panel")).getByRole("button", { expanded: true, name: /status panel/ });
     fireEvent.click(fold);
-    const unfold = within(screen.getByTestId("status-rail")).getByRole("button", { expanded: false, name: "Open status panel" });
+    // Nothing of it stays beside the page; the header brings it back.
+    expect(screen.queryByRole("complementary", { name: "Status" })).not.toBeInTheDocument();
+    const unfold = within(screen.getByRole("banner")).getByRole("button", { expanded: false, name: "Open status panel" });
     expect(unfold).toHaveFocus();
     fireEvent.click(mainTab("Settings"));
-    expect(screen.getByTestId("status-rail")).toBeVisible();
+    expect(screen.queryByTestId("status-panel")).not.toBeInTheDocument();
     fireEvent.click(unfold);
-    expect(screen.queryByTestId("status-rail")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Open status panel" })).not.toBeInTheDocument();
     expect(within(screen.getByTestId("status-panel")).getByRole("button", { expanded: true, name: /status panel/ })).toHaveFocus();
   });
 
@@ -781,9 +783,6 @@ describe("Workspace navigation", () => {
     fireEvent.keyDown(window, { key: "b", ctrlKey: true });
     expect(screen.queryByTestId("status-panel")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Open status panel/ })).toBeVisible();
-    // Folding hides the model list, not the machine's figures.
-    const rail = screen.getByTestId("status-rail");
-    for (const name of ["GPU", "CPU", "RAM"]) expect(within(rail).getByText(name)).toBeVisible();
 
     fireEvent.keyDown(window, { key: "n", ctrlKey: true });
     expect(newChats()).toBe("1");

@@ -17,7 +17,7 @@ interface AppHeaderProps {
   menuOpen: boolean;
   onOpenMenu: () => void;
   statusButtonRef: RefObject<HTMLButtonElement | null>;
-  /** The status panel, open or folded, is beside the page, so the header does not offer to open it. */
+  /** The status panel is beside the page, so the header does not offer to open it. */
   statusShown: boolean;
   statusOpen: boolean;
   statusNeedsAttention: boolean;
@@ -50,7 +50,7 @@ function ApiStatus({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-function StatusButton({ buttonRef, open, attention, onOpen }: { buttonRef: RefObject<HTMLButtonElement | null>; open: boolean; attention: boolean; onOpen: () => void }) {
+function StatusButton({ buttonRef, sheet, open, attention, onOpen }: { buttonRef: RefObject<HTMLButtonElement | null>; /** It opens over the page rather than beside it. */ sheet: boolean; open: boolean; attention: boolean; onOpen: () => void }) {
   const { locale } = useI18n();
   const copy = navigationText[locale];
   const telemetry = useTelemetry();
@@ -58,7 +58,7 @@ function StatusButton({ buttonRef, open, attention, onOpen }: { buttonRef: RefOb
   const running = telemetry.stale ? 0 : requestTotals(telemetry.sessions).running;
   const label = problem ? `${copy.openStatus}: ${copy.statusProblem}` : copy.openStatus;
   return (
-    <button ref={buttonRef} type="button" className="app-icon-button app-header__icon app-header__status" aria-label={running > 0 ? `${label} (${running})` : label} title={label} aria-haspopup="dialog" aria-expanded={open} onClick={onOpen}>
+    <button ref={buttonRef} type="button" className="app-icon-button app-header__icon app-header__status" aria-label={running > 0 ? `${label} (${running})` : label} title={sheet ? label : `${label} (Ctrl/⌘ B)`} aria-haspopup={sheet ? "dialog" : undefined} aria-expanded={open} onClick={onOpen}>
       <Icon name="panel" />
       {(problem || running > 0) && <span className={`app-header__count${problem ? " is-error" : ""}`} aria-hidden="true">{problem ? "!" : running > 9 ? "9+" : running}</span>}
     </button>
@@ -108,7 +108,7 @@ export default function AppHeader({
         : <PrimaryNav view={view} navigate={navigate} className="app-header__nav" />}
       <div className="app-header__end">
         <ApiStatus onOpen={() => navigate("api")} />
-        {!statusShown && <StatusButton buttonRef={statusButtonRef} open={statusOpen} attention={statusNeedsAttention} onOpen={onOpenStatus} />}
+        {!statusShown && <StatusButton buttonRef={statusButtonRef} sheet={compact} open={statusOpen} attention={statusNeedsAttention} onOpen={onOpenStatus} />}
         <button type="button" className="app-icon-button app-header__icon app-header__search" aria-label={paletteTriggerLabel} title={`${paletteTriggerLabel} (${paletteShortcut})`} aria-haspopup="dialog" aria-expanded={paletteOpen} onClick={onOpenPalette}>
           <Icon name="search" />
         </button>
