@@ -37,6 +37,7 @@
     "test:ui": "npm run build:contracts && vitest run",
     "test:changed": "npm run build:contracts && vitest run --passWithNoTests --changed",
     "test:runtime-adapters": "node --experimental-strip-types scripts/smoke-runtime-adapters.mjs",
+    "test:layout": "node scripts/smoke-layout.mjs",
     "test:checks": "npm run test:contracts && npm run test:provider-options && npm run test:scripts"
   },
   "dependencies": {
