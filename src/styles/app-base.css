@@ -86,6 +86,11 @@
 
 .app-page-header > .app-page-actions { margin-inline-start: auto; }
 
+/* Without room for all three, the fact goes under the name so its button stays beside it. */
+@container workspace (max-width: 479px) {
+  .app-page-header:has(> .app-page-actions) > .app-page-note { order: 1; flex-basis: 100%; }
+}
+
 .app-page-note { color: var(--color-text-muted); font-size: var(--text-caption); }
 
 .app-page-title,

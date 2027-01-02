@@ -618,6 +618,6 @@ export default function SettingsPanel({ preferences, update, reset, store, updat
       onConfirm={() => void wipeConversationData()}
       onCancel={() => { if (!wiping) setConfirmWipe(false); }}
     />
-    <ConfirmDialog open={confirmReset} title={resetCopy.confirmTitle} description={resetCopy.description} confirmLabel={t("settings.resetAction")} onConfirm={restorePreferences} onCancel={() => setConfirmReset(false)} />
+    <ConfirmDialog open={confirmReset} title={resetCopy.confirmTitle} description={resetCopy.description} confirmLabel={t("settings.resetAction")} confirmIcon="reset" onConfirm={restorePreferences} onCancel={() => setConfirmReset(false)} />
   </PageFrame>;
 }

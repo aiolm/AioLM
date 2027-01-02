@@ -3,6 +3,7 @@ import { OverlayContainerContext } from './CustomSelect';
 import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n/i18n";
 import { normalizeDisplayText } from "../../lib/displayPaths";
+import { windowChromeBottom } from "../../lib/windowChrome";
 
 export interface TooltipContent {
   title: string;
@@ -39,10 +40,7 @@ export default function Tooltip({ content, label, id }: TooltipProps) {
     const rect = trigger.getBoundingClientRect();
     const width = Math.min(260, window.innerWidth - 32);
     const measuredHeight = popoverRef.current?.getBoundingClientRect().height ?? 80;
-    const chromeInset = typeof window !== "undefined"
-      ? (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--app-window-chrome-height")) || 0)
-      : 0;
-    const minTop = 16 + chromeInset;
+    const minTop = 16 + windowChromeBottom();
     const left = Math.max(16, Math.min(rect.left, window.innerWidth - width - 16));
     const below = rect.bottom + 7;
     const top = below + measuredHeight <= window.innerHeight - 16

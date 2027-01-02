@@ -8,6 +8,7 @@ import { buildModelThroughputRows, formatSeconds, formatTokenCount, formatTps, t
 export interface SpeedLoad { title: string; note: string; actions: ReactNode; form: ReactNode }
 
 interface SpeedSectionProps {
+  hidden?: boolean;
   snapshot: DashboardSnapshot | null;
   copy: DashboardCopy["throughput"];
   resetting: boolean;
@@ -38,7 +39,7 @@ function readings({ throughput, lastPpEstimated }: ModelThroughputRow, copy: Das
 }
 
 /** Each model's latest speeds beside its averages; figures change only when a request ends. */
-export default function SpeedSection({ snapshot, copy, resetting, onReset, load }: SpeedSectionProps) {
+export default function SpeedSection({ hidden = false, snapshot, copy, resetting, onReset, load }: SpeedSectionProps) {
   const overall = snapshot?.throughput;
   const rows = buildModelThroughputRows(snapshot);
   const recorded = (overall?.completedRequests ?? 0) > 0
@@ -51,7 +52,7 @@ export default function SpeedSection({ snapshot, copy, resetting, onReset, load 
   ].join(", ") : "";
 
   return (
-    <section className="speed-section" aria-labelledby="monitor-speed-title" data-testid="speed-section">
+    <section hidden={hidden} className="speed-section" aria-labelledby="monitor-speed-title" data-testid="speed-section">
       <header className="app-page-header">
         <h1 id="monitor-speed-title" className="app-page-title">{rows.length > 0 ? copy.sectionTitle : load.title}</h1>
         <span className="app-page-note">{rows.length > 0 ? copy.basis : load.note}</span>

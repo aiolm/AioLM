@@ -132,7 +132,9 @@ export default function StatusSessionItem({
   const outcome = !launchOutcome ? "" : formatHeaderSessionText(loadFailed ? copy.attemptFailed : copy.attemptCancelled, { name: attempted });
   // A failed saved session keeps its row until it is unloaded, whether or not a load is on record.
   const unloadable = !loading && !live && isErrorSessionState(state) && Boolean(session) && !session!.isDefault && (canRetry || Boolean(launch));
-  const detail = loadFailed || launch?.state === "cancelled" || loading ? launch?.detail : undefined;
+  // A process that stopped on its own has no load on record; the session still reports why.
+  const detail = (loadFailed || launch?.state === "cancelled" || loading ? launch?.detail : undefined)
+    || (failed ? telemetry?.error ?? undefined : undefined);
   const expandable = Boolean(session) && !loading;
 
   const named = (template: string) => formatHeaderSessionText(template, { name });
@@ -206,11 +208,11 @@ export default function StatusSessionItem({
       )}
 
       {(detail || cancelError || outcome) && (
-        <div className="status-session__problem" role={loadFailed || cancelError ? "alert" : "status"}>
+        <div className="status-session__problem" role={failed || loadFailed || cancelError ? "alert" : "status"}>
           {cancelError && <p>{normalizeDisplayText(cancelError)}</p>}
           {outcome && <p>{outcome}</p>}
           {detail && (isLongDiagnostic(detail)
-            ? <DiagnosticDetails summary={summarizeDiagnostic(detail)} detail={detail} id={`launch-${launch!.id}`} />
+            ? <DiagnosticDetails summary={summarizeDiagnostic(detail)} detail={detail} id={`launch-${launch?.id ?? row.id}`} />
             : <p>{normalizeDisplayText(detail)}</p>)}
           {loadFailed && detail && <VerificationOverride message={detail} />}
         </div>

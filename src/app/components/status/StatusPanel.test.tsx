@@ -52,7 +52,6 @@ describe("status panel", () => {
         <>
           <StatusPanel controller={controller} lastModel={lastModel} canStart onStartLast={actions.onStartLast} onOpenModels={actions.onOpenModels} onOpenSettings={actions.onOpenSettings} onOpenSavedSessions={actions.onOpenSavedSessions} onRetryDefault={actions.onRetryDefault} sheet={onClose !== undefined} onClose={onClose ?? (() => undefined)} />
           <output>{controller.focused.id}</output>
-          {controller.error && <p role="alert">{controller.error}</p>}
         </>
       );
     }
@@ -191,6 +190,8 @@ describe("status panel", () => {
     await unloadAll();
     expect(screen.getByRole("alert")).toHaveTextContent("Some sessions are still answering requests, so they cannot all be unloaded.");
     expect(blocked.unload).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole("alert")).getByRole("button"));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     blocked.unmount();
 
     const view = mount({ summaries: [summary("coder", "running")] });
@@ -201,6 +202,11 @@ describe("status panel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Session actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Saved sessions" }));
     expect(view.onOpenSavedSessions).toHaveBeenCalledOnce();
+  });
+
+  it("says why a session stopped on its own, which no load has recorded", async () => {
+    mount({ summaries: [summary("coder", "failed")], readings: [reading("coder", { state: "failed", error: "Synthetic engine exit" })] });
+    expect((await row("coder")).getByText("Synthetic engine exit")).toBeVisible();
   });
 
   it("lets the user choose which of several live models answers chats", async () => {

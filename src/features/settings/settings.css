@@ -20,6 +20,28 @@
 
 .settings-nav { min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 
+/* A narrow row of tabs scrolls; the end with more tabs beyond it fades. */
+@property --tabs-fade-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
+
+@property --tabs-fade-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
+
+@supports (animation-timeline: scroll()) {
+  .settings-nav[aria-orientation="horizontal"] {
+    scroll-padding-inline: 32px;
+    mask:
+      linear-gradient(black, black) no-clip subtract,
+      linear-gradient(to right, black, transparent) 0 0 / var(--tabs-fade-start) 100% no-repeat no-clip,
+      linear-gradient(to right, transparent, black) 100% 0 / var(--tabs-fade-end) 100% no-repeat no-clip;
+    animation: tabs-fade-start linear both, tabs-fade-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 32px, calc(100% - 32px) 100%;
+  }
+}
+
+@keyframes tabs-fade-start { to { --tabs-fade-start: 32px; } }
+
+@keyframes tabs-fade-end { from { --tabs-fade-end: 32px; } }
+
 .settings-nav .app-tab { flex: none; white-space: nowrap; }
 
 .settings-content {

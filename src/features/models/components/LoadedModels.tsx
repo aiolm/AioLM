@@ -144,7 +144,7 @@ export default function LoadedModels(props: LoadedModelsProps) {
                 );
               })}
             </div>}
-      <ConfirmDialog open={pendingNavigation !== null} title={t("ui.gpuUnsaved")} description={t("ui.sessionUnsavedSwitchHint")} confirmLabel={t("ui.undoProfileChanges")} tone="danger" onConfirm={() => {
+      <ConfirmDialog open={pendingNavigation !== null} title={t("ui.gpuUnsaved")} description={t("ui.sessionUnsavedSwitchHint")} confirmLabel={t("ui.undoProfileChanges")} confirmIcon="reset" tone="danger" onConfirm={() => {
         const next = pendingNavigation;
         setPendingNavigation(null);
         if (next?.kind === "select") performSelection(next.definition);

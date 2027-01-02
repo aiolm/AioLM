@@ -30,12 +30,10 @@ export function PrimaryNav({ view, navigate, className }: { view: ViewId; naviga
   );
 }
 
-export default function AppMenu({ view, navigate, onClose, paletteLabel, onOpenPalette, theme, onToggleTheme }: {
+export default function AppMenu({ view, navigate, onClose, theme, onToggleTheme }: {
   view: ViewId;
   navigate: (next: ViewId) => void;
   onClose: () => void;
-  paletteLabel: string;
-  onOpenPalette: () => void;
   theme: "light" | "dark";
   onToggleTheme: () => void;
 }) {
@@ -51,9 +49,8 @@ export default function AppMenu({ view, navigate, onClose, paletteLabel, onOpenP
       </div>
       <PrimaryNav view={view} navigate={navigate} className="app-menu-sheet__nav" />
       <div className="app-menu-sheet__foot">
-        <button type="button" className="app-button app-button--secondary" onClick={onOpenPalette}><Icon name="search" size={16} />{paletteLabel}</button>
-        <button type="button" className="app-icon-button" aria-label={themeLabel} title={themeLabel} onClick={onToggleTheme}><Icon name={theme === "dark" ? "sun" : "moon"} /></button>
         <span>v{version}</span>
+        <button type="button" className="app-icon-button" aria-label={themeLabel} title={themeLabel} onClick={onToggleTheme}><Icon name={theme === "dark" ? "sun" : "moon"} /></button>
       </div>
     </>
   );

@@ -347,6 +347,11 @@
     width: auto;
   }
 
+  /* A narrow page gives the search a line and keeps the filters together under it. */
+  @container workspace (max-width: 479px) {
+    .app-search-bar > :is(.app-search-field, .app-input):has(~ * ~ *) { flex-basis: 100%; }
+  }
+
   .app-search-bar .app-input {
     min-height: 44px;
     box-shadow: none !important;
@@ -1188,6 +1193,11 @@
   .app-choices--cells > .app-choice:has(> :focus-visible) { outline-offset: -4px; border-radius: 0; }
 
   .app-choices--cells > .app-choice:has(> :checked:focus-visible) { outline-color: var(--color-on-accent); }
+
+  /* Side by side in a narrow page, each word keeps its line by standing under its picture. */
+  @container workspace (max-width: 479px) {
+    .app-choices--cells > .app-choice:has(> .app-icon) { flex: 1 1 auto; flex-direction: column; gap: 2px; padding: 8px 6px; }
+  }
 
   /* Many choices stay words, marked with the line the tabs use. */
   .app-choices--list { flex-wrap: wrap; align-items: center; gap: 0 22px; }

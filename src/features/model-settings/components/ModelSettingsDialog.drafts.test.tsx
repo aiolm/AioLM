@@ -358,7 +358,7 @@ describe('model settings editor', { timeout: 45000 }, () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Continue to profile' })).toBeEnabled());
     expect(screen.queryByRole('combobox', { name: 'Runtime' })).not.toBeInTheDocument();
     const options = within(screen.getByRole('group', { name: 'Runtime' })).getAllByRole('radio').map(option => option.closest('label')?.textContent?.trim() ?? '');
-    expect(options.some(option => /^b123 \(b123-cpu\)\s+cpu\s+Installed by AioLM/.test(option))).toBe(true);
+    expect(options.some(option => /^b123\s+cpu\s+Installed by AioLM/.test(option))).toBe(true);
     expect(options.some(option => /system/i.test(option))).toBe(false);
     expect(screen.queryByRole('button', { name: 'Save profile & start' })).not.toBeInTheDocument();
     expect(screen.queryByText('No runtime is selected.')).not.toBeInTheDocument();

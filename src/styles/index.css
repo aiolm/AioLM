@@ -48,9 +48,10 @@
 .initial-surface-content[data-ready="false"], .initial-surface-content[data-ready="false"] * { visibility: hidden !important; }
 .initial-surface-content > .app-page-scroll { height: 100%; }
 .surface-loading { position: absolute; inset: 0; display: grid; place-items: center; background: var(--color-bg); }
-.app-reduce-motion *, .app-reduce-motion *::before, .app-reduce-motion *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
+/* No duration at all: even the shortest one puts a layer at its old position for a frame. */
+.app-reduce-motion *, .app-reduce-motion *::before, .app-reduce-motion *::after { transition-duration: 0s !important; transition-delay: 0s !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
 @media (prefers-reduced-motion: reduce) {
- *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; scroll-behavior: auto !important; }
+ *, *::before, *::after { transition-duration: 0s !important; transition-delay: 0s !important; animation-duration: .01ms !important; scroll-behavior: auto !important; }
 }
 @media (pointer: coarse) {
  label:has(> input:is([type="checkbox"], [type="radio"])) { min-block-size: 44px; min-inline-size: 44px; align-content: center; }

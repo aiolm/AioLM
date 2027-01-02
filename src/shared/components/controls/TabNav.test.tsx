@@ -97,6 +97,10 @@ describe("TabNav", () => {
       screen.getByRole("tab", { name: "One" }).getBoundingClientRect = () => box(-40, 10);
       press("Home");
       expect(list.scrollLeft).toBe(0);
+      // A press on a clipped tab brings all of it in as well.
+      fireEvent.click(last);
+      expect(list.scrollLeft).toBe(40);
+      press("Home");
       // A tab already inside the row leaves the row where it is.
       screen.getByRole("tab", { name: "Two" }).getBoundingClientRect = () => box(20, 60);
       press("ArrowRight");

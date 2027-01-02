@@ -49,9 +49,8 @@
 
   .app-header > .app-icon-button:first-child { margin-inline: -6px 8px; }
 
-  .app-brand strong,
+  .app-header > .app-brand strong,
   .app-header__api,
-  .app-header__end > .app-header__search,
   .app-header__end > .app-header__theme { display: none; }
 
   .app-header__location { margin-inline-start: 10px; color: var(--color-text); font-weight: 600; }
@@ -61,10 +60,37 @@
   .tuning-sampler-chain__add { flex-wrap: wrap; }
 }
 
+/* The theme button is in the menu only while the header has no room for it. */
+@media (min-width: 720px) {
+  .app-menu-sheet__foot > .app-icon-button { display: none; }
+}
+
 /* Window buttons leave room for little else here, so downloads and notices
    show only while there is something to open. */
 @media (max-width: 479px) {
-  .app-header__location { visibility: hidden; }
+  .app-header > .app-icon-button:first-child { margin-inline-end: 4px; }
+
+  .app-header__icon { width: 36px; }
+
+  .app-header__end { gap: 0; padding-inline-start: 4px; }
+
+  /* The page name shows whole or not at all: one that does not fit wraps to a hidden line. */
+  .app-header__location {
+    flex: 1 1 0;
+    height: 1lh;
+    margin-inline-start: 4px;
+    white-space: normal;
+    word-break: keep-all;
+    overflow-wrap: normal;
+  }
+
+  .app-header__location::before { content: ""; display: inline-block; }
+
+  .aiolm-center-item__top { flex-wrap: wrap; }
+
+  .aiolm-center-item__top > .aiolm-center-item__identity { flex-basis: calc(100% - 48px); }
+
+  .aiolm-center-item__top > .aiolm-center-item__actions { flex-basis: 100%; }
 
   .aiolm-header-center:not(:has(> .has-items, > [aria-expanded="true"])) { display: none; }
 }

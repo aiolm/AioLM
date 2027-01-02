@@ -66,7 +66,7 @@ export function DraftGuardProvider({ children }: { children: ReactNode }) {
     <ConfirmDialog open={!!pending} title={copy.unsavedTitle} tone="primary" busy={busy}
       description={<><p>{copy.unsavedBody}</p>{error && <p role="alert" className="text-danger">{normalizeDisplayText(error)}</p>}
         <button type="button" className="app-button app-button--ghost" disabled={busy} onClick={() => void finish(false)}>{copy.discardContinue}</button></>}
-      confirmLabel={copy.saveContinue} cancelLabel={t('common.cancel')} onConfirm={() => void finish(true)}
+      confirmLabel={copy.saveContinue} confirmIcon="save" cancelLabel={t('common.cancel')} onConfirm={() => void finish(true)}
       onCancel={() => { pending?.resolve(false); setPending(null); locked.current = false; }} />
   </DraftContext.Provider>;
 }

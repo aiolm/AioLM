@@ -19,10 +19,12 @@ export type ExecutionSection = 'setup' | 'tuning' | 'profiles' | 'lora' | 'gpu';
 type Props = { store: AppStore; active: boolean; section: { id: ExecutionSection; revision: number };
   /** Show the saved sessions in place of the library. */
   showSessions?: boolean; onNavigate: (view: ViewId) => void; onSelectModel: (path: string) => Promise<void>;
+  /** Opens the settings of the session that has this model loaded; false when none has. */
+  onOpenLoadedSettings?: (path: string) => boolean;
   /** How many models the library lists, for the navigation beside its pages. */
   onModelCount?: (count: number) => void };
 
-export default function ModelWorkspace({ store, onSelectModel, onNavigate, onModelCount, active, showSessions = false }: Props) {
+export default function ModelWorkspace({ store, onSelectModel, onOpenLoadedSettings, onNavigate, onModelCount, active, showSessions = false }: Props) {
   const settings = useModelSettings();
   const [error, setError] = useState('');
   // One detailed subscription serves the loaded-model controls and the
@@ -45,6 +47,7 @@ export default function ModelWorkspace({ store, onSelectModel, onNavigate, onMod
         // A supporting file never loads as the primary model; its row attaches
         // it to the default slot's model instead.
         if (model.is_vision) { settings.open(projectorChoiceRequest(store.cfg, model.path)); return; }
+        if (onOpenLoadedSettings?.(model.path)) return;
         const cfg = store.cfg;
         const engine = engineForModel(cfg, model);
         const active_provider = typeof engine === 'string' ? engine : await engine;

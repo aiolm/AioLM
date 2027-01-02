@@ -4,11 +4,13 @@ import { dashboardCopy } from "@/features/dashboard/copy/dashboardCopy";
 import { formatClockTime } from "@/features/dashboard/lib/dashboardFormat";
 import { useTelemetry } from "@/features/dashboard/telemetryContext";
 import { errorMessage } from "@/shared/api/errors";
+import FeedbackBanner from "@/shared/components/feedback/FeedbackBanner";
 import RowMenu, { type RowMenuItem } from "@/shared/components/controls/RowMenu";
 import Icon from "@/shared/components/display/Icon";
 import { useModelName } from "@/shared/components/model/ModelName";
 import ModelTile from "@/shared/components/model/ModelTile";
 import { useI18n } from "@/shared/i18n/i18n";
+import { normalizeDisplayText } from "@/shared/lib/displayPaths";
 import { getTask, updateTask, useTasks, type AppTask } from "@/shared/state/taskRegistry";
 import { useLocalTaskCancellationIds } from "@/shared/components/tasks/TaskCancellation";
 import { formatHeaderSessionText, headerSessionsCopy, type HeaderSessionsCopy } from "../../copy/headerSessionsCopy";
@@ -103,6 +105,7 @@ export default function StatusPanel({ controller, lastModel, canStart, onStartLa
           <button type="button" className="app-button app-button--ghost app-button--sm" data-icon="refresh" onClick={refreshNow}>{copy.retry}</button>
         </div>
       )}
+      {controller.error && <FeedbackBanner tone="error" className="status-panel__error" onDismiss={controller.clearError}>{normalizeDisplayText(controller.error)}</FeedbackBanner>}
       <ResourceGraphs snapshot={snapshot} copy={dashboardCopy[locale].hardware} />
       <section className="status-sessions" aria-labelledby="status-sessions-title">
         <div className="status-sessions__head">

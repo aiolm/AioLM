@@ -59,6 +59,7 @@ export interface BuildCommandPaletteItemsOptions {
   loadSavedSession: (sessionId: string) => Promise<void>;
   openSetting: (request: Omit<SettingsNavigationRequest, "revision">) => void;
   openChatThread: (threadId: string) => void;
+  openNewChat: () => void;
   openRuntimeEngine: (provider: ProviderId) => void;
   openInstalledModel: (path: string, isProjector: boolean) => void;
   openMcpServer: (serverId: string) => void;
@@ -89,6 +90,7 @@ export function buildCommandPaletteItems({
   loadSavedSession,
   openSetting,
   openChatThread,
+  openNewChat,
   openRuntimeEngine,
   openInstalledModel,
   openMcpServer,
@@ -120,12 +122,7 @@ export function buildCommandPaletteItems({
       group: "actions",
       keywords: "chat thread new conversation 새 대화",
       shortcut: isMacPlatform ? "⌘N" : "Ctrl N",
-      onSelect: () => {
-        const startNewChat = () => {
-          window.setTimeout(() => window.dispatchEvent(new CustomEvent("aiolm:chat-new-thread")), 0);
-        };
-        if (navigate("chat", startNewChat)) startNewChat();
-      },
+      onSelect: openNewChat,
     },
     {
       id: "action:select-model",

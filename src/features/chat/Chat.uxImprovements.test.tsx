@@ -96,6 +96,13 @@ function runningStore(vision = false): AppStore {
   };
 }
 
+function createSavedWorkspace() {
+  const thread = { ...createChatThread(), title: 'Synthetic saved title', titleSource: 'user' as const, messages: [
+    { role: 'user' as const, content: 'Synthetic saved question' }, { role: 'assistant' as const, content: 'Synthetic saved answer' },
+  ] };
+  return { threads: [thread], activeThreadId: thread.id };
+}
+
 function openInteractiveCommand(command: '/mcp' | '/skills' | '/model') {
   const composer = screen.getByRole('textbox', { name: 'Chat message' });
   composer.focus();
@@ -135,6 +142,22 @@ describe('Chat UX improvements', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('answers a request for a new conversation once the saved ones have loaded', async () => {
+    await saveChatWorkspaceAsync({ ...createSavedWorkspace() });
+    const chat = (newChatRequest: number) => <I18nProvider initialLocale="en"><ChatPanel store={runningStore()} active newChatRequest={newChatRequest} /></I18nProvider>;
+    // The request is already there when the chat page opens for the first time.
+    const view = render(chat(1));
+    expect(await screen.findByText('Synthetic saved title')).toBeVisible();
+    expect(screen.queryByText('Synthetic saved answer')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('Synthetic saved title'));
+    expect(await screen.findByText('Synthetic saved answer')).toBeVisible();
+    // A render without a new request leaves the chosen conversation open.
+    view.rerender(chat(1));
+    expect(screen.getByText('Synthetic saved answer')).toBeVisible();
+    view.rerender(chat(2));
+    await waitFor(() => expect(screen.queryByText('Synthetic saved answer')).not.toBeInTheDocument());
   });
 
   it('resets scroll state across thread switches and exposes Jump to latest when scrolled up', async () => {

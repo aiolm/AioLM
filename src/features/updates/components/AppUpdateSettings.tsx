@@ -52,7 +52,7 @@ export default function AppUpdateSettings({ query = "", updater = appUpdater, op
       {info?.available && <button type="button" className="app-button app-button--primary" data-icon="download" disabled={!native || busy || !info.can_install} onClick={() => setConfirm(true)}>{copy.install}</button>}
       {/* Cancelling is possible until the installer opens; then the app is already closing. */}
       {(state.phase === "downloading" || state.phase === "verifying") && <LocalTaskCancelButton taskId={APP_UPDATE_TASK_ID} className="app-button app-button--danger" onClick={() => void updater.cancel()}>{t("common.cancel")}</LocalTaskCancelButton>}
-      {info?.available && <button type="button" className="app-button app-button--secondary" data-icon="open" disabled={!native} onClick={() => {
+      {info?.available && <button type="button" className="app-button app-button--secondary" data-icon="external" disabled={!native} onClick={() => {
         setReleaseError(null);
         void openRelease().catch((error: unknown) => setReleaseError(errorMessage(error)));
       }}>{copy.releasePage}</button>}
@@ -79,7 +79,7 @@ export default function AppUpdateSettings({ query = "", updater = appUpdater, op
       {info?.available && !info.can_install && <p className="app-update-note">{copy.unsupported}</p>}
       {info?.available && info.notes && <details className="app-update-notes"><summary>{copy.notes}</summary><div className="app-update-notes-body">{info.notes}</div></details>}
     </div>
-    <ConfirmDialog open={confirm} title={copy.confirmTitle} description={copy.confirmBody} confirmLabel={copy.install} tone="primary"
+    <ConfirmDialog open={confirm} title={copy.confirmTitle} description={copy.confirmBody} confirmLabel={copy.install} confirmIcon="download" tone="primary"
       onCancel={() => setConfirm(false)} onConfirm={() => { setConfirm(false); void updater.install(); }} />
   </div>;
 }

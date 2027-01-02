@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 export interface TabNavItem<T extends string> {
   id: T;
@@ -24,6 +24,21 @@ interface TabNavProps<T extends string> {
   tabTitle?: (id: T) => string | undefined;
 }
 
+/** The selected tab can be partly clipped in a list that scrolls on its own
+ * (a narrow row of tabs); scroll only that list until the tab is inside it. */
+function reveal(tab: HTMLElement) {
+  const list = tab.parentElement;
+  if (!list) return;
+  const t = tab.getBoundingClientRect();
+  const l = list.getBoundingClientRect();
+  // Past the faded edge, so part of the next tab shows there is more.
+  const edge = Number.parseFloat(getComputedStyle(list).scrollPaddingInlineStart) || 0;
+  if (t.left < l.left + edge) list.scrollLeft -= l.left + edge - t.left;
+  else if (t.right > l.right - edge) list.scrollLeft += t.right - l.right + edge;
+  if (t.top < l.top) list.scrollTop -= l.top - t.top;
+  else if (t.bottom > l.bottom) list.scrollTop += t.bottom - l.bottom;
+}
+
 /**
  * The WAI-ARIA tabs pattern with automatic activation: one tab stop for the
  * whole list, arrow keys move the selection and the focus with it.
@@ -31,19 +46,6 @@ interface TabNavProps<T extends string> {
  * All three navigation levels (top bar, section sidebar, settings sidebar) use
  * this so they behave identically from the keyboard.
  */
-/** Focus can leave a partly clipped tab in a list that scrolls on its own
- * (a narrow row of tabs); scroll only that list until the tab is inside it. */
-function reveal(tab: HTMLElement) {
-  const list = tab.parentElement;
-  if (!list) return;
-  const t = tab.getBoundingClientRect();
-  const l = list.getBoundingClientRect();
-  if (t.left < l.left) list.scrollLeft -= l.left - t.left;
-  else if (t.right > l.right) list.scrollLeft += t.right - l.right;
-  if (t.top < l.top) list.scrollTop -= l.top - t.top;
-  else if (t.bottom > l.bottom) list.scrollTop += t.bottom - l.bottom;
-}
-
 export default function TabNav<T extends string>({
   items,
   active,
@@ -58,13 +60,15 @@ export default function TabNav<T extends string>({
 }: TabNavProps<T>) {
   const tabRefs = useRef<Partial<Record<T, HTMLButtonElement>>>({});
 
+  // A tab chosen by a press or from elsewhere can be past the edge of its row.
+  useEffect(() => {
+    const tab = tabRefs.current[active];
+    if (tab) reveal(tab);
+  }, [active, orientation]);
+
   const activate = (id: T) => {
     onSelect(id);
-    window.requestAnimationFrame(() => {
-      const tab = tabRefs.current[id];
-      tab?.focus();
-      if (tab) reveal(tab);
-    });
+    window.requestAnimationFrame(() => tabRefs.current[id]?.focus());
   };
 
   const move = (delta: number) => {

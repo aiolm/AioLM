@@ -21,6 +21,41 @@ export function useExclusiveHeaderPopover(id: string, open: boolean, onClose: ()
   }, [id, open]);
 }
 
+/**
+ * Closes a popover on a press outside it or on Escape. A dialog opened over the
+ * popover is the front layer, so Escape is left to that dialog.
+ */
+export function useHeaderPopoverDismiss({ active, triggerRef, panelRef, onClose }: {
+  active: boolean;
+  triggerRef: RefObject<HTMLElement | null>;
+  panelRef: RefObject<HTMLElement | null>;
+  onClose: () => void;
+}) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  useEffect(() => {
+    if (!active) return undefined;
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      if (triggerRef.current?.contains(target) || panelRef.current?.contains(target)) return;
+      onCloseRef.current();
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      onCloseRef.current();
+      triggerRef.current?.focus();
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [active, panelRef, triggerRef]);
+}
+
 export interface HeaderPopoverPosition {
   top: number;
   left: number;

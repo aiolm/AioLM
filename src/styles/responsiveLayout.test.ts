@@ -42,9 +42,10 @@ describe("window header", () => {
     expect(rule(shell, null, ".app-header__location")).toMatchObject({ "min-width": "0", overflow: "hidden", "text-overflow": "ellipsis" });
   });
 
-  it("keeps downloads and notices in a narrow window, and in the narrowest one while they hold something", () => {
+  it("keeps search, downloads and notices in a narrow window, and in the narrowest one while they hold something", () => {
     const narrow = block(responsive, "@media (max-width: 719px)");
-    expect(narrow).toContain(".app-header__end > .app-header__search");
+    expect(narrow).toContain(".app-header__end > .app-header__theme");
+    expect(narrow).not.toContain(".app-header__search");
     expect(narrow).not.toContain(".aiolm-header-center");
     expect(rule(responsive, "@media (max-width: 479px)", '.aiolm-header-center:not(:has(> .has-items, > [aria-expanded="true"]))')).toMatchObject({ display: "none" });
   });

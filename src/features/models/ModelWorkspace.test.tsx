@@ -26,8 +26,8 @@ const models: api.GgufModel[] = [
   { name: 'missing.gguf', path: 'missing.gguf', size_mb: 1500, is_vision: false, shards: { missing: [2], files: ['missing.gguf'], total: 2 } },
 ];
 const settings: ModelSettingsContext = { open: vi.fn(), suspended: false, resume: vi.fn(), getRequestConfig: (_id, cfg) => cfg, getRequestProfile: () => null };
-function mount(base = createTestStore({ active_model: 'a.gguf' }), showSessions = false) {
-  render(<I18nProvider initialLocale="en"><ModelWorkspace store={base} onSelectModel={vi.fn()} active showSessions={showSessions} section={{ id: 'setup', revision: 0 }} onNavigate={vi.fn()} /></I18nProvider>);
+function mount(base = createTestStore({ active_model: 'a.gguf' }), showSessions = false, onOpenLoadedSettings?: (path: string) => boolean) {
+  render(<I18nProvider initialLocale="en"><ModelWorkspace store={base} onSelectModel={vi.fn()} onOpenLoadedSettings={onOpenLoadedSettings} active showSessions={showSessions} section={{ id: 'setup', revision: 0 }} onNavigate={vi.fn()} /></I18nProvider>);
   return base;
 }
 const findModelButton = (name: string) => within(document.querySelector<HTMLElement>('.model-workspace-library')!).findByRole('button', { name: 'Load: ' + name });
@@ -49,6 +49,15 @@ describe('model management and settings', () => {
     expect(first.closest('[role="listitem"]')).toHaveAttribute('class', second.closest('[role="listitem"]')!.className);
     expect(screen.queryByText('Loaded')).not.toBeInTheDocument();
     expect(screen.queryByText('Active')).not.toBeInTheDocument();
+  });
+  it('opens the settings of the session that has the model, and a new launch for any other', async () => {
+    const onOpenLoadedSettings = vi.fn((path: string) => path === 'a.gguf');
+    mount(undefined, false, onOpenLoadedSettings);
+    fireEvent.click(await findModelButton('a.gguf'));
+    expect(onOpenLoadedSettings).toHaveBeenCalledWith('a.gguf');
+    expect(settings.open).not.toHaveBeenCalled();
+    fireEvent.click(await findModelButton('b.gguf'));
+    await waitFor(() => expect(settings.open).toHaveBeenCalledOnce());
   });
   it('marks models loaded by named sessions and clears the mark after unloading', async () => {
     vi.mocked(api.isNativeRuntimeAvailable).mockReturnValue(true);

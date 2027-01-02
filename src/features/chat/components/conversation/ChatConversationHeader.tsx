@@ -143,7 +143,7 @@ export default function ChatConversationHeader({
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
       <details
         ref={detailsRef}
-        className="relative shrink-0"
+        className="shrink-0"
         onKeyDown={(event) => {
           if (event.key === "Escape" && detailsRef.current?.open) {
             event.preventDefault();

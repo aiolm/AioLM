@@ -39,15 +39,16 @@ export default function Dashboard({ logsExpanded, onLogsExpandedChange, load }: 
         ) : null}
       </PanelFeedback>
 
-      {logsExpanded ? <h1 className="sr-only">{t("section.logs")}</h1> : (
-        <SpeedSection
-          snapshot={telemetry.snapshot}
-          copy={copy.throughput}
-          resetting={telemetry.resettingThroughput}
-          onReset={() => void telemetry.resetThroughput()}
-          load={load}
-        />
-      )}
+      {logsExpanded && <h1 className="sr-only">{t("section.logs")}</h1>}
+      {/* Hidden rather than removed: the load form keeps what was chosen in it. */}
+      <SpeedSection
+        hidden={logsExpanded}
+        snapshot={telemetry.snapshot}
+        copy={copy.throughput}
+        resetting={telemetry.resettingThroughput}
+        onReset={() => void telemetry.resetThroughput()}
+        load={load}
+      />
 
       <LogPanel
         sessions={telemetry.sessions}

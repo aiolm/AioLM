@@ -27,7 +27,7 @@ import { formatRuntimeEntryName } from "../../lib/downloadFormatters";
 import DownloadHistoryGroups from "./DownloadHistoryGroups";
 import DownloadPausedGroup from "./DownloadPausedGroup";
 import FeedbackBanner from "@/shared/components/feedback/FeedbackBanner";
-import { headerPopoverStyle, useExclusiveHeaderPopover, useHeaderPopoverPosition } from "../../hooks/useHeaderPopoverPosition";
+import { headerPopoverStyle, useExclusiveHeaderPopover, useHeaderPopoverDismiss, useHeaderPopoverPosition } from "../../hooks/useHeaderPopoverPosition";
 
 export default function DownloadsCenter({
   onConfigureModel,
@@ -147,28 +147,7 @@ export default function DownloadsCenter({
     if (hasNewFailure) setOpen(true);
   }, [failed]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: MouseEvent) => {
-      if (pendingDiscard) return;
-      const target = event.target;
-      if (!(target instanceof Node)) return;
-      if (triggerRef.current?.contains(target) || popoverRef.current?.contains(target)) return;
-      setOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || pendingDiscard) return;
-      event.preventDefault();
-      setOpen(false);
-      triggerRef.current?.focus();
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [open, pendingDiscard]);
+  useHeaderPopoverDismiss({ active: open && !pendingDiscard, triggerRef, panelRef: popoverRef, onClose: () => setOpen(false) });
 
   const position = useHeaderPopoverPosition({
     open,
@@ -289,7 +268,7 @@ export default function DownloadsCenter({
               type="button"
               className="app-icon-button app-icon-button--sm"
               aria-label={copy.closePopover}
-              onClick={() => setOpen(false)}
+              onClick={() => { setOpen(false); triggerRef.current?.focus(); }}
             >
               <Icon name="close" size={16} />
             </button>

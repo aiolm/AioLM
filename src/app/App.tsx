@@ -167,6 +167,7 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   const [executionSection, setExecutionSection] = useState<{ id: ExecutionSection; revision: number }>({ id: 'setup', revision: 0 });
   const [view, setView] = useState<ViewId>("dashboard");
   const [runtimeEngineRequest, setRuntimeEngineRequest] = useState<{ provider?: api.ProviderId; revision: number }>();
+  const [newChatRequest, setNewChatRequest] = useState(0);
   const [chatThreadRequest, setChatThreadRequest] = useState<{ id: string; revision: number } | null>(null);
   const [mcpServerRequest, setMcpServerRequest] = useState<{ id: string | null; revision: number } | null>(null);
   const [modelCount, setModelCount] = useState<number | null>(null);
@@ -215,8 +216,16 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   // whichever page opens first.
   usePendingDeletionCleanup(store);
   const copy = navigationText[locale];
+  const compactSheets = useRef({ menuOpen, statusOpen });
+  compactSheets.current = { menuOpen, statusOpen };
   useEffect(() => {
-    if (!compact) { setMenuOpen(false); setStatusOpen(false); }
+    if (compact) return;
+    // The buttons that opened the sheets are gone; what replaced each sheet takes the focus.
+    const sheets = compactSheets.current;
+    if (sheets.menuOpen) document.querySelector<HTMLElement>('.app-header__nav [aria-current="page"]')?.focus();
+    else if (sheets.statusOpen) statusAside.current?.querySelector<HTMLElement>("[data-status-toggle]")?.focus();
+    setMenuOpen(false);
+    setStatusOpen(false);
   }, [compact]);
   // The window header and the title bar controls share one row in the workspace.
   useLayoutEffect(() => {
@@ -363,7 +372,9 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
         setPaletteOpen(true);
         return;
       }
-      if (document.querySelector("dialog[open]")) return;
+      // The status panel's own sheet closes with the shortcut that opened it.
+      const dialogs = document.querySelectorAll("dialog[open]");
+      if (dialogs.length > 0 && !(key === "b" && dialogs.length === 1 && dialogs[0]!.matches(".app-status-sheet"))) return;
       if (event.key === ",") {
         event.preventDefault();
         navigateRef.current("settings");
@@ -378,7 +389,7 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
       }
       if (key === "n" && viewRef.current === "chat") {
         event.preventDefault();
-        window.dispatchEvent(new CustomEvent("aiolm:chat-new-thread"));
+        setNewChatRequest(current => current + 1);
       }
     };
     window.addEventListener("keydown", onShortcut);
@@ -413,6 +424,11 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
   };
   const openChatThread = (id: string) => {
     const apply = () => setChatThreadRequest((previous) => ({ id, revision: (previous?.revision ?? 0) + 1 }));
+    if (navigate("chat", apply)) apply();
+  };
+  // Kept as state, so a chat page that is still loading finds the request when it is up.
+  const openNewChat = () => {
+    const apply = () => setNewChatRequest(current => current + 1);
     if (navigate("chat", apply)) apply();
   };
   const openRuntimeEngine = (provider: api.ProviderId) => {
@@ -461,8 +477,10 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
     } else if (same(store.getConfig()?.active_model)) {
       await store.start().catch(() => undefined);
     } else {
+      // Its settings are not on record, so the editor opens on the model that failed.
       setStatusOpen(false);
-      modelSettings.open({ target: { kind: "default" }, section: "model" });
+      const cfg = store.getConfig();
+      modelSettings.open({ target: { kind: "default" }, section: "model", ...(cfg && model ? { config: { ...cfg, ...previewExecution(cfg, model), active_model: model } } : {}) });
     }
   };
   const stopDefaultSession = async () => {
@@ -497,6 +515,17 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
     const definition = session.definition ?? (cfg && session.summary ? sessionDefinitionFromStatus(session.summary, cfg) : undefined);
     modelSettings.open({ target: { kind: "session", sessionId: session.id }, section: "model", ...(definition ? { definition } : {}) });
   };
+  const openLoadedModelSettings = (path: string) => {
+    const identity = modelPathIdentity(path);
+    const session = headerSessions.liveSessions.find(item => Boolean(item.model) && modelPathIdentity(item.model) === identity);
+    if (session) openLiveSessionSettings(session);
+    return Boolean(session);
+  };
+  // A failed action in the status panel is explained there, and in the notices only while the panel is away.
+  const statusVisible = compact ? statusOpen : !statusHidden;
+  const sessionError = headerSessions.error;
+  const [sessionErrorShown, setSessionErrorShown] = useState<string | null>(null);
+  if (sessionErrorShown !== sessionError && (statusVisible || !sessionError)) setSessionErrorShown(sessionError);
   const paletteCopy = commandPaletteCopy[locale];
   const isMacPlatform = typeof navigator !== "undefined" && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent);
   const paletteShortcut = isMacPlatform ? "⌘K" : "Ctrl K";
@@ -522,6 +551,7 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
     loadSavedSession: headerSessions.startSession,
     openSetting,
     openChatThread,
+    openNewChat,
     openRuntimeEngine,
     openInstalledModel,
     openMcpServer,
@@ -596,7 +626,7 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
       >
         <PanelFeedback>
           {store.bootState === "native-unavailable" && view !== "chat" && view !== "dashboard" && <FeedbackBanner tone="warning" title={t("native.unavailable")}>{t("native.message")}</FeedbackBanner>}
-          {headerSessions.error && !hasError && store.bootState !== "native-unavailable" && <FeedbackBanner tone="error" onDismiss={headerSessions.clearError}>{headerSessions.error}</FeedbackBanner>}
+          {sessionError && !statusVisible && sessionErrorShown !== sessionError && !hasError && store.bootState !== "native-unavailable" && <FeedbackBanner tone="error" onDismiss={headerSessions.clearError}>{sessionError}</FeedbackBanner>}
           {hasError && store.bootState !== "native-unavailable" && <FeedbackBanner tone="error" title={t("error.attention")} onDismiss={dismissErrors}><RuntimeFailureDetails error={errorText} log={failureLog} cause={failureCause} code={failureCode} hint={failureHint} recovery={{
             onOpenModels: openModels,
             onOpenRuntimes: () => { navigate("runtimes"); },
@@ -615,11 +645,11 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
             title: modelLoadCopy[locale].title,
             note: modelLoadCopy[locale].note,
             actions: <button type="button" className="app-button app-button--secondary" data-icon="search" onClick={() => { navigate("discover"); }}>{dashboardCopy[locale].throughput.findModel}</button>,
-            form: <ModelLoadForm store={store} active={view === "dashboard"} onOpenModels={openModels} onDiscoverModels={() => { navigate("discover"); }} onOpenEngines={() => { navigate("runtimes"); }}
+            form: <ModelLoadForm store={store} active={view === "dashboard" && !logsExpanded} onOpenModels={openModels} onDiscoverModels={() => { navigate("discover"); }} onOpenEngines={() => { navigate("runtimes"); }}
               empty={{ title: dashboardCopy[locale].throughput.emptyTitle, description: dashboardCopy[locale].throughput.emptyDescription, findModel: dashboardCopy[locale].throughput.findModel, openModels: dashboardCopy[locale].throughput.loadModel }} />,
           }} />)}
-          {panel("chat", store.bootState === "native-unavailable" ? <div className="app-page-scroll app-runtime-empty"><h1 className="sr-only">{labelFor("chat")}</h1><EmptyState title={t("native.unavailable")} description={t("native.message")} /></div> : <ChatPanel store={store} preferences={preferences} onPreferencesChange={updatePreferences} active={view === "chat"} preferredSessionId={focusedLive ? focusedSession.id : undefined} threadRequest={chatThreadRequest} onOpenModels={openModels} onOpenRuntimes={() => { navigate("runtimes"); }} onOpenApi={() => { navigate("api"); }} onDiscoverModels={() => { navigate('discover'); }} />)}
-          {panel("models", <ModelWorkspace store={store} active={view === 'models'} section={executionSection} showSessions={sessionsShown} onNavigate={navigate} onSelectModel={selectModel} onModelCount={setModelCount} />)}
+          {panel("chat", store.bootState === "native-unavailable" ? <div className="app-page-scroll app-runtime-empty"><h1 className="sr-only">{labelFor("chat")}</h1><EmptyState title={t("native.unavailable")} description={t("native.message")} /></div> : <ChatPanel store={store} preferences={preferences} onPreferencesChange={updatePreferences} active={view === "chat"} preferredSessionId={focusedLive ? focusedSession.id : undefined} threadRequest={chatThreadRequest} newChatRequest={newChatRequest} onOpenModels={openModels} onOpenRuntimes={() => { navigate("runtimes"); }} onOpenApi={() => { navigate("api"); }} onDiscoverModels={() => { navigate('discover'); }} />)}
+          {panel("models", <ModelWorkspace store={store} active={view === 'models'} section={executionSection} showSessions={sessionsShown} onNavigate={navigate} onSelectModel={selectModel} onOpenLoadedSettings={openLoadedModelSettings} onModelCount={setModelCount} />)}
           {panel("discover", <DiscoverPanel store={store} active={view === "discover"} onSelectModel={selectModel} onOpenModels={openModels} />)}
           {panel("runtimes", <RuntimesPanel store={store} active={view === "runtimes"} engineRequest={runtimeEngineRequest} onOpenProfiles={openProfiles} />)}
           {panel("benchmark", <BenchPanel store={store} active={view === "benchmark"} />)}
@@ -631,7 +661,7 @@ function AppShell({ preferences, setPreferences, store, selectModel }: { prefere
       {!compact && <aside ref={statusAside} className="app-status" aria-label={statusLabel}>{statusHidden ? <StatusRail attention={statusNeedsAttention} onExpand={() => foldStatus(false)} /> : statusPanel}</aside>}
       </div>
     <SideDialog open={compact && menuOpen} label={t("app.primary")} className="app-menu-sheet" returnFocusRef={menuButton} onClose={() => setMenuOpen(false)}>
-      <AppMenu view={view} navigate={next => { navigate(next); }} onClose={() => setMenuOpen(false)} onOpenPalette={() => { setMenuOpen(false); setPaletteOpen(true); }} paletteLabel={paletteCopy.trigger} theme={theme} onToggleTheme={toggleTheme} />
+      <AppMenu view={view} navigate={next => { navigate(next); }} onClose={() => setMenuOpen(false)} theme={theme} onToggleTheme={toggleTheme} />
     </SideDialog>
     <SideDialog open={compact && statusOpen} label={statusLabel} className="app-status-sheet" returnFocusRef={statusButton} onClose={() => setStatusOpen(false)}>{statusPanel}</SideDialog>
     <ConfirmDialog

@@ -218,7 +218,7 @@
 
 .app-side-group__head > :is(h2, button:first-child) { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: var(--color-text-muted); font: inherit; font-size: var(--text-caption); font-weight: 600; text-align: start; }
 
-.app-side-group__head > button:first-child { cursor: pointer; }
+.app-side-group__head > button:first-child { display: flex; align-items: center; gap: 4px; min-height: 28px; cursor: pointer; }
 
 .app-side-group__head > button:first-child:is(:hover, [aria-current]) { color: var(--color-text); }
 
@@ -325,6 +325,8 @@
 
 .status-panel__stale { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; color: var(--color-warning); font-size: var(--text-caption); }
 
+.status-panel > .status-panel__error { margin-bottom: 14px; }
+
 .status-panel__stale p { flex: 1; min-width: 0; }
 
 .status-sessions__head { display: flex; align-items: center; gap: 12px; padding-block: 12px 2px; }
@@ -353,7 +355,10 @@
 /* The name has the whole width; the action sits at the end of the state's line. */
 .status-session__row { position: relative; display: flex; align-items: center; min-width: 0; }
 
-.status-session__row:has(> .status-session__action) .status-session__status { align-content: center; min-height: var(--size-control-sm); padding-inline-end: 88px; }
+/* The state keeps clear of the button placed over its row, whose word is longest in Japanese. */
+.status-session__row:has(> .status-session__action) .status-session__status { align-content: center; min-height: var(--size-control-sm); padding-inline-end: 96px; }
+
+:lang(ja) .status-session__row:has(> .status-session__action) .status-session__status { padding-inline-end: 117px; }
 
 .status-session__identity {
   display: flex;
@@ -1115,7 +1120,8 @@ button.status-session__identity:hover .status-session__name { color: var(--color
 
 :root[data-app-shell][data-window-chrome="custom"] dialog:not(.app-side-dialog) { inset-block-start: var(--app-window-chrome-height); }
 
-:root[data-app-shell][data-window-chrome="custom"] .app-side-dialog.app-menu-sheet { inset-block-start: 0; }
+/* A dialog draws the window controls over itself, so the menu starts under the header they share. */
+:root[data-app-shell][data-window-chrome="custom"] .app-side-dialog.app-menu-sheet { inset-block-start: var(--size-header); }
 
 :root[data-app-shell][data-window-chrome="custom"] .app-side-dialog.app-status-sheet { inset-block-start: calc(var(--app-window-chrome-height) + 4px); }
 

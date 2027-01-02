@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type CSSProperties } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { normalizeDisplayText } from "@/shared/lib/displayPaths";
 
 export interface ComposerPaletteItem {
@@ -55,18 +55,38 @@ export default function ChatComposerPalette({
     }
   }, [highlightedIndex, items.length]);
 
+  // The list grows up from the composer, as far as the page reaches under the window header.
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [room, setRoom] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const composer = rootRef.current?.parentElement;
+    const page = composer?.closest<HTMLElement>(".chat-page");
+    if (!composer || !page) return undefined;
+    const fit = () => {
+      const available = composer.getBoundingClientRect().top - page.getBoundingClientRect().top - 14;
+      setRoom(page.clientHeight > 0 ? Math.max(0, Math.floor(available)) : null);
+    };
+    fit();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(fit);
+    observer.observe(composer);
+    observer.observe(page);
+    return () => observer.disconnect();
+  }, []);
+
   const maxTokenLen = items.reduce((max, item) => {
     const markerWidth = item.stateMarker ? 4 : 0;
     return Math.max(max, markerWidth + normalizeDisplayText(item.token).length);
   }, 12);
   const paletteStyle = {
     "--cli-token-col": `${Math.min(34, Math.max(12, maxTokenLen + 2))}ch`,
+    ...(room === null ? {} : { maxHeight: room }),
   } as CSSProperties;
 
   const isMultiSelect = mode === "mcp" || mode === "skills-view";
 
   return (
-    <div className={`chat-cli-palette chat-cli-palette--${mode}`} style={paletteStyle}>
+    <div ref={rootRef} className={`chat-cli-palette chat-cli-palette--${mode}`} style={paletteStyle}>
       {(heading || headingMeta) && (
         <div className="chat-cli-heading">
           {heading && <span className="chat-cli-heading-title">{heading}</span>}

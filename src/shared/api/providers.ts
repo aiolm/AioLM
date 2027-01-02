@@ -76,7 +76,9 @@ export function runtimeLabel(runtime: RuntimeInstance): string {
   const engine = runtime.variant === 'vllm-metal'
     ? formatRuntimeVersionLabel({ name: runtime.provider, variant: runtime.variant, version: runtime.version, plugin_version: runtime.plugin_version }) ?? version
     : version;
-  const identity = runtime.version && runtime.version !== runtime.id ? `${engine} (${runtime.id})` : engine;
+  // A managed id is its build and backend; it says nothing new beside a version of the same build.
+  const idRepeatsVersion = runtime.id === `${runtime.build}-${runtime.backend}` && runtime.version?.split(' ')[0] === runtime.build;
+  const identity = runtime.version && runtime.version !== runtime.id && !idRepeatsVersion ? `${engine} (${runtime.id})` : engine;
   return `${identity} · ${runtime.accelerator} · ${runtime.installation}`;
 }
 export interface ProviderOption {

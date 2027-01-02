@@ -189,6 +189,10 @@ describe('runtime model selection', () => {
     expect(runtimeLabel(runtime)).toContain('build-one');
     expect(runtimeLabel(other)).toContain('build-two');
     expect(runtimeLabel({ ...runtime, version: undefined })).toBe('build-one · cpu · external');
+    // A managed id made of its build and backend repeats the version; a build of another name does not.
+    const managed = { ...runtime, id: 'b100-cpu', build: 'b100', backend: 'cpu', version: 'b100 (abc)' };
+    expect(runtimeLabel(managed)).toBe('b100 (abc) · cpu · external');
+    expect(runtimeLabel({ ...managed, id: 'pr-7-cpu', build: 'pr-7' })).toBe('b100 (abc) (pr-7-cpu) · cpu · external');
     expect(runtimeLabel({ ...runtime, version: runtime.id })).toBe('build-one · cpu · external');
   });
   it('allows an embedding-only model to run while excluding it from generation workflows', () => {

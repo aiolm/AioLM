@@ -126,7 +126,7 @@
 .performance-results th, .performance-results td { padding: 12px 6px; white-space: nowrap; border-bottom: 1px solid var(--color-border); }
 .performance-results th:first-child, .performance-results td:first-child { padding-inline-start: 0; }
 .performance-results th:last-child, .performance-results td:last-child { padding-inline-end: 0; }
-.performance-results thead th { color: var(--color-text-muted); font-size: var(--text-caption); font-weight: 400; line-height: 1.25; vertical-align: bottom; white-space: normal; word-break: keep-all; }
+.performance-results thead th { color: var(--color-text-muted); font-size: var(--text-caption); font-weight: 400; line-height: 1.25; vertical-align: bottom; white-space: normal; word-break: keep-all; overflow-wrap: normal; }
 .performance-results .performance-th-sub { display: block; margin-top: 2px; color: var(--color-text-muted); font-size: var(--text-caption); font-weight: 400; line-height: 1.2; }
 .performance-results th:first-child { text-align: left; }
 .performance-results tbody th { font-weight: 500; }

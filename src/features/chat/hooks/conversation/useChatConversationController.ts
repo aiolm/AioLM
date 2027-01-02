@@ -55,6 +55,8 @@ export interface ChatPanelProps {
   active?: boolean;
   preferredSessionId?: string;
   threadRequest?: { id: string; revision: number } | null;
+  /** Counts the requests for a new conversation; each one is answered once. */
+  newChatRequest?: number;
 }
 
 /** What every conversation open in the panel uses from the panel itself. */

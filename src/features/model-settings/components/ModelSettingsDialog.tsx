@@ -69,10 +69,10 @@ export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
     }}>
     <OverlayContainerContext.Provider value={overlay}>
       <div className="model-settings-shell">
-      <div className="model-settings-main" ref={scroller} onFocus={onDialogFocus}>
         <header className="model-settings-header"><div className="model-settings-heading"><div className="app-eyebrow model-settings-eyebrow"><span>{targetLabel}</span>{stateText && <span className="model-settings-eyebrow-state">{stateText}</span>}</div><h2 id={`${id}-title`} ref={heading} tabIndex={-1}>{props.mode === 'session' && !live ? flowCopy.loadOnce : copy.title}</h2></div>
           <button type="button" className="app-icon-button" aria-label={copy.close} disabled={disabled && !closingStart} onClick={closeEditor}><Icon name="close" /></button>
         </header>
+      <div className="model-settings-main" ref={scroller} onFocus={onDialogFocus}>
         <div inert={!!pending || !!confirmIntent || disabled}><SettingsFlowNav step={step} runtime={runtimeSelection ? <RuntimeSelectionLabel config={cfg} /> : flowCopy.choose} profile={profileDisplayName(profiles.selected, locale)} model={cfg.active_model ? modelDisplayName(cfg.active_model) : ''} canProfile={canProfile} canModel={canModel} canOptions={canOptions} disabled={disabled || profileDirty} onSelect={navigateStep} /></div>
         <div className="model-settings-layout" inert={!!pending || !!confirmIntent || disabled}>
           <div className="model-settings-content">
@@ -188,7 +188,7 @@ export function ModelSettingsDialog(props: ModelSettingsDialogProps) {
             : <SettingsChangeList saved={baseline} current={settings} savedPrompt={savedPrompt} currentPrompt={currentPrompt}
               runtimeOptions={runtime.options} runtimeVerified={runtime.verified} runtimeConfig={cfg} />}
           scrollableDescription
-          confirmLabel={confirmIntent !== 'save' ? copy.startConfirmAction : copy.saveConfirmAction} cancelLabel={copy.cancel} tone="primary" busy={disabled}
+          confirmLabel={confirmIntent !== 'save' ? copy.startConfirmAction : copy.saveConfirmAction} confirmIcon={confirmIntent !== 'save' ? 'play' : 'save'} cancelLabel={copy.cancel} tone="primary" busy={disabled}
           onCancel={() => setConfirmIntent(null)} onConfirm={() => { const intent = confirmIntent; setConfirmIntent(null); void apply(intent); }} />;
       })()}
     </OverlayContainerContext.Provider>

@@ -1,6 +1,7 @@
 import "./row-menu.css";
 import { forwardRef, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { windowChromeBottom } from "../../lib/windowChrome";
 import { OverlayContainerContext } from "./CustomSelect";
 
 export type RowMenuItem =
@@ -70,7 +71,7 @@ const RowMenu = forwardRef<RowMenuHandle, {
     if (!menu || !position) return;
     const height = menu.offsetHeight;
     if (position.top + height > window.innerHeight - 8) {
-      const top = Math.max(8, position.above - height);
+      const top = Math.max(8 + windowChromeBottom(), position.above - height);
       if (top !== position.top) setPosition({ ...position, top });
     }
     const first = menu.querySelector<HTMLElement>('[role^="menuitem"]:not([aria-disabled="true"])');
@@ -126,7 +127,7 @@ const RowMenu = forwardRef<RowMenuHandle, {
     </button>
     {position && createPortal(
       <div ref={menuRef} id={menuId} role="menu" tabIndex={-1} aria-label={label} className="app-menu"
-        style={{ left: position.left, top: position.top, width: MENU_WIDTH }} onKeyDown={onMenuKeyDown}>
+        style={{ left: position.left, top: position.top, width: MENU_WIDTH, maxHeight: `calc(100dvh - ${position.top + 8}px)` }} onKeyDown={onMenuKeyDown}>
         {items.map((item) => {
           if (item.kind === "separator") return <div key={item.id} role="separator" className="app-menu-separator" />;
           if (item.kind === "label") return (

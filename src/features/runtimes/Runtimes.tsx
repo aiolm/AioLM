@@ -150,7 +150,7 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, en
   const empty = inventory.loaded && !inventory.error && inventory.runtimes.length === 0;
   const backButton = (disabled: boolean) => !wide && <button type="button" className="app-button app-button--ghost app-button--sm adapter-back" disabled={disabled} onClick={backToInventory}><BackIcon />{copy.back}</button>;
   // Keep the Add action mounted in its place as loading and empty guidance change.
-  const addAction = <button ref={addButton} type="button" className={`app-button app-button--secondary${wide ? ' runtimes-add' : ''}`} disabled={busy} onClick={openAdd}><Icon name="plus" size={16} />{copy.add}</button>;
+  const addAction = <button ref={addButton} type="button" hidden={!wide && view.kind === 'add'} className={`app-button app-button--secondary${wide ? ' runtimes-add' : ''}`} disabled={busy} onClick={openAdd}><Icon name="plus" size={16} />{copy.add}</button>;
   const refreshLabel = llama ? (rt.loadError ? t("panel.retry") : t("ui.refreshRemote")) : copy.refresh;
 
   const inventoryList = <div ref={inventoryRef} className="runtimes-main runtimes-inventory">
@@ -320,6 +320,7 @@ export default function RuntimesPanel({ store, active = true, onOpenProfiles, en
         title={t("ui.prConfirmTitle")}
         description={rt.prPreview ? <PullRequestProvenance t={t} locale={locale} preview={rt.prPreview.preview} backend={rt.prPreview.backend} /> : ""}
         confirmLabel={t("ui.prConfirmAction")}
+        confirmIcon="download"
         tone="primary"
         confirmDisabled={rt.runtimeBusy}
         busy={rt.prBusy}

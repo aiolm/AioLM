@@ -158,7 +158,7 @@
 
 .log-panel__tools .app-tab-list { margin-inline-end: 8px; }
 
-.log-panel__session { width: min(260px, 40vw); min-width: 0; margin-inline-end: 6px; }
+.log-panel__session { width: min(260px, 40cqi); min-width: 0; margin-inline-end: 6px; }
 
 .log-panel__pid { margin-inline-end: 8px; color: var(--color-text-muted); font-family: var(--font-number); font-size: var(--text-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
@@ -194,11 +194,17 @@
 
 .terminal-row[data-stream="stderr"] { color: var(--color-text-muted); }
 
-/* The speeds above and the log both have to fit, so the log keeps one head row. */
 @container workspace (max-width: 479px) {
   .speed-row__model .model-tile { width: 28px !important; height: 28px !important; border-radius: 8px !important; }
   .speed-row__model .model-tile img { width: 17px; height: 17px; }
-  .log-panel__filter { display: none; }
+
+  /* What narrows the log takes a line of its own, under the buttons beside the two names. */
+  .log-panel__head { justify-content: flex-start; gap: 4px; padding-inline: 16px 10px; }
+  .log-panel__head > .app-tab-list { gap: 16px; margin-inline-end: auto; }
+  .log-panel__tools { display: contents; }
+  .log-panel__filter { order: 1; flex: 1 0 100%; }
+  .log-panel__pid { order: 2; margin-inline-end: 4px; }
+  .log-panel__session { order: 1; flex: 1 1 60%; width: auto; margin-inline-end: 0; }
 }
 
 @container workspace (max-width: 760px) {

@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { CustomSelectProps } from "../components/controls/CustomSelect";
+import { windowChromeBottom } from "../lib/windowChrome";
 
 interface DropdownPosition {
   top: number;
@@ -48,9 +49,7 @@ export function useCustomSelectPosition({
 
     const rect = trigger.getBoundingClientRect();
     const edge = MENU_EDGE;
-    const chromeInset = typeof window !== "undefined"
-      ? (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--app-window-chrome-height")) || 0)
-      : 0;
+    const chromeInset = windowChromeBottom();
     const viewportWidth = Math.max(0, window.innerWidth - edge * 2);
     const minWidth = Math.min(rect.width, viewportWidth);
     const width = {

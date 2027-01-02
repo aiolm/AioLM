@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import ModelBadges from '@/shared/components/model/ModelBadges';
 import StableLabel from '@/shared/components/display/StableLabel';
 import FeedbackBanner from '@/shared/components/feedback/FeedbackBanner';
@@ -110,9 +110,24 @@ export function DiscoverDetailPane({ controller }: { controller: DiscoverControl
     : undefined;
   const readyWholePath = installedSnapshot?.path ?? wholeCompletedChoice?.path;
 
+  // Under a narrow list the files open below the window, so a choice brings them into view.
+  const pane = useRef<HTMLDivElement>(null);
+  const selectedId = selected?.id;
+  const shownId = useRef(selectedId);
+  useEffect(() => {
+    if (shownId.current === selectedId) return;
+    shownId.current = selectedId;
+    const element = pane.current;
+    const list = element?.parentElement?.querySelector(".discover-results");
+    if (!selectedId || !element || !list || element.getBoundingClientRect().top < list.getBoundingClientRect().bottom) return;
+    element.scrollIntoView?.({ block: "start" });
+  }, [selectedId]);
+
   return (
     <div
-      className="discover-detail relative min-h-0 overflow-auto"
+      ref={pane}
+      data-chosen={selectedId ? "" : undefined}
+      className="discover-detail relative overflow-auto"
       role="region"
       tabIndex={0}
       aria-label={t("panel.ariaRepositoryFiles")}

@@ -101,7 +101,7 @@ export default function ConfirmDialog({
         <div id={descriptionId} className="app-confirm-dialog__description" role={scrollableDescription ? "region" : undefined} aria-labelledby={scrollableDescription ? titleId : undefined} tabIndex={scrollableDescription ? 0 : undefined}>{typeof description === "string" ? normalizeDisplayText(description) : description}</div>
         <div className="app-confirm-dialog__actions">
           <button type="button" ref={cancelRef} className="app-button app-button--secondary" data-icon="close" disabled={busy} onClick={onCancel}><StableLabel value={busy ? t("common.wait") : cancelLabel} labels={[cancelLabel, t("common.wait")]} /></button>
-          <button type="button" ref={confirmRef} className={`app-button app-button--${tone}`} data-icon={confirmIcon ?? "open"} disabled={busy || confirmDisabled} onClick={onConfirm}><StableLabel value={busy ? t("common.wait") : confirmLabel} labels={[confirmLabel, t("common.wait")]} /></button>
+          <button type="button" ref={confirmRef} className={`app-button app-button--${tone}`} data-icon={confirmIcon ?? (tone === "danger" ? "delete" : "check")} disabled={busy || confirmDisabled} onClick={onConfirm}><StableLabel value={busy ? t("common.wait") : confirmLabel} labels={[confirmLabel, t("common.wait")]} /></button>
         </div>
       </div>
     </dialog>,

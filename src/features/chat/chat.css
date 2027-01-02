@@ -590,6 +590,7 @@
 }
 
 .chat-conversation-heading {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
@@ -611,19 +612,17 @@
   min-width: 0;
 }
 
-.chat-heading-controls > details {
-  position: relative;
-  flex-shrink: 0;
-}
+.chat-heading-controls > details { flex-shrink: 0; }
 
 .chat-settings-summary::after { display: none; }
 
+/* Placed by the whole heading, whose width it never exceeds. */
 .chat-settings-popover {
   position: absolute;
   top: calc(100% + 8px);
   inset-inline-end: 0;
   z-index: 30;
-  width: min(384px, 100cqi);
+  width: min(384px, 100%);
   max-height: min(70dvh, 560px, var(--chat-settings-available-height, 70dvh));
   padding: 18px 20px;
   overflow-y: auto;

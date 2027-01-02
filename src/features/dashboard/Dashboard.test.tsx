@@ -236,7 +236,7 @@ describe("monitor page", () => {
     mount();
     await speedRow("Synthetic-Main.gguf");
     fireEvent.click(screen.getByRole("button", { name: "Expand logs" }));
-    expect(screen.queryByTestId("speed-section")).not.toBeInTheDocument();
+    expect(screen.getByTestId("speed-section")).not.toBeVisible();
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Logs");
     expect(screen.getByText("Started Synthetic-Main.gguf")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Show speeds" }));

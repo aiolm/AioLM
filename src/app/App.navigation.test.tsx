@@ -32,7 +32,7 @@ vi.mock("@/features/onboarding/Onboarding", async importOriginal => {
 vi.mock("@/shared/state/store", () => ({ useAppStore: () => store }));
 let dashboardRenders = 0;
 vi.mock("@/features/dashboard/Dashboard", () => ({ default: () => { dashboardRenders += 1; return <div data-testid="dashboard-panel">Dashboard overview</div>; } }));
-vi.mock("@/features/chat/Chat", () => ({ default: ({ threadRequest }: { threadRequest?: { id: string; revision: number } | null }) => <input aria-label="Conversation draft" data-thread-id={threadRequest?.id ?? ""} /> }));
+vi.mock("@/features/chat/Chat", () => ({ default: ({ threadRequest, newChatRequest }: { threadRequest?: { id: string; revision: number } | null; newChatRequest?: number }) => <input aria-label="Conversation draft" data-thread-id={threadRequest?.id ?? ""} data-new-chats={newChatRequest} /> }));
 vi.mock("@/features/models/Models", () => ({ default: () => <p>Model library</p> }));
 vi.mock('@/features/models/ModelWorkspace', () => ({ default: ({ section }: { section: { id: string } }) => <><p>Model library</p>{section.id === 'tuning' && <p>Parameter form</p>}{section.id === 'profiles' && <p>Saved profiles</p>}</> }));
 vi.mock("@/features/runtimes/Runtimes", () => ({ default: ({ onOpenProfiles, engineRequest }: { onOpenProfiles: () => void; engineRequest?: { provider?: string; revision: number } }) => <button data-engine-provider={engineRequest?.provider ?? ""} onClick={onOpenProfiles}>Saved runtime settings</button> }));
@@ -618,6 +618,16 @@ describe("Workspace navigation", () => {
     expect(statusButton).toHaveFocus();
   });
 
+  it("closes the status sheet of a narrow window with the shortcut that opened it", async () => {
+    windowIsWide(false);
+    mount();
+    await screen.findByText("Dashboard overview");
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    await screen.findByRole("dialog", { name: "Status" });
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    expect(screen.queryByRole("dialog", { name: "Status" })).not.toBeInTheDocument();
+  });
+
   it("opens the status sheet of a narrow window when a load fails", async () => {
     windowIsWide(false);
     mount();
@@ -760,45 +770,40 @@ describe("Workspace navigation", () => {
   it("supports global keyboard shortcuts (Ctrl+,, Ctrl+B, Ctrl+N) and syncs native tray presentation", async () => {
     vi.spyOn(api, "isNativeRuntimeAvailable").mockReturnValue(true);
     const syncSpy = vi.spyOn(api, "syncTrayState").mockResolvedValue(undefined);
-    const newThreadListener = vi.fn();
-    window.addEventListener("aiolm:chat-new-thread", newThreadListener);
-    try {
-      mount();
-      await screen.findByText("Dashboard overview");
-      await waitFor(() => expect(syncSpy).toHaveBeenCalledWith("en", "stopped", null));
-      fireEvent.click(mainTab("Chat"));
-      await screen.findByLabelText("Conversation draft");
+    const newChats = () => screen.getByLabelText("Conversation draft").dataset.newChats;
+    mount();
+    await screen.findByText("Dashboard overview");
+    await waitFor(() => expect(syncSpy).toHaveBeenCalledWith("en", "stopped", null));
+    fireEvent.click(mainTab("Chat"));
+    await screen.findByLabelText("Conversation draft");
 
-      expect(screen.getByTestId("status-panel")).toBeVisible();
-      fireEvent.keyDown(window, { key: "b", ctrlKey: true });
-      expect(screen.queryByTestId("status-panel")).not.toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /^Open status panel/ })).toBeVisible();
-      // Folding hides the model list, not the machine's figures.
-      const rail = screen.getByTestId("status-rail");
-      for (const name of ["GPU", "CPU", "RAM"]) expect(within(rail).getByText(name)).toBeVisible();
+    expect(screen.getByTestId("status-panel")).toBeVisible();
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    expect(screen.queryByTestId("status-panel")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Open status panel/ })).toBeVisible();
+    // Folding hides the model list, not the machine's figures.
+    const rail = screen.getByTestId("status-rail");
+    for (const name of ["GPU", "CPU", "RAM"]) expect(within(rail).getByText(name)).toBeVisible();
 
-      fireEvent.keyDown(window, { key: "n", ctrlKey: true });
-      expect(newThreadListener).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(window, { key: "n", ctrlKey: true });
+    expect(newChats()).toBe("1");
 
-      const input = screen.getByLabelText("Conversation draft");
-      fireEvent.keyDown(input, { key: "b", ctrlKey: true });
-      expect(screen.queryByTestId("status-panel")).not.toBeInTheDocument();
-      fireEvent.keyDown(input, { key: "n", ctrlKey: true });
-      expect(newThreadListener).toHaveBeenCalledTimes(2);
+    const input = screen.getByLabelText("Conversation draft");
+    fireEvent.keyDown(input, { key: "b", ctrlKey: true });
+    expect(screen.queryByTestId("status-panel")).not.toBeInTheDocument();
+    fireEvent.keyDown(input, { key: "n", ctrlKey: true });
+    expect(newChats()).toBe("2");
 
-      fireEvent.keyDown(window, { key: "b", ctrlKey: true });
-      expect(screen.getByTestId("status-panel")).toBeVisible();
+    fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+    expect(screen.getByTestId("status-panel")).toBeVisible();
 
-      fireEvent.keyDown(window, { key: ",", ctrlKey: true });
-      expect(mainTab("Settings")).toHaveAttribute("aria-current", "page");
+    fireEvent.keyDown(window, { key: ",", ctrlKey: true });
+    expect(mainTab("Settings")).toHaveAttribute("aria-current", "page");
 
-      fireEvent.click(mainTab("Models"));
-      await screen.findByText("Model library");
-      fireEvent.keyDown(window, { key: "n", ctrlKey: true });
-      expect(newThreadListener).toHaveBeenCalledTimes(2);
-    } finally {
-      window.removeEventListener("aiolm:chat-new-thread", newThreadListener);
-    }
+    fireEvent.click(mainTab("Models"));
+    await screen.findByText("Model library");
+    fireEvent.keyDown(window, { key: "n", ctrlKey: true });
+    expect(newChats()).toBe("2");
   });
 
   it("opens, toggles, and navigates via the Ctrl+K command palette", async () => {

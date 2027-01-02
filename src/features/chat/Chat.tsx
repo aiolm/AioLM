@@ -28,7 +28,7 @@ import type { ChatConversationShared, ChatPanelProps } from './hooks/conversatio
 import { chatToolCopy } from './copy/chatToolCopy';
 import ChatConversationPane from './components/conversation/ChatConversationPane';
 
-export default function ChatPanel({ store, preferences, onPreferencesChange, onOpenModels, onOpenRuntimes, onOpenApi, onDiscoverModels, active = true, preferredSessionId, threadRequest = null }: ChatPanelProps) {
+export default function ChatPanel({ store, preferences, onPreferencesChange, onOpenModels, onOpenRuntimes, onOpenApi, onDiscoverModels, active = true, preferredSessionId, threadRequest = null, newChatRequest = 0 }: ChatPanelProps) {
   const { t, locale } = useI18n();
   const ct = useCallback((key: ChatTextKey) => t(`chat.${key}`), [t]);
   // The file and web tools run natively; the browser build never offers them.
@@ -69,7 +69,7 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
     titleFromFirstMessage: preferences?.chat.autoTitle === false,
   });
   const {
-    workspace, activeThread, clearingWorkspace, commitMessages, switchRevision, updateThread, saveFailed, retrySave,
+    workspace, hydrated, activeThread, clearingWorkspace, commitMessages, switchRevision, updateThread, saveFailed, retrySave,
     threadQuery, setThreadQuery, threadPanelOpen, setThreadPanelOpen, pendingDelete, setPendingDelete,
     visibleThreads, selectThread, deleteThread, performDeleteThread, canDeleteThreads, deleteThreads, canReleaseProject, releaseProject,
   } = threads;
@@ -154,12 +154,15 @@ export default function ChatPanel({ store, preferences, onPreferencesChange, onO
   // The conversation list stays beside the chat where both fit.
   const { ref: frameRef, wide } = usePageFrame();
   const startNewThread = useCallback(() => startNewThreadRef.current(), []);
+  // A request made while the chat opens waits for the saved conversations, which
+  // would otherwise replace the new one, and for the projects it may belong to.
+  const handledNewChatRef = useRef(0);
+  const readyForNewChat = hydrated && (!nativeTools || projects.projects !== null);
   useEffect(() => {
-    if (!active) return;
-    const onShortcutNewThread = () => startNewThreadRef.current();
-    window.addEventListener('aiolm:chat-new-thread', onShortcutNewThread);
-    return () => window.removeEventListener('aiolm:chat-new-thread', onShortcutNewThread);
-  }, [active]);
+    if (!readyForNewChat || newChatRequest === handledNewChatRef.current) return;
+    handledNewChatRef.current = newChatRequest;
+    startNewThreadRef.current();
+  }, [newChatRequest, readyForNewChat]);
 
   const knownProjectIds = useMemo<ReadonlySet<string> | null>(() => (
     !nativeTools

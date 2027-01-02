@@ -86,6 +86,7 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
   const [switchRevision, setSwitchRevision] = useState(0);
   const switched = () => setSwitchRevision((revision) => revision + 1);
   const hydratedRef = useRef(false);
+  const [hydrated, setHydrated] = useState(false);
   const initialWorkspaceRef = useRef(workspace);
   const branchingRef = useRef(false);
   const clearEpochRef = useRef(0);
@@ -118,6 +119,7 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
           };
         }
         hydratedRef.current = true;
+        setHydrated(true);
         setWorkspace(merged);
       });
     };
@@ -128,6 +130,7 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
         clearEpochRef.current += 1;
         navEpochRef.current += 1;
         hydratedRef.current = false;
+        setHydrated(false);
         setClearingWorkspace(true);
       } else if (detail.state === "cleared") {
         const fresh = detail.workspace;
@@ -136,6 +139,7 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
         initialWorkspaceRef.current = fresh;
         currentRef.current = { ...currentRef.current, workspace: fresh };
         hydratedRef.current = true;
+        setHydrated(true);
         setWorkspace(fresh);
         switched();
         setPendingDelete(null);
@@ -387,7 +391,7 @@ export function useChatThreads({ liveThreads = noLiveThreads, requireIdle = () =
   };
 
   return {
-    workspace, setWorkspace, activeThread, clearingWorkspace, commitMessages, switchRevision,
+    workspace, setWorkspace, hydrated, activeThread, clearingWorkspace, commitMessages, switchRevision,
     saveFailed, retrySave: () => setSaveAttempt(attempt => attempt + 1),
     threadQuery, setThreadQuery, threadPanelOpen, setThreadPanelOpen,
     pendingDelete, setPendingDelete, visibleThreads,

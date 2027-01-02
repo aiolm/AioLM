@@ -139,6 +139,7 @@ function createBaseOptions(overrides?: Partial<BuildCommandPaletteItemsOptions>)
     loadSavedSession: vi.fn(async () => undefined),
     openSetting: vi.fn(),
     openChatThread: vi.fn(),
+    openNewChat: vi.fn(),
     openRuntimeEngine: vi.fn(),
     openInstalledModel: vi.fn(),
     openMcpServer: vi.fn(),

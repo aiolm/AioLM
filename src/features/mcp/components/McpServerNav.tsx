@@ -31,7 +31,7 @@ export default function McpServerNav({ active, focusTarget, onOpen, onSelect, on
   return (
     <div ref={list} className="app-side-group">
       <div className="app-side-group__head">
-        <button type="button" aria-current={active && (adding || servers?.length === 0) ? "page" : undefined} onClick={onOpen}>{t("section.mcp")}</button>
+        <button type="button" aria-current={active && (adding || servers?.length === 0) ? "page" : undefined} onClick={onOpen}>{t("section.mcp")}<Icon name="right" size={14} /></button>
         <button type="button" className="app-icon-button app-icon-button--sm" aria-label={t("ui.addMcpServer")} title={t("ui.addMcpServer")} onClick={onAdd}><Icon name="plus" size={16} /></button>
       </div>
       {servers?.map(server => (

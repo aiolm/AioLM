@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FocusEventHandler, type KeyboardEventHandler } from 'react';
 import type { SettingsStep } from '../components/SettingsFlowNav';
-// Narrow or short windows scroll the header, steps and editor as one region
-// above a separate footer (model-settings.css); nothing is pinned over fields.
+// Narrow or short windows scroll the steps and editor as one region between the
+// title row, which keeps the close button in reach, and the footer
+// (model-settings.css); nothing is pinned over fields.
 const dialogScroller = (outer: HTMLElement | null) =>
   outer && getComputedStyle(outer).overflowY === 'auto' && outer.scrollHeight > outer.clientHeight ? outer : null;
 // Keyboard focus in a region-wide scroll keeps the focused control clear of the
@@ -93,17 +94,15 @@ export function useModelSettingsDialogSurface({ open, disabled, initialSection, 
     const outer = dialogScroller(scroller.current);
     if (outer) { outer.scrollTo({ top: 0 }); flowHeading.current?.scrollIntoView({ block: 'nearest' }); }
   }, [flow]);
-  // In a region-wide scroll the model and options steps open with the header and
-  // steps scrolled away and the profile bar (which names the model and profile)
-  // and editor starting at the top. The header's model metadata can still change
-  // height after this commit, so the start is kept until the region is scrolled
-  // some other way.
+  // In a region-wide scroll the model and options steps open with the steps
+  // scrolled away and the profile bar (which names the model and profile) and
+  // editor starting at the top. The steps can still change height after this
+  // commit, so the start is kept until the region is scrolled some other way.
   const modelOrOptionsStep = step === 'model' || step === 'options';
   useLayoutEffect(() => {
     const outer = scroller.current;
-    const header = outer?.querySelector<HTMLElement>('.model-settings-header');
     const steps = outer?.querySelector<HTMLElement>('.model-settings-flow');
-    if (!modelOrOptionsStep || !outer || !header || !steps || typeof ResizeObserver === 'undefined') return;
+    if (!modelOrOptionsStep || !outer || !steps || typeof ResizeObserver === 'undefined') return;
     let entryTop: number | null = null;
     const alignEntry = () => {
       if (!dialogScroller(outer)) { entryTop = null; return; }
@@ -115,7 +114,7 @@ export function useModelSettingsDialogSurface({ open, disabled, initialSection, 
       if (entryTop === null) return;
       if (outer.scrollTop === entryTop) alignEntry(); else entryTop = null;
     });
-    observer.observe(header); observer.observe(steps);
+    observer.observe(steps);
     return () => observer.disconnect();
   }, [modelOrOptionsStep]);
   const navigateStep = (next: SettingsStep) => {

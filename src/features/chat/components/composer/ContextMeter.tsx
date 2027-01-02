@@ -114,6 +114,7 @@ function ContextSizeDialog({ locale, limit, onSave, onCancel }: { locale: Locale
       title={copy.sizeTitle}
       tone="primary"
       confirmLabel={copy.save}
+      confirmIcon="save"
       cancelLabel={copy.cancel}
       confirmDisabled={!valid}
       onConfirm={() => { if (valid) onSave(size); }}

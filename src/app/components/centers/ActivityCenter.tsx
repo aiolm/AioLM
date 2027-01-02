@@ -4,7 +4,7 @@ import { useI18n } from "@/shared/i18n/i18n";
 import { dismissTask, isDownloadCenterTask, useTasks } from "@/shared/state/taskRegistry";
 import { activityCenterCopy } from "../../copy/activityCenterCopy";
 import { usePanelFeedbackSummary } from "@/shared/components/feedback/PanelFeedback";
-import { headerPopoverStyle, useExclusiveHeaderPopover, useHeaderPopoverPosition } from "../../hooks/useHeaderPopoverPosition";
+import { headerPopoverStyle, useExclusiveHeaderPopover, useHeaderPopoverDismiss, useHeaderPopoverPosition } from "../../hooks/useHeaderPopoverPosition";
 
 const EMPTY_KEYS: readonly string[] = [];
 
@@ -82,27 +82,7 @@ export default function ActivityCenter({
     previousHasItems.current = hasItems;
   }, [combinedAttentionKeys, hasItems, noticeAttention]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: MouseEvent) => {
-      const target = event.target;
-      if (!(target instanceof Node)) return;
-      if (triggerRef.current?.contains(target) || popoverRef.current?.contains(target)) return;
-      setOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      setOpen(false);
-      triggerRef.current?.focus();
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [open]);
+  useHeaderPopoverDismiss({ active: open, triggerRef, panelRef: popoverRef, onClose: () => setOpen(false) });
 
   const position = useHeaderPopoverPosition({
     open,
@@ -173,7 +153,7 @@ export default function ActivityCenter({
             type="button"
             className="app-icon-button app-icon-button--sm"
             aria-label={copy.closePopover}
-            onClick={() => setOpen(false)}
+            onClick={() => { setOpen(false); triggerRef.current?.focus(); }}
           >
             <Icon name="close" size={16} />
           </button>
