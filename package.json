@@ -4,7 +4,7 @@
   "workspaces": [
     "packages/benchmark-contracts"
   ],
-  "version": "0.10.0",
+  "version": "0.10.1",
   "type": "module",
   "engines": {
     "node": "26.15.1",
